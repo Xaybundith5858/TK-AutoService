@@ -1,0 +1,303 @@
+// ข้อมูลหลัก: ผู้ใช้, ตั้งค่า, เรต, หมวด, ยี่ห้อ, สินค้า, บริการ, supplier, ลูกค้า, รถ, คลัง
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const env = require('../config/env');
+const { ROLES, ROLE_NAMES } = require('../config/permissions');
+const m = require('../models');
+const { Op, tx } = m;
+const { bad, conflict, notFound, AppError } = require('../utils/errors');
+const money = require('../utils/money');
+const common = require('./commonService');
+const stock = require('./stockService');
+
+const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
+const text = (v, name, max = 191) => {
+  if (typeof v !== 'string' || v.trim() === '') throw bad('REQUIRED', `${name} is required`, { field: name });
+  if (v.length > max) throw bad('TOO_LONG', `${name} is too long`, { field: name });
+  return v.trim();
+};
+
+// ---------- auth & users ----------
+async function login(username, password) {
+  const fail = new AppError(401, 'INVALID_LOGIN', 'Wrong username or password');
+  if (typeof username !== 'string' || typeof password !== 'string') throw fail;
+  const user = await m.User.scope('withPassword').findOne({ where: { username } });
+  if (!user || !user.is_active || !(await bcrypt.compare(password, user.password_hash))) throw fail;
+  const token = jwt.sign({ sub: user.id }, env.JWT_SECRET, { expiresIn: env.JWT_EXPIRES_IN });
+  return { token, user: publicUser(user) };
+}
+const publicUser = (u) => ({ id: u.id, username: u.username, full_name: u.full_name, role: u.role, phone: u.phone, is_active: u.is_active, permissions: ROLES[u.role] || [] });
+
+function checkPassword(pw) {
+  if (typeof pw !== 'string' || pw.length < 8) throw bad('WEAK_PASSWORD', 'Password must be at least 8 characters');
+  return pw;
+}
+
+async function createUser(data, actor) {
+  const username = text(data.username, 'username', 50).toLowerCase();
+  if (!/^[a-z0-9._-]{3,50}$/.test(username)) throw bad('INVALID_USERNAME', 'Username: 3-50 chars a-z 0-9 . _ -');
+  const role = common.oneOf(data.role, ROLE_NAMES, 'role');
+  const password_hash = await bcrypt.hash(checkPassword(data.password), 10);
+  const u = await m.User.create({ username, full_name: text(data.full_name, 'full_name', 100), role, phone: data.phone || null, password_hash });
+  await common.audit(actor, 'create', 'user', u.id, { username, role });
+  return publicUser(u);
+}
+
+async function updateUser(id, data, actor) {
+  const u = await m.User.findByPk(id);
+  if (!u) throw notFound('User');
+  const patch = pick(data, ['full_name', 'phone']);
+  if (data.role !== undefined) patch.role = common.oneOf(data.role, ROLE_NAMES, 'role');
+  if (data.is_active !== undefined) patch.is_active = !!data.is_active;
+  if (u.id === actor.id && (patch.is_active === false || (patch.role && patch.role !== u.role))) {
+    throw conflict('CANNOT_CHANGE_SELF', 'You cannot deactivate yourself or change your own role');
+  }
+  if (data.password) patch.password_hash = await bcrypt.hash(checkPassword(data.password), 10);
+  await u.update(patch);
+  await common.audit(actor, 'update', 'user', u.id, { fields: Object.keys(patch).filter((k) => k !== 'password_hash'), password_changed: !!data.password });
+  return publicUser(u);
+}
+
+async function changeOwnPassword(actor, current, next) {
+  const u = await m.User.scope('withPassword').findByPk(actor.id);
+  if (!(await bcrypt.compare(String(current || ''), u.password_hash))) throw bad('WRONG_PASSWORD', 'Current password is wrong');
+  await u.update({ password_hash: await bcrypt.hash(checkPassword(next), 10) });
+  return true;
+}
+
+const listUsers = async (query) => (await m.User.findAll({
+  where: query.role ? { role: query.role } : {}, order: [['id', 'ASC']],
+})).map(publicUser);
+
+/** รายชื่อพนักงานแบบย่อ สำหรับเลือกช่าง/พนักงานขาย */
+const staffOptions = (query) => m.User.findAll({
+  where: { is_active: true, ...(query.role ? { role: query.role } : {}) }, attributes: ['id', 'full_name', 'role'], order: [['full_name', 'ASC']],
+});
+
+// ---------- settings & rates ----------
+const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_tax_id', 'vat_enabled', 'vat_rate'];
+async function updateSettings(data, actor) {
+  for (const k of SETTING_KEYS) {
+    if (data[k] === undefined) continue;
+    let value = String(data[k]);
+    if (k === 'vat_enabled') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
+    if (k === 'vat_rate') {
+      const n = Number(data[k]);
+      if (!(n >= 0 && n <= 100)) throw bad('INVALID_NUMBER', 'vat_rate must be 0-100');
+      value = String(n);
+    }
+    await m.Setting.upsert({ key: k, value });
+  }
+  await common.audit(actor, 'update', 'settings', null, pick(data, SETTING_KEYS));
+  return common.getSettings();
+}
+
+async function setRate(data, actor) {
+  const currency = common.oneOf(data.currency, ['THB', 'USD'], 'currency');
+  const rate_date = money.dateOnly(data.rate_date, 'rate_date');
+  const rate = money.rate(data.rate, 'rate');
+  const [row, created] = await m.ExchangeRate.findOrCreate({ where: { rate_date, currency }, defaults: { rate, user_id: actor.id } });
+  if (!created) await row.update({ rate, user_id: actor.id });
+  await common.audit(actor, 'set_rate', 'exchange_rate', row.id, { rate_date, currency, rate });
+  return row;
+}
+const listRates = () => m.ExchangeRate.findAll({ order: [['rate_date', 'DESC'], ['currency', 'ASC']], limit: 120 });
+async function currentRates() {
+  const date = money.today();
+  const out = { date, LAK: '1' };
+  for (const c of ['THB', 'USD']) {
+    const r = await m.ExchangeRate.findOne({ where: { currency: c, rate_date: { [Op.lte]: date } }, order: [['rate_date', 'DESC']] });
+    out[c] = r ? String(r.rate) : null;
+  }
+  return out;
+}
+
+// ---------- generic CRUD ----------
+/** สร้าง CRUD แบบง่ายสำหรับตารางข้อมูลหลัก */
+function crud(Model, { fields, search = ['name'], required = ['name'], codePrefix, include, order = [['id', 'DESC']], clean } = {}) {
+  const prep = (data, isCreate) => {
+    const row = pick(data, fields);
+    for (const k of required) {
+      if (isCreate || row[k] !== undefined) row[k] = text(row[k], k);
+    }
+    for (const k of Object.keys(row)) if (row[k] === '') row[k] = null;
+    return clean ? clean(row, isCreate) : row;
+  };
+  return {
+    async list(query) {
+      const { limit, offset, page } = common.paging(query);
+      const where = {};
+      if (query.q) where[Op.or] = search.map((f) => ({ [f]: { [Op.like]: `%${query.q}%` } }));
+      if (query.active === '1') where.is_active = true;
+      for (const f of ['customer_id', 'kind', 'type']) if (query[f] && Model.rawAttributes[f]) where[f] = query[f];
+      const { rows, count } = await Model.findAndCountAll({ where, limit, offset, order, include, distinct: true });
+      return { rows, count, page, limit };
+    },
+    async get(id) {
+      const row = await Model.findByPk(id, { include });
+      if (!row) throw notFound(Model.name);
+      return row;
+    },
+    create(data, actor) {
+      return tx(null, async (t) => {
+        const row = prep(data, true);
+        if (codePrefix && !row.code) row.code = await common.nextNumber(codePrefix, t);
+        const created = await Model.create(row, { transaction: t });
+        await common.audit(actor, 'create', Model.tableName, created.id, null, t);
+        return created;
+      });
+    },
+    async update(id, data, actor) {
+      const row = await Model.findByPk(id);
+      if (!row) throw notFound(Model.name);
+      const patch = prep(data, false);
+      await row.update(patch);
+      await common.audit(actor, 'update', Model.tableName, row.id, { fields: Object.keys(patch) });
+      return row;
+    },
+  };
+}
+
+const lakFields = (row, keys) => {
+  for (const k of keys) if (row[k] !== undefined && row[k] !== null) row[k] = money.int(row[k], k, 0);
+  return row;
+};
+
+const categories = crud(m.Category, {
+  fields: ['name', 'name_th', 'name_en', 'spec_schema', 'is_active'], order: [['id', 'ASC']],
+  clean: (row) => {
+    if (row.spec_schema !== undefined) {
+      if (!Array.isArray(row.spec_schema)) throw bad('INVALID_VALUE', 'spec_schema must be an array');
+      row.spec_schema = row.spec_schema
+        .filter((s) => s && typeof s.key === 'string' && s.key.trim())
+        .map((s) => ({ key: s.key.trim(), label: String(s.label || s.key), label_th: String(s.label_th || ''), label_en: String(s.label_en || ''), unit: String(s.unit || '') }));
+    }
+    return row;
+  },
+});
+const brands = crud(m.Brand, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
+const services = crud(m.Service, {
+  fields: ['code', 'name', 'name_th', 'name_en', 'price', 'warranty_days', 'is_active'], search: ['name', 'code'], codePrefix: 'SV', order: [['id', 'ASC']],
+  clean: (row) => lakFields(row, ['price', 'warranty_days']),
+});
+const suppliers = crud(m.Supplier, {
+  fields: ['code', 'name', 'contact_name', 'phone', 'email', 'address', 'country', 'currency', 'note', 'is_active'],
+  search: ['name', 'code', 'phone'], codePrefix: 'SUP',
+  clean: (row) => { if (row.currency) common.oneOf(row.currency, common.CURRENCIES, 'currency'); return row; },
+});
+const customers = crud(m.Customer, {
+  fields: ['code', 'name', 'type', 'price_level', 'phone', 'address', 'tax_id', 'credit_limit', 'credit_days', 'note', 'is_active'],
+  search: ['name', 'code', 'phone'], codePrefix: 'CUS',
+  clean: (row) => {
+    if (row.type) common.oneOf(row.type, ['general', 'regular', 'dealer', 'garage', 'wholesale'], 'type');
+    if (row.price_level) common.oneOf(row.price_level, ['retail', 'wholesale', 'dealer'], 'price_level');
+    return lakFields(row, ['credit_limit', 'credit_days']);
+  },
+});
+const vehicles = crud(m.Vehicle, {
+  fields: ['customer_id', 'brand', 'model', 'year', 'plate', 'vin', 'color', 'note'], required: [],
+  search: ['plate', 'vin', 'brand', 'model'], include: [{ model: m.Customer, as: 'customer', attributes: ['id', 'code', 'name', 'phone'] }],
+  clean: (row, isCreate) => {
+    if (isCreate && !row.customer_id) throw bad('REQUIRED', 'customer_id is required', { field: 'customer_id' });
+    if (isCreate && !row.plate && !row.vin) throw bad('REQUIRED', 'plate or vin is required', { field: 'plate' });
+    if (row.year != null) row.year = money.int(row.year, 'year', 1900);
+    return row;
+  },
+});
+const warehouses = crud(m.Warehouse, { fields: ['code', 'name', 'is_active'], search: ['name', 'code'], required: ['code', 'name'], order: [['id', 'ASC']] });
+const financeCategories = crud(m.FinanceCategory, {
+  fields: ['name', 'name_th', 'name_en', 'kind', 'is_active'], order: [['kind', 'ASC'], ['id', 'ASC']],
+  clean: (row, isCreate) => { if (isCreate || row.kind) common.oneOf(row.kind, ['income', 'expense'], 'kind'); return row; },
+});
+
+// ---------- products ----------
+const PRODUCT_FIELDS = ['sku', 'barcode', 'name', 'category_id', 'brand_id', 'default_supplier_id', 'model', 'unit', 'specs', 'description',
+  'cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock', 'is_stocked', 'is_active'];
+const productInclude = [
+  { model: m.Category, as: 'category', attributes: ['id', 'name', 'name_th', 'name_en', 'spec_schema'] },
+  { model: m.Brand, as: 'brand', attributes: ['id', 'name'] },
+  { model: m.Supplier, as: 'supplier', attributes: ['id', 'code', 'name'] },
+  { model: m.ProductImage, as: 'images', attributes: ['id', 'path', 'sort'] },
+];
+
+function prepProduct(data, isCreate) {
+  const row = pick(data, PRODUCT_FIELDS);
+  if (isCreate || row.sku !== undefined) row.sku = text(row.sku, 'sku', 50);
+  if (isCreate || row.name !== undefined) row.name = text(row.name, 'name');
+  for (const k of ['barcode', 'category_id', 'brand_id', 'default_supplier_id', 'model', 'unit', 'description']) if (row[k] === '') row[k] = null;
+  lakFields(row, ['cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock']);
+  if (row.specs !== undefined && (row.specs === null || typeof row.specs !== 'object' || Array.isArray(row.specs))) throw bad('INVALID_VALUE', 'specs must be an object');
+  return row;
+}
+
+async function listProducts(query) {
+  const { limit, offset, page } = common.paging(query);
+  const where = {};
+  if (query.q) {
+    const like = { [Op.like]: `%${query.q}%` };
+    where[Op.or] = [{ name: like }, { sku: like }, { barcode: like }, { model: like }];
+  }
+  if (query.barcode) where.barcode = query.barcode;
+  if (query.category_id) where.category_id = query.category_id;
+  if (query.brand_id) where.brand_id = query.brand_id;
+  if (query.active === '1') where.is_active = true;
+  const { rows, count } = await m.Product.findAndCountAll({ where, limit, offset, order: [['name', 'ASC']], include: productInclude, distinct: true });
+  const ids = rows.map((r) => r.id);
+  const sums = ids.length ? await m.StockLot.findAll({
+    where: { product_id: { [Op.in]: ids }, qty_remaining: { [Op.gt]: 0 }, ...(query.warehouse_id ? { warehouse_id: query.warehouse_id } : {}) },
+    attributes: ['product_id', [m.sequelize.fn('SUM', m.sequelize.col('qty_remaining')), 'qty']], group: ['product_id'], raw: true,
+  }) : [];
+  const qtyById = new Map(sums.map((s) => [s.product_id, Number(s.qty)]));
+  return { rows: rows.map((r) => ({ ...r.toJSON(), stock_qty: qtyById.get(r.id) || 0 })), count, page, limit };
+}
+
+async function getProduct(id) {
+  const p = await m.Product.findByPk(id, { include: productInclude });
+  if (!p) throw notFound('Product');
+  const byWarehouse = await m.StockLot.findAll({
+    where: { product_id: p.id, qty_remaining: { [Op.gt]: 0 } },
+    attributes: ['warehouse_id', [m.sequelize.fn('SUM', m.sequelize.col('qty_remaining')), 'qty']], group: ['warehouse_id'], raw: true,
+  });
+  return { ...p.toJSON(), stock_qty: await stock.onHand(p.id), stock_by_warehouse: byWarehouse.map((x) => ({ warehouse_id: x.warehouse_id, qty: Number(x.qty) })) };
+}
+
+async function createProduct(data, actor) {
+  const p = await m.Product.create(prepProduct(data, true));
+  await common.audit(actor, 'create', 'products', p.id, { sku: p.sku });
+  return getProduct(p.id);
+}
+async function updateProduct(id, data, actor) {
+  const p = await m.Product.findByPk(id);
+  if (!p) throw notFound('Product');
+  const patch = prepProduct(data, false);
+  const before = pick(p.toJSON(), ['price_retail', 'price_wholesale', 'price_dealer', 'cost_price']);
+  await p.update(patch);
+  await common.audit(actor, 'update', 'products', p.id, { before, after: pick(patch, Object.keys(before)) });
+  return getProduct(p.id);
+}
+async function addProductImage(id, path) {
+  if (!(await m.Product.findByPk(id))) throw notFound('Product');
+  const sort = await m.ProductImage.count({ where: { product_id: id } });
+  return m.ProductImage.create({ product_id: id, path, sort });
+}
+async function removeProductImage(id, imageId) {
+  const img = await m.ProductImage.findOne({ where: { id: imageId, product_id: id } });
+  if (!img) throw notFound('Image');
+  await img.destroy();
+  return img.path;
+}
+
+/** ข้อมูลลูกค้า + รถ + ยอดค้าง */
+async function getCustomer(id) {
+  const c = await m.Customer.findByPk(id, { include: [{ model: m.Vehicle, as: 'vehicles' }] });
+  if (!c) throw notFound('Customer');
+  const outstanding_lak = await require('./salesService').customerExposure(c.id);
+  return { ...c.toJSON(), outstanding_lak };
+}
+
+module.exports = {
+  login, publicUser, createUser, updateUser, changeOwnPassword, listUsers, staffOptions,
+  updateSettings, setRate, listRates, currentRates,
+  categories, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
+  listProducts, getProduct, createProduct, updateProduct, addProductImage, removeProductImage, getCustomer,
+};

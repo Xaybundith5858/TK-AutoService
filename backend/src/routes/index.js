@@ -1,0 +1,134 @@
+const express = require('express');
+const rateLimit = require('express-rate-limit');
+const env = require('../config/env');
+const { auth, need, needAll, h, upload } = require('../middleware');
+const mc = require('../controllers/masterController');
+const oc = require('../controllers/operationController');
+
+const r = express.Router();
+
+// ----- auth -----
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: env.isTestDb ? 1000 : 20, standardHeaders: true, legacyHeaders: false,
+  message: { error: { code: 'TOO_MANY_ATTEMPTS', message: 'Too many login attempts, try again later' } },
+});
+r.post('/auth/login', loginLimiter, h(mc.login));
+r.use(auth);
+r.get('/auth/me', h(mc.me));
+r.post('/auth/password', h(mc.changePassword));
+r.get('/meta', h(mc.meta));
+r.get('/dashboard', h(oc.dashboard));
+
+// ----- users / settings -----
+r.get('/users', need('users.manage'), h(mc.listUsers));
+r.post('/users', need('users.manage'), h(mc.createUser));
+r.put('/users/:id', need('users.manage'), h(mc.updateUser));
+r.get('/staff', h(mc.staff));
+r.get('/audit-logs', need('users.manage'), h(mc.auditLogs));
+r.get('/settings', h(mc.getSettings));
+r.put('/settings', need('settings.manage'), h(mc.updateSettings));
+r.get('/rates', h(mc.listRates));
+r.post('/rates', need('rates.manage'), h(mc.setRate));
+
+// ----- master data -----
+function crudRoutes(path, name, readPerms, writePerms) {
+  const c = mc.crud(name);
+  const read = readPerms ? [need(...readPerms)] : [];
+  r.get(path, ...read, h(c.list));
+  r.get(`${path}/:id`, ...read, h(c.get));
+  r.post(path, need(...writePerms), h(c.create));
+  r.put(`${path}/:id`, need(...writePerms), h(c.update));
+}
+const CUSTOMER_READ = ['customers.manage', 'sales.view', 'jobs.view', 'finance.view'];
+crudRoutes('/categories', 'categories', null, ['products.manage']);
+crudRoutes('/brands', 'brands', null, ['products.manage']);
+crudRoutes('/services', 'services', null, ['products.manage']);
+crudRoutes('/warehouses', 'warehouses', null, ['stock.manage']);
+crudRoutes('/finance-categories', 'financeCategories', ['finance.view'], ['finance.manage']);
+crudRoutes('/suppliers', 'suppliers', ['purchase.view', 'suppliers.manage'], ['suppliers.manage']);
+r.get('/customers/:id', need(...CUSTOMER_READ), h(mc.getCustomer));
+crudRoutes('/customers', 'customers', CUSTOMER_READ, ['customers.manage']);
+crudRoutes('/vehicles', 'vehicles', [...CUSTOMER_READ, 'jobs.work'], ['customers.manage']);
+
+r.get('/products', h(mc.listProducts));
+r.get('/products/:id', h(mc.getProduct));
+r.post('/products', need('products.manage'), h(mc.createProduct));
+r.put('/products/:id', need('products.manage'), h(mc.updateProduct));
+r.post('/products/:id/images', need('products.manage'), upload, h(mc.addProductImage));
+r.delete('/products/:id/images/:imageId', need('products.manage'), h(mc.removeProductImage));
+
+// ----- stock -----
+r.get('/stock/balances', need('stock.view'), h(oc.stockBalances));
+r.get('/stock/movements', need('stock.view'), h(oc.stockMovements));
+r.get('/stock/lots', need('stock.view'), h(oc.stockLots));
+r.get('/stock/adjustments', need('stock.view'), h(oc.listAdjustments));
+r.get('/stock/adjustments/:id', need('stock.view'), h(oc.getAdjustment));
+r.post('/stock/adjustments', need('stock.manage'), h(oc.createAdjustment));
+r.get('/stock/transfers', need('stock.view'), h(oc.listTransfers));
+r.get('/stock/transfers/:id', need('stock.view'), h(oc.getTransfer));
+r.post('/stock/transfers', need('stock.manage'), h(oc.createTransfer));
+
+// ----- purchasing -----
+r.get('/purchase-orders', need('purchase.view'), h(oc.listPO));
+r.get('/purchase-orders/:id', need('purchase.view'), h(oc.getPO));
+r.post('/purchase-orders', need('purchase.manage'), h(oc.createPO));
+r.put('/purchase-orders/:id', need('purchase.manage'), h(oc.updatePO));
+r.post('/purchase-orders/:id/cancel', need('purchase.manage'), h(oc.cancelPO));
+r.post('/purchase-orders/:id/receive', need('purchase.receive'), h(oc.receivePO));
+r.post('/purchase-orders/:id/pay', need('purchase.pay'), h(oc.payPO));
+r.post('/purchase-orders/:id/return', need('purchase.manage', 'purchase.receive'), h(oc.returnPO));
+r.post('/goods-receipts/:id/landed-costs', need('purchase.manage'), h(oc.addLandedCosts));
+r.post('/supplier-payments/:id/void', need('purchase.pay'), h(oc.voidSupplierPayment));
+
+// ----- sales -----
+r.get('/quotations', need('sales.view'), h(oc.listQuotations));
+r.get('/quotations/:id', need('sales.view'), h(oc.getQuotation));
+r.post('/quotations', need('sales.manage'), h(oc.createQuotation));
+r.post('/quotations/:id/cancel', need('sales.manage'), h(oc.cancelQuotation));
+r.post('/quotations/:id/convert', need('sales.manage'), h(oc.convertQuotation));
+r.get('/sales-orders', need('sales.view'), h(oc.listOrders));
+r.get('/sales-orders/:id', need('sales.view'), h(oc.getOrder));
+r.post('/sales-orders', need('sales.manage'), h(oc.createOrder));
+r.post('/sales-orders/:id/deliver', need('sales.manage'), h(oc.deliverOrder));
+r.post('/sales-orders/:id/pay', need('sales.pay'), h(oc.payOrder));
+r.post('/sales-orders/:id/return', need('sales.manage'), h(oc.returnOrder));
+r.post('/sales-orders/:id/cancel', need('sales.manage'), h(oc.cancelOrder));
+r.get('/payments/:id', need('sales.view'), h(oc.getPayment));
+r.post('/payments/:id/void', need('finance.manage'), h(oc.voidPayment));
+
+// ----- service jobs -----
+const JOB_READ = ['jobs.view', 'jobs.work'];
+const JOB_WORK = ['jobs.manage', 'jobs.work'];
+r.get('/jobs', need(...JOB_READ), h(oc.listJobs));
+r.get('/jobs/:id', need(...JOB_READ), h(oc.getJob));
+r.post('/jobs', need('jobs.manage'), h(oc.createJob));
+r.put('/jobs/:id', need('jobs.manage'), h(oc.updateJob));
+r.post('/jobs/:id/start', need(...JOB_WORK), h(oc.startJob));
+r.post('/jobs/:id/complete', need(...JOB_WORK), h(oc.completeJob));
+r.post('/jobs/:id/cancel', need('jobs.manage'), h(oc.cancelJob));
+r.post('/jobs/:id/photos', need(...JOB_WORK), upload, h(oc.addJobPhoto));
+r.delete('/jobs/:id/photos/:photoId', need(...JOB_WORK), h(oc.removeJobPhoto));
+r.get('/warranties', need(...JOB_READ), h(oc.listWarranties));
+r.put('/warranties/:id', need('jobs.manage'), h(oc.updateWarranty));
+
+// ----- finance -----
+r.get('/finance/entries', need('finance.view'), h(oc.listEntries));
+r.post('/finance/entries', need('finance.manage'), h(oc.createEntry));
+r.post('/finance/entries/:id/void', need('finance.manage'), h(oc.voidEntry));
+r.get('/finance/cash', need('finance.view'), h(oc.cashLedger));
+r.get('/finance/cash-summary', need('finance.view'), h(oc.cashSummary));
+r.get('/finance/receivables', need('finance.view'), h(oc.receivables));
+r.get('/finance/payables', need('finance.view'), h(oc.payables));
+r.get('/finance/deposits', need('finance.view'), h(oc.deposits));
+
+// ----- reports -----
+r.get('/reports/sales', need('reports.sales'), h(oc.reportSales));
+r.get('/reports/top-products', need('reports.sales'), h(oc.reportTopProducts));
+r.get('/reports/staff', need('reports.sales'), h(oc.reportStaff));
+r.get('/reports/profit', needAll('reports.finance', 'cost.view'), h(oc.reportProfit));
+r.get('/reports/purchases', needAll('reports.finance', 'cost.view'), h(oc.reportPurchases));
+r.get('/reports/stock', need('stock.view'), h(oc.reportStock));
+r.get('/reports/low-stock', need('stock.view'), h(oc.reportLowStock));
+r.get('/reports/slow-moving', need('stock.view'), h(oc.reportSlowMoving));
+
+module.exports = r;

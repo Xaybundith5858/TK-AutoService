@@ -1,0 +1,425 @@
+const { Sequelize, DataTypes: T, Op } = require('sequelize');
+const env = require('../config/env');
+
+const sequelize = new Sequelize(env.DB_NAME, env.DB_USER, env.DB_PASSWORD, {
+  host: env.DB_HOST,
+  port: env.DB_PORT,
+  dialect: 'mysql',
+  logging: false,
+  timezone: '+07:00',
+  dialectOptions: { supportBigNumbers: true, bigNumberStrings: false },
+  define: { underscored: true, charset: 'utf8mb4', collate: 'utf8mb4_unicode_ci' },
+  pool: { max: 10 },
+});
+
+// ---------- column helpers ----------
+const lak = (name, extra = {}) => ({
+  type: T.BIGINT, allowNull: false, defaultValue: 0,
+  get() { const v = this.getDataValue(name); return v == null ? null : Number(v); },
+  ...extra,
+});
+const amt = () => ({ type: T.DECIMAL(18, 2), allowNull: false, defaultValue: 0 });
+const rate = () => ({ type: T.DECIMAL(18, 6), allowNull: false, defaultValue: 1 });
+const fk = (allowNull = true) => ({ type: T.INTEGER, allowNull });
+const str = (len = 191, allowNull = true) => ({ type: T.STRING(len), allowNull });
+const qty = (def = 0) => ({ type: T.INTEGER, allowNull: false, defaultValue: def });
+const bool = (def = true) => ({ type: T.BOOLEAN, allowNull: false, defaultValue: def });
+const CUR = () => ({ type: T.ENUM('LAK', 'THB', 'USD'), allowNull: false, defaultValue: 'LAK' });
+const METHOD = () => ({ type: T.ENUM('cash', 'transfer', 'qr', 'card'), allowNull: false, defaultValue: 'cash' });
+const docNo = () => ({ type: T.STRING(30), allowNull: false, unique: true });
+const def = (name, tableName, attrs, opts = {}) => sequelize.define(name, attrs, { tableName, ...opts });
+
+// ---------- core ----------
+const User = def('User', 'users', {
+  username: { type: T.STRING(50), allowNull: false, unique: true },
+  password_hash: str(100, false),
+  full_name: str(100, false),
+  role: { type: T.ENUM('owner', 'manager', 'sales', 'warehouse', 'technician', 'accountant'), allowNull: false },
+  phone: str(30),
+  is_active: bool(),
+}, { defaultScope: { attributes: { exclude: ['password_hash'] } }, scopes: { withPassword: {} } });
+
+const Setting = def('Setting', 'settings', {
+  key: { type: T.STRING(50), primaryKey: true },
+  value: { type: T.TEXT, allowNull: true },
+});
+
+const ExchangeRate = def('ExchangeRate', 'exchange_rates', {
+  rate_date: { type: T.DATEONLY, allowNull: false },
+  currency: { type: T.ENUM('THB', 'USD'), allowNull: false },
+  rate: rate(),
+  user_id: fk(),
+}, { indexes: [{ unique: true, fields: ['rate_date', 'currency'] }] });
+
+const DocSequence = def('DocSequence', 'doc_sequences', {
+  prefix: str(10, false),
+  year: { type: T.INTEGER, allowNull: false },
+  last_no: qty(),
+}, { indexes: [{ unique: true, fields: ['prefix', 'year'] }] });
+
+const AuditLog = def('AuditLog', 'audit_logs', {
+  user_id: fk(),
+  action: str(50, false),
+  entity: str(50, false),
+  entity_id: fk(),
+  detail: { type: T.JSON },
+}, { updatedAt: false });
+
+// ---------- catalog ----------
+const Category = def('Category', 'categories', {
+  name: str(100, false), name_th: str(100), name_en: str(100),
+  spec_schema: { type: T.JSON, allowNull: false, defaultValue: [] }, // [{key,label,label_th,label_en,unit}]
+  is_active: bool(),
+});
+
+const Brand = def('Brand', 'brands', { name: { type: T.STRING(100), allowNull: false, unique: true }, is_active: bool() });
+
+const Product = def('Product', 'products', {
+  sku: { type: T.STRING(50), allowNull: false, unique: true },
+  barcode: { type: T.STRING(50), allowNull: true, unique: true },
+  name: str(191, false),
+  category_id: fk(), brand_id: fk(), default_supplier_id: fk(),
+  model: str(100),
+  unit: str(30),
+  specs: { type: T.JSON, allowNull: false, defaultValue: {} },
+  description: { type: T.TEXT },
+  cost_price: lak('cost_price'),
+  price_retail: lak('price_retail'),
+  price_wholesale: lak('price_wholesale'),
+  price_dealer: lak('price_dealer'),
+  min_stock: qty(),
+  is_stocked: bool(), // false = ไม่เก็บ stock ต้องสั่งก่อน
+  is_active: bool(),
+});
+
+const ProductImage = def('ProductImage', 'product_images', { product_id: fk(false), path: str(255, false), sort: qty() });
+
+const Service = def('Service', 'services', {
+  code: { type: T.STRING(30), allowNull: false, unique: true },
+  name: str(150, false), name_th: str(150), name_en: str(150),
+  price: lak('price'),
+  warranty_days: qty(),
+  is_active: bool(),
+});
+
+// ---------- partners ----------
+const Supplier = def('Supplier', 'suppliers', {
+  code: { type: T.STRING(30), allowNull: false, unique: true },
+  name: str(150, false), contact_name: str(100), phone: str(50), email: str(100),
+  address: str(255), country: str(60), currency: CUR(), note: { type: T.TEXT }, is_active: bool(),
+});
+
+const Customer = def('Customer', 'customers', {
+  code: { type: T.STRING(30), allowNull: false, unique: true },
+  name: str(150, false),
+  type: { type: T.ENUM('general', 'regular', 'dealer', 'garage', 'wholesale'), allowNull: false, defaultValue: 'general' },
+  price_level: { type: T.ENUM('retail', 'wholesale', 'dealer'), allowNull: false, defaultValue: 'retail' },
+  phone: str(50), address: str(255), tax_id: str(50),
+  credit_limit: lak('credit_limit'),
+  credit_days: qty(),
+  note: { type: T.TEXT }, is_active: bool(),
+});
+
+const Vehicle = def('Vehicle', 'vehicles', {
+  customer_id: fk(false),
+  brand: str(60), model: str(60), year: { type: T.INTEGER }, plate: str(30), vin: str(40), color: str(30),
+  note: { type: T.TEXT },
+});
+
+// ---------- inventory ----------
+const Warehouse = def('Warehouse', 'warehouses', {
+  code: { type: T.STRING(20), allowNull: false, unique: true }, name: str(100, false), is_active: bool(),
+});
+
+const StockLot = def('StockLot', 'stock_lots', {
+  product_id: fk(false), warehouse_id: fk(false),
+  received_at: { type: T.DATE, allowNull: false },
+  qty_in: qty(), qty_remaining: qty(),
+  unit_cost_lak: lak('unit_cost_lak'),
+  source_type: str(30, false), // receipt | sale_return | adjust | transfer
+  goods_receipt_item_id: fk(),
+}, { indexes: [{ fields: ['product_id', 'warehouse_id', 'received_at'] }] });
+
+const StockMovement = def('StockMovement', 'stock_movements', {
+  product_id: fk(false), warehouse_id: fk(false), lot_id: fk(false),
+  type: {
+    type: T.ENUM('receipt', 'sale', 'sale_return', 'supplier_return', 'adjust_in', 'adjust_out', 'damage', 'transfer_in', 'transfer_out'),
+    allowNull: false,
+  },
+  qty: { type: T.INTEGER, allowNull: false }, // + เข้า / − ออก
+  unit_cost_lak: lak('unit_cost_lak'),
+  ref_type: str(30), ref_id: fk(), ref_no: str(30),
+  user_id: fk(), note: str(255),
+}, { updatedAt: false, indexes: [{ fields: ['product_id', 'created_at'] }, { fields: ['ref_type', 'ref_id'] }] });
+
+const StockAdjustment = def('StockAdjustment', 'stock_adjustments', {
+  number: docNo(),
+  type: { type: T.ENUM('damage', 'adjust', 'count'), allowNull: false },
+  warehouse_id: fk(false), adjust_date: { type: T.DATEONLY, allowNull: false },
+  note: str(255), user_id: fk(),
+});
+const StockAdjustmentItem = def('StockAdjustmentItem', 'stock_adjustment_items', {
+  adjustment_id: fk(false), product_id: fk(false),
+  system_qty: qty(), counted_qty: { type: T.INTEGER }, qty_change: { type: T.INTEGER, allowNull: false },
+  cost_lak: lak('cost_lak'), reason: str(255),
+});
+
+const StockTransfer = def('StockTransfer', 'stock_transfers', {
+  number: docNo(), from_warehouse_id: fk(false), to_warehouse_id: fk(false),
+  transfer_date: { type: T.DATEONLY, allowNull: false }, note: str(255), user_id: fk(),
+});
+const StockTransferItem = def('StockTransferItem', 'stock_transfer_items', {
+  transfer_id: fk(false), product_id: fk(false), qty: qty(), cost_lak: lak('cost_lak'),
+});
+
+// ---------- purchasing ----------
+const PurchaseOrder = def('PurchaseOrder', 'purchase_orders', {
+  number: docNo(), supplier_id: fk(false),
+  order_date: { type: T.DATEONLY, allowNull: false }, expected_date: { type: T.DATEONLY },
+  currency: CUR(), exchange_rate: rate(), is_import: bool(false),
+  status: { type: T.ENUM('ordered', 'partial', 'received', 'cancelled'), allowNull: false, defaultValue: 'ordered' },
+  total_amount: amt(), received_amount: amt(), paid_amount: amt(),
+  sales_order_id: fk(), note: { type: T.TEXT }, user_id: fk(),
+});
+const PurchaseOrderItem = def('PurchaseOrderItem', 'purchase_order_items', {
+  po_id: fk(false), product_id: fk(false), qty: qty(), unit_price: amt(), received_qty: qty(), returned_qty: qty(),
+});
+
+const GoodsReceipt = def('GoodsReceipt', 'goods_receipts', {
+  number: docNo(), po_id: fk(false), warehouse_id: fk(false),
+  receipt_date: { type: T.DATEONLY, allowNull: false }, exchange_rate: rate(),
+  goods_lak: lak('goods_lak'), landed_lak: lak('landed_lak'), note: str(255), user_id: fk(),
+});
+const GoodsReceiptItem = def('GoodsReceiptItem', 'goods_receipt_items', {
+  receipt_id: fk(false), po_item_id: fk(false), product_id: fk(false), qty: qty(), unit_price: amt(),
+  goods_lak: lak('goods_lak'), landed_lak: lak('landed_lak'), unit_cost_lak: lak('unit_cost_lak'),
+});
+const LandedCost = def('LandedCost', 'landed_costs', {
+  receipt_id: fk(false),
+  type: { type: T.ENUM('freight', 'import_tax', 'handling', 'bank_fee', 'other'), allowNull: false },
+  currency: CUR(), amount: amt(), exchange_rate: rate(), amount_lak: lak('amount_lak'),
+  method: METHOD(), note: str(255), user_id: fk(),
+});
+
+const SupplierPayment = def('SupplierPayment', 'supplier_payments', {
+  number: docNo(), supplier_id: fk(false), po_id: fk(false),
+  pay_date: { type: T.DATEONLY, allowNull: false }, method: METHOD(),
+  currency: CUR(), amount: amt(), exchange_rate: rate(), amount_lak: lak('amount_lak'),
+  status: { type: T.ENUM('posted', 'void'), allowNull: false, defaultValue: 'posted' },
+  note: str(255), user_id: fk(), voided_by: fk(),
+});
+
+const SupplierReturn = def('SupplierReturn', 'supplier_returns', {
+  number: docNo(), supplier_id: fk(false), po_id: fk(false), warehouse_id: fk(false),
+  return_date: { type: T.DATEONLY, allowNull: false }, amount: amt(), note: str(255), user_id: fk(),
+});
+const SupplierReturnItem = def('SupplierReturnItem', 'supplier_return_items', {
+  return_id: fk(false), po_item_id: fk(false), product_id: fk(false), qty: qty(), unit_price: amt(), cost_lak: lak('cost_lak'),
+});
+
+// ---------- sales ----------
+const itemCols = () => ({
+  item_type: { type: T.ENUM('product', 'service'), allowNull: false },
+  product_id: fk(), service_id: fk(),
+  description: str(255, false),
+  qty: qty(1),
+  unit_price_lak: lak('unit_price_lak'),
+  discount_lak: lak('discount_lak'),
+  line_total_lak: lak('line_total_lak'),
+});
+const totalCols = () => ({
+  subtotal_lak: lak('subtotal_lak'), discount_lak: lak('discount_lak'),
+  total_lak: lak('total_lak'), vat_lak: lak('vat_lak'),
+});
+
+const Quotation = def('Quotation', 'quotations', {
+  number: docNo(), customer_id: fk(), vehicle_id: fk(),
+  quote_date: { type: T.DATEONLY, allowNull: false }, valid_until: { type: T.DATEONLY },
+  status: { type: T.ENUM('open', 'converted', 'cancelled'), allowNull: false, defaultValue: 'open' },
+  ...totalCols(), sales_order_id: fk(), note: { type: T.TEXT }, user_id: fk(),
+});
+const QuotationItem = def('QuotationItem', 'quotation_items', { quotation_id: fk(false), ...itemCols() });
+
+const SalesOrder = def('SalesOrder', 'sales_orders', {
+  number: docNo(), quotation_id: fk(), customer_id: fk(), vehicle_id: fk(), warehouse_id: fk(false),
+  order_date: { type: T.DATEONLY, allowNull: false },
+  channel: { type: T.ENUM('store', 'phone', 'online', 'wholesale'), allowNull: false, defaultValue: 'store' },
+  status: { type: T.ENUM('open', 'partial', 'delivered', 'cancelled'), allowNull: false, defaultValue: 'open' },
+  ...totalCols(),
+  paid_lak: lak('paid_lak'), returned_lak: lak('returned_lak'),
+  payment_term: { type: T.ENUM('cash', 'credit', 'installment'), allowNull: false, defaultValue: 'cash' },
+  due_date: { type: T.DATEONLY }, credit_approved_by: fk(),
+  tax_invoice_no: { type: T.STRING(30), unique: true },
+  salesperson_id: fk(), note: { type: T.TEXT }, user_id: fk(),
+}, { indexes: [{ fields: ['order_date'] }, { fields: ['customer_id'] }] });
+const SalesOrderItem = def('SalesOrderItem', 'sales_order_items', {
+  order_id: fk(false), ...itemCols(),
+  net_total_lak: lak('net_total_lak'), // หลังกระจายส่วนลดท้ายบิล
+  delivered_qty: qty(), returned_qty: qty(),
+  revenue_lak: lak('revenue_lak'), // รายได้ที่รับรู้แล้ว (ตามที่ส่ง)
+  cost_lak: lak('cost_lak'), // ต้นทุน FIFO ที่ตัดแล้ว
+});
+
+const Delivery = def('Delivery', 'deliveries', {
+  number: docNo(), order_id: fk(false), warehouse_id: fk(false),
+  delivery_date: { type: T.DATEONLY, allowNull: false }, note: str(255), user_id: fk(),
+}, { indexes: [{ fields: ['delivery_date'] }] });
+const DeliveryItem = def('DeliveryItem', 'delivery_items', {
+  delivery_id: fk(false), order_item_id: fk(false), item_type: { type: T.ENUM('product', 'service'), allowNull: false },
+  product_id: fk(), service_id: fk(), qty: qty(), revenue_lak: lak('revenue_lak'), cost_lak: lak('cost_lak'),
+});
+
+const Payment = def('Payment', 'payments', {
+  number: docNo(),
+  type: { type: T.ENUM('deposit', 'payment', 'refund'), allowNull: false },
+  customer_id: fk(), order_id: fk(false),
+  pay_date: { type: T.DATEONLY, allowNull: false },
+  total_lak: lak('total_lak'), // ยอดที่ตัดบิล (refund เก็บเป็นค่าบวก)
+  status: { type: T.ENUM('posted', 'void'), allowNull: false, defaultValue: 'posted' },
+  note: str(255), user_id: fk(), voided_by: fk(),
+}, { indexes: [{ fields: ['pay_date'] }] });
+const PaymentLine = def('PaymentLine', 'payment_lines', {
+  payment_id: fk(false), method: METHOD(), currency: CUR(),
+  amount: { type: T.DECIMAL(18, 2), allowNull: false }, // ติดลบ = เงินทอน
+  exchange_rate: rate(), amount_lak: lak('amount_lak'),
+});
+
+const Installment = def('Installment', 'installments', {
+  order_id: fk(false), seq: qty(1), due_date: { type: T.DATEONLY, allowNull: false },
+  amount_lak: lak('amount_lak'), paid_lak: lak('paid_lak'),
+});
+
+const SalesReturn = def('SalesReturn', 'sales_returns', {
+  number: docNo(), order_id: fk(false), customer_id: fk(), warehouse_id: fk(false),
+  return_date: { type: T.DATEONLY, allowNull: false },
+  total_lak: lak('total_lak'), refund_lak: lak('refund_lak'), note: str(255), user_id: fk(),
+}, { indexes: [{ fields: ['return_date'] }] });
+const SalesReturnItem = def('SalesReturnItem', 'sales_return_items', {
+  return_id: fk(false), order_item_id: fk(false), product_id: fk(), service_id: fk(), qty: qty(),
+  amount_lak: lak('amount_lak'), cost_lak: lak('cost_lak'), restock: bool(),
+});
+
+// ---------- service jobs ----------
+const JobOrder = def('JobOrder', 'job_orders', {
+  number: docNo(), order_id: fk(false), customer_id: fk(), vehicle_id: fk(),
+  scheduled_at: { type: T.DATE }, started_at: { type: T.DATE }, completed_at: { type: T.DATE },
+  status: { type: T.ENUM('scheduled', 'in_progress', 'completed', 'cancelled'), allowNull: false, defaultValue: 'scheduled' },
+  note: { type: T.TEXT }, user_id: fk(),
+}, { indexes: [{ fields: ['scheduled_at'] }] });
+const JobTechnician = def('JobTechnician', 'job_technicians', { job_id: fk(false), user_id: fk(false) },
+  { indexes: [{ unique: true, fields: ['job_id', 'user_id'] }] });
+const JobPhoto = def('JobPhoto', 'job_photos', {
+  job_id: fk(false), kind: { type: T.ENUM('before', 'after'), allowNull: false }, path: str(255, false), user_id: fk(),
+});
+const Warranty = def('Warranty', 'warranties', {
+  job_id: fk(false), order_item_id: fk(), customer_id: fk(), vehicle_id: fk(),
+  description: str(255, false), start_date: { type: T.DATEONLY, allowNull: false }, end_date: { type: T.DATEONLY, allowNull: false },
+  note: str(255),
+});
+
+// ---------- finance ----------
+const FinanceCategory = def('FinanceCategory', 'finance_categories', {
+  name: str(100, false), name_th: str(100), name_en: str(100),
+  kind: { type: T.ENUM('income', 'expense'), allowNull: false }, is_active: bool(),
+});
+const FinanceEntry = def('FinanceEntry', 'finance_entries', {
+  number: docNo(), kind: { type: T.ENUM('income', 'expense'), allowNull: false }, category_id: fk(false),
+  entry_date: { type: T.DATEONLY, allowNull: false }, method: METHOD(),
+  currency: CUR(), amount: amt(), exchange_rate: rate(), amount_lak: lak('amount_lak'),
+  status: { type: T.ENUM('posted', 'void'), allowNull: false, defaultValue: 'posted' },
+  note: str(255), user_id: fk(), voided_by: fk(),
+});
+const CashTransaction = def('CashTransaction', 'cash_transactions', {
+  txn_date: { type: T.DATEONLY, allowNull: false },
+  direction: { type: T.ENUM('in', 'out'), allowNull: false },
+  source: { type: T.ENUM('sale', 'deposit', 'refund', 'change', 'supplier_payment', 'landed_cost', 'expense', 'income'), allowNull: false },
+  method: METHOD(), currency: CUR(), amount: amt(), exchange_rate: rate(), amount_lak: lak('amount_lak'),
+  ref_type: str(30), ref_id: fk(), ref_no: str(30), voided: bool(false), user_id: fk(),
+}, { updatedAt: false, indexes: [{ fields: ['txn_date'] }, { fields: ['ref_type', 'ref_id'] }] });
+
+// ---------- associations ----------
+const link = (Child, Parent, key, as, many) => {
+  Child.belongsTo(Parent, { foreignKey: key, as });
+  if (many) Parent.hasMany(Child, { foreignKey: key, as: many });
+};
+link(Product, Category, 'category_id', 'category');
+link(Product, Brand, 'brand_id', 'brand');
+link(Product, Supplier, 'default_supplier_id', 'supplier');
+link(ProductImage, Product, 'product_id', 'product', 'images');
+link(Vehicle, Customer, 'customer_id', 'customer', 'vehicles');
+link(StockLot, Product, 'product_id', 'product', 'lots');
+link(StockLot, Warehouse, 'warehouse_id', 'warehouse');
+link(StockMovement, Product, 'product_id', 'product');
+link(StockMovement, Warehouse, 'warehouse_id', 'warehouse');
+link(StockMovement, User, 'user_id', 'user');
+link(StockAdjustmentItem, StockAdjustment, 'adjustment_id', 'adjustment', 'items');
+link(StockAdjustmentItem, Product, 'product_id', 'product');
+link(StockAdjustment, Warehouse, 'warehouse_id', 'warehouse');
+link(StockAdjustment, User, 'user_id', 'user');
+link(StockTransferItem, StockTransfer, 'transfer_id', 'transfer', 'items');
+link(StockTransferItem, Product, 'product_id', 'product');
+link(StockTransfer, Warehouse, 'from_warehouse_id', 'from_warehouse');
+link(StockTransfer, Warehouse, 'to_warehouse_id', 'to_warehouse');
+link(PurchaseOrder, Supplier, 'supplier_id', 'supplier');
+link(PurchaseOrder, User, 'user_id', 'user');
+link(PurchaseOrderItem, PurchaseOrder, 'po_id', 'po', 'items');
+link(PurchaseOrderItem, Product, 'product_id', 'product');
+link(GoodsReceipt, PurchaseOrder, 'po_id', 'po', 'receipts');
+link(GoodsReceipt, Warehouse, 'warehouse_id', 'warehouse');
+link(GoodsReceiptItem, GoodsReceipt, 'receipt_id', 'receipt', 'items');
+link(GoodsReceiptItem, Product, 'product_id', 'product');
+link(LandedCost, GoodsReceipt, 'receipt_id', 'receipt', 'landed_costs');
+link(SupplierPayment, PurchaseOrder, 'po_id', 'po', 'payments');
+link(SupplierPayment, Supplier, 'supplier_id', 'supplier');
+link(SupplierReturn, PurchaseOrder, 'po_id', 'po', 'returns');
+link(SupplierReturnItem, SupplierReturn, 'return_id', 'return', 'items');
+link(SupplierReturnItem, Product, 'product_id', 'product');
+link(Quotation, Customer, 'customer_id', 'customer');
+link(Quotation, Vehicle, 'vehicle_id', 'vehicle');
+link(Quotation, User, 'user_id', 'user');
+link(QuotationItem, Quotation, 'quotation_id', 'quotation', 'items');
+link(SalesOrder, Customer, 'customer_id', 'customer', 'orders');
+link(SalesOrder, Vehicle, 'vehicle_id', 'vehicle');
+link(SalesOrder, User, 'salesperson_id', 'salesperson');
+link(SalesOrder, Warehouse, 'warehouse_id', 'warehouse');
+link(SalesOrderItem, SalesOrder, 'order_id', 'order', 'items');
+link(SalesOrderItem, Product, 'product_id', 'product');
+link(SalesOrderItem, Service, 'service_id', 'service');
+link(Delivery, SalesOrder, 'order_id', 'order', 'deliveries');
+link(DeliveryItem, Delivery, 'delivery_id', 'delivery', 'items');
+link(DeliveryItem, SalesOrderItem, 'order_item_id', 'order_item');
+link(Payment, SalesOrder, 'order_id', 'order', 'payments');
+link(Payment, Customer, 'customer_id', 'customer');
+link(Payment, User, 'user_id', 'user');
+link(PaymentLine, Payment, 'payment_id', 'payment', 'lines');
+link(Installment, SalesOrder, 'order_id', 'order', 'installments');
+link(SalesReturn, SalesOrder, 'order_id', 'order', 'returns');
+link(SalesReturnItem, SalesReturn, 'return_id', 'return', 'items');
+link(SalesReturnItem, SalesOrderItem, 'order_item_id', 'order_item');
+link(JobOrder, SalesOrder, 'order_id', 'order', 'jobs');
+link(JobOrder, Customer, 'customer_id', 'customer');
+link(JobOrder, Vehicle, 'vehicle_id', 'vehicle', 'jobs');
+link(JobTechnician, JobOrder, 'job_id', 'job', 'technicians');
+link(JobTechnician, User, 'user_id', 'user');
+link(JobPhoto, JobOrder, 'job_id', 'job', 'photos');
+link(Warranty, JobOrder, 'job_id', 'job', 'warranties');
+link(Warranty, Customer, 'customer_id', 'customer');
+link(Warranty, Vehicle, 'vehicle_id', 'vehicle');
+link(FinanceEntry, FinanceCategory, 'category_id', 'category');
+link(FinanceEntry, User, 'user_id', 'user');
+link(AuditLog, User, 'user_id', 'user');
+
+/** ใช้ transaction ที่ส่งมา หรือเปิดใหม่ */
+const tx = (t, fn) => (t ? fn(t) : sequelize.transaction(fn));
+
+module.exports = {
+  sequelize, Sequelize, Op, tx,
+  User, Setting, ExchangeRate, DocSequence, AuditLog,
+  Category, Brand, Product, ProductImage, Service,
+  Supplier, Customer, Vehicle,
+  Warehouse, StockLot, StockMovement, StockAdjustment, StockAdjustmentItem, StockTransfer, StockTransferItem,
+  PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
+  Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem,
+  JobOrder, JobTechnician, JobPhoto, Warranty,
+  FinanceCategory, FinanceEntry, CashTransaction,
+};

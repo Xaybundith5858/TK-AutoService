@@ -1,0 +1,331 @@
+// จัดซื้อ: PO → รับสินค้า (ครบ/บางส่วน) + ค่าใช้จ่ายนำเข้า → ล็อต FIFO → จ่าย supplier → คืน supplier
+const {
+  Op, tx, Product, Supplier, Warehouse, User, StockLot, StockMovement,
+  PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost,
+  SupplierPayment, SupplierReturn, SupplierReturnItem,
+} = require('../models');
+const { bad, conflict, notFound } = require('../utils/errors');
+const money = require('../utils/money');
+const common = require('./commonService');
+const stock = require('./stockService');
+
+const LANDED_TYPES = ['freight', 'import_tax', 'handling', 'bank_fee', 'other'];
+
+async function parsePoItems(items, t) {
+  if (!Array.isArray(items) || items.length === 0) throw bad('NO_ITEMS', 'At least one item is required');
+  const seen = new Set();
+  const out = [];
+  let total = money.dec(0);
+  for (const [i, it] of items.entries()) {
+    const product_id = money.int(it.product_id, `items[${i}].product_id`, 1);
+    if (seen.has(product_id)) throw bad('DUPLICATE_ITEM', `Product ${product_id} appears twice`);
+    seen.add(product_id);
+    if (!(await Product.findByPk(product_id, { transaction: t }))) throw bad('INVALID_PRODUCT', `Product ${product_id} not found`);
+    const qty = money.int(it.qty, `items[${i}].qty`, 1);
+    const unit_price = money.amount(it.unit_price, `items[${i}].unit_price`, { allowZero: true });
+    total = total.add(money.dec(unit_price).mul(qty));
+    out.push({ product_id, qty, unit_price });
+  }
+  return { items: out, total: total.toFixed(2) };
+}
+
+function createPO(data, user, t0) {
+  return tx(t0, async (t) => {
+    const supplier = await Supplier.findByPk(data.supplier_id, { transaction: t });
+    if (!supplier) throw bad('INVALID_SUPPLIER', 'Supplier not found');
+    const currency = common.oneOf(data.currency || supplier.currency, common.CURRENCIES, 'currency');
+    const order_date = money.dateOnly(data.order_date, 'order_date');
+    const exchange_rate = await common.givenOrShopRate(currency, data.exchange_rate, order_date, t);
+    const { items, total } = await parsePoItems(data.items, t);
+    const number = await common.nextNumber('PO', t);
+    const po = await PurchaseOrder.create({
+      number, supplier_id: supplier.id, order_date,
+      expected_date: data.expected_date ? money.dateOnly(data.expected_date, 'expected_date') : null,
+      currency, exchange_rate, is_import: !!data.is_import, total_amount: total,
+      sales_order_id: data.sales_order_id || null, note: data.note || null, user_id: user.id,
+    }, { transaction: t });
+    await PurchaseOrderItem.bulkCreate(items.map((it) => ({ ...it, po_id: po.id })), { transaction: t });
+    await common.audit(user, 'create', 'purchase_order', po.id, { number, total, currency }, t);
+    return po.id;
+  });
+}
+
+async function lockPO(id, t) {
+  const po = await PurchaseOrder.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
+  if (!po) throw notFound('Purchase order');
+  return po;
+}
+
+/** แก้ PO ได้เฉพาะที่ยังไม่รับสินค้าและยังไม่จ่ายเงิน */
+function updatePO(id, data, user) {
+  return tx(null, async (t) => {
+    const po = await lockPO(id, t);
+    if (po.status !== 'ordered' || Number(po.paid_amount) > 0) throw conflict('PO_LOCKED', 'PO already received or paid');
+    const { items, total } = await parsePoItems(data.items, t);
+    await PurchaseOrderItem.destroy({ where: { po_id: po.id }, transaction: t });
+    await PurchaseOrderItem.bulkCreate(items.map((it) => ({ ...it, po_id: po.id })), { transaction: t });
+    const patch = { total_amount: total };
+    if (data.expected_date !== undefined) patch.expected_date = data.expected_date ? money.dateOnly(data.expected_date) : null;
+    if (data.note !== undefined) patch.note = data.note;
+    if (data.is_import !== undefined) patch.is_import = !!data.is_import;
+    if (data.exchange_rate && po.currency !== 'LAK') patch.exchange_rate = money.rate(data.exchange_rate);
+    await po.update(patch, { transaction: t });
+    await common.audit(user, 'update', 'purchase_order', po.id, { total }, t);
+    return po.id;
+  });
+}
+
+function cancelPO(id, user) {
+  return tx(null, async (t) => {
+    const po = await lockPO(id, t);
+    if (po.status !== 'ordered') throw conflict('PO_LOCKED', 'PO already received or cancelled');
+    if (Number(po.paid_amount) > 0) throw conflict('PO_HAS_PAYMENT', 'Void supplier payments first');
+    await po.update({ status: 'cancelled' }, { transaction: t });
+    await common.audit(user, 'cancel', 'purchase_order', po.id, { number: po.number }, t);
+    return po.id;
+  });
+}
+
+async function parseLanded(list, date, t) {
+  const out = [];
+  for (const [i, c] of (list || []).entries()) {
+    const type = common.oneOf(c.type, LANDED_TYPES, `landed_costs[${i}].type`);
+    const currency = common.oneOf(c.currency || 'LAK', common.CURRENCIES, 'currency');
+    const amount = money.amount(c.amount, `landed_costs[${i}].amount`);
+    const exchange_rate = await common.givenOrShopRate(currency, c.exchange_rate, date, t);
+    const method = common.oneOf(c.method || 'cash', common.METHODS, 'method');
+    out.push({ type, currency, amount, exchange_rate, method, note: c.note || null, amount_lak: money.toLak(amount, exchange_rate) });
+  }
+  return out;
+}
+
+async function saveLanded(receipt, costs, user, t) {
+  for (const c of costs) {
+    const row = await LandedCost.create({ ...c, receipt_id: receipt.id, user_id: user.id }, { transaction: t });
+    await common.cash({
+      txn_date: receipt.receipt_date, direction: 'out', source: 'landed_cost', method: c.method, currency: c.currency,
+      amount: c.amount, exchange_rate: c.exchange_rate, amount_lak: c.amount_lak,
+      ref_type: 'landed_cost', ref_id: row.id, ref_no: receipt.number, user_id: user.id,
+    }, t);
+  }
+}
+
+/**
+ * รับสินค้าเข้าคลัง
+ * ต้นทุนล็อต/หน่วย = round((มูลค่าสินค้า LAK + ค่าใช้จ่ายนำเข้าที่กระจายตามมูลค่า) / จำนวน)
+ */
+function receive(poId, data, user, t0) {
+  return tx(t0, async (t) => {
+    const po = await lockPO(poId, t);
+    if (!['ordered', 'partial'].includes(po.status)) throw conflict('PO_CLOSED', `PO is ${po.status}`);
+    const warehouse = await stock.mustWarehouse(data.warehouse_id || (await stock.defaultWarehouseId(t)), t);
+    const receipt_date = money.dateOnly(data.receipt_date, 'receipt_date');
+    const exchange_rate = po.currency === 'LAK' ? '1' : money.rate(data.exchange_rate || po.exchange_rate);
+    if (!Array.isArray(data.items) || data.items.length === 0) throw bad('NO_ITEMS', 'At least one item is required');
+
+    const poItems = await PurchaseOrderItem.findAll({ where: { po_id: po.id }, transaction: t, lock: t.LOCK.UPDATE });
+    const byId = new Map(poItems.map((x) => [x.id, x]));
+    const lines = [];
+    const seen = new Set();
+    for (const [i, it] of data.items.entries()) {
+      const poItem = byId.get(Number(it.po_item_id));
+      if (!poItem) throw bad('INVALID_PO_ITEM', `items[${i}].po_item_id not in this PO`);
+      if (seen.has(poItem.id)) throw bad('DUPLICATE_ITEM', 'PO item appears twice');
+      seen.add(poItem.id);
+      const qty = money.int(it.qty, `items[${i}].qty`, 1);
+      const open = poItem.qty - poItem.received_qty;
+      if (qty > open) throw conflict('OVER_RECEIPT', `Receiving ${qty} but only ${open} outstanding`, { po_item_id: poItem.id, open });
+      const foreign = money.dec(poItem.unit_price).mul(qty);
+      lines.push({ poItem, qty, foreign, goods_lak: money.toLak(foreign, exchange_rate) });
+    }
+
+    const costs = await parseLanded(data.landed_costs, receipt_date, t);
+    const landedTotal = costs.reduce((a, c) => a + c.amount_lak, 0);
+    const shares = money.allocate(landedTotal, lines.map((l) => l.goods_lak));
+
+    const number = await common.nextNumber('GR', t);
+    const receipt = await GoodsReceipt.create({
+      number, po_id: po.id, warehouse_id: warehouse.id, receipt_date, exchange_rate,
+      goods_lak: lines.reduce((a, l) => a + l.goods_lak, 0), landed_lak: landedTotal, note: data.note || null, user_id: user.id,
+    }, { transaction: t });
+    const ref = { type: 'goods_receipt', id: receipt.id, no: number };
+
+    let receivedForeign = money.dec(0);
+    for (const [i, l] of lines.entries()) {
+      const unit_cost_lak = money.mulDiv(l.goods_lak + shares[i], 1, l.qty);
+      const gri = await GoodsReceiptItem.create({
+        receipt_id: receipt.id, po_item_id: l.poItem.id, product_id: l.poItem.product_id, qty: l.qty,
+        unit_price: l.poItem.unit_price, goods_lak: l.goods_lak, landed_lak: shares[i], unit_cost_lak,
+      }, { transaction: t });
+      await stock.addLot({
+        product_id: l.poItem.product_id, warehouse_id: warehouse.id, qty: l.qty, unit_cost_lak,
+        source_type: 'receipt', goods_receipt_item_id: gri.id, type: 'receipt', ref, user,
+      }, t);
+      await l.poItem.update({ received_qty: l.poItem.received_qty + l.qty }, { transaction: t });
+      await Product.update({ cost_price: unit_cost_lak }, { where: { id: l.poItem.product_id }, transaction: t });
+      receivedForeign = receivedForeign.add(l.foreign);
+    }
+    await saveLanded(receipt, costs, user, t);
+
+    const allIn = poItems.every((x) => x.received_qty >= x.qty);
+    await po.update({
+      received_amount: money.dec(po.received_amount).add(receivedForeign).toFixed(2),
+      status: allIn ? 'received' : 'partial',
+    }, { transaction: t });
+    await common.audit(user, 'create', 'goods_receipt', receipt.id, { number, po: po.number }, t);
+    return receipt.id;
+  });
+}
+
+/** เพิ่มค่าใช้จ่ายนำเข้าย้อนหลัง — ได้เฉพาะเมื่อล็อตของใบรับนี้ยังไม่ถูกใช้ (กฎ C4) */
+function addLandedCosts(receiptId, data, user) {
+  return tx(null, async (t) => {
+    const receipt = await GoodsReceipt.findByPk(receiptId, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!receipt) throw notFound('Goods receipt');
+    const items = await GoodsReceiptItem.findAll({ where: { receipt_id: receipt.id }, transaction: t });
+    const lots = await StockLot.findAll({
+      where: { goods_receipt_item_id: { [Op.in]: items.map((x) => x.id) } }, transaction: t, lock: t.LOCK.UPDATE,
+    });
+    if (lots.length !== items.length || lots.some((l) => l.qty_remaining !== l.qty_in)) {
+      throw conflict('LOT_ALREADY_USED', 'Stock from this receipt was already sold or moved; landed cost cannot be changed');
+    }
+    const costs = await parseLanded(data.landed_costs, receipt.receipt_date, t);
+    if (costs.length === 0) throw bad('NO_ITEMS', 'landed_costs is required');
+    const landedTotal = receipt.landed_lak + costs.reduce((a, c) => a + c.amount_lak, 0);
+    const shares = money.allocate(landedTotal, items.map((x) => x.goods_lak));
+    for (const [i, it] of items.entries()) {
+      const unit_cost_lak = money.mulDiv(it.goods_lak + shares[i], 1, it.qty);
+      await it.update({ landed_lak: shares[i], unit_cost_lak }, { transaction: t });
+      const lot = lots.find((l) => l.goods_receipt_item_id === it.id);
+      await lot.update({ unit_cost_lak }, { transaction: t });
+      await StockMovement.update({ unit_cost_lak }, { where: { lot_id: lot.id, type: 'receipt' }, transaction: t });
+      await Product.update({ cost_price: unit_cost_lak }, { where: { id: it.product_id }, transaction: t });
+    }
+    await saveLanded(receipt, costs, user, t);
+    await receipt.update({ landed_lak: landedTotal }, { transaction: t });
+    await common.audit(user, 'add_landed_cost', 'goods_receipt', receipt.id, { landedTotal }, t);
+    return receipt.id;
+  });
+}
+
+/** จ่ายเงิน supplier (สกุลเดียวกับ PO) จ่ายเกินยอด PO ไม่ได้ */
+function pay(poId, data, user) {
+  return tx(null, async (t) => {
+    const po = await lockPO(poId, t);
+    if (po.status === 'cancelled') throw conflict('PO_CLOSED', 'PO is cancelled');
+    const amount = money.amount(data.amount, 'amount');
+    const paid = money.dec(po.paid_amount).add(amount);
+    if (paid.gt(po.total_amount)) {
+      throw conflict('OVER_PAYMENT', 'Payment exceeds PO total', { remaining: money.dec(po.total_amount).minus(po.paid_amount).toFixed(2) });
+    }
+    const pay_date = money.dateOnly(data.pay_date, 'pay_date');
+    const exchange_rate = await common.givenOrShopRate(po.currency, data.exchange_rate, pay_date, t);
+    const method = common.oneOf(data.method || 'transfer', common.METHODS, 'method');
+    const amount_lak = money.toLak(amount, exchange_rate);
+    const number = await common.nextNumber('SP', t);
+    const p = await SupplierPayment.create({
+      number, supplier_id: po.supplier_id, po_id: po.id, pay_date, method, currency: po.currency, amount, exchange_rate, amount_lak,
+      note: data.note || null, user_id: user.id,
+    }, { transaction: t });
+    await po.update({ paid_amount: paid.toFixed(2) }, { transaction: t });
+    await common.cash({
+      txn_date: pay_date, direction: 'out', source: 'supplier_payment', method, currency: po.currency, amount, exchange_rate, amount_lak,
+      ref_type: 'supplier_payment', ref_id: p.id, ref_no: number, user_id: user.id,
+    }, t);
+    await common.audit(user, 'create', 'supplier_payment', p.id, { number, amount, currency: po.currency }, t);
+    return p.id;
+  });
+}
+
+function voidPayment(paymentId, user) {
+  return tx(null, async (t) => {
+    const p = await SupplierPayment.findByPk(paymentId, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!p) throw notFound('Supplier payment');
+    if (p.status === 'void') throw conflict('ALREADY_VOID', 'Payment already void');
+    const po = await lockPO(p.po_id, t);
+    await po.update({ paid_amount: money.dec(po.paid_amount).minus(p.amount).toFixed(2) }, { transaction: t });
+    await p.update({ status: 'void', voided_by: user.id }, { transaction: t });
+    await common.voidCash('supplier_payment', p.id, t);
+    await common.audit(user, 'void', 'supplier_payment', p.id, { number: p.number }, t);
+    return p.id;
+  });
+}
+
+/** คืนสินค้าให้ supplier: ตัด stock FIFO และลดมูลค่าที่รับ (ลดเจ้าหนี้) */
+function returnToSupplier(poId, data, user) {
+  return tx(null, async (t) => {
+    const po = await lockPO(poId, t);
+    const warehouse = await stock.mustWarehouse(data.warehouse_id || (await stock.defaultWarehouseId(t)), t);
+    if (!Array.isArray(data.items) || data.items.length === 0) throw bad('NO_ITEMS', 'At least one item is required');
+    const poItems = await PurchaseOrderItem.findAll({ where: { po_id: po.id }, transaction: t, lock: t.LOCK.UPDATE });
+    const byId = new Map(poItems.map((x) => [x.id, x]));
+    const number = await common.nextNumber('SR', t);
+    const doc = await SupplierReturn.create({
+      number, supplier_id: po.supplier_id, po_id: po.id, warehouse_id: warehouse.id,
+      return_date: money.dateOnly(data.return_date, 'return_date'), note: data.note || null, user_id: user.id,
+    }, { transaction: t });
+    const ref = { type: 'supplier_return', id: doc.id, no: number };
+    let total = money.dec(0);
+    const seen = new Set();
+    for (const [i, it] of data.items.entries()) {
+      const poItem = byId.get(Number(it.po_item_id));
+      if (!poItem || seen.has(poItem.id)) throw bad('INVALID_PO_ITEM', `items[${i}].po_item_id invalid or duplicated`);
+      seen.add(poItem.id);
+      const qty = money.int(it.qty, `items[${i}].qty`, 1);
+      const max = poItem.received_qty - poItem.returned_qty;
+      if (qty > max) throw conflict('OVER_RETURN', `Returning ${qty} but only ${max} received`, { po_item_id: poItem.id, max });
+      const r = await stock.consumeFifo({ product_id: poItem.product_id, warehouse_id: warehouse.id, qty, type: 'supplier_return', ref, user }, t);
+      await poItem.update({ returned_qty: poItem.returned_qty + qty }, { transaction: t });
+      await SupplierReturnItem.create({
+        return_id: doc.id, po_item_id: poItem.id, product_id: poItem.product_id, qty, unit_price: poItem.unit_price, cost_lak: r.cost_lak,
+      }, { transaction: t });
+      total = total.add(money.dec(poItem.unit_price).mul(qty));
+    }
+    await doc.update({ amount: total.toFixed(2) }, { transaction: t });
+    await po.update({ received_amount: money.dec(po.received_amount).minus(total).toFixed(2) }, { transaction: t });
+    await common.audit(user, 'create', 'supplier_return', doc.id, { number, amount: total.toFixed(2) }, t);
+    return doc.id;
+  });
+}
+
+// ---------- queries ----------
+const productAttr = ['id', 'sku', 'name', 'unit'];
+async function getPO(id) {
+  const po = await PurchaseOrder.findByPk(id, {
+    include: [
+      { model: Supplier, as: 'supplier' },
+      { model: User, as: 'user', attributes: ['id', 'full_name'] },
+      { model: PurchaseOrderItem, as: 'items', include: [{ model: Product, as: 'product', attributes: productAttr }] },
+      { model: GoodsReceipt, as: 'receipts', include: [
+        { model: GoodsReceiptItem, as: 'items', include: [{ model: Product, as: 'product', attributes: productAttr }] },
+        { model: LandedCost, as: 'landed_costs' },
+        { model: Warehouse, as: 'warehouse', attributes: ['id', 'name'] },
+      ] },
+      { model: SupplierPayment, as: 'payments' },
+      { model: SupplierReturn, as: 'returns', include: [{ model: SupplierReturnItem, as: 'items', include: [{ model: Product, as: 'product', attributes: productAttr }] }] },
+    ],
+    order: [[{ model: PurchaseOrderItem, as: 'items' }, 'id', 'ASC']],
+  });
+  if (!po) throw notFound('Purchase order');
+  return po;
+}
+
+async function listPO(query) {
+  const { limit, offset, page } = common.paging(query);
+  const where = {};
+  if (query.status) where.status = query.status;
+  if (query.supplier_id) where.supplier_id = query.supplier_id;
+  if (query.q) where.number = { [Op.like]: `%${query.q}%` };
+  if (query.from || query.to) {
+    where.order_date = {};
+    if (query.from) where.order_date[Op.gte] = money.dateOnly(query.from);
+    if (query.to) where.order_date[Op.lte] = money.dateOnly(query.to);
+  }
+  const { rows, count } = await PurchaseOrder.findAndCountAll({
+    where, limit, offset, order: [['id', 'DESC']],
+    include: [{ model: Supplier, as: 'supplier', attributes: ['id', 'code', 'name'] }],
+  });
+  return { rows, count, page, limit };
+}
+
+module.exports = { createPO, updatePO, cancelPO, receive, addLandedCosts, pay, voidPayment, returnToSupplier, getPO, listPO, LANDED_TYPES };

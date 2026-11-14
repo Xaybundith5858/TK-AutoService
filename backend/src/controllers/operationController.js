@@ -1,0 +1,101 @@
+// controllers ของเอกสารธุรกรรม: คลัง, จัดซื้อ, ขาย, ใบงาน, การเงิน, รายงาน
+const stock = require('../services/stockService');
+const purchase = require('../services/purchaseService');
+const sales = require('../services/salesService');
+const jobs = require('../services/jobService');
+const finance = require('../services/financeService');
+const reports = require('../services/reportService');
+const { hideCost, uploadUrl, removeUpload } = require('../middleware');
+const { bad, forbidden } = require('../utils/errors');
+
+const id = (req) => req.params.id;
+
+module.exports = {
+  // ----- stock -----
+  stockBalances: async (req) => hideCost(req, await stock.balances({ ...req.query, low_only: req.query.low === '1', in_stock_only: req.query.in_stock === '1' })),
+  stockMovements: async (req) => hideCost(req, await stock.movements(req.query)),
+  stockLots: async (req) => hideCost(req, await stock.lots(req.query)),
+  listAdjustments: (req) => stock.listAdjustments(req.query),
+  getAdjustment: async (req) => hideCost(req, await stock.getAdjustment(id(req))),
+  createAdjustment: async (req) => hideCost(req, await stock.getAdjustment(await stock.createAdjustment(req.body, req.user))),
+  listTransfers: (req) => stock.listTransfers(req.query),
+  getTransfer: async (req) => hideCost(req, await stock.getTransfer(id(req))),
+  createTransfer: async (req) => hideCost(req, await stock.getTransfer(await stock.createTransfer(req.body, req.user))),
+
+  // ----- purchasing -----
+  listPO: async (req) => hideCost(req, await purchase.listPO(req.query), true),
+  getPO: async (req) => hideCost(req, await purchase.getPO(id(req)), true),
+  createPO: async (req) => purchase.getPO(await purchase.createPO(req.body, req.user)),
+  updatePO: async (req) => purchase.getPO(await purchase.updatePO(id(req), req.body, req.user)),
+  cancelPO: async (req) => purchase.getPO(await purchase.cancelPO(id(req), req.user)),
+  receivePO: async (req) => {
+    const body = { ...req.body };
+    if (!req.can('purchase.manage')) { delete body.landed_costs; delete body.exchange_rate; } // คลังรับของได้ แต่ไม่กรอกเงิน
+    await purchase.receive(id(req), body, req.user);
+    return hideCost(req, await purchase.getPO(id(req)), true);
+  },
+  addLandedCosts: async (req) => { const r = await purchase.addLandedCosts(id(req), req.body, req.user); return { receipt_id: r }; },
+  payPO: async (req) => { await purchase.pay(id(req), req.body, req.user); return purchase.getPO(id(req)); },
+  voidSupplierPayment: async (req) => ({ id: await purchase.voidPayment(id(req), req.user) }),
+  returnPO: async (req) => { await purchase.returnToSupplier(id(req), req.body, req.user); return hideCost(req, await purchase.getPO(id(req)), true); },
+
+  // ----- sales -----
+  listQuotations: (req) => sales.listQuotations(req.query),
+  getQuotation: (req) => sales.getQuotation(id(req)),
+  createQuotation: async (req) => sales.getQuotation(await sales.createQuotation(req.body, req.user)),
+  cancelQuotation: async (req) => sales.getQuotation(await sales.cancelQuotation(id(req), req.user)),
+  convertQuotation: async (req) => hideCost(req, await sales.getOrder(await sales.convertQuotation(id(req), req.body, req.user))),
+
+  listOrders: (req) => sales.listOrders(req.query),
+  getOrder: async (req) => hideCost(req, await sales.getOrder(id(req))),
+  createOrder: async (req) => {
+    if (Array.isArray(req.body.payments) && req.body.payments.length && !req.can('sales.pay')) throw forbidden('FORBIDDEN', 'Requires sales.pay');
+    return hideCost(req, await sales.getOrder(await sales.createOrder(req.body, req.user)));
+  },
+  deliverOrder: async (req) => { await sales.deliver(id(req), req.body, req.user); return hideCost(req, await sales.getOrder(id(req))); },
+  payOrder: async (req) => {
+    const paymentId = await sales.pay(id(req), req.body, req.user);
+    return { payment_id: paymentId, order: hideCost(req, await sales.getOrder(id(req))) };
+  },
+  returnOrder: async (req) => { await sales.returnItems(id(req), req.body, req.user); return hideCost(req, await sales.getOrder(id(req))); },
+  cancelOrder: async (req) => hideCost(req, await sales.getOrder(await sales.cancelOrder(id(req), req.body, req.user))),
+  getPayment: (req) => sales.getPayment(id(req)),
+  voidPayment: async (req) => ({ id: await sales.voidPayment(id(req), req.user) }),
+
+  // ----- jobs -----
+  listJobs: (req) => jobs.list(req.query, req.user),
+  getJob: (req) => jobs.get(id(req), req.user),
+  createJob: async (req) => jobs.get(await jobs.create(req.body, req.user), req.user),
+  updateJob: async (req) => jobs.get(await jobs.update(id(req), req.body, req.user), req.user),
+  startJob: async (req) => jobs.get(await jobs.start(id(req), req.user), req.user),
+  completeJob: async (req) => jobs.get(await jobs.complete(id(req), req.body, req.user), req.user),
+  cancelJob: async (req) => jobs.get(await jobs.cancel(id(req), req.user), req.user),
+  addJobPhoto: async (req) => {
+    if (!req.file) throw bad('INVALID_FILE', 'file is required');
+    try { return await jobs.addPhoto(id(req), req.body.kind, uploadUrl(req.file), req.user); } catch (e) { removeUpload(req.file.path); throw e; }
+  },
+  removeJobPhoto: async (req) => { removeUpload(await jobs.removePhoto(id(req), req.params.photoId, req.user)); },
+  listWarranties: (req) => jobs.warranties(req.query),
+  updateWarranty: (req) => jobs.updateWarranty(id(req), req.body, req.user),
+
+  // ----- finance -----
+  listEntries: (req) => finance.listEntries(req.query),
+  createEntry: async (req) => ({ id: await finance.createEntry(req.body, req.user) }),
+  voidEntry: async (req) => ({ id: await finance.voidEntry(id(req), req.user) }),
+  cashLedger: (req) => finance.cashLedger(req.query),
+  cashSummary: (req) => finance.cashSummary(req.query),
+  receivables: () => finance.receivables(),
+  payables: () => finance.payables(),
+  deposits: () => finance.deposits(),
+
+  // ----- reports -----
+  reportSales: async (req) => hideCost(req, await reports.sales(req.query)),
+  reportProfit: (req) => reports.profit(req.query),
+  reportTopProducts: async (req) => hideCost(req, await reports.topProducts(req.query)),
+  reportSlowMoving: async (req) => hideCost(req, await reports.slowMoving(req.query)),
+  reportStock: async (req) => hideCost(req, await reports.stockOnHand(req.query)),
+  reportLowStock: async (req) => hideCost(req, await reports.lowStock(req.query)),
+  reportPurchases: (req) => reports.purchases(req.query),
+  reportStaff: async (req) => hideCost(req, await reports.staff(req.query)),
+  dashboard: (req) => reports.dashboard(req.user, req.can),
+};

@@ -1,0 +1,60 @@
+const master = require('../services/masterService');
+const common = require('../services/commonService');
+const { ROLES, ROLE_NAMES } = require('../config/permissions');
+const { AuditLog, User } = require('../models');
+const { uploadUrl, removeUpload, hideCost } = require('../middleware');
+const { bad } = require('../utils/errors');
+
+module.exports = {
+  login: (req) => master.login(req.body.username, req.body.password),
+  me: (req) => master.publicUser(req.user),
+  changePassword: (req) => master.changeOwnPassword(req.user, req.body.current_password, req.body.new_password).then(() => ({ ok: true })),
+  meta: async () => ({
+    roles: ROLE_NAMES, permissions: ROLES, currencies: common.CURRENCIES, methods: common.METHODS,
+    settings: await common.getSettings(), rates: await master.currentRates(),
+  }),
+
+  listUsers: (req) => master.listUsers(req.query),
+  createUser: (req) => master.createUser(req.body, req.user),
+  updateUser: (req) => master.updateUser(req.params.id, req.body, req.user),
+  staff: (req) => master.staffOptions(req.query),
+
+  getSettings: () => common.getSettings(),
+  updateSettings: (req) => master.updateSettings(req.body, req.user),
+  listRates: () => master.listRates(),
+  setRate: (req) => master.setRate(req.body, req.user),
+
+  /** สร้าง handler ชุด list/get/create/update จาก crud service */
+  crud: (name) => ({
+    list: (req) => master[name].list(req.query),
+    get: (req) => master[name].get(req.params.id),
+    create: (req) => master[name].create(req.body, req.user),
+    update: (req) => master[name].update(req.params.id, req.body, req.user),
+  }),
+  getCustomer: (req) => master.getCustomer(req.params.id),
+
+  listProducts: async (req) => hideCost(req, await master.listProducts(req.query)),
+  getProduct: async (req) => hideCost(req, await master.getProduct(req.params.id)),
+  createProduct: async (req) => hideCost(req, await master.createProduct(req.body, req.user)),
+  updateProduct: async (req) => {
+    const body = { ...req.body };
+    if (!req.can('cost.view')) delete body.cost_price;
+    return hideCost(req, await master.updateProduct(req.params.id, body, req.user));
+  },
+  addProductImage: async (req) => {
+    if (!req.file) throw bad('INVALID_FILE', 'file is required');
+    try { return await master.addProductImage(req.params.id, uploadUrl(req.file)); } catch (e) { removeUpload(req.file.path); throw e; }
+  },
+  removeProductImage: async (req) => { removeUpload(await master.removeProductImage(req.params.id, req.params.imageId)); },
+
+  auditLogs: async (req) => {
+    const { limit, offset, page } = common.paging(req.query);
+    const where = {};
+    if (req.query.entity) where.entity = req.query.entity;
+    if (req.query.user_id) where.user_id = req.query.user_id;
+    const { rows, count } = await AuditLog.findAndCountAll({
+      where, limit, offset, order: [['id', 'DESC']], include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }],
+    });
+    return { rows, count, page, limit };
+  },
+};
