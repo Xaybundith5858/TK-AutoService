@@ -1,0 +1,350 @@
+<script setup>
+// ฟอร์มเดียวใช้ 3 งาน: mode = order (ขาย/สั่งจอง), quotation (ใบเสนอราคา), job (ใบงานบริการ)
+import { ref, computed, watch, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
+import { useI18n } from 'vue-i18n';
+import api from '../api';
+import { useApp } from '../stores/app';
+import { lak, today, locName, fromLocalInput } from '../utils/format';
+import PageHeader from '../components/PageHeader.vue';
+import MoneyInput from '../components/MoneyInput.vue';
+import PaymentLines from '../components/PaymentLines.vue';
+
+const props = defineProps({ mode: { type: String, default: 'order' } });
+const app = useApp();
+const router = useRouter();
+const { t, locale } = useI18n();
+const canOverride = app.can('sales.price_override');
+const canPay = app.can('sales.pay');
+
+// ----- ลูกค้า / รถ -----
+const customers = ref([]);
+const customer = ref(null);
+const vehicles = ref([]);
+const vehicleId = ref(null);
+let custTimer;
+async function searchCustomers(q) {
+  clearTimeout(custTimer);
+  custTimer = setTimeout(async () => {
+    try { customers.value = (await api.get('/customers', { q, active: 1, limit: 30 })).rows; } catch (e) { app.fail(e); }
+  }, 250);
+}
+watch(customer, async (c) => {
+  vehicleId.value = null; vehicles.value = [];
+  if (c) {
+    try { vehicles.value = (await api.get('/vehicles', { customer_id: c.id, limit: 100 })).rows; } catch (e) { app.fail(e); }
+    if (vehicles.value.length === 1) vehicleId.value = vehicles.value[0].id;
+  } else if (term.value !== 'cash') term.value = 'cash';
+  // ราคาเปลี่ยนตามระดับลูกค้า (เฉพาะรายการที่ยังไม่ถูกแก้ราคาเอง)
+  for (const it of items.value) if (it.item_type === 'product' && !it.touched) it.unit_price_lak = priceOf(it.product);
+});
+const level = computed(() => customer.value?.price_level || 'retail');
+const priceOf = (p) => p[`price_${level.value}`] || p.price_retail;
+
+// ----- ค้นสินค้า / บริการ -----
+const q = ref('');
+const found = ref([]);
+const searching = ref(false);
+const services = ref([]);
+let prodTimer;
+async function searchProducts(exactBarcode = false) {
+  searching.value = true;
+  try {
+    const rows = (await api.get('/products', { q: q.value, active: 1, limit: 12 })).rows;
+    const hit = exactBarcode && rows.find((r) => r.barcode === q.value.trim() || r.sku === q.value.trim());
+    if (hit) { addProduct(hit); q.value = ''; found.value = []; } else found.value = rows;
+  } catch (e) { app.fail(e); } finally { searching.value = false; }
+}
+watch(q, (v) => {
+  clearTimeout(prodTimer);
+  if (!v) { found.value = []; return; }
+  prodTimer = setTimeout(() => searchProducts(false), 250);
+});
+
+// ----- รายการ -----
+const items = ref([]);
+function addProduct(p) {
+  const ex = items.value.find((i) => i.item_type === 'product' && i.product_id === p.id);
+  if (ex) { ex.qty += 1; return; }
+  items.value.push({ item_type: 'product', product_id: p.id, product: p, description: p.name, sku: p.sku, stock: p.stock_qty, qty: 1, unit_price_lak: priceOf(p), list: priceOf(p), discount_lak: 0, touched: false });
+}
+function addService(s) {
+  if (!s) return;
+  items.value.push({ item_type: 'service', service_id: s.id, description: locName(s, locale.value), qty: 1, unit_price_lak: s.price, list: s.price, discount_lak: 0, touched: false });
+}
+const pickService = ref(null);
+watch(pickService, (s) => { if (s) { addService(s); pickService.value = null; } });
+
+const lineTotal = (i) => (i.qty || 0) * (i.unit_price_lak || 0) - (i.discount_lak || 0);
+const subtotal = computed(() => items.value.reduce((a, i) => a + lineTotal(i), 0));
+const discount = ref(0);
+const total = computed(() => subtotal.value - (discount.value || 0));
+const vat = computed(() => (app.settings.vat_enabled ? Math.round((total.value * app.settings.vat_rate) / (100 + app.settings.vat_rate)) : 0));
+const shortItems = computed(() => items.value.filter((i) => i.item_type === 'product' && i.qty > i.stock));
+
+// ----- เงื่อนไขการขาย -----
+const orderDate = ref(today());
+const channel = ref('store');
+const term = ref('cash');
+const note = ref('');
+const deliverNow = ref(props.mode === 'order');
+const payments = ref([]);
+const validUntil = ref('');
+const scheduledAt = ref('');
+const technicianIds = ref([]);
+const technicians = ref([]);
+const installments = ref([]);
+const instCount = ref(3);
+
+function buildInstallments() {
+  const n = Math.max(1, Math.min(36, instCount.value || 1));
+  const base = Math.floor(total.value / n);
+  const rows = [];
+  for (let k = 0; k < n; k += 1) {
+    const d = new Date(`${orderDate.value}T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() + k);
+    rows.push({ due_date: d.toISOString().slice(0, 10), amount_lak: k === n - 1 ? total.value - base * (n - 1) : base });
+  }
+  installments.value = rows;
+}
+watch([term, total], () => { if (term.value === 'installment') buildInstallments(); });
+const instSum = computed(() => installments.value.reduce((a, r) => a + (r.amount_lak || 0), 0));
+
+onMounted(async () => {
+  try {
+    searchCustomers('');
+    services.value = (await api.get('/services', { active: 1, limit: 200 })).rows;
+    if (props.mode === 'job') technicians.value = await api.get('/staff', { role: 'technician' });
+  } catch (e) { app.fail(e); }
+});
+
+// ----- บันทึก -----
+const busy = ref(false);
+const problems = computed(() => {
+  const p = [];
+  if (!items.value.length) p.push(t('sale.needItems'));
+  if (items.value.some((i) => !i.qty || i.qty < 1)) p.push(t('sale.badQty'));
+  if (total.value < 0) p.push(t('sale.badDiscount'));
+  if (term.value === 'installment' && instSum.value !== total.value) p.push(t('sale.instMismatch', { a: lak(instSum.value), b: lak(total.value) }));
+  if (props.mode === 'order' && deliverNow.value && shortItems.value.length) p.push(t('sale.shortStock'));
+  return p;
+});
+
+function payload(extra = {}) {
+  return {
+    customer_id: customer.value?.id || null, vehicle_id: vehicleId.value, order_date: orderDate.value, channel: channel.value,
+    payment_term: term.value, discount_lak: discount.value || 0, note: note.value || null,
+    items: items.value.map((i) => ({
+      item_type: i.item_type, product_id: i.product_id, service_id: i.service_id, description: i.description, qty: i.qty,
+      // ส่งราคาเฉพาะเมื่อผู้ใช้แก้เอง ไม่งั้นให้ server ใช้ราคาตามระดับลูกค้า
+      ...(i.touched ? { unit_price_lak: i.unit_price_lak || 0 } : {}), discount_lak: i.discount_lak || 0,
+    })),
+    ...(term.value === 'installment' ? { installments: installments.value } : {}),
+    ...extra,
+  };
+}
+
+async function save(approve = false) {
+  if (problems.value.length) return;
+  busy.value = true;
+  try {
+    if (props.mode === 'quotation') {
+      const body = payload();
+      const r = await api.post('/quotations', { ...body, quote_date: orderDate.value, valid_until: validUntil.value || null });
+      app.ok();
+      router.push({ name: 'quotations', query: { open: r.id } });
+    } else if (props.mode === 'job') {
+      const r = await api.post('/jobs', { scheduled_at: fromLocalInput(scheduledAt.value), technician_ids: technicianIds.value, note: note.value || null, order: payload() });
+      app.ok();
+      router.push({ name: 'job', params: { id: r.id } });
+    } else {
+      const pays = payments.value.filter((l) => l.amount);
+      const r = await api.post('/sales-orders', payload({ deliver_now: deliverNow.value, payments: pays, approve_credit: approve }));
+      app.ok();
+      router.push({ name: 'order', params: { id: r.id } });
+    }
+  } catch (e) {
+    if (e.code === 'CREDIT_LIMIT_EXCEEDED' && app.can('sales.approve_credit') && !approve) {
+      busy.value = false;
+      const d = e.details || {};
+      if (await app.confirm(t('sale.creditOverTitle'), t('sale.creditOverText', { a: lak(d.exposure), b: lak(d.credit_limit) }))) return save(true);
+      return;
+    }
+    app.fail(e);
+  } finally { busy.value = false; }
+}
+
+const title = computed(() => t({ order: 'sale.newOrder', quotation: 'sale.newQuotation', job: 'sale.newJob' }[props.mode]));
+const backTo = computed(() => ({ order: '/orders', quotation: '/quotations', job: '/jobs' }[props.mode]));
+const custTitle = (c) => (c ? `${c.name}${c.phone ? ` · ${c.phone}` : ''}` : '');
+const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' ');
+</script>
+
+<template>
+  <div class="page">
+    <PageHeader :title="title" :back="backTo" />
+
+    <div class="layout">
+      <!-- ซ้าย: รายการ -->
+      <div class="d-flex flex-column ga-4">
+        <div class="card card-pad">
+          <div class="add-row">
+            <div class="search-box">
+              <v-text-field
+                v-model="q" :placeholder="$t('sale.searchProduct')" prepend-inner-icon="mdi-barcode-scan" clearable autofocus :loading="searching"
+                :aria-label="$t('sale.searchProduct')" @keydown.enter.prevent="searchProducts(true)"
+              />
+              <div v-if="found.length" class="results">
+                <button v-for="p in found" :key="p.id" type="button" class="result" @click="addProduct(p); q = ''">
+                  <div>
+                    <div class="font-weight-medium">{{ p.name }}</div>
+                    <div class="muted small">{{ p.sku }}<template v-if="p.brand"> · {{ p.brand.name }}</template><template v-if="p.model"> · {{ p.model }}</template></div>
+                  </div>
+                  <div class="text-right">
+                    <div class="num">{{ lak(priceOf(p)) }}</div>
+                    <div class="small" :class="p.stock_qty > 0 ? 'muted' : 'text-warning'">{{ $t('sale.inStock', { n: p.stock_qty }) }}</div>
+                  </div>
+                </button>
+              </div>
+              <div v-else-if="q && !searching" class="results"><div class="result muted">{{ $t('c.empty') }}</div></div>
+            </div>
+            <v-autocomplete
+              v-model="pickService" :items="services" :item-title="(s) => locName(s, locale)" return-object :label="$t('sale.addService')"
+              prepend-inner-icon="mdi-wrench-outline" class="svc"
+            />
+          </div>
+        </div>
+
+        <div class="card">
+          <v-table>
+            <thead>
+              <tr>
+                <th style="min-width: 220px">{{ $t('c.item') }}</th>
+                <th class="num" style="width: 110px">{{ $t('c.qty') }}</th>
+                <th class="num" style="width: 160px">{{ $t('c.unitPrice') }}</th>
+                <th v-if="canOverride" class="num" style="width: 140px">{{ $t('c.discount') }}</th>
+                <th class="num" style="width: 140px">{{ $t('c.total') }}</th>
+                <th style="width: 44px" />
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="!items.length"><td :colspan="canOverride ? 6 : 5" class="text-center muted py-8">{{ $t('sale.emptyItems') }}</td></tr>
+              <tr v-for="(i, k) in items" :key="k">
+                <td>
+                  <div class="font-weight-medium">{{ i.description }}</div>
+                  <div class="small muted">
+                    <template v-if="i.item_type === 'product'">{{ i.sku }} · <span :class="{ 'text-warning': i.qty > i.stock }">{{ $t('sale.inStock', { n: i.stock }) }}</span></template>
+                    <template v-else>{{ $t('c.service') }}</template>
+                  </div>
+                </td>
+                <td><MoneyInput v-model="i.qty" :aria-label="$t('c.qty')" /></td>
+                <td>
+                  <MoneyInput v-if="canOverride || i.item_type === 'service'" v-model="i.unit_price_lak" :aria-label="$t('c.unitPrice')" @update:model-value="i.touched = true" />
+                  <div v-else class="num">{{ lak(i.unit_price_lak) }}</div>
+                </td>
+                <td v-if="canOverride"><MoneyInput v-model="i.discount_lak" :aria-label="$t('c.discount')" /></td>
+                <td class="num font-weight-medium">{{ lak(lineTotal(i)) }}</td>
+                <td><v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="items.splice(k, 1)" /></td>
+              </tr>
+            </tbody>
+          </v-table>
+        </div>
+
+        <v-alert v-if="shortItems.length" type="warning" variant="tonal" density="compact">
+          {{ mode === 'order' && deliverNow ? $t('sale.shortStock') : $t('sale.shortStockPreorder') }}
+        </v-alert>
+      </div>
+
+      <!-- ขวา: ลูกค้า เงื่อนไข ยอดรวม -->
+      <div class="d-flex flex-column ga-4">
+        <div class="card card-pad d-flex flex-column ga-3">
+          <v-autocomplete
+            v-model="customer" :items="customers" :item-title="custTitle" return-object clearable no-filter :label="$t('c.customer')"
+            :placeholder="$t('c.walkIn')" persistent-placeholder prepend-inner-icon="mdi-account-outline" @update:search="searchCustomers"
+          />
+          <v-select
+            v-if="customer" v-model="vehicleId" :items="vehicles" :item-title="vehicleTitle" item-value="id" clearable :label="$t('c.vehicle')"
+            :no-data-text="$t('sale.noVehicle')" prepend-inner-icon="mdi-car-outline"
+          />
+          <div class="two">
+            <v-text-field v-model="orderDate" type="date" :label="$t('c.date')" />
+            <v-select
+              v-if="mode !== 'quotation'" v-model="channel" :label="$t('sale.channel')"
+              :items="['store', 'phone', 'online', 'wholesale'].map((v) => ({ value: v, title: $t(`channel.${v}`) }))"
+            />
+            <v-text-field v-else v-model="validUntil" type="date" :label="$t('sale.validUntil')" />
+          </div>
+          <template v-if="mode === 'job'">
+            <v-text-field v-model="scheduledAt" type="datetime-local" :label="$t('job.scheduledAt')" />
+            <v-select v-model="technicianIds" :items="technicians" item-title="full_name" item-value="id" multiple chips closable-chips :label="$t('job.technicians')" />
+          </template>
+          <v-select
+            v-if="mode !== 'quotation'" v-model="term" :label="$t('sale.term')" :disabled="!customer"
+            :items="['cash', 'credit', 'installment'].map((v) => ({ value: v, title: $t(`term.${v}`) }))"
+            :hint="!customer ? $t('sale.termNeedsCustomer') : customer && term === 'credit' ? $t('sale.creditInfo', { a: lak(customer.credit_limit), d: customer.credit_days }) : ''" persistent-hint
+          />
+          <v-textarea v-model="note" :label="$t('c.note')" />
+        </div>
+
+        <div v-if="term === 'installment'" class="card card-pad">
+          <div class="d-flex align-center ga-2 mb-3">
+            <div class="section-title mb-0">{{ $t('sale.installments') }}</div>
+            <v-spacer />
+            <MoneyInput v-model="instCount" :label="$t('sale.instCount')" style="max-width: 110px" @update:model-value="buildInstallments" />
+          </div>
+          <div v-for="(r, k) in installments" :key="k" class="two mb-2">
+            <v-text-field v-model="r.due_date" type="date" :label="`${$t('sale.instNo')} ${k + 1}`" />
+            <MoneyInput v-model="r.amount_lak" suffix="LAK" />
+          </div>
+          <div class="small" :class="instSum === total ? 'muted' : 'text-error'">{{ $t('sale.instSum') }}: {{ lak(instSum) }} / {{ lak(total) }}</div>
+        </div>
+
+        <div class="card card-pad">
+          <div class="sum-row"><span class="muted">{{ $t('c.subtotal') }}</span><span class="num">{{ lak(subtotal) }}</span></div>
+          <div v-if="canOverride" class="sum-row align-center">
+            <span class="muted">{{ $t('sale.billDiscount') }}</span>
+            <MoneyInput v-model="discount" style="max-width: 160px" :aria-label="$t('sale.billDiscount')" />
+          </div>
+          <div class="sum-row total"><span>{{ $t('c.grandTotal') }}</span><span class="num">{{ lak(total) }} <small>LAK</small></span></div>
+          <div v-if="vat" class="sum-row small muted"><span>{{ $t('sale.vatIncluded', { r: app.settings.vat_rate }) }}</span><span class="num">{{ lak(vat) }}</span></div>
+        </div>
+
+        <div v-if="mode === 'order'" class="card card-pad">
+          <v-switch v-model="deliverNow" :label="$t('sale.deliverNow')" class="mb-2" />
+          <div class="small muted mb-3">{{ deliverNow ? $t('sale.deliverNowHint') : $t('sale.preorderHint') }}</div>
+          <template v-if="canPay">
+            <div class="section-title">{{ deliverNow ? $t('pay.title') : $t('pay.deposit') }}</div>
+            <PaymentLines v-model="payments" :due="total" />
+          </template>
+        </div>
+
+        <v-alert v-if="problems.length && items.length" type="info" variant="tonal" density="compact">
+          <div v-for="p in problems" :key="p">{{ p }}</div>
+        </v-alert>
+        <v-btn color="primary" size="large" block :loading="busy" :disabled="!!problems.length" @click="save(false)">
+          {{ mode === 'quotation' ? $t('sale.saveQuotation') : mode === 'job' ? $t('sale.saveJob') : deliverNow ? $t('sale.saveSale') : $t('sale.saveOrder') }}
+        </v-btn>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: var(--sp-4); align-items: start; }
+@media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.add-row { display: grid; grid-template-columns: 1fr 280px; gap: var(--sp-3); }
+@media (max-width: 700px) { .add-row { grid-template-columns: minmax(0, 1fr); } }
+.search-box { position: relative; }
+.results {
+  position: absolute; z-index: 5; left: 0; right: 0; top: 44px; background: var(--c-surface); border: 1px solid var(--c-border);
+  border-radius: var(--r-sm); box-shadow: var(--shadow-overlay); max-height: 380px; overflow: auto;
+}
+.result { display: flex; justify-content: space-between; gap: var(--sp-3); width: 100%; text-align: left; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--c-border); }
+.result:last-child { border-bottom: 0; }
+button.result:hover, button.result:focus-visible { background: var(--c-primary-soft); outline: none; }
+.small { font-size: var(--fs-xs); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.sum-row { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-1) 0; }
+.sum-row.total { font-size: var(--fs-lg); font-weight: 700; border-top: 1px solid var(--c-border); margin-top: var(--sp-2); padding-top: var(--sp-3); }
+.sum-row.total small { font-size: var(--fs-xs); font-weight: 400; color: var(--c-muted); }
+</style>

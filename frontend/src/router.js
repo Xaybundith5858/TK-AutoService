@@ -1,0 +1,49 @@
+import { createRouter, createWebHistory } from 'vue-router';
+import { useApp } from './stores/app';
+
+const CUSTOMER_READ = ['customers.manage', 'sales.view', 'jobs.view', 'finance.view'];
+
+// perms = ต้องมีอย่างน้อยหนึ่งข้อ (ว่าง = ทุกคนที่ล็อกอิน)
+const page = (path, name, component, perms = [], props = false) => ({ path, name, component, meta: { perms }, props });
+
+const routes = [
+  { path: '/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { public: true } },
+  {
+    path: '/',
+    component: () => import('./layouts/AppLayout.vue'),
+    children: [
+      page('', 'dashboard', () => import('./views/DashboardView.vue')),
+      page('sell', 'sell', () => import('./views/SaleFormView.vue'), ['sales.manage'], { mode: 'order' }),
+      page('orders', 'orders', () => import('./views/OrdersView.vue'), ['sales.view']),
+      page('orders/:id', 'order', () => import('./views/OrderDetailView.vue'), ['sales.view'], true),
+      page('quotations', 'quotations', () => import('./views/QuotationsView.vue'), ['sales.view']),
+      page('quotations/new', 'quotation-new', () => import('./views/SaleFormView.vue'), ['sales.manage'], { mode: 'quotation' }),
+      page('jobs', 'jobs', () => import('./views/JobsView.vue'), ['jobs.view', 'jobs.work']),
+      page('jobs/new', 'job-new', () => import('./views/SaleFormView.vue'), ['jobs.manage'], { mode: 'job' }),
+      page('jobs/:id', 'job', () => import('./views/JobDetailView.vue'), ['jobs.view', 'jobs.work'], true),
+      page('customers', 'customers', () => import('./views/CustomersView.vue'), CUSTOMER_READ),
+      page('products', 'products', () => import('./views/ProductsView.vue')),
+      page('stock', 'stock', () => import('./views/StockView.vue'), ['stock.view']),
+      page('purchases', 'purchases', () => import('./views/PurchasesView.vue'), ['purchase.view']),
+      page('purchases/:id', 'purchase', () => import('./views/PurchaseDetailView.vue'), ['purchase.view'], true),
+      page('finance', 'finance', () => import('./views/FinanceView.vue'), ['finance.view']),
+      page('reports', 'reports', () => import('./views/ReportsView.vue'), ['reports.sales', 'stock.view']),
+      page('master', 'master', () => import('./views/MasterView.vue'), ['products.manage', 'suppliers.manage', 'stock.manage', 'finance.manage', 'purchase.view']),
+      page('settings', 'settings', () => import('./views/SettingsView.vue'), ['settings.manage', 'rates.manage', 'users.manage']),
+    ],
+  },
+  { path: '/:pathMatch(.*)*', redirect: '/' },
+];
+
+const router = createRouter({ history: createWebHistory(), routes });
+
+router.beforeEach((to) => {
+  const app = useApp();
+  if (to.meta.public) return app.user && to.name === 'login' ? { name: 'dashboard' } : true;
+  if (!app.user) return { name: 'login', query: to.fullPath !== '/' ? { next: to.fullPath } : {} };
+  const perms = to.meta.perms || [];
+  if (perms.length && !app.can(...perms)) return { name: 'dashboard' };
+  return true;
+});
+
+export default router;

@@ -1,0 +1,314 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue';
+import { useI18n } from 'vue-i18n';
+import api from '../api';
+import { useApp } from '../stores/app';
+import { lak, cur, date } from '../utils/format';
+import PageHeader from '../components/PageHeader.vue';
+import StatusChip from '../components/StatusChip.vue';
+import MoneyInput from '../components/MoneyInput.vue';
+import PrintDoc from '../components/PrintDoc.vue';
+import D from '../utils/decimal';
+
+const props = defineProps({ id: { type: [String, Number], required: true } });
+const app = useApp();
+const { t } = useI18n();
+const po = ref(null);
+const loading = ref(true);
+const error = ref('');
+const busy = ref(false);
+const warehouses = ref([]);
+
+async function load() {
+  loading.value = true; error.value = '';
+  try { po.value = await api.get(`/purchase-orders/${props.id}`); } catch (e) { error.value = e.message; } finally { loading.value = false; }
+}
+onMounted(async () => {
+  await load();
+  try { warehouses.value = (await api.get('/warehouses', { active: 1 })).rows; } catch (e) { app.fail(e); }
+});
+
+const canManage = app.can('purchase.manage');
+const showMoney = computed(() => po.value?.total_amount !== undefined);
+const open = computed(() => ['ordered', 'partial'].includes(po.value?.status));
+const payable = computed(() => (showMoney.value ? Number(D.sub(po.value.received_amount, po.value.paid_amount)) : 0));
+const unpaid = computed(() => (showMoney.value ? Number(D.sub(po.value.total_amount, po.value.paid_amount)) : 0));
+const methods = computed(() => (app.meta?.methods || []).map((m) => ({ value: m, title: t(`method.${m}`) })));
+const LANDED = ['freight', 'import_tax', 'handling', 'bank_fee', 'other'];
+const landedTypes = computed(() => LANDED.map((v) => ({ value: v, title: t(`landed.${v}`) })));
+
+async function run(fn, done) {
+  busy.value = true;
+  try { await fn(); app.ok(); done?.(); await load(); } catch (e) { app.fail(e); } finally { busy.value = false; }
+}
+
+// ----- รับสินค้า -----
+const rc = ref({ show: false, warehouse_id: null, exchange_rate: null, lines: [], costs: [] });
+function openReceive() {
+  rc.value = {
+    show: true, warehouse_id: warehouses.value[0]?.id || null, exchange_rate: po.value.exchange_rate ? String(Number(po.value.exchange_rate)) : null, costs: [],
+    lines: po.value.items.filter((i) => i.received_qty < i.qty).map((i) => ({ id: i.id, name: i.product?.name, sku: i.product?.sku, left: i.qty - i.received_qty, qty: i.qty - i.received_qty })),
+  };
+}
+const addCost = (target) => target.push({ type: 'freight', currency: 'LAK', amount: null, method: 'cash' });
+const cleanCosts = (list) => list.filter((c) => c.amount).map((c) => ({ ...c, amount: String(c.amount) }));
+const doReceive = () => run(() => api.post(`/purchase-orders/${props.id}/receive`, {
+  warehouse_id: rc.value.warehouse_id, exchange_rate: rc.value.exchange_rate || undefined,
+  items: rc.value.lines.filter((l) => l.qty > 0).map((l) => ({ po_item_id: l.id, qty: l.qty })), landed_costs: cleanCosts(rc.value.costs),
+}), () => { rc.value.show = false; });
+
+// ----- ค่าใช้จ่ายนำเข้าเพิ่มทีหลัง -----
+const lc = ref({ show: false, receipt: null, costs: [] });
+const openLanded = (r) => { lc.value = { show: true, receipt: r, costs: [{ type: 'freight', currency: 'LAK', amount: null, method: 'cash' }] }; };
+const doLanded = () => run(() => api.post(`/goods-receipts/${lc.value.receipt.id}/landed-costs`, { landed_costs: cleanCosts(lc.value.costs) }), () => { lc.value.show = false; });
+
+// ----- จ่ายเงิน -----
+const pay = ref({ show: false, amount: null, exchange_rate: null, method: 'transfer', note: '' });
+const openPay = () => { pay.value = { show: true, amount: unpaid.value > 0 ? String(payable.value > 0 ? payable.value : unpaid.value) : null, exchange_rate: po.value.currency === 'LAK' ? null : String(Number(app.rates[po.value.currency] || po.value.exchange_rate)), method: 'transfer', note: '' }; };
+const doPay = () => run(() => api.post(`/purchase-orders/${props.id}/pay`, { ...pay.value, amount: String(pay.value.amount), exchange_rate: pay.value.exchange_rate || undefined }), () => { pay.value.show = false; });
+async function voidPay(p) {
+  if (!(await app.confirm(t('pay.voidTitle', { n: p.number }), t('pay.voidText'), true))) return;
+  await run(() => api.post(`/supplier-payments/${p.id}/void`));
+}
+
+// ----- คืน supplier -----
+const rt = ref({ show: false, warehouse_id: null, lines: [], note: '' });
+function openReturn() {
+  rt.value = {
+    show: true, warehouse_id: warehouses.value[0]?.id || null, note: '',
+    lines: po.value.items.filter((i) => i.received_qty - i.returned_qty > 0).map((i) => ({ id: i.id, name: i.product?.name, max: i.received_qty - i.returned_qty, qty: 0 })),
+  };
+}
+const doReturn = () => run(() => api.post(`/purchase-orders/${props.id}/return`, {
+  warehouse_id: rt.value.warehouse_id, note: rt.value.note || null, items: rt.value.lines.filter((l) => l.qty > 0).map((l) => ({ po_item_id: l.id, qty: l.qty })),
+}), () => { rt.value.show = false; });
+
+async function cancelPO() {
+  if (!(await app.confirm(t('po.cancelTitle'), po.value.number, true))) return;
+  await run(() => api.post(`/purchase-orders/${props.id}/cancel`));
+}
+
+// ----- พิมพ์ PO -----
+const print = ref(false);
+const doc = computed(() => po.value && showMoney.value && {
+  title: t('doc.purchaseOrder'), number: po.value.number,
+  meta: [[t('c.date'), date(po.value.order_date)], [t('po.expected'), po.value.expected_date && date(po.value.expected_date)], [t('c.currency'), po.value.currency], [t('c.by'), po.value.user?.full_name]],
+  party: { label: t('po.supplier'), name: po.value.supplier?.name, lines: [po.value.supplier?.address, po.value.supplier?.phone, po.value.supplier?.email] },
+  columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'sku', title: 'SKU' }, { key: 'name', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' }, { key: 'price', title: t('po.unitPrice'), align: 'r' }, { key: 'total', title: t('c.total'), align: 'r' }],
+  rows: po.value.items.map((i, k) => ({ no: k + 1, sku: i.product?.sku, name: i.product?.name, qty: i.qty, price: cur(i.unit_price, po.value.currency), total: cur(D.mulQty(i.unit_price, i.qty), po.value.currency) })),
+  totals: [[t('c.grandTotal'), cur(po.value.total_amount, po.value.currency), true]],
+  note: po.value.note || '', signatures: [t('doc.signBuyer'), t('doc.signApprover')],
+});
+const doPrint = () => window.print();
+</script>
+
+<template>
+  <div class="page">
+    <v-progress-linear v-if="loading && !po" indeterminate color="primary" />
+    <v-alert v-if="error" type="error" variant="tonal">{{ error }} <v-btn size="small" variant="text" @click="load">{{ $t('c.retry') }}</v-btn></v-alert>
+
+    <template v-if="po">
+      <PageHeader :title="po.number" back="/purchases">
+        <template #subtitle>
+          <StatusChip :status="po.status" /> <span>{{ po.supplier?.name }}</span> <span>· {{ date(po.order_date) }}</span>
+          <span v-if="po.is_import">· {{ $t('po.isImport') }}</span>
+        </template>
+        <v-btn v-if="showMoney" variant="outlined" prepend-icon="mdi-printer-outline" @click="print = true">{{ $t('c.print') }}</v-btn>
+        <v-btn v-if="canManage && po.status === 'ordered'" variant="outlined" color="error" :disabled="busy" @click="cancelPO">{{ $t('po.cancel') }}</v-btn>
+        <v-btn v-if="app.can('purchase.manage', 'purchase.receive') && po.items.some((i) => i.received_qty - i.returned_qty > 0)" variant="outlined" @click="openReturn">{{ $t('po.returnToSupplier') }}</v-btn>
+        <v-btn v-if="app.can('purchase.pay') && po.status !== 'cancelled' && unpaid > 0" :variant="open ? 'outlined' : 'flat'" color="primary" prepend-icon="mdi-cash" @click="openPay">{{ $t('po.pay') }}</v-btn>
+        <v-btn v-if="app.can('purchase.receive') && open" color="primary" prepend-icon="mdi-package-down" @click="openReceive">{{ $t('po.receive') }}</v-btn>
+      </PageHeader>
+
+      <div class="layout">
+        <div class="d-flex flex-column ga-4">
+          <div class="card">
+            <v-table>
+              <thead>
+                <tr>
+                  <th>{{ $t('c.item') }}</th><th class="num">{{ $t('po.ordered') }}</th><th class="num">{{ $t('po.received') }}</th>
+                  <template v-if="showMoney"><th class="num">{{ $t('po.unitPrice') }}</th><th class="num">{{ $t('c.total') }}</th></template>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="i in po.items" :key="i.id">
+                  <td><div class="font-weight-medium">{{ i.product?.name }}</div><div class="small muted">{{ i.product?.sku }}</div></td>
+                  <td class="num">{{ i.qty }}</td>
+                  <td class="num" :class="i.received_qty >= i.qty ? 'text-success' : ''">{{ i.received_qty }}<span v-if="i.returned_qty" class="text-warning"> (−{{ i.returned_qty }})</span></td>
+                  <template v-if="showMoney"><td class="num">{{ cur(i.unit_price, po.currency) }}</td><td class="num font-weight-medium">{{ cur(D.mulQty(i.unit_price, i.qty), po.currency) }}</td></template>
+                </tr>
+              </tbody>
+            </v-table>
+          </div>
+
+          <div v-for="r in po.receipts" :key="r.id" class="card">
+            <div class="card-pad d-flex align-center flex-wrap ga-2">
+              <div><span class="font-weight-bold">{{ $t('po.receipt') }} {{ r.number }}</span> <span class="muted">· {{ date(r.receipt_date) }} · {{ r.warehouse?.name }}</span></div>
+              <v-spacer />
+              <v-btn v-if="canManage" variant="text" size="small" color="primary" prepend-icon="mdi-plus" @click="openLanded(r)">{{ $t('po.addLanded') }}</v-btn>
+            </div>
+            <v-table>
+              <thead><tr><th>{{ $t('c.item') }}</th><th class="num">{{ $t('c.qty') }}</th><template v-if="showMoney"><th class="num">{{ $t('po.goodsLak') }}</th><th class="num">{{ $t('po.landedShare') }}</th><th class="num">{{ $t('po.unitCost') }}</th></template></tr></thead>
+              <tbody>
+                <tr v-for="i in r.items" :key="i.id">
+                  <td>{{ i.product?.name }}</td><td class="num">{{ i.qty }}</td>
+                  <template v-if="showMoney"><td class="num">{{ lak(i.goods_lak) }}</td><td class="num">{{ lak(i.landed_lak) }}</td><td class="num font-weight-medium">{{ lak(i.unit_cost_lak) }}</td></template>
+                </tr>
+              </tbody>
+            </v-table>
+            <div v-if="r.landed_costs?.length" class="card-pad small">
+              <span class="muted">{{ $t('po.landed') }}:</span>
+              <span v-for="c in r.landed_costs" :key="c.id" class="ml-3">{{ $t(`landed.${c.type}`) }} {{ cur(c.amount, c.currency) }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="d-flex flex-column ga-4">
+          <div v-if="showMoney" class="card card-pad">
+            <div class="sum-row"><span class="muted">{{ $t('po.total') }}</span><span class="num">{{ cur(po.total_amount, po.currency) }}</span></div>
+            <div class="sum-row"><span class="muted">{{ $t('po.receivedValue') }}</span><span class="num">{{ cur(po.received_amount, po.currency) }}</span></div>
+            <div class="sum-row"><span class="muted">{{ $t('c.paid') }}</span><span class="num">{{ cur(po.paid_amount, po.currency) }}</span></div>
+            <div class="sum-row bal" :class="{ 'text-warning': payable > 0 }"><span>{{ payable < 0 ? $t('po.advance') : $t('po.payable') }}</span><span class="num">{{ cur(Math.abs(payable).toFixed(2), po.currency) }}</span></div>
+            <div v-if="po.currency !== 'LAK'" class="small muted mt-2">{{ $t('pay.rate') }}: 1 {{ po.currency }} = {{ lak(po.exchange_rate) }} LAK</div>
+          </div>
+
+          <div v-if="po.payments?.length" class="card card-pad">
+            <div class="section-title">{{ $t('po.payments') }}</div>
+            <div v-for="p in po.payments" :key="p.id" class="pay-row" :class="{ voided: p.status === 'void' }">
+              <div><div>{{ p.number }} · {{ date(p.pay_date) }}</div><div class="small muted">{{ $t(`method.${p.method}`) }}<span v-if="p.currency !== 'LAK'"> · {{ lak(p.amount_lak) }} LAK</span></div></div>
+              <v-spacer />
+              <span class="num font-weight-medium">{{ cur(p.amount, p.currency) }}</span>
+              <v-btn v-if="p.status === 'posted' && app.can('purchase.pay')" icon="mdi-cancel" variant="text" size="small" :title="$t('pay.void')" :aria-label="$t('pay.void')" @click="voidPay(p)" />
+            </div>
+          </div>
+
+          <div v-if="po.returns?.length" class="card card-pad">
+            <div class="section-title">{{ $t('po.returns') }}</div>
+            <div v-for="r in po.returns" :key="r.id" class="mb-2">
+              <div>{{ r.number }} · {{ date(r.return_date) }}</div>
+              <div class="small muted">{{ r.items.map((i) => `${i.product?.name} × ${i.qty}`).join(', ') }}</div>
+            </div>
+          </div>
+          <div v-if="po.note" class="card card-pad"><div class="kpi-label">{{ $t('c.note') }}</div>{{ po.note }}</div>
+        </div>
+      </div>
+    </template>
+
+    <!-- รับสินค้า -->
+    <v-dialog v-model="rc.show" max-width="760">
+      <v-card v-if="po">
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('po.receive') }}</v-card-title>
+        <v-card-text class="px-5">
+          <v-row dense>
+            <v-col cols="12" sm="6"><v-select v-model="rc.warehouse_id" :items="warehouses" item-title="name" item-value="id" :label="$t('stock.warehouse')" /></v-col>
+            <v-col v-if="canManage && po.currency !== 'LAK'" cols="12" sm="6"><MoneyInput v-model="rc.exchange_rate" :decimals="4" :label="$t('po.rateAtReceipt')" suffix="LAK" /></v-col>
+          </v-row>
+          <div v-for="l in rc.lines" :key="l.id" class="dlg-line">
+            <div><div>{{ l.name }}</div><div class="small muted">{{ l.sku }} · {{ $t('po.outstanding', { n: l.left }) }}</div></div>
+            <MoneyInput v-model="l.qty" style="max-width: 110px" :aria-label="$t('c.qty')" />
+          </div>
+          <template v-if="canManage">
+            <div class="d-flex align-center mt-4 mb-2">
+              <div class="section-title mb-0">{{ $t('po.landed') }}</div><v-spacer />
+              <v-btn variant="text" size="small" color="primary" prepend-icon="mdi-plus" @click="addCost(rc.costs)">{{ $t('c.add') }}</v-btn>
+            </div>
+            <div class="small muted mb-2">{{ $t('po.landedHint') }}</div>
+            <div v-for="(c, k) in rc.costs" :key="k" class="cost-line">
+              <v-select v-model="c.type" :items="landedTypes" :label="$t('c.type')" />
+              <v-select v-model="c.currency" :items="app.meta?.currencies || []" :label="$t('c.currency')" />
+              <MoneyInput v-model="c.amount" :decimals="c.currency === 'LAK' ? 0 : 2" :label="$t('c.amount')" />
+              <v-select v-model="c.method" :items="methods" :label="$t('pay.method')" />
+              <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="rc.costs.splice(k, 1)" />
+            </div>
+          </template>
+        </v-card-text>
+        <v-card-actions class="px-5 pb-4">
+          <v-spacer /><v-btn variant="text" @click="rc.show = false">{{ $t('c.cancel') }}</v-btn>
+          <v-btn color="primary" :loading="busy" :disabled="!rc.warehouse_id || !rc.lines.some((l) => l.qty > 0) || rc.lines.some((l) => l.qty > l.left)" @click="doReceive">{{ $t('po.receive') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- ค่าใช้จ่ายนำเข้าเพิ่ม -->
+    <v-dialog v-model="lc.show" max-width="720">
+      <v-card>
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('po.addLanded') }} · {{ lc.receipt?.number }}</v-card-title>
+        <v-card-text class="px-5">
+          <div class="small muted mb-3">{{ $t('po.landedLateHint') }}</div>
+          <div v-for="(c, k) in lc.costs" :key="k" class="cost-line">
+            <v-select v-model="c.type" :items="landedTypes" :label="$t('c.type')" />
+            <v-select v-model="c.currency" :items="app.meta?.currencies || []" :label="$t('c.currency')" />
+            <MoneyInput v-model="c.amount" :decimals="c.currency === 'LAK' ? 0 : 2" :label="$t('c.amount')" />
+            <v-select v-model="c.method" :items="methods" :label="$t('pay.method')" />
+            <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="lc.costs.splice(k, 1)" />
+          </div>
+          <v-btn variant="text" size="small" color="primary" prepend-icon="mdi-plus" @click="addCost(lc.costs)">{{ $t('c.add') }}</v-btn>
+        </v-card-text>
+        <v-card-actions class="px-5 pb-4">
+          <v-spacer /><v-btn variant="text" @click="lc.show = false">{{ $t('c.cancel') }}</v-btn>
+          <v-btn color="primary" :loading="busy" :disabled="!lc.costs.some((c) => c.amount)" @click="doLanded">{{ $t('c.save') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- จ่ายเงิน -->
+    <v-dialog v-model="pay.show" max-width="460">
+      <v-card v-if="po">
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('po.pay') }}</v-card-title>
+        <v-card-text class="px-5 d-flex flex-column ga-3">
+          <div class="small muted">{{ $t('po.unpaid') }}: {{ cur(unpaid.toFixed(2), po.currency) }}</div>
+          <MoneyInput v-model="pay.amount" :decimals="po.currency === 'LAK' ? 0 : 2" :label="$t('c.amount')" :suffix="po.currency" />
+          <MoneyInput v-if="po.currency !== 'LAK'" v-model="pay.exchange_rate" :decimals="4" :label="$t('po.rateAtPay')" suffix="LAK" />
+          <v-select v-model="pay.method" :items="methods" :label="$t('pay.method')" />
+          <v-textarea v-model="pay.note" :label="$t('c.note')" />
+        </v-card-text>
+        <v-card-actions class="px-5 pb-4">
+          <v-spacer /><v-btn variant="text" @click="pay.show = false">{{ $t('c.cancel') }}</v-btn>
+          <v-btn color="primary" :loading="busy" :disabled="!pay.amount || Number(pay.amount) <= 0" @click="doPay">{{ $t('pay.confirm') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- คืน supplier -->
+    <v-dialog v-model="rt.show" max-width="560">
+      <v-card>
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('po.returnToSupplier') }}</v-card-title>
+        <v-card-text class="px-5">
+          <v-select v-model="rt.warehouse_id" :items="warehouses" item-title="name" item-value="id" :label="$t('stock.warehouse')" class="mb-2" />
+          <div v-for="l in rt.lines" :key="l.id" class="dlg-line">
+            <div><div>{{ l.name }}</div><div class="small muted">{{ $t('sale.canReturn', { n: l.max }) }}</div></div>
+            <MoneyInput v-model="l.qty" style="max-width: 110px" :aria-label="$t('c.qty')" />
+          </div>
+          <v-textarea v-model="rt.note" :label="$t('c.reason')" class="mt-3" />
+        </v-card-text>
+        <v-card-actions class="px-5 pb-4">
+          <v-spacer /><v-btn variant="text" @click="rt.show = false">{{ $t('c.cancel') }}</v-btn>
+          <v-btn color="primary" :loading="busy" :disabled="!rt.lines.some((l) => l.qty > 0) || rt.lines.some((l) => l.qty > l.max)" @click="doReturn">{{ $t('c.save') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog v-model="print" max-width="900">
+      <v-card>
+        <v-card-text class="pa-4"><PrintDoc v-if="doc" v-bind="doc" /></v-card-text>
+        <v-card-actions class="px-5 pb-4 no-print">
+          <v-spacer /><v-btn variant="text" @click="print = false">{{ $t('c.close') }}</v-btn>
+          <v-btn color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+  </div>
+</template>
+
+<style scoped>
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--sp-4); align-items: start; }
+@media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.small { font-size: var(--fs-xs); }
+.sum-row { display: flex; justify-content: space-between; padding: var(--sp-1) 0; }
+.sum-row.bal { font-weight: 700; border-top: 1px solid var(--c-border); margin-top: var(--sp-1); padding-top: var(--sp-2); }
+.pay-row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); }
+.pay-row.voided { color: var(--c-muted); text-decoration: line-through; }
+.dlg-line { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border); }
+.cost-line { display: grid; grid-template-columns: 1.3fr 0.8fr 1.2fr 1fr 36px; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+@media (max-width: 600px) { .cost-line { grid-template-columns: 1fr 1fr; } }
+</style>

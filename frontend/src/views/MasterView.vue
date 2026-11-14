@@ -1,0 +1,97 @@
+<script setup>
+// ข้อมูลหลัก: หมวดสินค้า (+ช่องสเปก), ยี่ห้อ, บริการ, supplier, คลัง, หมวดรายรับ-รายจ่าย
+import { ref, computed } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { useApp } from '../stores/app';
+import { lak, locName } from '../utils/format';
+import PageHeader from '../components/PageHeader.vue';
+import CrudTable from '../components/CrudTable.vue';
+
+const app = useApp();
+const { t, locale } = useI18n();
+
+const names = () => [
+  { key: 'name', label: t('m.nameLo'), required: true }, { key: 'name_th', label: t('m.nameTh') }, { key: 'name_en', label: t('m.nameEn') },
+];
+const active = () => ({ key: 'is_active', label: t('c.active'), type: 'switch', default: true });
+const nameCol = () => ({ key: 'name', title: t('c.name') });
+const activeCol = () => ({ key: 'is_active', title: t('c.status') });
+
+const defs = computed(() => [
+  {
+    key: 'categories', perm: app.can('products.manage'), endpoint: '/categories', write: app.can('products.manage'),
+    headers: [nameCol(), { key: 'specs', title: t('m.specFields'), sortable: false }, activeCol()],
+    fields: [...names(), active(), { key: 'spec_schema', label: t('m.specFields'), cols: 12, default: [] }],
+  },
+  {
+    key: 'brands', perm: app.can('products.manage'), endpoint: '/brands', write: app.can('products.manage'),
+    headers: [nameCol(), activeCol()], fields: [{ key: 'name', label: t('c.name'), required: true }, active()],
+  },
+  {
+    key: 'services', perm: app.can('products.manage'), endpoint: '/services', write: app.can('products.manage'),
+    headers: [{ key: 'code', title: t('c.code') }, nameCol(), { key: 'price', title: t('m.servicePrice'), align: 'end' }, { key: 'warranty_days', title: t('m.warrantyDays'), align: 'end' }, activeCol()],
+    fields: [...names(), { key: 'price', label: t('m.servicePrice'), type: 'money', default: 0 }, { key: 'warranty_days', label: t('m.warrantyDays'), type: 'int', default: 0 }, active()],
+  },
+  {
+    key: 'suppliers', perm: app.can('purchase.view', 'suppliers.manage'), endpoint: '/suppliers', write: app.can('suppliers.manage'),
+    headers: [{ key: 'code', title: t('c.code') }, nameCol(), { key: 'contact_name', title: t('m.contact') }, { key: 'phone', title: t('c.phone') }, { key: 'country', title: t('m.country') }, { key: 'currency', title: t('c.currency') }, activeCol()],
+    fields: [
+      { key: 'name', label: t('c.name'), required: true }, { key: 'contact_name', label: t('m.contact') }, { key: 'phone', label: t('c.phone') }, { key: 'email', label: 'Email' },
+      { key: 'country', label: t('m.country') }, { key: 'currency', label: t('c.currency'), type: 'select', required: true, default: 'LAK', options: ['LAK', 'THB', 'USD'].map((c) => ({ value: c, title: c })) },
+      { key: 'address', label: t('c.address'), type: 'textarea', cols: 12 }, { key: 'note', label: t('c.note'), type: 'textarea', cols: 12 }, active(),
+    ],
+  },
+  {
+    key: 'warehouses', perm: app.can('stock.manage'), endpoint: '/warehouses', write: app.can('stock.manage'),
+    headers: [{ key: 'code', title: t('c.code') }, nameCol(), activeCol()],
+    fields: [{ key: 'code', label: t('c.code'), required: true }, { key: 'name', label: t('c.name'), required: true }, active()],
+  },
+  {
+    key: 'financeCategories', perm: app.can('finance.manage'), endpoint: '/finance-categories', write: app.can('finance.manage'),
+    headers: [nameCol(), { key: 'kind', title: t('c.type') }, activeCol()],
+    fields: [...names(), { key: 'kind', label: t('c.type'), type: 'select', required: true, default: 'expense', options: ['expense', 'income'].map((v) => ({ value: v, title: t(`fin.${v}`) })) }, active()],
+  },
+].filter((d) => d.perm));
+const tab = ref(defs.value[0]?.key);
+const def = computed(() => defs.value.find((d) => d.key === tab.value));
+
+const addSpec = (form) => { form.spec_schema = [...(form.spec_schema || []), { key: `spec_${Date.now().toString(36)}`, label: '', label_th: '', label_en: '', unit: '' }]; };
+</script>
+
+<template>
+  <div class="page">
+    <PageHeader :title="$t('nav.master')" />
+    <v-tabs v-model="tab" class="mb-4" show-arrows>
+      <v-tab v-for="d in defs" :key="d.key" :value="d.key">{{ $t(`m.${d.key}`) }}</v-tab>
+    </v-tabs>
+
+    <CrudTable v-if="def" :key="def.key" :endpoint="def.endpoint" :headers="def.headers" :fields="def.fields" :can-write="def.write" :width="def.key === 'categories' ? 820 : 640">
+      <template #item.name="{ item }">
+        <span class="font-weight-medium">{{ locName(item, locale) }}</span>
+        <span v-if="locale !== 'lo' && item.name !== locName(item, locale)" class="muted text-caption"> · {{ item.name }}</span>
+      </template>
+      <template #item.specs="{ item }"><span class="muted text-caption">{{ (item.spec_schema || []).map((s) => s.label).join(', ') || '–' }}</span></template>
+      <template #item.price="{ item }"><span class="num">{{ lak(item.price) }}</span></template>
+      <template #item.warranty_days="{ item }"><span class="num">{{ item.warranty_days || '–' }}</span></template>
+      <template #item.kind="{ item }">{{ $t(`fin.${item.kind}`) }}</template>
+
+      <!-- ช่องสเปกของหมวดสินค้า -->
+      <template #field-spec_schema="{ form }">
+        <div class="d-flex align-center mb-2">
+          <div><div class="font-weight-medium">{{ $t('m.specFields') }}</div><div class="text-caption muted">{{ $t('m.specHint') }}</div></div>
+          <v-spacer /><v-btn variant="text" size="small" color="primary" prepend-icon="mdi-plus" @click="addSpec(form)">{{ $t('c.add') }}</v-btn>
+        </div>
+        <div v-for="(s, k) in form.spec_schema" :key="s.key" class="spec">
+          <v-text-field v-model="s.label" :label="$t('m.nameLo')" /><v-text-field v-model="s.label_th" :label="$t('m.nameTh')" />
+          <v-text-field v-model="s.label_en" :label="$t('m.nameEn')" /><v-text-field v-model="s.unit" :label="$t('prod.unit')" />
+          <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="form.spec_schema.splice(k, 1)" />
+        </div>
+      </template>
+    </CrudTable>
+  </div>
+</template>
+
+<style scoped>
+.spec { display: grid; grid-template-columns: 1fr 1fr 1fr 110px 36px; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+@media (max-width: 700px) { .spec { grid-template-columns: 1fr 1fr; } }
+</style>

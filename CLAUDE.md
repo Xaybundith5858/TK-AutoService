@@ -30,6 +30,14 @@
 - `docs/SYSTEM_DESIGN.md` — สรุป requirement, โมดูล, ERD, phase, คำถามที่รอเจ้าของ
 - `docs/BUSINESS_RULES.md` — กฎที่เจ้าของยืนยันแล้ว (ยังไม่สร้าง)
 
+## คำสั่ง
+- สร้างฐาน: `cd backend && npm run db:init` (จริง) / `npm run db:init:test` (ทดสอบ ล้างแล้วสร้างใหม่)
+- เทสต์ backend: `cd backend && npm test` (รันบนฐาน `_test` เท่านั้น 21 เทสต์)
+- รัน: ดู `.claude/launch.json` (backend, frontend, backend-test, frontend-test)
+- บัญชีทดสอบ (ฐาน `_test`): owner, manager, sales, warehouse, technician, technician2, accountant — รหัสใน `backend/.env.test` (`TEST_PASSWORD`)
+- บัญชีจริง: `ADMIN_USERNAME` / `ADMIN_PASSWORD` ใน `backend/.env`
+
 ## สถานะล่าสุด
-- 2026-11-14: Phase 1 — อ่านแบบสอบถาม ร่างแบบระบบแล้ว **รอเจ้าของตอบคำถามธุรกิจ (หัวข้อ 7 ใน SYSTEM_DESIGN.md)** ยังไม่มีโค้ด ยังไม่สร้างฐานข้อมูล
-- ขั้นถัดไป: เมื่อได้คำตอบ → เขียน BUSINESS_RULES.md → Phase 2 สร้าง schema
+- 2026-11-14: Phase 1-4 เสร็จ — backend ครบทุกโมดูล (เทสต์ 21/21), frontend ครบ 18 หน้า 3 ภาษา, sweep 72 หน้าไม่มี error, ทดสอบขายผ่านหน้าจอบนชุดทดสอบผ่าน
+- ยังไม่ทำ: ดูภาพจริงครบทุกหน้า/ทุก dialog, ทดสอบกดผ่านหน้าจอของจัดซื้อ-ใบงาน-คลัง-การเงิน, `docs/DESIGN_SYSTEM.md`, `docs/QA_REPORT.md`, Phase 7 audit (skill `auditing-business-system`), Phase 8 คู่มือ/สำรองข้อมูล/deploy
+- ขั้นถัดไป: ตรวจหน้าจอที่เหลือด้วย skill `verifying-web-ui` บนชุดทดสอบ (4101/5181) แล้วทำ Phase 7

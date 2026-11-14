@@ -1,0 +1,94 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue';
+import { useRouter, useRoute } from 'vue-router';
+import { useI18n } from 'vue-i18n';
+import api from '../api';
+import { useApp } from '../stores/app';
+import { lak, date } from '../utils/format';
+import PageHeader from '../components/PageHeader.vue';
+import ListTable from '../components/ListTable.vue';
+import StatusChip from '../components/StatusChip.vue';
+import PrintDoc from '../components/PrintDoc.vue';
+
+const app = useApp();
+const router = useRouter();
+const route = useRoute();
+const { t } = useI18n();
+const table = ref(null);
+const view = ref({ show: false, q: null });
+const busy = ref(false);
+
+const headers = computed(() => [
+  { key: 'number', title: t('c.docNo') }, { key: 'quote_date', title: t('c.date') },
+  { key: 'customer', title: t('c.customer'), sortable: false }, { key: 'valid_until', title: t('sale.validUntil') },
+  { key: 'status', title: t('c.status') }, { key: 'total_lak', title: t('c.total'), align: 'end' },
+]);
+
+async function open(id) {
+  try { view.value = { show: true, q: await api.get(`/quotations/${id}`) }; } catch (e) { app.fail(e); }
+}
+onMounted(() => { if (route.query.open) open(route.query.open); });
+
+const doc = computed(() => {
+  const q = view.value.q;
+  if (!q) return null;
+  return {
+    title: t('doc.quotation'), number: q.number,
+    meta: [[t('c.date'), date(q.quote_date)], [t('sale.validUntil'), q.valid_until && date(q.valid_until)], [t('sale.salesperson'), q.user?.full_name]],
+    party: { label: t('c.customer'), name: q.customer?.name || t('c.walkIn'), lines: [q.customer?.address, q.customer?.phone, q.vehicle && [q.vehicle.brand, q.vehicle.model, q.vehicle.plate].filter(Boolean).join(' ')] },
+    columns: [
+      { key: 'no', title: '#', align: 'c' }, { key: 'description', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' },
+      { key: 'price', title: t('c.unitPrice'), align: 'r' }, { key: 'discount', title: t('c.discount'), align: 'r' }, { key: 'total', title: t('c.total'), align: 'r' },
+    ],
+    rows: q.items.map((i, k) => ({ no: k + 1, description: i.description, qty: i.qty, price: lak(i.unit_price_lak), discount: i.discount_lak ? lak(i.discount_lak) : '', total: lak(i.line_total_lak) })),
+    totals: [
+      ...(q.discount_lak ? [[t('c.subtotal'), lak(q.subtotal_lak)], [t('c.discount'), `-${lak(q.discount_lak)}`]] : []),
+      [t('c.grandTotal'), `${lak(q.total_lak)} LAK`, true],
+      ...(q.vat_lak ? [[t('sale.vatIncluded', { r: app.settings.vat_rate }), lak(q.vat_lak)]] : []),
+    ],
+    note: q.note || '', signatures: [t('doc.signCustomer'), t('doc.signSeller')],
+  };
+});
+
+async function convert() {
+  if (!(await app.confirm(t('sale.convertTitle'), t('sale.convertText')))) return;
+  busy.value = true;
+  try { const o = await api.post(`/quotations/${view.value.q.id}/convert`, {}); app.ok(); router.push(`/orders/${o.id}`); } catch (e) { app.fail(e); } finally { busy.value = false; }
+}
+async function cancel() {
+  if (!(await app.confirm(t('sale.cancelQuotation'), view.value.q.number, true))) return;
+  busy.value = true;
+  try { view.value.q = await api.post(`/quotations/${view.value.q.id}/cancel`); app.ok(); table.value.reload(); } catch (e) { app.fail(e); } finally { busy.value = false; }
+}
+const doPrint = () => window.print();
+</script>
+
+<template>
+  <div class="page">
+    <PageHeader :title="$t('nav.quotations')">
+      <v-btn v-if="app.can('sales.manage')" color="primary" prepend-icon="mdi-plus" to="/quotations/new">{{ $t('sale.newQuotation') }}</v-btn>
+    </PageHeader>
+    <ListTable ref="table" endpoint="/quotations" :headers="headers" clickable @row="(r) => open(r.id)">
+      <template #item.quote_date="{ item }">{{ date(item.quote_date) }}</template>
+      <template #item.valid_until="{ item }">{{ date(item.valid_until) }}</template>
+      <template #item.customer="{ item }">{{ item.customer?.name || $t('c.walkIn') }}</template>
+      <template #item.status="{ item }"><StatusChip :status="item.status" /></template>
+      <template #item.total_lak="{ item }"><span class="num">{{ lak(item.total_lak) }}</span></template>
+    </ListTable>
+
+    <v-dialog v-model="view.show" max-width="900">
+      <v-card v-if="view.q">
+        <v-card-text class="pa-4"><PrintDoc v-bind="doc" /></v-card-text>
+        <v-card-actions class="px-5 pb-4 no-print">
+          <StatusChip :status="view.q.status" />
+          <v-btn v-if="view.q.sales_order_id" variant="text" color="primary" :to="`/orders/${view.q.sales_order_id}`">{{ $t('sale.viewOrder') }}</v-btn>
+          <v-spacer />
+          <v-btn variant="text" @click="view.show = false">{{ $t('c.close') }}</v-btn>
+          <v-btn v-if="view.q.status === 'open' && app.can('sales.manage')" variant="text" color="error" :disabled="busy" @click="cancel">{{ $t('sale.cancelQuotation') }}</v-btn>
+          <v-btn variant="outlined" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
+          <v-btn v-if="view.q.status === 'open' && app.can('sales.manage')" color="primary" :loading="busy" @click="convert">{{ $t('sale.convert') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+  </div>
+</template>

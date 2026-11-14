@@ -1,0 +1,78 @@
+/* Design tokens — แก้ค่าที่นี่ที่เดียว (ดู docs/DESIGN_SYSTEM.md) */
+:root {
+  /* สี: กรมท่า + เงิน + ส้ม (ธุรกิจรถยนต์) */
+  --c-primary: #1f3a5f;
+  --c-primary-soft: #e9eef5;
+  --c-accent: #e2702a;
+  --c-bg: #f5f6f8;
+  --c-surface: #ffffff;
+  --c-border: #e2e5ea;
+  --c-text: #1b2430;
+  --c-muted: #667085;
+  --c-success: #2e7d5b;
+  --c-warning: #b7791f;
+  --c-error: #c0392b;
+  --c-info: #2f6fb0;
+
+  /* ขนาดอักษร 5 ระดับ */
+  --fs-xs: 12px;
+  --fs-sm: 14px;
+  --fs-md: 16px;
+  --fs-lg: 20px;
+  --fs-xl: 28px;
+
+  /* ระยะห่างฐาน 4 */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  /* รัศมี 2 ค่า */
+  --r-sm: 6px;
+  --r-md: 10px;
+
+  --shadow-overlay: 0 8px 28px rgba(16, 24, 40, 0.14);
+  --font: 'Phetsarath OT', 'Noto Sans Lao', 'Leelawadee UI', 'Noto Sans Thai', 'Segoe UI', system-ui, sans-serif;
+}
+
+html { font-size: 15px; }
+body, .v-application { font-family: var(--font) !important; color: var(--c-text); line-height: 1.6; }
+.v-application { background: var(--c-bg) !important; }
+
+/* ตัวเลขเงิน: ชิดขวา ความกว้างตัวเลขเท่ากัน */
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.muted { color: var(--c-muted); }
+.page { padding: var(--sp-6); }
+@media (max-width: 960px) { .page { padding: var(--sp-4); } }
+
+.card { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-md); }
+.card-pad { padding: var(--sp-4); }
+.section-title { font-size: var(--fs-md); font-weight: 600; margin-bottom: var(--sp-3); }
+
+.kpi-label { font-size: var(--fs-xs); color: var(--c-muted); }
+.kpi-value { font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.v-table { border-radius: var(--r-md); }
+.v-table th { font-size: var(--fs-xs) !important; color: var(--c-muted) !important; font-weight: 600 !important; white-space: nowrap; }
+.v-table tbody tr.clickable { cursor: pointer; }
+.v-table tbody tr:hover > td { background: #fafbfc; }
+.v-btn { letter-spacing: 0 !important; text-transform: none !important; }
+.v-btn--variant-outlined:not([class*='text-']) { border-color: #c9ced6; }
+.v-btn--variant-outlined.text-primary { border-color: var(--c-primary); }
+.v-overlay__content > .v-card { box-shadow: var(--shadow-overlay) !important; }
+.v-label, .v-field__input, .v-list-item-title { line-height: 1.6 !important; }
+
+.dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-4); }
+.dl dt { color: var(--c-muted); font-size: var(--fs-xs); align-self: center; }
+.dl dd { margin: 0; }
+
+/* พิมพ์เอกสาร: แสดงเฉพาะ .print-area */
+@media print {
+  body * { visibility: hidden !important; }
+  .print-area, .print-area * { visibility: visible !important; }
+  .print-area { position: absolute; left: 0; top: 0; width: 100%; padding: 0 !important; border: 0 !important; }
+  .no-print { display: none !important; }
+  @page { size: A4; margin: 14mm; }
+}

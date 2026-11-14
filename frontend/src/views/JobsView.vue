@@ -1,0 +1,67 @@
+<script setup>
+import { ref, computed } from 'vue';
+import { useRouter } from 'vue-router';
+import { useI18n } from 'vue-i18n';
+import { useApp } from '../stores/app';
+import { dateTime, date } from '../utils/format';
+import PageHeader from '../components/PageHeader.vue';
+import ListTable from '../components/ListTable.vue';
+import StatusChip from '../components/StatusChip.vue';
+
+const app = useApp();
+const router = useRouter();
+const { t } = useI18n();
+const tab = ref('jobs');
+const status = ref(null);
+const from = ref('');
+const to = ref('');
+const params = computed(() => ({ status: status.value, from: from.value, to: to.value }));
+const headers = computed(() => [
+  { key: 'number', title: t('c.docNo') }, { key: 'scheduled_at', title: t('job.scheduledAt') },
+  { key: 'customer', title: t('c.customer'), sortable: false }, { key: 'vehicle', title: t('c.vehicle'), sortable: false },
+  { key: 'technicians', title: t('job.technicians'), sortable: false }, { key: 'status', title: t('c.status') },
+]);
+const wHeaders = computed(() => [
+  { key: 'description', title: t('c.item') }, { key: 'customer', title: t('c.customer'), sortable: false },
+  { key: 'vehicle', title: t('c.vehicle'), sortable: false }, { key: 'job', title: t('nav.jobs'), sortable: false },
+  { key: 'start_date', title: t('job.warrantyStart') }, { key: 'end_date', title: t('job.warrantyEnd') },
+]);
+const veh = (v) => (v ? [v.brand, v.model, v.plate].filter(Boolean).join(' ') : '–');
+const expired = (w) => w.end_date < new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+</script>
+
+<template>
+  <div class="page">
+    <PageHeader :title="$t('nav.jobs')">
+      <v-btn v-if="app.can('jobs.manage')" color="primary" prepend-icon="mdi-plus" to="/jobs/new">{{ $t('sale.newJob') }}</v-btn>
+    </PageHeader>
+    <v-tabs v-model="tab" class="mb-4">
+      <v-tab value="jobs">{{ $t('nav.jobs') }}</v-tab>
+      <v-tab value="warranties">{{ $t('job.warranties') }}</v-tab>
+    </v-tabs>
+
+    <ListTable v-if="tab === 'jobs'" endpoint="/jobs" :headers="headers" :params="params" clickable @row="(r) => router.push(`/jobs/${r.id}`)">
+      <template #filters>
+        <v-select
+          v-model="status" clearable :label="$t('c.status')" style="max-width: 180px"
+          :items="['scheduled', 'in_progress', 'completed', 'cancelled'].map((v) => ({ value: v, title: $t(`st.${v}`) }))"
+        />
+        <v-text-field v-model="from" type="date" :label="$t('c.from')" style="max-width: 160px" />
+        <v-text-field v-model="to" type="date" :label="$t('c.to')" style="max-width: 160px" />
+      </template>
+      <template #item.scheduled_at="{ item }">{{ dateTime(item.scheduled_at) }}</template>
+      <template #item.customer="{ item }">{{ item.customer?.name || $t('c.walkIn') }}</template>
+      <template #item.vehicle="{ item }">{{ veh(item.vehicle) }}</template>
+      <template #item.technicians="{ item }">{{ item.technicians.map((x) => x.user?.full_name).join(', ') || '–' }}</template>
+      <template #item.status="{ item }"><StatusChip :status="item.status" /></template>
+    </ListTable>
+
+    <ListTable v-else endpoint="/warranties" :headers="wHeaders">
+      <template #item.customer="{ item }">{{ item.customer?.name || '–' }}</template>
+      <template #item.vehicle="{ item }">{{ veh(item.vehicle) }}</template>
+      <template #item.job="{ item }"><router-link :to="`/jobs/${item.job_id}`">{{ item.job?.number }}</router-link></template>
+      <template #item.start_date="{ item }">{{ date(item.start_date) }}</template>
+      <template #item.end_date="{ item }"><span :class="expired(item) ? 'muted' : 'text-success font-weight-medium'">{{ date(item.end_date) }}</span></template>
+    </ListTable>
+  </div>
+</template>

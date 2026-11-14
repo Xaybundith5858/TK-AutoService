@@ -1,0 +1,208 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue';
+import { useI18n } from 'vue-i18n';
+import api from '../api';
+import { useApp } from '../stores/app';
+import { lak, dateTime, date } from '../utils/format';
+import PageHeader from '../components/PageHeader.vue';
+import ListTable from '../components/ListTable.vue';
+import MoneyInput from '../components/MoneyInput.vue';
+import ProductPicker from '../components/ProductPicker.vue';
+
+const app = useApp();
+const { t } = useI18n();
+const canManage = app.can('stock.manage');
+const showCost = app.can('cost.view');
+const tab = ref('balances');
+const warehouses = ref([]);
+const warehouseId = ref(null);
+const lowOnly = ref(false);
+const moveType = ref(null);
+const balTable = ref(null);
+
+onMounted(async () => {
+  try { warehouses.value = (await api.get('/warehouses', { active: 1 })).rows; } catch (e) { app.fail(e); }
+});
+
+const balParams = computed(() => ({ warehouse_id: warehouseId.value, low: lowOnly.value ? 1 : null }));
+const balHeaders = computed(() => [
+  { key: 'sku', title: 'SKU' }, { key: 'name', title: t('c.name') }, { key: 'category_name', title: t('prod.category') },
+  { key: 'qty', title: t('stock.onHand'), align: 'end' }, { key: 'min_stock', title: t('prod.minStock'), align: 'end' },
+  ...(showCost ? [{ key: 'value_lak', title: t('stock.value'), align: 'end' }] : []),
+]);
+const moveParams = computed(() => ({ warehouse_id: warehouseId.value, type: moveType.value }));
+const moveHeaders = computed(() => [
+  { key: 'created_at', title: t('c.date') }, { key: 'product', title: t('c.item'), sortable: false }, { key: 'type', title: t('c.type') },
+  { key: 'qty', title: t('c.qty'), align: 'end' }, ...(showCost ? [{ key: 'unit_cost_lak', title: t('c.cost'), align: 'end' }] : []),
+  { key: 'ref_no', title: t('c.docNo') }, { key: 'warehouse', title: t('stock.warehouse'), sortable: false }, { key: 'user', title: t('c.by'), sortable: false },
+]);
+const MOVE_TYPES = ['receipt', 'sale', 'sale_return', 'supplier_return', 'adjust_in', 'adjust_out', 'damage', 'transfer_in', 'transfer_out'];
+const docHeaders = computed(() => [
+  { key: 'number', title: t('c.docNo') }, { key: 'adjust_date', title: t('c.date') }, { key: 'type', title: t('c.type') },
+  { key: 'warehouse', title: t('stock.warehouse'), sortable: false }, { key: 'note', title: t('c.note') }, { key: 'user', title: t('c.by'), sortable: false },
+]);
+
+// ----- เอกสารคลัง: ชำรุด / ปรับยอด / ตรวจนับ / โอน -----
+const dlg = ref({ show: false, kind: 'damage', warehouse_id: null, to_warehouse_id: null, note: '', lines: [], busy: false });
+function openDoc(kind) {
+  dlg.value = { show: true, kind, warehouse_id: warehouseId.value || warehouses.value[0]?.id || null, to_warehouse_id: null, note: '', lines: [], busy: false };
+}
+function addLine(p) {
+  if (dlg.value.lines.some((l) => l.product_id === p.id)) return;
+  dlg.value.lines.push({ product_id: p.id, sku: p.sku, name: p.name, stock: p.stock_qty, qty: dlg.value.kind === 'count' ? p.stock_qty : 1, sign: 1, reason: '' });
+}
+const docValid = computed(() => {
+  const d = dlg.value;
+  if (!d.warehouse_id || !d.lines.length) return false;
+  if (d.kind === 'transfer' && (!d.to_warehouse_id || d.to_warehouse_id === d.warehouse_id)) return false;
+  return d.lines.every((l) => (d.kind === 'count' ? l.qty !== null && l.qty >= 0 : l.qty > 0));
+});
+async function saveDoc() {
+  const d = dlg.value;
+  d.busy = true;
+  try {
+    if (d.kind === 'transfer') {
+      await api.post('/stock/transfers', { from_warehouse_id: d.warehouse_id, to_warehouse_id: d.to_warehouse_id, note: d.note || null, items: d.lines.map((l) => ({ product_id: l.product_id, qty: l.qty })) });
+    } else {
+      await api.post('/stock/adjustments', {
+        type: d.kind, warehouse_id: d.warehouse_id, note: d.note || null,
+        items: d.lines.map((l) => (d.kind === 'count'
+          ? { product_id: l.product_id, counted_qty: l.qty, reason: l.reason || null }
+          : { product_id: l.product_id, qty: d.kind === 'adjust' ? l.qty * l.sign : l.qty, reason: l.reason || null })),
+      });
+    }
+    d.show = false; app.ok();
+    balTable.value?.reload();
+  } catch (e) { app.fail(e); } finally { d.busy = false; }
+}
+
+// ดูเอกสารปรับยอด
+const view = ref({ show: false, doc: null });
+async function openAdjustment(row) {
+  try { view.value = { show: true, doc: await api.get(`/stock/adjustments/${row.id}`) }; } catch (e) { app.fail(e); }
+}
+</script>
+
+<template>
+  <div class="page">
+    <PageHeader :title="$t('nav.stock')">
+      <v-menu v-if="canManage">
+        <template #activator="{ props: mp }"><v-btn v-bind="mp" color="primary" prepend-icon="mdi-plus">{{ $t('stock.newDoc') }}</v-btn></template>
+        <v-list density="compact">
+          <v-list-item prepend-icon="mdi-clipboard-check-outline" :title="$t('stock.count')" @click="openDoc('count')" />
+          <v-list-item prepend-icon="mdi-image-broken-variant" :title="$t('stock.damage')" @click="openDoc('damage')" />
+          <v-list-item prepend-icon="mdi-plus-minus-variant" :title="$t('stock.adjust')" @click="openDoc('adjust')" />
+          <v-list-item v-if="warehouses.length > 1" prepend-icon="mdi-swap-horizontal" :title="$t('stock.transfer')" @click="openDoc('transfer')" />
+        </v-list>
+      </v-menu>
+    </PageHeader>
+
+    <v-tabs v-model="tab" class="mb-4">
+      <v-tab value="balances">{{ $t('stock.balances') }}</v-tab>
+      <v-tab value="movements">{{ $t('stock.movements') }}</v-tab>
+      <v-tab value="docs">{{ $t('stock.docs') }}</v-tab>
+    </v-tabs>
+
+    <ListTable v-if="tab === 'balances'" ref="balTable" endpoint="/stock/balances" :headers="balHeaders" :params="balParams">
+      <template #filters>
+        <v-select v-if="warehouses.length > 1" v-model="warehouseId" :items="warehouses" item-title="name" item-value="id" clearable :label="$t('stock.warehouse')" style="max-width: 220px" />
+        <v-checkbox v-model="lowOnly" :label="$t('stock.lowOnly')" />
+      </template>
+      <template #item.name="{ item }"><span class="font-weight-medium">{{ item.name }}</span><span v-if="!item.is_stocked" class="muted small"> · {{ $t('prod.onDemand') }}</span></template>
+      <template #item.qty="{ item }">
+        <span class="num" :class="{ 'text-warning font-weight-medium': item.is_low }">{{ item.qty }}</span>
+        <v-chip v-if="item.is_low" color="warning" class="ml-2">{{ $t('stock.low') }}</v-chip>
+      </template>
+      <template #item.min_stock="{ item }"><span class="num muted">{{ item.min_stock }}</span></template>
+      <template #item.value_lak="{ item }"><span class="num">{{ lak(item.value_lak) }}</span></template>
+    </ListTable>
+
+    <ListTable v-else-if="tab === 'movements'" endpoint="/stock/movements" :headers="moveHeaders" :params="moveParams" :searchable="false">
+      <template #filters>
+        <v-select v-model="moveType" :items="MOVE_TYPES.map((v) => ({ value: v, title: $t(`move.${v}`) }))" clearable :label="$t('c.type')" style="max-width: 220px" />
+        <v-select v-if="warehouses.length > 1" v-model="warehouseId" :items="warehouses" item-title="name" item-value="id" clearable :label="$t('stock.warehouse')" style="max-width: 220px" />
+      </template>
+      <template #item.created_at="{ item }">{{ dateTime(item.createdAt || item.created_at) }}</template>
+      <template #item.product="{ item }"><div class="font-weight-medium">{{ item.product?.name }}</div><div class="small muted">{{ item.product?.sku }}</div></template>
+      <template #item.type="{ item }">{{ $t(`move.${item.type}`) }}</template>
+      <template #item.qty="{ item }"><span class="num font-weight-medium" :class="item.qty > 0 ? 'text-success' : 'text-error'">{{ item.qty > 0 ? '+' : '' }}{{ item.qty }}</span></template>
+      <template #item.unit_cost_lak="{ item }"><span class="num muted">{{ lak(item.unit_cost_lak) }}</span></template>
+      <template #item.warehouse="{ item }">{{ item.warehouse?.name }}</template>
+      <template #item.user="{ item }">{{ item.user?.full_name }}</template>
+    </ListTable>
+
+    <ListTable v-else endpoint="/stock/adjustments" :headers="docHeaders" :searchable="false" clickable @row="openAdjustment">
+      <template #item.adjust_date="{ item }">{{ date(item.adjust_date) }}</template>
+      <template #item.type="{ item }">{{ $t(`stock.${item.type}`) }}</template>
+      <template #item.warehouse="{ item }">{{ item.warehouse?.name }}</template>
+      <template #item.user="{ item }">{{ item.user?.full_name }}</template>
+    </ListTable>
+
+    <v-dialog v-model="dlg.show" max-width="760">
+      <v-card>
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t(`stock.${dlg.kind}`) }}</v-card-title>
+        <v-card-text class="px-5">
+          <div class="small muted mb-3">{{ $t(`stock.${dlg.kind}Hint`) }}</div>
+          <v-row dense>
+            <v-col cols="12" sm="6"><v-select v-model="dlg.warehouse_id" :items="warehouses" item-title="name" item-value="id" :label="dlg.kind === 'transfer' ? $t('stock.fromWarehouse') : $t('stock.warehouse')" /></v-col>
+            <v-col v-if="dlg.kind === 'transfer'" cols="12" sm="6"><v-select v-model="dlg.to_warehouse_id" :items="warehouses.filter((w) => w.id !== dlg.warehouse_id)" item-title="name" item-value="id" :label="$t('stock.toWarehouse')" /></v-col>
+            <v-col cols="12"><ProductPicker @pick="addLine" /></v-col>
+          </v-row>
+          <v-table class="mt-2">
+            <thead><tr><th>{{ $t('c.item') }}</th><th class="num">{{ $t('stock.onHand') }}</th><th style="width: 200px" class="num">{{ dlg.kind === 'count' ? $t('stock.counted') : $t('c.qty') }}</th><th v-if="dlg.kind !== 'transfer'">{{ $t('c.reason') }}</th><th style="width: 44px" /></tr></thead>
+            <tbody>
+              <tr v-if="!dlg.lines.length"><td colspan="5" class="text-center muted py-6">{{ $t('sale.emptyItems') }}</td></tr>
+              <tr v-for="(l, k) in dlg.lines" :key="l.product_id">
+                <td><div class="font-weight-medium">{{ l.name }}</div><div class="small muted">{{ l.sku }}</div></td>
+                <td class="num">{{ l.stock }}</td>
+                <td>
+                  <div class="d-flex ga-2">
+                    <v-btn-toggle v-if="dlg.kind === 'adjust'" v-model="l.sign" mandatory density="compact" variant="outlined" divided>
+                      <v-btn :value="1" size="small" :aria-label="$t('stock.increase')">+</v-btn><v-btn :value="-1" size="small" :aria-label="$t('stock.decrease')">−</v-btn>
+                    </v-btn-toggle>
+                    <MoneyInput v-model="l.qty" :aria-label="$t('c.qty')" />
+                  </div>
+                  <div v-if="dlg.kind === 'count' && l.qty !== null && l.qty !== l.stock" class="small" :class="l.qty > l.stock ? 'text-success' : 'text-error'">{{ l.qty > l.stock ? '+' : '' }}{{ l.qty - l.stock }}</div>
+                </td>
+                <td v-if="dlg.kind !== 'transfer'"><v-text-field v-model="l.reason" :aria-label="$t('c.reason')" /></td>
+                <td><v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="dlg.lines.splice(k, 1)" /></td>
+              </tr>
+            </tbody>
+          </v-table>
+          <v-textarea v-model="dlg.note" :label="$t('c.note')" class="mt-3" />
+        </v-card-text>
+        <v-card-actions class="px-5 pb-4">
+          <v-spacer /><v-btn variant="text" @click="dlg.show = false">{{ $t('c.cancel') }}</v-btn>
+          <v-btn color="primary" :loading="dlg.busy" :disabled="!docValid" @click="saveDoc">{{ $t('c.save') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog v-model="view.show" max-width="640">
+      <v-card v-if="view.doc">
+        <v-card-title class="pt-4 px-5">
+          <div class="text-subtitle-1 font-weight-bold">{{ view.doc.number }} · {{ $t(`stock.${view.doc.type}`) }}</div>
+          <div class="text-caption muted">{{ date(view.doc.adjust_date) }} · {{ view.doc.warehouse?.name }} · {{ view.doc.user?.full_name }}</div>
+        </v-card-title>
+        <v-card-text class="px-5">
+          <v-table>
+            <thead><tr><th>{{ $t('c.item') }}</th><th class="num">{{ $t('stock.onHand') }}</th><th class="num">{{ $t('stock.change') }}</th><th>{{ $t('c.reason') }}</th></tr></thead>
+            <tbody>
+              <tr v-for="i in view.doc.items" :key="i.id">
+                <td>{{ i.product?.name }}<div class="small muted">{{ i.product?.sku }}</div></td><td class="num">{{ i.system_qty }}</td>
+                <td class="num font-weight-medium" :class="i.qty_change > 0 ? 'text-success' : i.qty_change < 0 ? 'text-error' : ''">{{ i.qty_change > 0 ? '+' : '' }}{{ i.qty_change }}</td>
+                <td>{{ i.reason }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+          <div v-if="view.doc.note" class="mt-3 muted">{{ view.doc.note }}</div>
+        </v-card-text>
+        <v-card-actions class="px-5 pb-4"><v-spacer /><v-btn variant="text" @click="view.show = false">{{ $t('c.close') }}</v-btn></v-card-actions>
+      </v-card>
+    </v-dialog>
+  </div>
+</template>
+
+<style scoped>
+.small { font-size: var(--fs-xs); }
+</style>

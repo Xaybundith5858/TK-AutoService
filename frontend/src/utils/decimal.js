@@ -1,0 +1,37 @@
+// คำนวณเงินฝั่งหน้าจอด้วย BigInt (ไม่ใช้ float) — ใช้แสดงค่าประมาณเท่านั้น ค่าจริงคำนวณที่ server
+const SCALE = 8n;
+const POW = 10n ** SCALE;
+
+function parse(v) {
+  const s = String(v ?? '0').trim();
+  const neg = s.startsWith('-');
+  const [i, d = ''] = s.replace('-', '').split('.');
+  const n = BigInt(i || '0') * POW + BigInt((d + '0'.repeat(Number(SCALE))).slice(0, Number(SCALE)) || '0');
+  return neg ? -n : n;
+}
+
+/** round_half_up(amount × rate) เป็นจำนวนเต็ม LAK */
+function toLak(amount, rate) {
+  const p = parse(amount) * parse(rate); // scale 2×SCALE
+  const unit = POW * POW;
+  const q = (p + unit / 2n) / unit;
+  return Number(q);
+}
+
+/** amount (ทศนิยม ≤ 2) × qty → string ทศนิยม 2 ตำแหน่ง */
+function mulQty(amount, qty) {
+  const c = (parse(amount) / (POW / 100n)) * BigInt(qty || 0);
+  const neg = c < 0n;
+  const a = neg ? -c : c;
+  return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
+}
+
+/** a − b (ทศนิยม ≤ 2) → string */
+function sub(a, b) {
+  const c = (parse(a) - parse(b)) / (POW / 100n);
+  const neg = c < 0n;
+  const x = neg ? -c : c;
+  return `${neg ? '-' : ''}${x / 100n}.${String(x % 100n).padStart(2, '0')}`;
+}
+
+export default { toLak, mulQty, sub };
