@@ -33,7 +33,7 @@ const expired = (w) => w.end_date < new Date(Date.now() + 7 * 3600e3).toISOStrin
 <template>
   <div class="page">
     <PageHeader :title="$t('nav.jobs')">
-      <v-btn v-if="app.can('jobs.manage')" color="primary" prepend-icon="mdi-plus" to="/jobs/new">{{ $t('sale.newJob') }}</v-btn>
+      <v-btn variant="flat" v-if="app.can('jobs.manage')" color="primary" prepend-icon="mdi-plus" to="/jobs/new">{{ $t('sale.newJob') }}</v-btn>
     </PageHeader>
     <v-tabs v-model="tab" class="mb-4">
       <v-tab value="jobs">{{ $t('nav.jobs') }}</v-tab>

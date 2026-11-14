@@ -155,7 +155,7 @@ function createAdjustment(data, user, t0) {
     const items = parseItems(data.items, type === 'count' ? 'counted_qty' : 'qty');
     const number = await common.nextNumber(type === 'count' ? 'CNT' : type === 'damage' ? 'DMG' : 'ADJ', t);
     const doc = await StockAdjustment.create({
-      number, type, warehouse_id: warehouse.id, adjust_date: money.dateOnly(data.adjust_date), note: data.note || null, user_id: user.id,
+      number, type, warehouse_id: warehouse.id, adjust_date: common.docDate(data.adjust_date, user, 'adjust_date', { allowBackdate: true }), note: data.note || null, user_id: user.id,
     }, { transaction: t });
     const ref = { type: 'stock_adjustment', id: doc.id, no: number };
 
@@ -209,7 +209,7 @@ function createTransfer(data, user, t0) {
     const items = parseItems(data.items);
     const number = await common.nextNumber('TRF', t);
     const doc = await StockTransfer.create({
-      number, from_warehouse_id: from.id, to_warehouse_id: to.id, transfer_date: money.dateOnly(data.transfer_date),
+      number, from_warehouse_id: from.id, to_warehouse_id: to.id, transfer_date: common.docDate(data.transfer_date, user, 'transfer_date', { allowBackdate: true }),
       note: data.note || null, user_id: user.id,
     }, { transaction: t });
     const ref = { type: 'stock_transfer', id: doc.id, no: number };

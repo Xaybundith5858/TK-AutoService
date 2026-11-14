@@ -66,7 +66,7 @@ const doPrint = () => window.print();
 <template>
   <div class="page">
     <PageHeader :title="$t('nav.quotations')">
-      <v-btn v-if="app.can('sales.manage')" color="primary" prepend-icon="mdi-plus" to="/quotations/new">{{ $t('sale.newQuotation') }}</v-btn>
+      <v-btn variant="flat" v-if="app.can('sales.manage')" color="primary" prepend-icon="mdi-plus" to="/quotations/new">{{ $t('sale.newQuotation') }}</v-btn>
     </PageHeader>
     <ListTable ref="table" endpoint="/quotations" :headers="headers" clickable @row="(r) => open(r.id)">
       <template #item.quote_date="{ item }">{{ date(item.quote_date) }}</template>
@@ -86,7 +86,7 @@ const doPrint = () => window.print();
           <v-btn variant="text" @click="view.show = false">{{ $t('c.close') }}</v-btn>
           <v-btn v-if="view.q.status === 'open' && app.can('sales.manage')" variant="text" color="error" :disabled="busy" @click="cancel">{{ $t('sale.cancelQuotation') }}</v-btn>
           <v-btn variant="outlined" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
-          <v-btn v-if="view.q.status === 'open' && app.can('sales.manage')" color="primary" :loading="busy" @click="convert">{{ $t('sale.convert') }}</v-btn>
+          <v-btn variant="flat" v-if="view.q.status === 'open' && app.can('sales.manage')" color="primary" :loading="busy" @click="convert">{{ $t('sale.convert') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

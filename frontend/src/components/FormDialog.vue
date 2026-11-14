@@ -73,7 +73,7 @@ const errs = (f) => (tried.value && missing(f) ? [' '] : []);
       <v-card-actions class="px-5 pb-4">
         <v-spacer />
         <v-btn variant="text" :disabled="busy" @click="emit('update:modelValue', false)">{{ $t('c.cancel') }}</v-btn>
-        <v-btn color="primary" :loading="busy" @click="save">{{ saveText || $t('c.save') }}</v-btn>
+        <v-btn variant="flat" color="primary" :loading="busy" @click="save">{{ saveText || $t('c.save') }}</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>

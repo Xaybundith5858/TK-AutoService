@@ -85,7 +85,7 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
     <PageHeader :title="$t('nav.finance')">
       <template v-if="canManage && tab === 'entries'">
         <v-btn variant="outlined" prepend-icon="mdi-plus" @click="dlg = { show: true, busy: false, kind: 'income' }">{{ $t('fin.addIncome') }}</v-btn>
-        <v-btn color="primary" prepend-icon="mdi-plus" @click="dlg = { show: true, busy: false, kind: 'expense' }">{{ $t('fin.addExpense') }}</v-btn>
+        <v-btn variant="flat" color="primary" prepend-icon="mdi-plus" @click="dlg = { show: true, busy: false, kind: 'expense' }">{{ $t('fin.addExpense') }}</v-btn>
       </template>
     </PageHeader>
 

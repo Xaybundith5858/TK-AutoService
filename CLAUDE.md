@@ -28,16 +28,19 @@
 
 ## เอกสาร
 - `docs/SYSTEM_DESIGN.md` — สรุป requirement, โมดูล, ERD, phase, คำถามที่รอเจ้าของ
-- `docs/BUSINESS_RULES.md` — กฎที่เจ้าของยืนยันแล้ว (ยังไม่สร้าง)
+- `docs/BUSINESS_RULES.md` — กฎที่เจ้าของยืนยัน (A) และข้อสมมติของผู้พัฒนา (C1–C14)
+- `docs/DESIGN_SYSTEM.md` — tokens, component กลาง, กฎหน้าจอ
+- `docs/QA_REPORT.md` — ผลตรวจหน้าจอ, audit, สิ่งที่ยังไม่แก้/ยังไม่ตรวจ
 
 ## คำสั่ง
 - สร้างฐาน: `cd backend && npm run db:init` (จริง) / `npm run db:init:test` (ทดสอบ ล้างแล้วสร้างใหม่)
-- เทสต์ backend: `cd backend && npm test` (รันบนฐาน `_test` เท่านั้น 21 เทสต์)
+- เทสต์ backend: `cd backend && npm test` (รันบนฐาน `_test` เท่านั้น 23 เทสต์ ล้างฐานทดสอบทุกครั้ง)
 - รัน: ดู `.claude/launch.json` (backend, frontend, backend-test, frontend-test)
 - บัญชีทดสอบ (ฐาน `_test`): owner, manager, sales, warehouse, technician, technician2, accountant — รหัสใน `backend/.env.test` (`TEST_PASSWORD`)
 - บัญชีจริง: `ADMIN_USERNAME` / `ADMIN_PASSWORD` ใน `backend/.env`
 
 ## สถานะล่าสุด
-- 2026-11-14: Phase 1-4 เสร็จ — backend ครบทุกโมดูล (เทสต์ 21/21), frontend ครบ 18 หน้า 3 ภาษา, sweep 72 หน้าไม่มี error, ทดสอบขายผ่านหน้าจอบนชุดทดสอบผ่าน
-- ยังไม่ทำ: ดูภาพจริงครบทุกหน้า/ทุก dialog, ทดสอบกดผ่านหน้าจอของจัดซื้อ-ใบงาน-คลัง-การเงิน, `docs/DESIGN_SYSTEM.md`, `docs/QA_REPORT.md`, Phase 7 audit (skill `auditing-business-system`), Phase 8 คู่มือ/สำรองข้อมูล/deploy
-- ขั้นถัดไป: ตรวจหน้าจอที่เหลือด้วย skill `verifying-web-ui` บนชุดทดสอบ (4101/5181) แล้วทำ Phase 7
+- 2026-11-14: Phase 1–7 เสร็จ — backend เทสต์ 23/23, frontend 18 หน้า 3 ภาษา, sweep 108 หน้าผ่าน, กดทดสอบผ่านหน้าจอ 8 โฟลว์, audit แก้ 3 จุด (ย้อนวันที่, ตัวเลขล้น, ช่างเห็นราคา) รายละเอียดใน `docs/QA_REPORT.md`
+- รอเจ้าของตัดสิน: ข้อ "ยังไม่แก้" 6 ข้อใน QA_REPORT, ข้อสมมติ C1–C14, โลโก้/ที่อยู่ร้าน, ชุดสี (แก้ที่ `frontend/src/styles/tokens.css`)
+- ยังไม่ทำ: Phase 8 (คู่มือผู้ใช้, สคริปต์สำรองข้อมูล, deploy), migration แยกไฟล์, รายการ "ยังไม่ได้ตรวจ" ใน QA_REPORT
+- ขั้นถัดไป: ให้เจ้าของลองใช้ชุดทดสอบ (4101/5181) แล้วเก็บข้อแก้ไข จากนั้นทำ Phase 8

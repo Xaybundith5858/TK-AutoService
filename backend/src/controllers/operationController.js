@@ -5,7 +5,7 @@ const sales = require('../services/salesService');
 const jobs = require('../services/jobService');
 const finance = require('../services/financeService');
 const reports = require('../services/reportService');
-const { hideCost, uploadUrl, removeUpload } = require('../middleware');
+const { hideCost, hidePrices, uploadUrl, removeUpload } = require('../middleware');
 const { bad, forbidden } = require('../utils/errors');
 
 const id = (req) => req.params.id;
@@ -63,13 +63,13 @@ module.exports = {
   voidPayment: async (req) => ({ id: await sales.voidPayment(id(req), req.user) }),
 
   // ----- jobs -----
-  listJobs: (req) => jobs.list(req.query, req.user),
-  getJob: (req) => jobs.get(id(req), req.user),
-  createJob: async (req) => jobs.get(await jobs.create(req.body, req.user), req.user),
-  updateJob: async (req) => jobs.get(await jobs.update(id(req), req.body, req.user), req.user),
-  startJob: async (req) => jobs.get(await jobs.start(id(req), req.user), req.user),
-  completeJob: async (req) => jobs.get(await jobs.complete(id(req), req.body, req.user), req.user),
-  cancelJob: async (req) => jobs.get(await jobs.cancel(id(req), req.user), req.user),
+  listJobs: async (req) => hidePrices(req, await jobs.list(req.query, req.user)),
+  getJob: async (req) => hidePrices(req, await jobs.get(id(req), req.user)),
+  createJob: async (req) => hidePrices(req, await jobs.get(await jobs.create(req.body, req.user), req.user)),
+  updateJob: async (req) => hidePrices(req, await jobs.get(await jobs.update(id(req), req.body, req.user), req.user)),
+  startJob: async (req) => hidePrices(req, await jobs.get(await jobs.start(id(req), req.user), req.user)),
+  completeJob: async (req) => hidePrices(req, await jobs.get(await jobs.complete(id(req), req.body, req.user), req.user)),
+  cancelJob: async (req) => hidePrices(req, await jobs.get(await jobs.cancel(id(req), req.user), req.user)),
   addJobPhoto: async (req) => {
     if (!req.file) throw bad('INVALID_FILE', 'file is required');
     try { return await jobs.addPhoto(id(req), req.body.kind, uploadUrl(req.file), req.user); } catch (e) { removeUpload(req.file.path); throw e; }

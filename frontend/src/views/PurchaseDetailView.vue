@@ -117,7 +117,7 @@ const doPrint = () => window.print();
         <v-btn v-if="canManage && po.status === 'ordered'" variant="outlined" color="error" :disabled="busy" @click="cancelPO">{{ $t('po.cancel') }}</v-btn>
         <v-btn v-if="app.can('purchase.manage', 'purchase.receive') && po.items.some((i) => i.received_qty - i.returned_qty > 0)" variant="outlined" @click="openReturn">{{ $t('po.returnToSupplier') }}</v-btn>
         <v-btn v-if="app.can('purchase.pay') && po.status !== 'cancelled' && unpaid > 0" :variant="open ? 'outlined' : 'flat'" color="primary" prepend-icon="mdi-cash" @click="openPay">{{ $t('po.pay') }}</v-btn>
-        <v-btn v-if="app.can('purchase.receive') && open" color="primary" prepend-icon="mdi-package-down" @click="openReceive">{{ $t('po.receive') }}</v-btn>
+        <v-btn variant="flat" v-if="app.can('purchase.receive') && open" color="primary" prepend-icon="mdi-package-down" @click="openReceive">{{ $t('po.receive') }}</v-btn>
       </PageHeader>
 
       <div class="layout">
@@ -224,7 +224,7 @@ const doPrint = () => window.print();
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="rc.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="busy" :disabled="!rc.warehouse_id || !rc.lines.some((l) => l.qty > 0) || rc.lines.some((l) => l.qty > l.left)" @click="doReceive">{{ $t('po.receive') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!rc.warehouse_id || !rc.lines.some((l) => l.qty > 0) || rc.lines.some((l) => l.qty > l.left)" @click="doReceive">{{ $t('po.receive') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -246,7 +246,7 @@ const doPrint = () => window.print();
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="lc.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="busy" :disabled="!lc.costs.some((c) => c.amount)" @click="doLanded">{{ $t('c.save') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!lc.costs.some((c) => c.amount)" @click="doLanded">{{ $t('c.save') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -264,7 +264,7 @@ const doPrint = () => window.print();
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="pay.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="busy" :disabled="!pay.amount || Number(pay.amount) <= 0" @click="doPay">{{ $t('pay.confirm') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!pay.amount || Number(pay.amount) <= 0" @click="doPay">{{ $t('pay.confirm') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -283,7 +283,7 @@ const doPrint = () => window.print();
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="rt.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="busy" :disabled="!rt.lines.some((l) => l.qty > 0) || rt.lines.some((l) => l.qty > l.max)" @click="doReturn">{{ $t('c.save') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!rt.lines.some((l) => l.qty > 0) || rt.lines.some((l) => l.qty > l.max)" @click="doReturn">{{ $t('c.save') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -293,7 +293,7 @@ const doPrint = () => window.print();
         <v-card-text class="pa-4"><PrintDoc v-if="doc" v-bind="doc" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
           <v-spacer /><v-btn variant="text" @click="print = false">{{ $t('c.close') }}</v-btn>
-          <v-btn color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
+          <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

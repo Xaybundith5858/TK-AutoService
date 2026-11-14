@@ -42,7 +42,7 @@ defineExpose({ reload: () => table.value.reload(), add });
   <ListTable ref="table" :endpoint="endpoint" :headers="headers" :params="params" :clickable="canWrite" @row="edit">
     <template #filters>
       <slot name="filters" />
-      <v-btn v-if="canWrite" color="primary" prepend-icon="mdi-plus" class="ml-auto" @click="add">{{ addText || $t('c.add') }}</v-btn>
+      <v-btn variant="flat" v-if="canWrite" color="primary" prepend-icon="mdi-plus" class="ml-auto" @click="add">{{ addText || $t('c.add') }}</v-btn>
     </template>
     <template v-for="(_, name) in $slots" #[name]="slot"><slot :name="name" v-bind="slot || {}" /></template>
     <template #item.is_active="{ item }">

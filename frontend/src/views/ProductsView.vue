@@ -85,7 +85,7 @@ async function removeImage(img) {
 <template>
   <div class="page">
     <PageHeader :title="$t('nav.products')">
-      <v-btn v-if="canWrite" color="primary" prepend-icon="mdi-plus" @click="open(null)">{{ $t('prod.add') }}</v-btn>
+      <v-btn variant="flat" v-if="canWrite" color="primary" prepend-icon="mdi-plus" @click="open(null)">{{ $t('prod.add') }}</v-btn>
     </PageHeader>
 
     <ListTable ref="table" endpoint="/products" :headers="headers" :params="params" :clickable="canWrite" @row="open">
@@ -164,7 +164,7 @@ async function removeImage(img) {
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="dlg.show = false">{{ $t('c.close') }}</v-btn>
-          <v-btn color="primary" :loading="dlg.busy" @click="save">{{ $t('c.save') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="dlg.busy" @click="save">{{ $t('c.save') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

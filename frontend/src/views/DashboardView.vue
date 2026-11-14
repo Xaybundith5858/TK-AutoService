@@ -47,7 +47,7 @@ const chart = computed(() => {
 <template>
   <div class="page">
     <PageHeader :title="$t('nav.dashboard')" :subtitle="date(d?.date)">
-      <v-btn v-if="app.can('sales.manage')" color="primary" prepend-icon="mdi-cash-register" to="/sell">{{ $t('nav.sell') }}</v-btn>
+      <v-btn variant="flat" v-if="app.can('sales.manage')" color="primary" prepend-icon="mdi-cash-register" to="/sell">{{ $t('nav.sell') }}</v-btn>
     </PageHeader>
 
     <v-alert v-if="error" type="error" variant="tonal" class="mb-4">

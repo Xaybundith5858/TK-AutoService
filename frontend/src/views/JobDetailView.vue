@@ -83,8 +83,8 @@ async function saveWarranty() {
         <template #subtitle><StatusChip :status="j.status" /> <span>{{ $t('job.scheduledAt') }}: {{ dateTime(j.scheduled_at) }}</span></template>
         <v-btn v-if="manage && open" variant="outlined" prepend-icon="mdi-pencil-outline" @click="openEdit">{{ $t('c.edit') }}</v-btn>
         <v-btn v-if="manage && open" variant="outlined" color="error" :disabled="busy" @click="act('cancel', 'job.cancelConfirm')">{{ $t('job.cancel') }}</v-btn>
-        <v-btn v-if="mine && j.status === 'scheduled'" color="primary" prepend-icon="mdi-play" :loading="busy" @click="act('start')">{{ $t('job.start') }}</v-btn>
-        <v-btn v-if="mine && j.status === 'in_progress'" color="primary" prepend-icon="mdi-check" :loading="busy" @click="act('complete', 'job.completeConfirm')">{{ $t('job.complete') }}</v-btn>
+        <v-btn variant="flat" v-if="mine && j.status === 'scheduled'" color="primary" prepend-icon="mdi-play" :loading="busy" @click="act('start')">{{ $t('job.start') }}</v-btn>
+        <v-btn variant="flat" v-if="mine && j.status === 'in_progress'" color="primary" prepend-icon="mdi-check" :loading="busy" @click="act('complete', 'job.completeConfirm')">{{ $t('job.complete') }}</v-btn>
       </PageHeader>
 
       <div class="layout">
@@ -177,7 +177,7 @@ async function saveWarranty() {
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="edit.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="busy" @click="saveEdit">{{ $t('c.save') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" @click="saveEdit">{{ $t('c.save') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -188,7 +188,7 @@ async function saveWarranty() {
         <v-card-text class="px-5"><v-text-field v-model="wEdit.end_date" type="date" /></v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="wEdit.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn color="primary" @click="saveWarranty">{{ $t('c.save') }}</v-btn>
+          <v-btn variant="flat" color="primary" @click="saveWarranty">{{ $t('c.save') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

@@ -96,7 +96,10 @@ function omitDeep(value, keys) {
   return value;
 }
 const plain = (data) => JSON.parse(JSON.stringify(data));
+const PRICE_KEYS = ['unit_price_lak', 'line_total_lak', 'total_lak', 'paid_lak', 'returned_lak', 'payment_term'];
+/** ผู้ไม่มีสิทธิ์ sales.view (เช่น ช่าง) จะไม่ได้รับราคาและยอดเงินของบิล */
+const hidePrices = (req, data) => (req.can('sales.view') ? data : omitDeep(plain(data), PRICE_KEYS));
 /** ผู้ไม่มีสิทธิ์ cost.view จะไม่ได้รับ field ต้นทุน/กำไร */
 const hideCost = (req, data, purchase = false) => (req.can('cost.view') ? data : omitDeep(plain(data), purchase ? PURCHASE_KEYS : COST_KEYS));
 
-module.exports = { auth, need, needAll, h, upload, uploadUrl, removeUpload, notFoundHandler, errorHandler, hideCost };
+module.exports = { auth, need, needAll, h, upload, uploadUrl, removeUpload, notFoundHandler, errorHandler, hideCost, hidePrices };

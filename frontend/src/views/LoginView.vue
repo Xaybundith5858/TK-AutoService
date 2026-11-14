@@ -47,7 +47,7 @@ async function submit() {
           prepend-inner-icon="mdi-lock-outline" :append-inner-icon="show ? 'mdi-eye-off-outline' : 'mdi-eye-outline'" @click:append-inner="show = !show"
         />
         <v-alert v-if="error" type="error" variant="tonal" density="compact" :text="error" />
-        <v-btn type="submit" color="primary" size="large" block :loading="busy" :disabled="!username || !password">{{ $t('auth.login') }}</v-btn>
+        <v-btn variant="flat" type="submit" color="primary" size="large" block :loading="busy" :disabled="!username || !password">{{ $t('auth.login') }}</v-btn>
       </v-form>
 
       <div class="langs">

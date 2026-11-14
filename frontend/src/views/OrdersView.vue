@@ -29,7 +29,7 @@ const headers = computed(() => [
 <template>
   <div class="page">
     <PageHeader :title="$t('nav.orders')">
-      <v-btn v-if="app.can('sales.manage')" color="primary" prepend-icon="mdi-plus" to="/sell">{{ $t('sale.newOrder') }}</v-btn>
+      <v-btn variant="flat" v-if="app.can('sales.manage')" color="primary" prepend-icon="mdi-plus" to="/sell">{{ $t('sale.newOrder') }}</v-btn>
     </PageHeader>
     <ListTable endpoint="/sales-orders" :headers="headers" :params="params" clickable @row="(r) => router.push(`/orders/${r.id}`)">
       <template #filters>

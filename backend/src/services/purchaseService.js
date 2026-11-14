@@ -21,7 +21,7 @@ async function parsePoItems(items, t) {
     if (seen.has(product_id)) throw bad('DUPLICATE_ITEM', `Product ${product_id} appears twice`);
     seen.add(product_id);
     if (!(await Product.findByPk(product_id, { transaction: t }))) throw bad('INVALID_PRODUCT', `Product ${product_id} not found`);
-    const qty = money.int(it.qty, `items[${i}].qty`, 1);
+    const qty = money.int(it.qty, `items[${i}].qty`, 1, 100000);
     const unit_price = money.amount(it.unit_price, `items[${i}].unit_price`, { allowZero: true });
     total = total.add(money.dec(unit_price).mul(qty));
     out.push({ product_id, qty, unit_price });
@@ -34,7 +34,7 @@ function createPO(data, user, t0) {
     const supplier = await Supplier.findByPk(data.supplier_id, { transaction: t });
     if (!supplier) throw bad('INVALID_SUPPLIER', 'Supplier not found');
     const currency = common.oneOf(data.currency || supplier.currency, common.CURRENCIES, 'currency');
-    const order_date = money.dateOnly(data.order_date, 'order_date');
+    const order_date = common.docDate(data.order_date, user, 'order_date');
     const exchange_rate = await common.givenOrShopRate(currency, data.exchange_rate, order_date, t);
     const { items, total } = await parsePoItems(data.items, t);
     const number = await common.nextNumber('PO', t);
@@ -119,7 +119,7 @@ function receive(poId, data, user, t0) {
     const po = await lockPO(poId, t);
     if (!['ordered', 'partial'].includes(po.status)) throw conflict('PO_CLOSED', `PO is ${po.status}`);
     const warehouse = await stock.mustWarehouse(data.warehouse_id || (await stock.defaultWarehouseId(t)), t);
-    const receipt_date = money.dateOnly(data.receipt_date, 'receipt_date');
+    const receipt_date = common.docDate(data.receipt_date, user, 'receipt_date', { allowBackdate: true });
     const exchange_rate = po.currency === 'LAK' ? '1' : money.rate(data.exchange_rate || po.exchange_rate);
     if (!Array.isArray(data.items) || data.items.length === 0) throw bad('NO_ITEMS', 'At least one item is required');
 
@@ -218,7 +218,7 @@ function pay(poId, data, user) {
     if (paid.gt(po.total_amount)) {
       throw conflict('OVER_PAYMENT', 'Payment exceeds PO total', { remaining: money.dec(po.total_amount).minus(po.paid_amount).toFixed(2) });
     }
-    const pay_date = money.dateOnly(data.pay_date, 'pay_date');
+    const pay_date = common.docDate(data.pay_date, user, 'pay_date');
     const exchange_rate = await common.givenOrShopRate(po.currency, data.exchange_rate, pay_date, t);
     const method = common.oneOf(data.method || 'transfer', common.METHODS, 'method');
     const amount_lak = money.toLak(amount, exchange_rate);
@@ -262,7 +262,7 @@ function returnToSupplier(poId, data, user) {
     const number = await common.nextNumber('SR', t);
     const doc = await SupplierReturn.create({
       number, supplier_id: po.supplier_id, po_id: po.id, warehouse_id: warehouse.id,
-      return_date: money.dateOnly(data.return_date, 'return_date'), note: data.note || null, user_id: user.id,
+      return_date: common.docDate(data.return_date, user, 'return_date', { allowBackdate: true }), note: data.note || null, user_id: user.id,
     }, { transaction: t });
     const ref = { type: 'supplier_return', id: doc.id, no: number };
     let total = money.dec(0);

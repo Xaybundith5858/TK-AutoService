@@ -15,7 +15,7 @@
   --c-info: #2f6fb0;
 
   /* ขนาดอักษร 5 ระดับ */
-  --fs-xs: 12px;
+  --fs-xs: 13px;
   --fs-sm: 14px;
   --fs-md: 16px;
   --fs-lg: 20px;
@@ -43,6 +43,9 @@ body, .v-application { font-family: var(--font) !important; color: var(--c-text)
 
 /* ตัวเลขเงิน: ชิดขวา ความกว้างตัวเลขเท่ากัน */
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.v-table th.num, .v-table td.num { text-align: right !important; }
+.v-row--dense > [class*='v-col'] { padding-top: 6px; padding-bottom: 6px; }
+.v-text-field__suffix { padding-inline-start: 6px !important; font-size: var(--fs-xs); color: var(--c-muted); }
 .muted { color: var(--c-muted); }
 .page { padding: var(--sp-6); }
 @media (max-width: 960px) { .page { padding: var(--sp-4); } }

@@ -5,10 +5,10 @@ const { bad } = require('./errors');
 const HALF_UP = Decimal.ROUND_HALF_UP;
 
 /** จำนวนเต็ม >= min (ใช้กับ LAK และจำนวนสินค้า) */
-function int(v, name, min = 0) {
+function int(v, name, min = 0, max = 1e12) {
   const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
-  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < min) {
-    throw bad('INVALID_NUMBER', `${name} must be an integer >= ${min}`, { field: name });
+  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < min || n > max) {
+    throw bad('INVALID_NUMBER', `${name} must be an integer between ${min} and ${max}`, { field: name });
   }
   return n;
 }
@@ -17,7 +17,7 @@ function int(v, name, min = 0) {
 function amount(v, name, { allowZero = false } = {}) {
   let d;
   try { d = new Decimal(v); } catch { throw bad('INVALID_NUMBER', `${name} is not a number`, { field: name }); }
-  if (!d.isFinite() || d.isNegative() || (!allowZero && d.isZero()) || d.decimalPlaces() > 2) {
+  if (!d.isFinite() || d.isNegative() || (!allowZero && d.isZero()) || d.decimalPlaces() > 2 || d.gt(1e12)) {
     throw bad('INVALID_NUMBER', `${name} must be a positive amount with max 2 decimals`, { field: name });
   }
   return d.toFixed(2);
@@ -26,7 +26,7 @@ function amount(v, name, { allowZero = false } = {}) {
 function rate(v, name = 'exchange_rate') {
   let d;
   try { d = new Decimal(v); } catch { throw bad('INVALID_NUMBER', `${name} is not a number`, { field: name }); }
-  if (!d.isFinite() || d.lte(0)) throw bad('INVALID_NUMBER', `${name} must be > 0`, { field: name });
+  if (!d.isFinite() || d.lte(0) || d.gt(1e9)) throw bad('INVALID_NUMBER', `${name} must be > 0`, { field: name });
   return d.toDecimalPlaces(6).toString();
 }
 

@@ -71,7 +71,7 @@ async function save() {
 <template>
   <div class="page">
     <PageHeader :title="$t('nav.purchases')">
-      <v-btn v-if="canManage" color="primary" prepend-icon="mdi-plus" @click="open">{{ $t('po.new') }}</v-btn>
+      <v-btn variant="flat" v-if="canManage" color="primary" prepend-icon="mdi-plus" @click="open">{{ $t('po.new') }}</v-btn>
     </PageHeader>
     <ListTable endpoint="/purchase-orders" :headers="headers" :params="params" clickable @row="(r) => router.push(`/purchases/${r.id}`)">
       <template #filters>
@@ -119,7 +119,7 @@ async function save() {
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="dlg.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="dlg.busy" :disabled="!valid" @click="save">{{ $t('c.save') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="dlg.busy" :disabled="!valid" @click="save">{{ $t('c.save') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

@@ -440,6 +440,111 @@ test('ผู้ใช้: สร้าง, ปิดบัญชีแล้ว 
   assert.ok(users.every((x) => x.password_hash === undefined));
 });
 
+test('audit: ค่าผิด, ย้อนวันที่, ตัวเลขล้น, ข้ามสถานะ, token ปลอม', async () => {
+  const item = [{ item_type: 'product', product_id: S.partA.id, qty: 1 }];
+  const yesterday = new Date(Date.now() + 7 * 3600 * 1000 - 86400000).toISOString().slice(0, 10);
+  const tomorrow = new Date(Date.now() + 7 * 3600 * 1000 + 86400000).toISOString().slice(0, 10);
+  // ตั้งเรตเมื่อวานให้สูงกว่า แล้วพนักงานขายพยายามย้อนวันเพื่อใช้เรตนั้น
+  await ok('accountant', 'post', '/rates', { currency: 'USD', rate: 30000, rate_date: yesterday });
+  await fail('sales', 'post', '/sales-orders', { items: item, order_date: yesterday, deliver_now: true, payments: [{ method: 'cash', currency: 'USD', amount: 50 }] }, 403, 'BACKDATE_DENIED');
+  await fail('manager', 'post', '/sales-orders', { items: item, order_date: tomorrow }, 400, 'FUTURE_DATE');
+  const open = await ok('sales', 'post', '/sales-orders', { items: item });
+  await fail('sales', 'post', `/sales-orders/${open.id}/pay`, { pay_date: yesterday, lines: [{ method: 'cash', currency: 'USD', amount: 50 }] }, 403, 'BACKDATE_DENIED');
+  // ยอดชำระผิดรูปแบบ
+  for (const amount of [0, -1000, 'abc', 100.5, null, 1e15]) {
+    await fail('sales', 'post', `/sales-orders/${open.id}/pay`, { lines: [{ method: 'cash', currency: 'LAK', amount }] }, 400, 'INVALID_NUMBER');
+  }
+  await fail('sales', 'post', `/sales-orders/${open.id}/pay`, { lines: [{ method: 'bitcoin', currency: 'LAK', amount: 1000 }] }, 400, 'INVALID_VALUE');
+  await fail('sales', 'post', `/sales-orders/${open.id}/pay`, { lines: [{ method: 'cash', currency: 'EUR', amount: 10 }] }, 400, 'INVALID_VALUE');
+  await fail('sales', 'post', `/sales-orders/${open.id}/pay`, { lines: [{ method: 'cash', currency: 'USD', amount: 10.999 }] }, 400, 'INVALID_NUMBER');
+  await fail('sales', 'post', `/sales-orders/${open.id}/pay`, { lines: [] }, 400, 'NO_PAYMENT_LINES');
+  await fail('sales', 'post', `/sales-orders/${open.id}/deliver`, { items: [{ order_item_id: open.items[0].id, qty: 0 }] }, 400, 'INVALID_NUMBER');
+  await fail('sales', 'post', `/sales-orders/${open.id}/deliver`, { items: [{ order_item_id: 999999, qty: 1 }] }, 400, 'INVALID_ORDER_ITEM');
+  await fail('sales', 'post', `/sales-orders/${open.id}/return`, { items: [{ order_item_id: open.items[0].id, qty: 1 }] }, 409, 'OVER_RETURN');
+  // ตัวเลขใหญ่เกินจนผลคูณล้น
+  await fail('manager', 'post', '/sales-orders', { items: [{ ...item[0], qty: 9007199254740991 }] }, 400, 'INVALID_NUMBER');
+  await fail('manager', 'post', '/sales-orders', { items: [{ ...item[0], unit_price_lak: 9e15 }] }, 400, 'INVALID_NUMBER');
+  await fail('manager', 'post', '/sales-orders', { items: item, discount_lak: -5 }, 400, 'INVALID_NUMBER');
+  await fail('manager', 'post', '/sales-orders', { items: item, discount_lak: 99999999 }, 400, 'INVALID_DISCOUNT');
+  // ยกเลิกซ้ำ / ทำรายการบนบิลที่ยกเลิก
+  await ok('sales', 'post', `/sales-orders/${open.id}/cancel`, {});
+  await fail('sales', 'post', `/sales-orders/${open.id}/cancel`, {}, 409, 'ORDER_CLOSED');
+  await fail('sales', 'post', `/sales-orders/${open.id}/deliver`, {}, 409, 'ORDER_CLOSED');
+  // จัดซื้อ / เรต / การเงิน: ค่าผิด
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supLak.id, items: [{ product_id: S.partA.id, qty: 0, unit_price: 1 }] }, 400, 'INVALID_NUMBER');
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supLak.id, items: [{ product_id: S.partA.id, qty: 1, unit_price: -1 }] }, 400, 'INVALID_NUMBER');
+  await fail('accountant', 'post', `/purchase-orders/${S.poLak1.id}/pay`, { amount: -100 }, 400, 'INVALID_NUMBER');
+  await fail('accountant', 'post', '/rates', { currency: 'USD', rate: 0 }, 400, 'INVALID_NUMBER');
+  await fail('accountant', 'post', '/rates', { currency: 'USD', rate: -5 }, 400, 'INVALID_NUMBER');
+  const cats = (await ok('accountant', 'get', '/finance-categories')).rows;
+  await fail('accountant', 'post', '/finance/entries', { category_id: cats[0].id, amount: 1000, entry_date: tomorrow }, 400, 'FUTURE_DATE');
+  await ok('accountant', 'post', '/rates', { currency: 'USD', rate: 21500, rate_date: yesterday });
+  // token ลายเซ็นผิด
+  const forged = await request(app).get('/api/products').set('Authorization', `Bearer ${tokens.owner.slice(0, -4)}AAAA`);
+  assert.equal(forged.status, 401);
+  // ช่างต้องไม่ได้รับราคาในใบงานผ่าน API
+  const jobsForTech = await ok('technician', 'get', '/jobs');
+  const j = await ok('technician', 'get', `/jobs/${jobsForTech.rows[0].id}`);
+  assert.equal(j.order.total_lak, undefined);
+  assert.equal(j.order.items[0].unit_price_lak, undefined);
+  assert.equal(j.order.items[0].line_total_lak, undefined);
+  assert.ok(j.order.items[0].description);
+  // อักขระ HTML ถูกเก็บเป็นข้อความธรรมดา (หน้าจอไม่ใช้ v-html)
+  const x = await ok('sales', 'post', '/customers', { name: '<script>alert(1)</script>' });
+  assert.equal(x.name, '<script>alert(1)</script>');
+  // mass assignment: field ที่ไม่อนุญาตต้องถูกทิ้ง
+  const c2 = await ok('sales', 'put', `/customers/${x.id}`, { id: 9999, name: 'Plain', createdAt: '2000-01-01' });
+  assert.equal(c2.id, x.id);
+});
+
+test('audit: รายงานตรงกับฐานข้อมูล (SQL แยก)', async () => {
+  const q = async (sql) => (await m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT }))[0];
+  const n = (v) => Number(v || 0);
+  const rep = await ok('owner', 'get', `/reports/sales?from=${today}&to=${today}`);
+  const d = await q('SELECT SUM(revenue_lak) r, SUM(cost_lak) c FROM delivery_items');
+  const r = await q('SELECT SUM(amount_lak) r, SUM(cost_lak) c FROM sales_return_items');
+  assert.equal(rep.total.revenue, n(d.r) - n(r.r));
+  assert.equal(rep.total.cost, n(d.c) - n(r.c));
+  assert.equal(rep.total.gross_profit, rep.total.revenue - rep.total.cost);
+  // รายวัน / รายเดือน / รายปี ต้องได้ยอดเดียวกัน
+  for (const g of ['month', 'year']) {
+    const x = await ok('owner', 'get', `/reports/sales?from=${today}&to=${today}&group=${g}`);
+    assert.equal(x.total.revenue, rep.total.revenue);
+  }
+  const pl = await ok('owner', 'get', `/reports/profit?from=${today}&to=${today}`);
+  assert.equal(pl.revenue, rep.total.revenue);
+  const ex = await q("SELECT SUM(amount_lak) s FROM finance_entries WHERE status='posted' AND kind='expense'");
+  assert.equal(pl.expenses, n(ex.s));
+  // ลูกหนี้ = ยอดค้างของบิลที่ส่งสินค้าแล้ว
+  const ar = await ok('owner', 'get', '/finance/receivables');
+  const arDb = await q("SELECT SUM(total_lak - returned_lak - paid_lak) s FROM sales_orders WHERE status IN ('partial','delivered') AND total_lak - returned_lak - paid_lak > 0");
+  assert.equal(ar.total_lak, n(arDb.s));
+  assert.equal(ar.total_lak, ar.rows.reduce((a, x) => a + x.balance_lak, 0));
+  // เงินเข้า-ออก
+  const cash = await ok('owner', 'get', '/finance/cash-summary');
+  const cashDb = await q("SELECT SUM(CASE WHEN direction='in' THEN amount_lak ELSE 0 END) i, SUM(CASE WHEN direction='out' THEN amount_lak ELSE 0 END) o FROM cash_transactions WHERE voided=0");
+  assert.equal(cash.in_lak, n(cashDb.i));
+  assert.equal(cash.out_lak, n(cashDb.o));
+  assert.equal(cash.by_day.reduce((a, x) => a + x.in_lak - x.out_lak, 0), cash.net_lak);
+  // สต็อก
+  const st = await ok('owner', 'get', '/reports/stock');
+  const stDb = await q('SELECT SUM(l.qty_remaining) qty, SUM(l.qty_remaining * l.unit_cost_lak) v FROM stock_lots l JOIN products p ON p.id = l.product_id AND p.is_active = 1');
+  assert.equal(st.total_qty, n(stDb.qty));
+  assert.equal(st.total_value_lak, n(stDb.v));
+  // สินค้าขายดี: ผลรวมรายได้ = รายได้สินค้าในรายงานยอดขาย
+  const top = await ok('owner', 'get', `/reports/top-products?from=${today}&to=${today}&limit=200`);
+  assert.equal(top.rows.reduce((a, x) => a + x.revenue, 0), rep.total.product_revenue);
+  // ผลงานพนักงานขายรวม = รายได้ที่ส่งแล้วทั้งหมด (ก่อนหักคืน)
+  const staff = await ok('owner', 'get', `/reports/staff?from=${today}&to=${today}`);
+  assert.equal(staff.salespersons.reduce((a, x) => a + x.revenue, 0), n(d.r));
+  // การแก้เงินมี audit log และไม่มีรหัสผ่านใน log
+  const logs = await q("SELECT COUNT(*) c, SUM(detail LIKE '%password_hash%' OR detail LIKE '%Test@%') leaks FROM audit_logs");
+  assert.ok(n(logs.c) > 50);
+  assert.equal(n(logs.leaks), 0);
+  const voids = await q("SELECT COUNT(*) c FROM audit_logs WHERE action='void'");
+  assert.ok(n(voids.c) >= 3);
+});
+
 test('ความถูกต้องรวม: stock = movement, เงินในบิล = ledger', async () => {
   const q = (sql) => m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT });
   const bad = await q(`

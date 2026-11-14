@@ -75,7 +75,7 @@ const auditHeaders = computed(() => [
           <v-text-field v-model="rate.rate_date" type="date" :label="$t('c.date')" />
           <MoneyInput v-model="rate.USD" :decimals="4" label="1 USD" suffix="LAK" />
           <MoneyInput v-model="rate.THB" :decimals="4" label="1 THB" suffix="LAK" />
-          <v-btn color="primary" :loading="rate.busy" :disabled="!rate.USD && !rate.THB" height="40" @click="saveRates">{{ $t('c.save') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="rate.busy" :disabled="!rate.USD && !rate.THB" height="40" @click="saveRates">{{ $t('c.save') }}</v-btn>
         </div>
       </div>
       <ListTable ref="rateTable" endpoint="/rates" :headers="rateHeaders" :searchable="false" class="narrow">
@@ -98,7 +98,7 @@ const auditHeaders = computed(() => [
         <v-text-field v-model.number="shop.vat_rate" type="number" :label="$t('set.vatRate')" suffix="%" style="max-width: 140px" :disabled="!shop.vat_enabled" />
       </div>
       <div class="text-caption muted mt-1">{{ $t('set.vatHint') }}</div>
-      <div class="d-flex justify-end mt-4"><v-btn color="primary" :loading="shop.busy" @click="saveShop">{{ $t('c.save') }}</v-btn></div>
+      <div class="d-flex justify-end mt-4"><v-btn variant="flat" color="primary" :loading="shop.busy" @click="saveShop">{{ $t('c.save') }}</v-btn></div>
     </div>
 
     <CrudTable v-else-if="tab === 'users'" endpoint="/users" :headers="userHeaders" :fields="userFields" can-write :add-text="$t('set.addUser')" :transform="cleanUser">

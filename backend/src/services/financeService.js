@@ -12,7 +12,7 @@ function createEntry(data, user) {
     const category = await FinanceCategory.findByPk(data.category_id, { transaction: t });
     if (!category) throw bad('INVALID_CATEGORY', 'Category not found');
     const kind = category.kind;
-    const entry_date = money.dateOnly(data.entry_date, 'entry_date');
+    const entry_date = common.docDate(data.entry_date, user, 'entry_date');
     const currency = common.oneOf(data.currency || 'LAK', common.CURRENCIES, 'currency');
     const amount = currency === 'LAK' ? String(money.int(data.amount, 'amount', 1)) : money.amount(data.amount, 'amount');
     const exchange_rate = await common.givenOrShopRate(currency, data.exchange_rate, entry_date, t);

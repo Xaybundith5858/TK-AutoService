@@ -321,7 +321,7 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
         <v-alert v-if="problems.length && items.length" type="info" variant="tonal" density="compact">
           <div v-for="p in problems" :key="p">{{ p }}</div>
         </v-alert>
-        <v-btn color="primary" size="large" block :loading="busy" :disabled="!!problems.length" @click="save(false)">
+        <v-btn variant="flat" color="primary" size="large" block :loading="busy" :disabled="!!problems.length" @click="save(false)">
           {{ mode === 'quotation' ? $t('sale.saveQuotation') : mode === 'job' ? $t('sale.saveJob') : deliverNow ? $t('sale.saveSale') : $t('sale.saveOrder') }}
         </v-btn>
       </div>

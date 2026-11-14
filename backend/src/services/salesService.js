@@ -26,7 +26,7 @@ async function buildItems(input, customer, user, t) {
   const rows = [];
   for (const [i, it] of input.entries()) {
     const item_type = common.oneOf(it.item_type, ['product', 'service'], `items[${i}].item_type`);
-    const qty = money.int(it.qty, `items[${i}].qty`, 1);
+    const qty = money.int(it.qty, `items[${i}].qty`, 1, 100000);
     let list; let description; let product_id = null; let service_id = null;
     if (item_type === 'product') {
       const p = await Product.findByPk(it.product_id, { transaction: t });
@@ -37,7 +37,7 @@ async function buildItems(input, customer, user, t) {
       if (!s || !s.is_active) throw bad('INVALID_SERVICE', `items[${i}]: service not found`);
       list = s.price; description = s.name; service_id = s.id;
     }
-    const unit_price_lak = it.unit_price_lak == null ? list : money.int(it.unit_price_lak, `items[${i}].unit_price_lak`, 0);
+    const unit_price_lak = it.unit_price_lak == null ? list : money.int(it.unit_price_lak, `items[${i}].unit_price_lak`, 0, 1e10);
     const discount_lak = it.discount_lak == null ? 0 : money.int(it.discount_lak, `items[${i}].discount_lak`, 0);
     if ((unit_price_lak < list || discount_lak > 0) && !mayOverride) {
       throw forbidden('PRICE_OVERRIDE_DENIED', `items[${i}]: price below list or discount needs approval`);
@@ -87,7 +87,7 @@ function createQuotation(data, user) {
     const number = await common.nextNumber('QT', t);
     const q = await Quotation.create({
       number, customer_id: customer?.id || null, vehicle_id: vehicle?.id || null,
-      quote_date: money.dateOnly(data.quote_date, 'quote_date'),
+      quote_date: common.docDate(data.quote_date, user, 'quote_date'),
       valid_until: data.valid_until ? money.dateOnly(data.valid_until, 'valid_until') : null,
       ...totals, note: data.note || null, user_id: user.id,
     }, { transaction: t });
@@ -158,7 +158,7 @@ function createOrder(data, user, t0, opts = {}) {
     const pricingUser = opts.trustedPrices ? { ...user, role: 'owner' } : user;
     const rows = await buildItems(data.items, customer, pricingUser, t);
     const totals = await buildTotals(rows, data.discount_lak, pricingUser, t);
-    const order_date = money.dateOnly(data.order_date, 'order_date');
+    const order_date = common.docDate(data.order_date, user, 'order_date');
     const warehouse = await stock.mustWarehouse(data.warehouse_id || (await stock.defaultWarehouseId(t)), t);
 
     let due_date = null;
@@ -238,7 +238,7 @@ async function deliverInner(order, data, user, t) {
   if (lines.length === 0) throw conflict('NOTHING_TO_DELIVER', 'All items already delivered');
 
   const warehouse = await stock.mustWarehouse(data.warehouse_id || order.warehouse_id, t);
-  const delivery_date = money.dateOnly(data.delivery_date, 'delivery_date');
+  const delivery_date = common.docDate(data.delivery_date, user, 'delivery_date');
   const number = await common.nextNumber('DN', t);
   const delivery = await Delivery.create({
     number, order_id: order.id, warehouse_id: warehouse.id, delivery_date, note: data.note || null, user_id: user.id,
@@ -312,7 +312,7 @@ async function payInner(order, data, user, t) {
   const balance = balanceOf(order);
   if (balance <= 0) throw conflict('NOTHING_TO_PAY', 'Order is already fully paid');
   if (!Array.isArray(data.lines) || data.lines.length === 0) throw bad('NO_PAYMENT_LINES', 'At least one payment line is required');
-  const pay_date = money.dateOnly(data.pay_date, 'pay_date');
+  const pay_date = common.docDate(data.pay_date, user, 'pay_date');
 
   const lines = [];
   for (const [i, l] of data.lines.entries()) {
@@ -398,7 +398,7 @@ function returnItems(orderId, data, user) {
     const items = await SalesOrderItem.findAll({ where: { order_id: order.id }, transaction: t, lock: t.LOCK.UPDATE });
     const byId = new Map(items.map((x) => [x.id, x]));
     const warehouse = await stock.mustWarehouse(data.warehouse_id || order.warehouse_id, t);
-    const return_date = money.dateOnly(data.return_date, 'return_date');
+    const return_date = common.docDate(data.return_date, user, 'return_date');
     const number = await common.nextNumber('RT', t);
     const doc = await SalesReturn.create({
       number, order_id: order.id, customer_id: order.customer_id, warehouse_id: warehouse.id, return_date, note: data.note || null, user_id: user.id,

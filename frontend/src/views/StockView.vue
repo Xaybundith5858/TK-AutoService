@@ -87,7 +87,7 @@ async function openAdjustment(row) {
   <div class="page">
     <PageHeader :title="$t('nav.stock')">
       <v-menu v-if="canManage">
-        <template #activator="{ props: mp }"><v-btn v-bind="mp" color="primary" prepend-icon="mdi-plus">{{ $t('stock.newDoc') }}</v-btn></template>
+        <template #activator="{ props: mp }"><v-btn variant="flat" v-bind="mp" color="primary" prepend-icon="mdi-plus">{{ $t('stock.newDoc') }}</v-btn></template>
         <v-list density="compact">
           <v-list-item prepend-icon="mdi-clipboard-check-outline" :title="$t('stock.count')" @click="openDoc('count')" />
           <v-list-item prepend-icon="mdi-image-broken-variant" :title="$t('stock.damage')" @click="openDoc('damage')" />
@@ -173,7 +173,7 @@ async function openAdjustment(row) {
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="dlg.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="dlg.busy" :disabled="!docValid" @click="saveDoc">{{ $t('c.save') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="dlg.busy" :disabled="!docValid" @click="saveDoc">{{ $t('c.save') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

@@ -194,7 +194,7 @@ const doPrint = () => window.print();
         <v-btn v-if="canReturn" variant="outlined" @click="openReturn">{{ $t('sale.return') }}</v-btn>
         <v-btn v-if="canCancel" variant="outlined" color="error" @click="cancel.show = true">{{ $t('sale.cancelOrder') }}</v-btn>
         <v-btn v-if="canPay" :variant="canDeliver ? 'outlined' : 'flat'" color="primary" prepend-icon="mdi-cash" @click="openPay">{{ $t('pay.title') }}</v-btn>
-        <v-btn v-if="canDeliver" color="primary" prepend-icon="mdi-truck-check-outline" @click="openDeliver">{{ $t('sale.deliver') }}</v-btn>
+        <v-btn variant="flat" v-if="canDeliver" color="primary" prepend-icon="mdi-truck-check-outline" @click="openDeliver">{{ $t('sale.deliver') }}</v-btn>
       </PageHeader>
 
       <div class="layout">
@@ -306,7 +306,7 @@ const doPrint = () => window.print();
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="dlv.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="busy" :disabled="!dlv.lines.some((l) => l.qty > 0) || dlv.lines.some((l) => l.qty > l.left)" @click="doDeliver(false)">{{ $t('sale.deliver') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!dlv.lines.some((l) => l.qty > 0) || dlv.lines.some((l) => l.qty > l.left)" @click="doDeliver(false)">{{ $t('sale.deliver') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -318,7 +318,7 @@ const doPrint = () => window.print();
         <v-card-text class="px-5"><PaymentLines v-model="pay.lines" :due="o.balance_lak" /></v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="pay.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="busy" :disabled="!pay.lines.some((l) => l.amount)" @click="doPay">{{ $t('pay.confirm') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!pay.lines.some((l) => l.amount)" @click="doPay">{{ $t('pay.confirm') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -342,7 +342,7 @@ const doPrint = () => window.print();
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="ret.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="busy" :disabled="!ret.lines.some((l) => l.qty > 0) || ret.lines.some((l) => l.qty > l.max)" @click="doReturn">{{ $t('sale.return') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!ret.lines.some((l) => l.qty > 0) || ret.lines.some((l) => l.qty > l.max)" @click="doReturn">{{ $t('sale.return') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -358,7 +358,7 @@ const doPrint = () => window.print();
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="cancel.show = false">{{ $t('c.back') }}</v-btn>
-          <v-btn color="error" :loading="busy" @click="doCancel">{{ $t('sale.cancelOrder') }}</v-btn>
+          <v-btn variant="flat" color="error" :loading="busy" @click="doCancel">{{ $t('sale.cancelOrder') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -373,7 +373,7 @@ const doPrint = () => window.print();
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="job.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn color="primary" :loading="busy" @click="doJob">{{ $t('c.save') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" @click="doJob">{{ $t('c.save') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -384,7 +384,7 @@ const doPrint = () => window.print();
         <v-card-text class="pa-4"><PrintDoc v-if="print.doc" v-bind="print.doc" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
           <v-spacer /><v-btn variant="text" @click="print.show = false">{{ $t('c.close') }}</v-btn>
-          <v-btn color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
+          <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

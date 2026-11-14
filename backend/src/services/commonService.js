@@ -1,6 +1,7 @@
 // ของใช้ร่วม: เลขเอกสาร, อัตราแลกเปลี่ยน, ตั้งค่า, audit log, ledger เงินสด
 const { Op, DocSequence, ExchangeRate, Setting, AuditLog, CashTransaction } = require('../models');
-const { bad, conflict } = require('../utils/errors');
+const { bad, conflict, forbidden } = require('../utils/errors');
+const { can } = require('../config/permissions');
 const money = require('../utils/money');
 
 /** เลขเอกสารรันต่อเนื่องต่อ prefix/ปี เช่น SO-2026-00001 (ล็อกแถวกันเลขซ้ำ) */
@@ -46,6 +47,20 @@ const cash = (row, t) => CashTransaction.create(row, { transaction: t });
 const voidCash = (ref_type, ref_id, t) =>
   CashTransaction.update({ voided: true }, { where: { ref_type, ref_id }, transaction: t });
 
+/**
+ * วันที่เอกสารที่กระทบเงิน: ห้ามเป็นวันอนาคต และย้อนหลังได้เฉพาะผู้มีสิทธิ์ finance.manage
+ * (กันการย้อนวันเพื่อใช้อัตราแลกเปลี่ยนเก่าหรือย้ายยอดขายข้ามวัน)
+ */
+function docDate(value, user, name = 'date', { allowBackdate = false } = {}) {
+  const d = money.dateOnly(value, name);
+  const today = money.today();
+  if (d > today) throw bad('FUTURE_DATE', `${name} cannot be in the future`, { field: name });
+  if (d < today && !allowBackdate && !can(user?.role, 'finance.manage')) {
+    throw forbidden('BACKDATE_DENIED', `${name}: backdating needs finance permission`);
+  }
+  return d;
+}
+
 function paging(q) {
   const limit = Math.min(Math.max(parseInt(q.limit, 10) || 50, 1), 500);
   const page = Math.max(parseInt(q.page, 10) || 1, 1);
@@ -59,4 +74,4 @@ function oneOf(v, list, name) {
   return v;
 }
 
-module.exports = { nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, paging, oneOf, METHODS, CURRENCIES };
+module.exports = { docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, paging, oneOf, METHODS, CURRENCIES };

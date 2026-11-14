@@ -124,7 +124,7 @@ async function changePassword() {
       <v-card-actions class="px-4 pb-4">
         <v-spacer />
         <v-btn variant="text" @click="pw.show = false">{{ $t('c.cancel') }}</v-btn>
-        <v-btn color="primary" :loading="pw.busy" :disabled="!pw.current || pw.next.length < 8" @click="changePassword">{{ $t('c.save') }}</v-btn>
+        <v-btn variant="flat" color="primary" :loading="pw.busy" :disabled="!pw.current || pw.next.length < 8" @click="changePassword">{{ $t('c.save') }}</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>

@@ -8,7 +8,7 @@ const app = useApp();
   <v-app>
     <router-view />
 
-    <v-snackbar v-model="app.snack.show" :color="app.snack.color" :timeout="app.snack.color === 'error' ? 7000 : 2500" location="top right">
+    <v-snackbar v-model="app.snack.show" :color="app.snack.color" :timeout="app.snack.color === 'error' ? 7000 : 2500" location="bottom right">
       {{ app.snack.text }}
       <template #actions>
         <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.close')" @click="app.snack.show = false" />
@@ -22,7 +22,7 @@ const app = useApp();
         <v-card-actions class="px-4 pb-4">
           <v-spacer />
           <v-btn variant="text" @click="app.answer(false)">{{ $t('c.cancel') }}</v-btn>
-          <v-btn :color="app.confirmState.danger ? 'error' : 'primary'" @click="app.answer(true)">{{ $t('c.confirm') }}</v-btn>
+          <v-btn variant="flat" :color="app.confirmState.danger ? 'error' : 'primary'" @click="app.answer(true)">{{ $t('c.confirm') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
