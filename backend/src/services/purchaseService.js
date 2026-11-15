@@ -90,7 +90,7 @@ function updatePO(id, data, user) {
     if (data.expected_date !== undefined) patch.expected_date = data.expected_date ? money.dateOnly(data.expected_date) : null;
     if (data.note !== undefined) patch.note = data.note;
     if (data.is_import !== undefined) patch.is_import = !!data.is_import;
-    if (data.exchange_rate && po.currency !== 'LAK') patch.exchange_rate = money.rate(data.exchange_rate);
+    if (data.exchange_rate && po.currency !== 'THB') patch.exchange_rate = money.rate(data.exchange_rate);
     await po.update(patch, { transaction: t });
     await common.audit(user, 'update', 'purchase_order', po.id, { total, shipping_amount }, t);
     return po.id;
@@ -112,11 +112,11 @@ async function parseLanded(list, date, t) {
   const out = [];
   for (const [i, c] of (list || []).entries()) {
     const type = common.oneOf(c.type, LANDED_TYPES, `landed_costs[${i}].type`);
-    const currency = common.oneOf(c.currency || 'LAK', common.CURRENCIES, 'currency');
+    const currency = common.oneOf(c.currency || 'THB', common.CURRENCIES, 'currency');
     const amount = money.amount(c.amount, `landed_costs[${i}].amount`);
     const exchange_rate = await common.givenOrShopRate(currency, c.exchange_rate, date, t);
     const method = common.method(c.method || 'cash');
-    out.push({ type, currency, amount, exchange_rate, method, note: c.note || null, amount_lak: money.toLak(amount, exchange_rate) });
+    out.push({ type, currency, amount, exchange_rate, method, note: c.note || null, amount_thb: money.toBase(amount, currency, exchange_rate) });
   }
   return out;
 }
@@ -126,7 +126,7 @@ async function saveLanded(receipt, costs, user, t) {
     const row = await LandedCost.create({ ...c, receipt_id: receipt.id, user_id: user.id }, { transaction: t });
     await common.cash({
       txn_date: receipt.receipt_date, direction: 'out', source: 'landed_cost', method: c.method, currency: c.currency,
-      amount: c.amount, exchange_rate: c.exchange_rate, amount_lak: c.amount_lak,
+      amount: c.amount, exchange_rate: c.exchange_rate, amount_thb: c.amount_thb,
       ref_type: 'landed_cost', ref_id: row.id, ref_no: receipt.number, user_id: user.id,
     }, t);
   }
@@ -158,7 +158,7 @@ function receive(poId, data, user, t0) {
       const open = poItem.qty - poItem.received_qty;
       if (qty > open) throw conflict('OVER_RECEIPT', `Receiving ${qty} but only ${open} outstanding`, { po_item_id: poItem.id, open });
       const foreign = money.dec(poItem.unit_price).mul(qty);
-      lines.push({ poItem, qty, foreign, goods_lak: money.toLak(foreign, exchange_rate) });
+      lines.push({ poItem, qty, foreign, goods_thb: money.toBase(foreign, po.currency, exchange_rate) });
     }
 
     // ค่าขนส่งใน PO: กระจายตามมูลค่าที่รับสะสม (ผู้ขายเก็บรวมในยอด PO จึงไม่ลงเงินสดที่นี่ จ่ายผ่านการจ่าย supplier)
@@ -168,32 +168,32 @@ function receive(poId, data, user, t0) {
     const complete = poItems.every((x) => x.received_qty + (receivingQty.get(x.id) || 0) >= x.qty);
     const allocatedBefore = (await GoodsReceipt.sum('shipping_amount', { where: { po_id: po.id }, transaction: t })) || 0;
     const shipping_amount = shippingShare(po.shipping_amount, itemsTotal, receivedAfter, allocatedBefore, complete);
-    const shipping_lak = money.toLak(shipping_amount, exchange_rate);
+    const shipping_thb = money.toBase(shipping_amount, po.currency, exchange_rate);
 
     const costs = await parseLanded(data.landed_costs, receipt_date, t);
-    const landedTotal = shipping_lak + costs.reduce((a, c) => a + c.amount_lak, 0);
-    const shares = money.allocate(landedTotal, lines.map((l) => l.goods_lak));
+    const landedTotal = shipping_thb + costs.reduce((a, c) => a + c.amount_thb, 0);
+    const shares = money.allocate(landedTotal, lines.map((l) => l.goods_thb));
 
     const number = await common.nextNumber('GR', t);
     const receipt = await GoodsReceipt.create({
-      number, po_id: po.id, warehouse_id: warehouse.id, receipt_date, exchange_rate, shipping_amount, shipping_lak,
-      goods_lak: lines.reduce((a, l) => a + l.goods_lak, 0), landed_lak: landedTotal, note: data.note || null, user_id: user.id,
+      number, po_id: po.id, warehouse_id: warehouse.id, receipt_date, exchange_rate, shipping_amount, shipping_thb,
+      goods_thb: lines.reduce((a, l) => a + l.goods_thb, 0), landed_thb: landedTotal, note: data.note || null, user_id: user.id,
     }, { transaction: t });
     const ref = { type: 'goods_receipt', id: receipt.id, no: number };
 
     let receivedForeign = money.dec(0);
     for (const [i, l] of lines.entries()) {
-      const unit_cost_lak = money.mulDiv(l.goods_lak + shares[i], 1, l.qty);
+      const unit_cost_thb = money.mulDiv(l.goods_thb + shares[i], 1, l.qty);
       const gri = await GoodsReceiptItem.create({
         receipt_id: receipt.id, po_item_id: l.poItem.id, product_id: l.poItem.product_id, qty: l.qty,
-        unit_price: l.poItem.unit_price, goods_lak: l.goods_lak, landed_lak: shares[i], unit_cost_lak,
+        unit_price: l.poItem.unit_price, goods_thb: l.goods_thb, landed_thb: shares[i], unit_cost_thb,
       }, { transaction: t });
       await stock.addLot({
-        product_id: l.poItem.product_id, warehouse_id: warehouse.id, qty: l.qty, unit_cost_lak,
+        product_id: l.poItem.product_id, warehouse_id: warehouse.id, qty: l.qty, unit_cost_thb,
         source_type: 'receipt', goods_receipt_item_id: gri.id, type: 'receipt', ref, user,
       }, t);
       await l.poItem.update({ received_qty: l.poItem.received_qty + l.qty }, { transaction: t });
-      await Product.update({ cost_price: unit_cost_lak }, { where: { id: l.poItem.product_id }, transaction: t });
+      await Product.update({ cost_price: unit_cost_thb }, { where: { id: l.poItem.product_id }, transaction: t });
       receivedForeign = receivedForeign.add(l.foreign);
     }
     await saveLanded(receipt, costs, user, t);
@@ -222,18 +222,18 @@ function addLandedCosts(receiptId, data, user) {
     }
     const costs = await parseLanded(data.landed_costs, receipt.receipt_date, t);
     if (costs.length === 0) throw bad('NO_ITEMS', 'landed_costs is required');
-    const landedTotal = receipt.landed_lak + costs.reduce((a, c) => a + c.amount_lak, 0);
-    const shares = money.allocate(landedTotal, items.map((x) => x.goods_lak));
+    const landedTotal = receipt.landed_thb + costs.reduce((a, c) => a + c.amount_thb, 0);
+    const shares = money.allocate(landedTotal, items.map((x) => x.goods_thb));
     for (const [i, it] of items.entries()) {
-      const unit_cost_lak = money.mulDiv(it.goods_lak + shares[i], 1, it.qty);
-      await it.update({ landed_lak: shares[i], unit_cost_lak }, { transaction: t });
+      const unit_cost_thb = money.mulDiv(it.goods_thb + shares[i], 1, it.qty);
+      await it.update({ landed_thb: shares[i], unit_cost_thb }, { transaction: t });
       const lot = lots.find((l) => l.goods_receipt_item_id === it.id);
-      await lot.update({ unit_cost_lak }, { transaction: t });
-      await StockMovement.update({ unit_cost_lak }, { where: { lot_id: lot.id, type: 'receipt' }, transaction: t });
-      await Product.update({ cost_price: unit_cost_lak }, { where: { id: it.product_id }, transaction: t });
+      await lot.update({ unit_cost_thb }, { transaction: t });
+      await StockMovement.update({ unit_cost_thb }, { where: { lot_id: lot.id, type: 'receipt' }, transaction: t });
+      await Product.update({ cost_price: unit_cost_thb }, { where: { id: it.product_id }, transaction: t });
     }
     await saveLanded(receipt, costs, user, t);
-    await receipt.update({ landed_lak: landedTotal }, { transaction: t });
+    await receipt.update({ landed_thb: landedTotal }, { transaction: t });
     await common.audit(user, 'add_landed_cost', 'goods_receipt', receipt.id, { landedTotal }, t);
     return receipt.id;
   });
@@ -252,15 +252,15 @@ function pay(poId, data, user) {
     const pay_date = common.docDate(data.pay_date, user, 'pay_date');
     const exchange_rate = await common.givenOrShopRate(po.currency, data.exchange_rate, pay_date, t);
     const method = common.method(data.method || 'transfer');
-    const amount_lak = money.toLak(amount, exchange_rate);
+    const amount_thb = money.toBase(amount, po.currency, exchange_rate);
     const number = await common.nextNumber('SP', t);
     const p = await SupplierPayment.create({
-      number, supplier_id: po.supplier_id, po_id: po.id, pay_date, method, currency: po.currency, amount, exchange_rate, amount_lak,
+      number, supplier_id: po.supplier_id, po_id: po.id, pay_date, method, currency: po.currency, amount, exchange_rate, amount_thb,
       note: data.note || null, user_id: user.id,
     }, { transaction: t });
     await po.update({ paid_amount: paid.toFixed(2) }, { transaction: t });
     await common.cash({
-      txn_date: pay_date, direction: 'out', source: 'supplier_payment', method, currency: po.currency, amount, exchange_rate, amount_lak,
+      txn_date: pay_date, direction: 'out', source: 'supplier_payment', method, currency: po.currency, amount, exchange_rate, amount_thb,
       ref_type: 'supplier_payment', ref_id: p.id, ref_no: number, user_id: user.id,
     }, t);
     await common.audit(user, 'create', 'supplier_payment', p.id, { number, amount, currency: po.currency }, t);
@@ -308,7 +308,7 @@ function returnToSupplier(poId, data, user) {
       const r = await stock.consumeFifo({ product_id: poItem.product_id, warehouse_id: warehouse.id, qty, type: 'supplier_return', ref, user }, t);
       await poItem.update({ returned_qty: poItem.returned_qty + qty }, { transaction: t });
       await SupplierReturnItem.create({
-        return_id: doc.id, po_item_id: poItem.id, product_id: poItem.product_id, qty, unit_price: poItem.unit_price, cost_lak: r.cost_lak,
+        return_id: doc.id, po_item_id: poItem.id, product_id: poItem.product_id, qty, unit_price: poItem.unit_price, cost_thb: r.cost_thb,
       }, { transaction: t });
       total = total.add(money.dec(poItem.unit_price).mul(qty));
     }

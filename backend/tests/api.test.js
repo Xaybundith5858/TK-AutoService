@@ -30,7 +30,8 @@ const fail = async (role, method, url, body, status, code) => {
   return res.body;
 };
 const qtyOf = async (productId) => (await ok('owner', 'get', `/products/${productId}`)).stock_qty;
-const cashLak = (lak) => [{ method: 'cash', currency: 'LAK', amount: lak }];
+// เงินฐานใน API เป็นสตางค์ (570000 = 5,700.00 บาท) จ่ายเป็นบาทเงินสด
+const cashThb = (satang) => [{ method: 'cash', currency: 'THB', amount: (satang / 100).toFixed(2) }];
 
 before(async () => {
   m = await initDb({ reset: true });
@@ -63,7 +64,7 @@ test('ข้อมูลหลัก: supplier, สินค้า, ลูกค
   assert.equal((await ok('owner', 'get', '/services')).count, 8);
 
   S.supUsd = await ok('owner', 'post', '/suppliers', { name: 'Import Co', currency: 'USD', country: 'Thailand' });
-  S.supLak = await ok('owner', 'post', '/suppliers', { name: 'Local Co', currency: 'LAK' });
+  S.supThb = await ok('owner', 'post', '/suppliers', { name: 'Local Co', currency: 'THB' });
   S.wheel = await ok('owner', 'post', '/products', {
     sku: 'WH-001', barcode: '8850000000011', name: 'Wheel 18"', category_id: cats.rows[0].id,
     specs: { diameter: '18', pcd: '6x139.7' }, price_retail: 7000000, price_wholesale: 6500000, price_dealer: 6200000, min_stock: 4,
@@ -78,16 +79,22 @@ test('ข้อมูลหลัก: supplier, สินค้า, ลูกค
   assert.match(S.cust.code, /^CUS-/);
   S.vehicle = await ok('sales', 'post', '/vehicles', { customer_id: S.cust.id, brand: 'Toyota', model: 'Hilux', year: 2022, plate: 'ກກ 1234', vin: 'VIN123' });
 
-  // ยังไม่ตั้งเรต → รับเงิน USD ไม่ได้ (ทดสอบทีหลัง) ตั้งเรตวันนี้
-  await fail('sales', 'post', '/rates', { currency: 'USD', rate: 21500 }, 403);
-  await ok('accountant', 'post', '/rates', { currency: 'USD', rate: 21500, rate_date: today });
-  await ok('accountant', 'post', '/rates', { currency: 'THB', rate: 600, rate_date: today });
-  await ok('accountant', 'post', '/rates', { currency: 'USD', rate: 21500, rate_date: today }); // ซ้ำวันเดิม = แก้ไข ไม่ error
+  // ยังไม่ตั้งเรต → รับเงินสกุลนั้นไม่ได้ (กฎ E3) แต่บาทรับได้เสมอ
+  const pending = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.led.id, qty: 1 }] });
+  await fail('sales', 'post', `/sales-orders/${pending.id}/pay`, { lines: [{ method: 'cash', currency: 'USD', amount: 10 }] }, 409, 'RATE_NOT_SET');
+  await fail('sales', 'post', `/sales-orders/${pending.id}/pay`, { lines: [{ method: 'cash', currency: 'LAK', amount: 10000 }] }, 409, 'RATE_NOT_SET');
+  await ok('sales', 'post', `/sales-orders/${pending.id}/cancel`, {});
+  // ตั้งเรต: 1 USD = 215 THB (ตัวเลขทดสอบ), 1 THB = 600 LAK · พนักงานขายตั้งไม่ได้ · ค่าเดิมซ้ำไม่สร้างแถว
+  await fail('sales', 'post', '/rates', { currency: 'USD', rate: 215 }, 403);
+  await ok('accountant', 'post', '/rates', { currency: 'USD', rate: 215 });
+  await ok('accountant', 'post', '/rates', { currency: 'LAK', rate: 600 });
+  await fail('accountant', 'post', '/rates', { currency: 'USD', rate: 215 }, 409, 'RATE_UNCHANGED');
+  await fail('accountant', 'post', '/rates', { currency: 'THB', rate: 2 }, 400, 'INVALID_VALUE');
 });
 
 test('จัดซื้อนำเข้า USD + ค่าใช้จ่ายนำเข้า → ต้นทุนล็อตตามตัวอย่างใน SYSTEM_DESIGN', async () => {
   const po = await ok('manager', 'post', '/purchase-orders', {
-    supplier_id: S.supUsd.id, currency: 'USD', exchange_rate: 21500, is_import: true,
+    supplier_id: S.supUsd.id, currency: 'USD', exchange_rate: 215, is_import: true,
     items: [{ product_id: S.wheel.id, qty: 4, unit_price: 250 }, { product_id: S.led.id, qty: 10, unit_price: 50 }],
   });
   assert.equal(po.total_amount, '1500.00');
@@ -97,21 +104,21 @@ test('จัดซื้อนำเข้า USD + ค่าใช้จ่า�
   const after1 = await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, {
     items: po.items.map((i) => ({ po_item_id: i.id, qty: i.qty })),
     landed_costs: [
-      { type: 'freight', amount: 2000000 }, { type: 'import_tax', amount: 1000000 }, { type: 'bank_fee', amount: 225000 },
+      { type: 'freight', amount: 20000 }, { type: 'import_tax', amount: 10000 }, { type: 'bank_fee', amount: 2250 },
     ],
   });
   assert.equal(after1.status, 'received');
   assert.equal(after1.received_amount, '1500.00');
   const gr = after1.receipts[0];
   S.grUsd = gr;
-  assert.equal(gr.goods_lak, 32250000);
-  assert.equal(gr.landed_lak, 3225000);
+  assert.equal(gr.goods_thb, 32250000);
+  assert.equal(gr.landed_thb, 3225000);
   const wheelLine = gr.items.find((i) => i.product_id === S.wheel.id);
   const ledLine = gr.items.find((i) => i.product_id === S.led.id);
-  assert.equal(wheelLine.landed_lak, 2150000);
-  assert.equal(ledLine.landed_lak, 1075000);
-  assert.equal(wheelLine.unit_cost_lak, 5912500);
-  assert.equal(ledLine.unit_cost_lak, 1182500);
+  assert.equal(wheelLine.landed_thb, 2150000);
+  assert.equal(ledLine.landed_thb, 1075000);
+  assert.equal(wheelLine.unit_cost_thb, 5912500);
+  assert.equal(ledLine.unit_cost_thb, 1182500);
   assert.equal(await qtyOf(S.wheel.id), 4);
   assert.equal((await ok('owner', 'get', `/products/${S.wheel.id}`)).cost_price, 5912500);
 
@@ -120,7 +127,7 @@ test('จัดซื้อนำเข้า USD + ค่าใช้จ่า�
 });
 
 test('รับสินค้าไม่ครบ + ล็อต FIFO 2 ล็อต + ซ่อนราคาซื้อจากพนักงานคลัง', async () => {
-  const po1 = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supLak.id, items: [{ product_id: S.partA.id, qty: 10, unit_price: 1000000 }] });
+  const po1 = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: S.partA.id, qty: 10, unit_price: 10000 }] });
   const item = po1.items[0];
   const view = await ok('warehouse', 'get', `/purchase-orders/${po1.id}`);
   assert.equal(view.total_amount, undefined, 'warehouse must not see PO amounts');
@@ -131,33 +138,33 @@ test('รับสินค้าไม่ครบ + ล็อต FIFO 2 ล็
   await fail('warehouse', 'post', `/purchase-orders/${po1.id}/receive`, { items: [{ po_item_id: item.id, qty: 5 }] }, 409, 'OVER_RECEIPT');
   r = await ok('warehouse', 'post', `/purchase-orders/${po1.id}/receive`, { items: [{ po_item_id: item.id, qty: 4 }] });
   assert.equal(r.status, 'received');
-  S.poLak1 = po1;
+  S.poThb1 = po1;
 
-  const po2 = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supLak.id, items: [{ product_id: S.partA.id, qty: 10, unit_price: 1200000 }] });
+  const po2 = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: S.partA.id, qty: 10, unit_price: 12000 }] });
   await ok('manager', 'post', `/purchase-orders/${po2.id}/receive`, { items: [{ po_item_id: po2.items[0].id, qty: 10 }] });
-  S.poLak2 = po2;
+  S.poThb2 = po2;
   assert.equal(await qtyOf(S.partA.id), 20);
 
   const stockForSales = await ok('sales', 'get', '/stock/balances');
-  assert.equal(stockForSales[0].value_lak, undefined, 'sales must not see stock value');
+  assert.equal(stockForSales[0].value_thb, undefined, 'sales must not see stock value');
   const prodForSales = await ok('sales', 'get', `/products/${S.partA.id}`);
   assert.equal(prodForSales.cost_price, undefined, 'sales must not see cost');
 });
 
 test('ขาย FIFO: 12 ชิ้น → ต้นทุน 12,400,000 กำไร 5,600,000', async () => {
   const o = await ok('sales', 'post', '/sales-orders', {
-    items: [{ item_type: 'product', product_id: S.partA.id, qty: 12 }], payments: cashLak(18000000), deliver_now: true,
+    items: [{ item_type: 'product', product_id: S.partA.id, qty: 12 }], payments: cashThb(18000000), deliver_now: true,
   });
-  assert.equal(o.total_lak, 18000000);
+  assert.equal(o.total_thb, 18000000);
   assert.equal(o.status, 'delivered');
-  assert.equal(o.paid_lak, 18000000);
-  assert.equal(o.balance_lak, 0);
-  assert.equal(o.items[0].cost_lak, undefined, 'sales must not see cost');
+  assert.equal(o.paid_thb, 18000000);
+  assert.equal(o.balance_thb, 0);
+  assert.equal(o.items[0].cost_thb, undefined, 'sales must not see cost');
   assert.equal(o.payments[0].type, 'payment');
   S.orderFifo = o;
   const full = await ok('owner', 'get', `/sales-orders/${o.id}`);
-  assert.equal(full.items[0].cost_lak, 12400000);
-  assert.equal(full.items[0].revenue_lak, 18000000);
+  assert.equal(full.items[0].cost_thb, 12400000);
+  assert.equal(full.items[0].revenue_thb, 18000000);
   assert.equal(await qtyOf(S.partA.id), 8);
   const rep = await ok('owner', 'get', `/reports/sales?from=${today}&to=${today}`);
   assert.equal(rep.total.revenue, 18000000);
@@ -167,7 +174,7 @@ test('ขาย FIFO: 12 ชิ้น → ต้นทุน 12,400,000 กำ�
 test('stock ไม่พอ / บิลเงินสดไม่จ่าย → ไม่สร้างบิล ไม่ตัด stock', async () => {
   const before = (await ok('owner', 'get', '/sales-orders')).count;
   await fail('sales', 'post', '/sales-orders', {
-    items: [{ item_type: 'product', product_id: S.partA.id, qty: 9 }], payments: cashLak(13500000), deliver_now: true,
+    items: [{ item_type: 'product', product_id: S.partA.id, qty: 9 }], payments: cashThb(13500000), deliver_now: true,
   }, 409, 'INSUFFICIENT_STOCK');
   await fail('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.partA.id, qty: 1 }], deliver_now: true }, 409, 'PAYMENT_REQUIRED');
   await fail('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.partA.id, qty: 1.5 }] }, 400, 'INVALID_NUMBER');
@@ -175,43 +182,45 @@ test('stock ไม่พอ / บิลเงินสดไม่จ่าย �
   assert.equal((await ok('owner', 'get', '/sales-orders')).count, before, 'rolled back');
   assert.equal(await qtyOf(S.partA.id), 8);
   const cash = await ok('owner', 'get', '/finance/cash-summary');
-  assert.equal(cash.by_source.find((x) => x.source === 'sale').amount_lak, 18000000, 'failed sales left no cash rows');
+  assert.equal(cash.by_source.find((x) => x.source === 'sale').amount_thb, 18000000, 'failed sales left no cash rows');
 });
 
 test('ชำระหลายสกุลในบิลเดียว + เงินทอน', async () => {
-  // 100 USD × 21,500 = 2,150,000 ; 1,000 THB × 600 = 600,000 ; เงินสด 4,300,000 → รวม 7,050,000 ทอน 50,000
+  // บิล 70,000.00 บาท: 100 USD × 215 = 21,500 ; โอน 1,000 บาท ; 28,800,000 กีบ ÷ 600 = 48,000 → รวม 70,500 ทอน 500 บาท = 300,000 กีบ
   const o = await ok('sales', 'post', '/sales-orders', {
     items: [{ item_type: 'product', product_id: S.wheel.id, qty: 1 }], deliver_now: true,
     payments: [
       { method: 'cash', currency: 'USD', amount: 100 }, { method: 'transfer', currency: 'THB', amount: 1000 },
-      { method: 'cash', currency: 'LAK', amount: 4300000 },
+      { method: 'cash', currency: 'LAK', amount: 28800000 },
     ],
   });
-  assert.equal(o.total_lak, 7000000);
-  assert.equal(o.paid_lak, 7000000);
+  assert.equal(o.total_thb, 7000000);
+  assert.equal(o.paid_thb, 7000000);
   const lines = o.payments[0].lines;
   assert.equal(lines.length, 4);
-  assert.equal(lines.reduce((a, l) => a + l.amount_lak, 0), 7000000);
-  assert.equal(lines.find((l) => Number(l.amount) < 0).amount_lak, -50000);
+  assert.equal(lines.reduce((a, l) => a + l.amount_thb, 0), 7000000);
+  assert.equal(lines.find((l) => Number(l.amount) < 0).amount_thb, -50000);
+  assert.equal(Number(lines.find((l) => Number(l.amount) < 0).amount), -300000, 'ทอนเป็นกีบ');
+  assert.equal(lines.find((l) => l.currency === 'LAK' && Number(l.amount) > 0).exchange_rate, '600.000000');
   // จ่ายเกินด้วยเงินโอน (ไม่มีเงินสดให้ทอน) ไม่ได้
   await fail('sales', 'post', '/sales-orders', {
-    items: [{ item_type: 'product', product_id: S.wheel.id, qty: 1 }], deliver_now: true, payments: [{ method: 'transfer', currency: 'LAK', amount: 7500000 }],
+    items: [{ item_type: 'product', product_id: S.wheel.id, qty: 1 }], deliver_now: true, payments: [{ method: 'transfer', currency: 'THB', amount: 75000 }],
   }, 409, 'OVER_PAYMENT');
   // เรตที่ client ส่งมาต้องไม่ถูกใช้
   const o2 = await ok('sales', 'post', '/sales-orders', {
     items: [{ item_type: 'product', product_id: S.led.id, qty: 1 }], deliver_now: true,
     payments: [{ method: 'cash', currency: 'USD', amount: 100, exchange_rate: 99999999 }],
   });
-  assert.equal(o2.paid_lak, 2000000);
-  assert.equal(o2.payments[0].lines[0].amount_lak, 2150000);
+  assert.equal(o2.paid_thb, 2000000);
+  assert.equal(o2.payments[0].lines[0].amount_thb, 2150000);
 });
 
 test('ราคาตามระดับลูกค้า + สิทธิ์ลดราคา', async () => {
-  await fail('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.wheel.id, qty: 1, unit_price_lak: 1 }] }, 403, 'PRICE_OVERRIDE_DENIED');
-  await fail('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.wheel.id, qty: 1 }], discount_lak: 100000 }, 403, 'PRICE_OVERRIDE_DENIED');
+  await fail('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.wheel.id, qty: 1, unit_price_thb: 1 }] }, 403, 'PRICE_OVERRIDE_DENIED');
+  await fail('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.wheel.id, qty: 1 }], discount_thb: 100000 }, 403, 'PRICE_OVERRIDE_DENIED');
   const q = await ok('sales', 'post', '/quotations', { customer_id: S.cust.id, items: [{ item_type: 'product', product_id: S.wheel.id, qty: 2 }] });
-  assert.equal(q.items[0].unit_price_lak, 6200000, 'dealer price level');
-  assert.equal(q.total_lak, 12400000);
+  assert.equal(q.items[0].unit_price_thb, 6200000, 'dealer price level');
+  assert.equal(q.total_thb, 12400000);
   S.quote = q;
 });
 
@@ -219,25 +228,25 @@ test('สั่งจอง + มัดจำ + ยกเลิกคืนเ�
   // ล้อเหลือ 3 จอง 5 → เปิดบิลได้ แต่ส่งไม่ได้
   const o = await ok('sales', 'post', '/sales-orders', { customer_id: S.cust.id, items: [{ item_type: 'product', product_id: S.wheel.id, qty: 5 }] });
   assert.equal(o.status, 'open');
-  assert.equal(o.total_lak, 31000000);
-  const paid = await ok('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: cashLak(2000000) });
+  assert.equal(o.total_thb, 31000000);
+  const paid = await ok('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: cashThb(2000000) });
   assert.equal(paid.order.payments[0].type, 'deposit');
   assert.match(paid.order.payments[0].number, /^DP-/);
-  assert.equal((await ok('owner', 'get', '/finance/deposits')).total_lak, 2000000);
-  await fail('sales', 'post', `/sales-orders/${o.id}/deliver`, { payments: cashLak(29000000) }, 409, 'INSUFFICIENT_STOCK');
-  assert.equal((await ok('owner', 'get', `/sales-orders/${o.id}`)).paid_lak, 2000000, 'payment in failed delivery rolled back');
+  assert.equal((await ok('owner', 'get', '/finance/deposits')).total_thb, 2000000);
+  await fail('sales', 'post', `/sales-orders/${o.id}/deliver`, { payments: cashThb(29000000) }, 409, 'INSUFFICIENT_STOCK');
+  assert.equal((await ok('owner', 'get', `/sales-orders/${o.id}`)).paid_thb, 2000000, 'payment in failed delivery rolled back');
   await fail('sales', 'post', `/sales-orders/${o.id}/cancel`, {}, 400, 'REFUND_METHOD_REQUIRED');
   const c = await ok('sales', 'post', `/sales-orders/${o.id}/cancel`, { refund_method: 'cash' });
   assert.equal(c.status, 'cancelled');
-  assert.equal(c.paid_lak, 0);
-  assert.equal((await ok('owner', 'get', '/finance/deposits')).total_lak, 0);
-  await fail('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: cashLak(1000) }, 409, 'ORDER_CLOSED');
+  assert.equal(c.paid_thb, 0);
+  assert.equal((await ok('owner', 'get', '/finance/deposits')).total_thb, 0);
+  await fail('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: cashThb(1000) }, 409, 'ORDER_CLOSED');
 });
 
 test('ขายเชื่อ: เกินวงเงินต้องให้ผู้จัดการอนุมัติ', async () => {
   // ใบเสนอราคา 12,400,000 > วงเงิน 5,000,000
   const o = await ok('sales', 'post', `/quotations/${S.quote.id}/convert`, { payment_term: 'credit' });
-  assert.equal(o.total_lak, 12400000);
+  assert.equal(o.total_thb, 12400000);
   assert.ok(o.due_date);
   await fail('sales', 'post', `/quotations/${S.quote.id}/convert`, {}, 409, 'QUOTATION_CLOSED');
   await fail('sales', 'post', `/sales-orders/${o.id}/deliver`, { approve_credit: true }, 409, 'CREDIT_LIMIT_EXCEEDED');
@@ -247,11 +256,11 @@ test('ขายเชื่อ: เกินวงเงินต้องให
   assert.equal(d.credit_approved_by, S.managerId);
   assert.equal(await qtyOf(S.wheel.id), 1);
   let ar = await ok('accountant', 'get', '/finance/receivables');
-  assert.equal(ar.total_lak, 12400000);
-  await ok('accountant', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'transfer', currency: 'LAK', amount: 4400000 }] });
+  assert.equal(ar.total_thb, 12400000);
+  await ok('accountant', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'transfer', currency: 'THB', amount: 44000 }] });
   ar = await ok('accountant', 'get', '/finance/receivables');
-  assert.equal(ar.total_lak, 8000000);
-  assert.equal((await ok('sales', 'get', `/customers/${S.cust.id}`)).outstanding_lak, 8000000);
+  assert.equal(ar.total_thb, 8000000);
+  assert.equal((await ok('sales', 'get', `/customers/${S.cust.id}`)).outstanding_thb, 8000000);
   // ลูกค้าไม่ระบุชื่อขายเชื่อไม่ได้
   await fail('sales', 'post', '/sales-orders', { payment_term: 'credit', items: [{ item_type: 'product', product_id: S.led.id, qty: 1 }] }, 400, 'CUSTOMER_REQUIRED');
   S.orderCredit = o;
@@ -260,21 +269,21 @@ test('ขายเชื่อ: เกินวงเงินต้องให
 test('ผ่อนชำระ: ผลรวมงวดต้องเท่ายอดบิล และตัดงวดตามลำดับ', async () => {
   const items = [{ item_type: 'product', product_id: S.led.id, qty: 2 }]; // 4,000,000
   await fail('manager', 'post', '/sales-orders', {
-    customer_id: S.cust.id, payment_term: 'installment', items, installments: [{ due_date: today, amount_lak: 1000000 }],
+    customer_id: S.cust.id, payment_term: 'installment', items, installments: [{ due_date: today, amount_thb: 1000000 }],
   }, 400, 'INSTALLMENT_MISMATCH');
   const o = await ok('manager', 'post', '/sales-orders', {
-    customer_id: S.cust.id, payment_term: 'installment', items, deliver_now: true, approve_credit: true, payments: cashLak(1000000),
-    installments: [{ due_date: today, amount_lak: 1000000 }, { due_date: '2027-01-15', amount_lak: 1500000 }, { due_date: '2027-02-15', amount_lak: 1500000 }],
+    customer_id: S.cust.id, payment_term: 'installment', items, deliver_now: true, approve_credit: true, payments: cashThb(1000000),
+    installments: [{ due_date: today, amount_thb: 1000000 }, { due_date: '2027-01-15', amount_thb: 1500000 }, { due_date: '2027-02-15', amount_thb: 1500000 }],
   });
-  assert.deepEqual(o.installments.map((i) => i.paid_lak), [1000000, 0, 0]);
-  const p = await ok('accountant', 'post', `/sales-orders/${o.id}/pay`, { lines: cashLak(2000000) });
-  assert.deepEqual(p.order.installments.map((i) => i.paid_lak), [1000000, 1500000, 500000]);
+  assert.deepEqual(o.installments.map((i) => i.paid_thb), [1000000, 0, 0]);
+  const p = await ok('accountant', 'post', `/sales-orders/${o.id}/pay`, { lines: cashThb(2000000) });
+  assert.deepEqual(p.order.installments.map((i) => i.paid_thb), [1000000, 1500000, 500000]);
   // void แล้วงวดต้องย้อนกลับ
   await fail('sales', 'post', `/payments/${p.payment_id}/void`, null, 403);
   await ok('accountant', 'post', `/payments/${p.payment_id}/void`);
   const after1 = await ok('owner', 'get', `/sales-orders/${o.id}`);
-  assert.equal(after1.paid_lak, 1000000);
-  assert.deepEqual(after1.installments.map((i) => i.paid_lak), [1000000, 0, 0]);
+  assert.equal(after1.paid_thb, 1000000);
+  assert.deepEqual(after1.installments.map((i) => i.paid_thb), [1000000, 0, 0]);
   await fail('accountant', 'post', `/payments/${p.payment_id}/void`, null, 409, 'ALREADY_VOID');
 });
 
@@ -283,14 +292,14 @@ test('คืนสินค้า: รับเข้า stock ด้วยต�
   await fail('sales', 'post', `/sales-orders/${S.orderFifo.id}/return`, { items: [{ order_item_id: item.id, qty: 13 }] }, 409, 'OVER_RETURN');
   await fail('sales', 'post', `/sales-orders/${S.orderFifo.id}/return`, { items: [{ order_item_id: item.id, qty: 2 }] }, 400, 'REFUND_METHOD_REQUIRED');
   const o = await ok('sales', 'post', `/sales-orders/${S.orderFifo.id}/return`, { items: [{ order_item_id: item.id, qty: 2 }], refund_method: 'cash' });
-  assert.equal(o.returned_lak, 3000000);
-  assert.equal(o.paid_lak, 15000000);
-  assert.equal(o.balance_lak, 0);
-  assert.equal(o.returns[0].refund_lak, 3000000);
+  assert.equal(o.returned_thb, 3000000);
+  assert.equal(o.paid_thb, 15000000);
+  assert.equal(o.balance_thb, 0);
+  assert.equal(o.returns[0].refund_thb, 3000000);
   assert.equal(await qtyOf(S.partA.id), 10);
   const lots = await ok('owner', 'get', `/stock/lots?product_id=${S.partA.id}`);
   const back = lots.find((l) => l.source_type === 'sale_return');
-  assert.equal(back.unit_cost_lak, 1033333); // round(12,400,000 / 12)
+  assert.equal(back.unit_cost_thb, 1033333); // round(12,400,000 / 12)
   const rep = await ok('owner', 'get', `/reports/sales?from=${today}&to=${today}`);
   S.revenueAfterReturn = rep.total.revenue;
 });
@@ -308,7 +317,7 @@ test('ใบงานบริการ: มอบหมายช่าง → �
     },
   });
   assert.equal(job.status, 'scheduled');
-  assert.equal(job.order.total_lak, 2300000);
+  assert.equal(job.order.total_thb, 2300000);
   assert.equal(await qtyOf(S.led.id), ledBefore, 'no stock cut before completion');
 
   await fail('technician2', 'get', `/jobs/${job.id}`, null, 403, 'NOT_ASSIGNED');
@@ -325,8 +334,8 @@ test('ใบงานบริการ: มอบหมายช่าง → �
 
   // ยอดค้างของงานแสดงในลูกหนี้ แล้วเก็บเงินตอนส่งมอบรถ
   let ar = await ok('accountant', 'get', '/finance/receivables');
-  assert.ok(ar.rows.some((r) => r.id === job.order.id && r.balance_lak === 2300000));
-  await ok('sales', 'post', `/sales-orders/${job.order.id}/pay`, { lines: [{ method: 'qr', currency: 'LAK', amount: 2300000 }] });
+  assert.ok(ar.rows.some((r) => r.id === job.order.id && r.balance_thb === 2300000));
+  await ok('sales', 'post', `/sales-orders/${job.order.id}/pay`, { lines: [{ method: 'qr', currency: 'THB', amount: 23000 }] });
   ar = await ok('accountant', 'get', '/finance/receivables');
   assert.ok(!ar.rows.some((r) => r.id === job.order.id));
 
@@ -355,24 +364,24 @@ test('คลัง: ชำรุด, ตรวจนับ, โอนระห�
 
 test('จ่าย supplier, เจ้าหนี้, คืน supplier, ค่าใช้จ่ายนำเข้าย้อนหลัง', async () => {
   await fail('warehouse', 'post', `/purchase-orders/${S.poUsd.id}/pay`, { amount: 100 }, 403);
-  await ok('accountant', 'post', `/purchase-orders/${S.poUsd.id}/pay`, { amount: 1000, exchange_rate: 21600, method: 'transfer' });
+  await ok('accountant', 'post', `/purchase-orders/${S.poUsd.id}/pay`, { amount: 1000, exchange_rate: 216, method: 'transfer' });
   await fail('accountant', 'post', `/purchase-orders/${S.poUsd.id}/pay`, { amount: 500.01 }, 409, 'OVER_PAYMENT');
   let ap = await ok('accountant', 'get', '/finance/payables');
   assert.equal(ap.totals.USD, '500.00');
-  assert.equal(ap.totals.LAK, '22000000.00');
+  assert.equal(ap.totals.THB, '220000.00');
   const cash = await ok('owner', 'get', '/finance/cash-summary');
-  assert.equal(cash.by_source.find((x) => x.source === 'supplier_payment').amount_lak, 21600000);
-  assert.equal(cash.by_source.find((x) => x.source === 'landed_cost').amount_lak, 3225000);
+  assert.equal(cash.by_source.find((x) => x.source === 'supplier_payment').amount_thb, 21600000);
+  assert.equal(cash.by_source.find((x) => x.source === 'landed_cost').amount_thb, 3225000);
 
   // ล็อตของใบรับ USD ถูกขายไปแล้ว → เพิ่มค่าใช้จ่ายนำเข้าไม่ได้
-  await fail('manager', 'post', `/goods-receipts/${S.grUsd.id}/landed-costs`, { landed_costs: [{ type: 'other', amount: 100000 }] }, 409, 'LOT_ALREADY_USED');
+  await fail('manager', 'post', `/goods-receipts/${S.grUsd.id}/landed-costs`, { landed_costs: [{ type: 'other', amount: 1000 }] }, 409, 'LOT_ALREADY_USED');
 
-  // คืน supplier 2 ชิ้นจาก PO ล็อต 2 → เจ้าหนี้ LAK ลด 2,400,000
-  const item = S.poLak2.items[0];
-  await fail('manager', 'post', `/purchase-orders/${S.poLak2.id}/return`, { items: [{ po_item_id: item.id, qty: 11 }] }, 409, 'OVER_RETURN');
-  await ok('manager', 'post', `/purchase-orders/${S.poLak2.id}/return`, { items: [{ po_item_id: item.id, qty: 2 }] });
+  // คืน supplier 2 ชิ้นจาก PO ล็อต 2 → เจ้าหนี้ THB ลด 24,000
+  const item = S.poThb2.items[0];
+  await fail('manager', 'post', `/purchase-orders/${S.poThb2.id}/return`, { items: [{ po_item_id: item.id, qty: 11 }] }, 409, 'OVER_RETURN');
+  await ok('manager', 'post', `/purchase-orders/${S.poThb2.id}/return`, { items: [{ po_item_id: item.id, qty: 2 }] });
   ap = await ok('accountant', 'get', '/finance/payables');
-  assert.equal(ap.totals.LAK, '19600000.00');
+  assert.equal(ap.totals.THB, '196000.00');
   assert.equal(await qtyOf(S.partA.id), 9);
 
   // void การจ่าย
@@ -384,11 +393,11 @@ test('จ่าย supplier, เจ้าหนี้, คืน supplier, ค�
 
 test('ค่าใช้จ่ายนำเข้าย้อนหลังบนล็อตที่ยังไม่ถูกใช้', async () => {
   const p = await ok('owner', 'post', '/products', { sku: 'B-001', name: 'Part B', price_retail: 500000 });
-  const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supLak.id, items: [{ product_id: p.id, qty: 3, unit_price: 100000 }] });
+  const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p.id, qty: 3, unit_price: 1000 }] });
   const r = await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 3 }] });
-  await ok('manager', 'post', `/goods-receipts/${r.receipts[0].id}/landed-costs`, { landed_costs: [{ type: 'freight', amount: 100000 }] });
+  await ok('manager', 'post', `/goods-receipts/${r.receipts[0].id}/landed-costs`, { landed_costs: [{ type: 'freight', amount: 1000 }] });
   const lots = await ok('owner', 'get', `/stock/lots?product_id=${p.id}`);
-  assert.equal(lots[0].unit_cost_lak, 133333); // round((300,000 + 100,000) / 3)
+  assert.equal(lots[0].unit_cost_thb, 133333); // round((300,000 + 100,000) / 3)
 });
 
 test('รายรับ-รายจ่าย + รายงานกำไร', async () => {
@@ -396,8 +405,8 @@ test('รายรับ-รายจ่าย + รายงานกำไร'
   const rent = cats.find((c) => c.kind === 'expense');
   await fail('sales', 'post', '/finance/entries', { category_id: rent.id, amount: 1 }, 403);
   await fail('accountant', 'post', '/finance/entries', { category_id: rent.id, amount: 0 }, 400, 'INVALID_NUMBER');
-  const e = await ok('accountant', 'post', '/finance/entries', { category_id: rent.id, amount: 500000, note: 'rent' });
-  const e2 = await ok('accountant', 'post', '/finance/entries', { category_id: rent.id, amount: 999 });
+  const e = await ok('accountant', 'post', '/finance/entries', { category_id: rent.id, currency: 'THB', amount: 5000, note: 'rent' });
+  const e2 = await ok('accountant', 'post', '/finance/entries', { category_id: rent.id, currency: 'THB', amount: 999 });
   await ok('accountant', 'post', `/finance/entries/${e2.id}/void`);
   assert.ok(e.id);
   const pr = await ok('owner', 'get', `/reports/profit?from=${today}&to=${today}`);
@@ -418,10 +427,10 @@ test('รายรับ-รายจ่าย + รายงานกำไร'
 test('VAT รวมในราคา: 1,100,000 → VAT 100,000', async () => {
   await ok('owner', 'put', '/settings', { vat_enabled: true, vat_rate: 10 });
   const p = await ok('owner', 'post', '/products', { sku: 'V-001', name: 'VAT item', price_retail: 1100000, is_stocked: false });
-  const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supLak.id, items: [{ product_id: p.id, qty: 1, unit_price: 700000 }] });
+  const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p.id, qty: 1, unit_price: 7000 }] });
   await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 1 }] });
-  const o = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 1 }], payments: cashLak(1100000), deliver_now: true });
-  assert.equal(o.vat_lak, 100000);
+  const o = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 1 }], payments: cashThb(1100000), deliver_now: true });
+  assert.equal(o.vat_thb, 100000);
   assert.match(o.tax_invoice_no, /^TX-/);
   await ok('owner', 'put', '/settings', { vat_enabled: false });
 });
@@ -444,8 +453,7 @@ test('audit: ค่าผิด, ย้อนวันที่, ตัวเล
   const item = [{ item_type: 'product', product_id: S.partA.id, qty: 1 }];
   const yesterday = new Date(Date.now() + 7 * 3600 * 1000 - 86400000).toISOString().slice(0, 10);
   const tomorrow = new Date(Date.now() + 7 * 3600 * 1000 + 86400000).toISOString().slice(0, 10);
-  // ตั้งเรตเมื่อวานให้สูงกว่า แล้วพนักงานขายพยายามย้อนวันเพื่อใช้เรตนั้น
-  await ok('accountant', 'post', '/rates', { currency: 'USD', rate: 30000, rate_date: yesterday });
+  // พนักงานขายย้อนวันที่เอกสารไม่ได้ (กันเลือกเรตเก่า)
   await fail('sales', 'post', '/sales-orders', { items: item, order_date: yesterday, deliver_now: true, payments: [{ method: 'cash', currency: 'USD', amount: 50 }] }, 403, 'BACKDATE_DENIED');
   await fail('manager', 'post', '/sales-orders', { items: item, order_date: tomorrow }, 400, 'FUTURE_DATE');
   const open = await ok('sales', 'post', '/sales-orders', { items: item });
@@ -463,31 +471,30 @@ test('audit: ค่าผิด, ย้อนวันที่, ตัวเล
   await fail('sales', 'post', `/sales-orders/${open.id}/return`, { items: [{ order_item_id: open.items[0].id, qty: 1 }] }, 409, 'OVER_RETURN');
   // ตัวเลขใหญ่เกินจนผลคูณล้น
   await fail('manager', 'post', '/sales-orders', { items: [{ ...item[0], qty: 9007199254740991 }] }, 400, 'INVALID_NUMBER');
-  await fail('manager', 'post', '/sales-orders', { items: [{ ...item[0], unit_price_lak: 9e15 }] }, 400, 'INVALID_NUMBER');
-  await fail('manager', 'post', '/sales-orders', { items: item, discount_lak: -5 }, 400, 'INVALID_NUMBER');
-  await fail('manager', 'post', '/sales-orders', { items: item, discount_lak: 99999999 }, 400, 'INVALID_DISCOUNT');
+  await fail('manager', 'post', '/sales-orders', { items: [{ ...item[0], unit_price_thb: 9e15 }] }, 400, 'INVALID_NUMBER');
+  await fail('manager', 'post', '/sales-orders', { items: item, discount_thb: -5 }, 400, 'INVALID_NUMBER');
+  await fail('manager', 'post', '/sales-orders', { items: item, discount_thb: 99999999 }, 400, 'INVALID_DISCOUNT');
   // ยกเลิกซ้ำ / ทำรายการบนบิลที่ยกเลิก
   await ok('sales', 'post', `/sales-orders/${open.id}/cancel`, {});
   await fail('sales', 'post', `/sales-orders/${open.id}/cancel`, {}, 409, 'ORDER_CLOSED');
   await fail('sales', 'post', `/sales-orders/${open.id}/deliver`, {}, 409, 'ORDER_CLOSED');
   // จัดซื้อ / เรต / การเงิน: ค่าผิด
-  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supLak.id, items: [{ product_id: S.partA.id, qty: 0, unit_price: 1 }] }, 400, 'INVALID_NUMBER');
-  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supLak.id, items: [{ product_id: S.partA.id, qty: 1, unit_price: -1 }] }, 400, 'INVALID_NUMBER');
-  await fail('accountant', 'post', `/purchase-orders/${S.poLak1.id}/pay`, { amount: -100 }, 400, 'INVALID_NUMBER');
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: S.partA.id, qty: 0, unit_price: 1 }] }, 400, 'INVALID_NUMBER');
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: S.partA.id, qty: 1, unit_price: -1 }] }, 400, 'INVALID_NUMBER');
+  await fail('accountant', 'post', `/purchase-orders/${S.poThb1.id}/pay`, { amount: -100 }, 400, 'INVALID_NUMBER');
   await fail('accountant', 'post', '/rates', { currency: 'USD', rate: 0 }, 400, 'INVALID_NUMBER');
   await fail('accountant', 'post', '/rates', { currency: 'USD', rate: -5 }, 400, 'INVALID_NUMBER');
   const cats = (await ok('accountant', 'get', '/finance-categories')).rows;
   await fail('accountant', 'post', '/finance/entries', { category_id: cats[0].id, amount: 1000, entry_date: tomorrow }, 400, 'FUTURE_DATE');
-  await ok('accountant', 'post', '/rates', { currency: 'USD', rate: 21500, rate_date: yesterday });
   // token ลายเซ็นผิด
   const forged = await request(app).get('/api/products').set('Authorization', `Bearer ${tokens.owner.slice(0, -4)}AAAA`);
   assert.equal(forged.status, 401);
   // ช่างต้องไม่ได้รับราคาในใบงานผ่าน API
   const jobsForTech = await ok('technician', 'get', '/jobs');
   const j = await ok('technician', 'get', `/jobs/${jobsForTech.rows[0].id}`);
-  assert.equal(j.order.total_lak, undefined);
-  assert.equal(j.order.items[0].unit_price_lak, undefined);
-  assert.equal(j.order.items[0].line_total_lak, undefined);
+  assert.equal(j.order.total_thb, undefined);
+  assert.equal(j.order.items[0].unit_price_thb, undefined);
+  assert.equal(j.order.items[0].line_total_thb, undefined);
   assert.ok(j.order.items[0].description);
   // อักขระ HTML ถูกเก็บเป็นข้อความธรรมดา (หน้าจอไม่ใช้ v-html)
   const x = await ok('sales', 'post', '/customers', { name: '<script>alert(1)</script>' });
@@ -500,11 +507,12 @@ test('audit: ค่าผิด, ย้อนวันที่, ตัวเล
 test('audit: รายงานตรงกับฐานข้อมูล (SQL แยก)', async () => {
   const q = async (sql) => (await m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT }))[0];
   const n = (v) => Number(v || 0);
+  const st = (v) => Math.round(Number(v || 0) * 100); // ฐานเก็บบาท DECIMAL(18,2) → สตางค์
   const rep = await ok('owner', 'get', `/reports/sales?from=${today}&to=${today}`);
-  const d = await q('SELECT SUM(revenue_lak) r, SUM(cost_lak) c FROM delivery_items');
-  const r = await q('SELECT SUM(amount_lak) r, SUM(cost_lak) c FROM sales_return_items');
-  assert.equal(rep.total.revenue, n(d.r) - n(r.r));
-  assert.equal(rep.total.cost, n(d.c) - n(r.c));
+  const d = await q('SELECT SUM(revenue_thb) r, SUM(cost_thb) c FROM delivery_items');
+  const r = await q('SELECT SUM(amount_thb) r, SUM(cost_thb) c FROM sales_return_items');
+  assert.equal(rep.total.revenue, st(d.r) - st(r.r));
+  assert.equal(rep.total.cost, st(d.c) - st(r.c));
   assert.equal(rep.total.gross_profit, rep.total.revenue - rep.total.cost);
   // รายวัน / รายเดือน / รายปี ต้องได้ยอดเดียวกัน
   for (const g of ['month', 'year']) {
@@ -513,30 +521,30 @@ test('audit: รายงานตรงกับฐานข้อมูล (SQ
   }
   const pl = await ok('owner', 'get', `/reports/profit?from=${today}&to=${today}`);
   assert.equal(pl.revenue, rep.total.revenue);
-  const ex = await q("SELECT SUM(amount_lak) s FROM finance_entries WHERE status='posted' AND kind='expense'");
-  assert.equal(pl.expenses, n(ex.s));
+  const ex = await q("SELECT SUM(amount_thb) s FROM finance_entries WHERE status='posted' AND kind='expense'");
+  assert.equal(pl.expenses, st(ex.s));
   // ลูกหนี้ = ยอดค้างของบิลที่ส่งสินค้าแล้ว
   const ar = await ok('owner', 'get', '/finance/receivables');
-  const arDb = await q("SELECT SUM(total_lak - returned_lak - paid_lak) s FROM sales_orders WHERE status IN ('partial','delivered') AND total_lak - returned_lak - paid_lak > 0");
-  assert.equal(ar.total_lak, n(arDb.s));
-  assert.equal(ar.total_lak, ar.rows.reduce((a, x) => a + x.balance_lak, 0));
+  const arDb = await q("SELECT SUM(total_thb - returned_thb - paid_thb) s FROM sales_orders WHERE status IN ('partial','delivered') AND total_thb - returned_thb - paid_thb > 0");
+  assert.equal(ar.total_thb, st(arDb.s));
+  assert.equal(ar.total_thb, ar.rows.reduce((a, x) => a + x.balance_thb, 0));
   // เงินเข้า-ออก
   const cash = await ok('owner', 'get', '/finance/cash-summary');
-  const cashDb = await q("SELECT SUM(CASE WHEN direction='in' THEN amount_lak ELSE 0 END) i, SUM(CASE WHEN direction='out' THEN amount_lak ELSE 0 END) o FROM cash_transactions WHERE voided=0");
-  assert.equal(cash.in_lak, n(cashDb.i));
-  assert.equal(cash.out_lak, n(cashDb.o));
-  assert.equal(cash.by_day.reduce((a, x) => a + x.in_lak - x.out_lak, 0), cash.net_lak);
+  const cashDb = await q("SELECT SUM(CASE WHEN direction='in' THEN amount_thb ELSE 0 END) i, SUM(CASE WHEN direction='out' THEN amount_thb ELSE 0 END) o FROM cash_transactions WHERE voided=0");
+  assert.equal(cash.in_thb, st(cashDb.i));
+  assert.equal(cash.out_thb, st(cashDb.o));
+  assert.equal(cash.by_day.reduce((a, x) => a + x.in_thb - x.out_thb, 0), cash.net_thb);
   // สต็อก
-  const st = await ok('owner', 'get', '/reports/stock');
-  const stDb = await q('SELECT SUM(l.qty_remaining) qty, SUM(l.qty_remaining * l.unit_cost_lak) v FROM stock_lots l JOIN products p ON p.id = l.product_id AND p.is_active = 1');
-  assert.equal(st.total_qty, n(stDb.qty));
-  assert.equal(st.total_value_lak, n(stDb.v));
+  const stock = await ok('owner', 'get', '/reports/stock');
+  const stDb = await q('SELECT SUM(l.qty_remaining) qty, SUM(l.qty_remaining * l.unit_cost_thb) v FROM stock_lots l JOIN products p ON p.id = l.product_id AND p.is_active = 1');
+  assert.equal(stock.total_qty, n(stDb.qty));
+  assert.equal(stock.total_value_thb, st(stDb.v));
   // สินค้าขายดี: ผลรวมรายได้ = รายได้สินค้าในรายงานยอดขาย
   const top = await ok('owner', 'get', `/reports/top-products?from=${today}&to=${today}&limit=200`);
   assert.equal(top.rows.reduce((a, x) => a + x.revenue, 0), rep.total.product_revenue);
   // ผลงานพนักงานขายรวม = รายได้ที่ส่งแล้วทั้งหมด (ก่อนหักคืน)
   const staff = await ok('owner', 'get', `/reports/staff?from=${today}&to=${today}`);
-  assert.equal(staff.salespersons.reduce((a, x) => a + x.revenue, 0), n(d.r));
+  assert.equal(staff.salespersons.reduce((a, x) => a + x.revenue, 0), st(d.r));
   // การแก้เงินมี audit log และไม่มีรหัสผ่านใน log
   const logs = await q("SELECT COUNT(*) c, SUM(detail LIKE '%password_hash%' OR detail LIKE '%Test@%') leaks FROM audit_logs");
   assert.ok(n(logs.c) > 50);
@@ -556,24 +564,24 @@ test('ความถูกต้องรวม: stock = movement, เงิน
   const neg = await q('SELECT id FROM stock_lots WHERE qty_remaining < 0 OR qty_remaining > qty_in');
   assert.deepEqual(neg, []);
 
-  // เงินรับสุทธิจากลูกค้าใน ledger = ยอด paid_lak รวมทุกบิล
-  const [{ paid }] = await q('SELECT SUM(paid_lak) AS paid FROM sales_orders');
+  // เงินรับสุทธิจากลูกค้าใน ledger = ยอด paid_thb รวมทุกบิล
+  const [{ paid }] = await q('SELECT SUM(paid_thb) AS paid FROM sales_orders');
   const [{ net }] = await q(`
-    SELECT SUM(CASE WHEN direction='in' THEN amount_lak ELSE -amount_lak END) AS net
+    SELECT SUM(CASE WHEN direction='in' THEN amount_thb ELSE -amount_thb END) AS net
     FROM cash_transactions WHERE voided = 0 AND source IN ('sale','deposit','refund','change')`);
   assert.equal(Number(net), Number(paid));
 
-  // paid_lak ของแต่ละบิล = ผลรวม payment ที่ไม่ void (refund เป็นลบ)
+  // paid_thb ของแต่ละบิล = ผลรวม payment ที่ไม่ void (refund เป็นลบ)
   const diff = await q(`
     SELECT o.id FROM sales_orders o LEFT JOIN (
-      SELECT order_id, SUM(CASE WHEN type='refund' THEN -total_lak ELSE total_lak END) AS s FROM payments WHERE status='posted' GROUP BY order_id
-    ) p ON p.order_id = o.id WHERE o.paid_lak <> COALESCE(p.s, 0)`);
+      SELECT order_id, SUM(CASE WHEN type='refund' THEN -total_thb ELSE total_thb END) AS s FROM payments WHERE status='posted' GROUP BY order_id
+    ) p ON p.order_id = o.id WHERE o.paid_thb <> COALESCE(p.s, 0)`);
   assert.deepEqual(diff, []);
 
   // รายได้ที่รับรู้ของบิลที่ส่งครบ = ยอดบิล
   const rev = await q(`
-    SELECT o.id FROM sales_orders o JOIN (SELECT order_id, SUM(revenue_lak) AS r FROM sales_order_items GROUP BY order_id) i ON i.order_id = o.id
-    WHERE o.status = 'delivered' AND i.r <> o.total_lak`);
+    SELECT o.id FROM sales_orders o JOIN (SELECT order_id, SUM(revenue_thb) AS r FROM sales_order_items GROUP BY order_id) i ON i.order_id = o.id
+    WHERE o.status = 'delivered' AND i.r <> o.total_thb`);
   assert.deepEqual(rev, []);
 
   // เลขเอกสารไม่ซ้ำและต่อเนื่อง
@@ -583,7 +591,7 @@ test('ความถูกต้องรวม: stock = movement, เงิน
 
 test('ขายพร้อมกัน 2 รายการ แย่ง stock ชิ้นสุดท้าย → สำเร็จรายการเดียว', async () => {
   assert.equal(await qtyOf(S.wheel.id), 1);
-  const body = { items: [{ item_type: 'product', product_id: S.wheel.id, qty: 1 }], payments: cashLak(7000000), deliver_now: true };
+  const body = { items: [{ item_type: 'product', product_id: S.wheel.id, qty: 1 }], payments: cashThb(7000000), deliver_now: true };
   const [a, b] = await Promise.all([call('sales', 'post', '/sales-orders', body), call('manager', 'post', '/sales-orders', body)]);
   const codes = [a.status, b.status].sort();
   assert.deepEqual(codes, [200, 409], JSON.stringify([a.body, b.body]));
@@ -599,7 +607,7 @@ test('PO มีค่าขนส่งจากผู้ขาย (PI Turnkeen 
   const hf = await mk('T-2280', 'Bahren Point Hilux Rogue Front Bumper');
   const hr = await mk('T-2281', 'Bahren Point Hilux Rogue Rear Bumper');
   const po = await ok('manager', 'post', '/purchase-orders', {
-    supplier_id: S.supUsd.id, currency: 'USD', exchange_rate: 21500, is_import: true, shipping_amount: 75,
+    supplier_id: S.supUsd.id, currency: 'USD', exchange_rate: 215, is_import: true, shipping_amount: 75,
     items: [{ product_id: rf.id, qty: 1, unit_price: 543 }, { product_id: rr.id, qty: 1, unit_price: 412 },
       { product_id: hf.id, qty: 2, unit_price: 543 }, { product_id: hr.id, qty: 2, unit_price: 412 }],
   });
@@ -610,20 +618,20 @@ test('PO มีค่าขนส่งจากผู้ขาย (PI Turnkeen 
   const whView = await ok('warehouse', 'get', `/purchase-orders/${po.id}`);
   assert.equal(whView.shipping_amount, undefined);
 
-  const cashBefore = (await ok('owner', 'get', '/finance/cash-summary')).by_source.find((x) => x.source === 'landed_cost')?.amount_lak || 0;
+  const cashBefore = (await ok('owner', 'get', '/finance/cash-summary')).by_source.find((x) => x.source === 'landed_cost')?.amount_thb || 0;
   // จ่ายเต็มก่อนรับของ (EXW): จ่ายได้ถึง 2,940 แต่ไม่เกิน
-  await fail('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 2940.01, exchange_rate: 21500 }, 409, 'OVER_PAYMENT');
-  await ok('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 2940, exchange_rate: 21500, method: 'transfer' });
+  await fail('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 2940.01, exchange_rate: 215 }, 409, 'OVER_PAYMENT');
+  await ok('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 2940, exchange_rate: 215, method: 'transfer' });
 
   const item = (p) => po.items.find((i) => i.product_id === p.id);
   // รับครั้งที่ 1: Ranger หน้า+หลัง = 955 → ค่าขนส่ง 75 × 955 / 2865 = 25.00
   let r = await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item(rf).id, qty: 1 }, { po_item_id: item(rr).id, qty: 1 }] });
   let gr = r.receipts.at(-1);
   assert.equal(gr.shipping_amount, '25.00');
-  assert.equal(gr.shipping_lak, 537500);
-  assert.equal(gr.landed_lak, 537500);
-  assert.equal(gr.items.reduce((a, i) => a + i.landed_lak, 0), 537500, 'ค่าขนส่งกระจายเข้าล็อตครบทุกกีบ');
-  for (const i of gr.items) assert.equal(i.unit_cost_lak, i.goods_lak + i.landed_lak);
+  assert.equal(gr.shipping_thb, 537500);
+  assert.equal(gr.landed_thb, 537500);
+  assert.equal(gr.items.reduce((a, i) => a + i.landed_thb, 0), 537500, 'ค่าขนส่งกระจายเข้าล็อตครบทุกสตางค์');
+  for (const i of gr.items) assert.equal(i.unit_cost_thb, i.goods_thb + i.landed_thb);
   assert.equal(r.received_amount, '980.00');
   // รับครั้งที่ 2: Hilux หน้า 1 ชิ้น → สะสม 1,498 → round(75 × 1498 / 2865, 2) = 39.21 → ใบนี้ 14.21
   r = await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item(hf).id, qty: 1 }] });
@@ -638,7 +646,7 @@ test('PO มีค่าขนส่งจากผู้ขาย (PI Turnkeen 
   assert.equal(r.paid_amount, '2940.00');
   const ap = await ok('accountant', 'get', '/finance/payables');
   assert.ok(!ap.rows.some((x) => x.id === po.id), 'จ่ายครบ เจ้าหนี้ของ PO นี้ = 0');
-  const cashAfter = (await ok('owner', 'get', '/finance/cash-summary')).by_source.find((x) => x.source === 'landed_cost')?.amount_lak || 0;
+  const cashAfter = (await ok('owner', 'get', '/finance/cash-summary')).by_source.find((x) => x.source === 'landed_cost')?.amount_thb || 0;
   assert.equal(cashAfter, cashBefore, 'ค่าขนส่งจ่ายผ่าน supplier แล้ว ต้องไม่ลงเงินสดซ้ำ');
 });
 
@@ -649,11 +657,11 @@ test('นำเข้าสินค้าจาก Excel: ตรวจทุก
   const rows = [
     { sku: 'AVX-AX066-20-CB', name: 'AVIRAX AX066(YA061) 20x9.5 6x139.7 ET0 CB106 CANDY BLACK', category: 'Alloy wheels', brand: 'AVIRAX', model: 'AX066(YA061)',
       unit: 'ວົງ', specs: { diameter: '20', width: '9.5', pcd: '6x139.7', offset: '0', cb: '106', color: 'CANDY BLACK' },
-      price_retail: '4,500,000', opening_qty: '8', opening_cost: '3,000,000' },
+      price_retail: '45,000', opening_qty: '8', opening_cost: '30,000' },
     { sku: 'PF-MT20-REVO-F', name: 'PROFENDER MONOTUBE 2.0 Toyota Revo — คู่หน้า', category: 'ລະບົບຊ່ວງລຸ່ມ', brand: 'PROFENDER', model: 'MONOTUBE 2.0',
-      unit: 'ຄູ່', specs: { fitment: 'Toyota Revo', position: 'คู่หน้า' }, price_retail: 6000000, opening_qty: 2, opening_cost: 4000000 },
+      unit: 'ຄູ່', specs: { fitment: 'Toyota Revo', position: 'คู่หน้า' }, price_retail: 60000, opening_qty: 2, opening_cost: 40000 },
     { sku: 'PF-MT20-REVO-R', name: 'PROFENDER MONOTUBE 2.0 Toyota Revo — คู่หลัง', category: 'ระบบช่วงล่าง', brand: 'Profender', model: 'MONOTUBE 2.0',
-      unit: 'ຄູ່', specs: { fitment: 'Toyota Revo', position: 'คู่หลัง' }, price_retail: 6000000, opening_qty: 3, opening_cost: 4000000 },
+      unit: 'ຄູ່', specs: { fitment: 'Toyota Revo', position: 'คู่หลัง' }, price_retail: 60000, opening_qty: 3, opening_cost: 40000 },
   ];
   const countBefore = (await ok('owner', 'get', `/products?${new URLSearchParams({ limit: 1 })}`)).count;
 
@@ -664,7 +672,7 @@ test('นำเข้าสินค้าจาก Excel: ตรวจทุก
     { sku: 'X-CAT', name: 'bad cat', category: 'ບໍ່ມີ' },
     { sku: 'X-CAT', name: 'dup sku' },
     { sku: 'WH-001', name: 'exists' },
-    { sku: 'X-PRICE', name: 'float', price_retail: '10.5' },
+    { sku: 'X-PRICE', name: 'float', price_retail: '10.555' },
   ] });
   assert.equal(badRes.ok, false);
   const codes = badRes.errors.map((e) => `${e.row}:${e.field}:${e.code}`);
@@ -682,7 +690,7 @@ test('นำเข้าสินค้าจาก Excel: ตรวจทุก
   // ตรวจอย่างเดียว
   const dry = await ok('owner', 'post', '/products/import', { rows, dry_run: true });
   assert.equal(dry.ok, true);
-  assert.deepEqual([dry.summary.create, dry.summary.opening_qty, dry.summary.opening_value_lak], [3, 13, 8 * 3000000 + 5 * 4000000]);
+  assert.deepEqual([dry.summary.create, dry.summary.opening_qty, dry.summary.opening_value_thb], [3, 13, 8 * 3000000 + 5 * 4000000]);
   assert.deepEqual(dry.summary.new_brands.map((b) => b.toLowerCase()).sort(), ['avirax', 'profender']);
   assert.equal((await ok('owner', 'get', `/products?${new URLSearchParams({ limit: 1 })}`)).count, countBefore);
 
@@ -699,14 +707,14 @@ test('นำเข้าสินค้าจาก Excel: ตรวจทุก
   assert.equal(S.avx.specs.cb, '106');
   assert.equal(S.pfF.brand.id, S.pfR.brand.id, 'ยี่ห้อพิมพ์ต่างตัวพิมพ์ ใช้ยี่ห้อเดียวกัน');
   const lots = await m.StockLot.findAll({ where: { product_id: S.avx.id } });
-  assert.deepEqual(lots.map((l) => [l.qty_in, l.unit_cost_lak]), [[8, 3000000]]);
+  assert.deepEqual(lots.map((l) => [l.qty_in, l.unit_cost_thb]), [[8, 3000000]]);
 
   // นำเข้าซ้ำพร้อมยอดยกมา สินค้าที่มี stock แล้วไม่ได้ (กันยอดซ้ำ)
   const again = await ok('owner', 'post', '/products/import', { rows: [rows[0]], update_existing: true });
   assert.equal(again.ok, false);
   assert.ok(again.errors.some((e) => e.code === 'HAS_STOCK_HISTORY'));
   // แก้ราคาโดยไม่ใส่ยอดยกมาได้
-  const upd = await ok('owner', 'post', '/products/import', { rows: [{ sku: 'AVX-AX066-20-CB', name: rows[0].name, price_retail: 4600000 }], update_existing: true });
+  const upd = await ok('owner', 'post', '/products/import', { rows: [{ sku: 'AVX-AX066-20-CB', name: rows[0].name, price_retail: 46000 }], update_existing: true });
   assert.equal(upd.summary.update, 1);
   assert.equal((await find('AVX-AX066-20-CB')).price_retail, 4600000);
   assert.equal((await find('AVX-AX066-20-CB')).specs.cb, '106', 'แก้ราคาแล้วสเปกเดิมไม่หาย');
@@ -737,13 +745,13 @@ test('ชุดสินค้า: ขายโช้คทั้งชุด / 
 
   // หน้าขายส่งรายการของชุดเป็นรายการปกติ → server คิดราคาเองตามระดับลูกค้า
   const o = await ok('sales', 'post', '/sales-orders', {
-    items: shock.items.map((i) => ({ item_type: 'product', product_id: i.product_id, qty: i.qty })), payments: cashLak(12000000), deliver_now: true,
+    items: shock.items.map((i) => ({ item_type: 'product', product_id: i.product_id, qty: i.qty })), payments: cashThb(12000000), deliver_now: true,
   });
-  assert.equal(o.total_lak, 12000000);
+  assert.equal(o.total_thb, 12000000);
   assert.equal(o.status, 'delivered');
   assert.equal((await ok('sales', 'get', `/product-sets/${shock.id}`)).available, 1);
   const full = await ok('owner', 'get', `/sales-orders/${o.id}`);
-  assert.equal(full.items.reduce((a, i) => a + i.cost_lak, 0), 8000000, 'ต้นทุนจากล็อตยอดยกมา 4,000,000 × 2');
+  assert.equal(full.items.reduce((a, i) => a + i.cost_thb, 0), 8000000, 'ต้นทุนจากล็อตยอดยกมา 4,000,000 × 2');
 
   await ok('owner', 'put', `/product-sets/${wheels.id}`, { is_active: false });
   assert.equal((await ok('sales', 'get', `/product-sets?${new URLSearchParams({ active: 1, q: 'AVIRAX' })}`)).count, 0);
@@ -757,12 +765,12 @@ test('ความถูกต้องรวมหลังนำเข้า�
       JOIN (SELECT product_id, SUM(qty) AS moves FROM stock_movements GROUP BY product_id) mv ON mv.product_id = l.product_id
     WHERE l.lots <> mv.moves`);
   assert.deepEqual(bad, []);
-  // ใบรับทุกใบ: landed_lak = ค่าขนส่ง + ค่าใช้จ่ายนำเข้า และกระจายเข้ารายการครบ
+  // ใบรับทุกใบ: landed_thb = ค่าขนส่ง + ค่าใช้จ่ายนำเข้า และกระจายเข้ารายการครบ
   const gr = await q(`
     SELECT g.id FROM goods_receipts g
-      LEFT JOIN (SELECT receipt_id, SUM(amount_lak) s FROM landed_costs GROUP BY receipt_id) lc ON lc.receipt_id = g.id
-      JOIN (SELECT receipt_id, SUM(landed_lak) s FROM goods_receipt_items GROUP BY receipt_id) gi ON gi.receipt_id = g.id
-    WHERE g.landed_lak <> g.shipping_lak + COALESCE(lc.s, 0) OR gi.s <> g.landed_lak`);
+      LEFT JOIN (SELECT receipt_id, SUM(amount_thb) s FROM landed_costs GROUP BY receipt_id) lc ON lc.receipt_id = g.id
+      JOIN (SELECT receipt_id, SUM(landed_thb) s FROM goods_receipt_items GROUP BY receipt_id) gi ON gi.receipt_id = g.id
+    WHERE g.landed_thb <> g.shipping_thb + COALESCE(lc.s, 0) OR gi.s <> g.landed_thb`);
   assert.deepEqual(gr, []);
   // เจ้าหนี้: received_amount ของ PO = มูลค่าสินค้าที่รับ − คืน + ค่าขนส่งที่กระจายแล้ว
   const po = await q(`
@@ -773,99 +781,178 @@ test('ความถูกต้องรวมหลังนำเข้า�
   assert.deepEqual(po, []);
 });
 
-// ---------- 2026-11-15: ราคาเป็นบาท (D12), จ่าย 2 ทาง (D13), เศษไม่ทอน (D14), ทอนหลายสกุล (D15) ----------
+// ---------- 2026-11-15: สกุลฐาน THB (กฎ E1–E13) ----------
 
-test('ราคา THB: 5,700 บาท × 600 = 3,420,000 กีบ, ระดับราคา, เรตเปลี่ยนราคาเปลี่ยน, เก็บราคาบาทในบิล', async () => {
-  await ok('owner', 'post', '/products/import', { rows: [{ sku: 'PF-THB-1', name: 'Profender THB test', price_currency: 'THB', price_retail: '5700', price_dealer: '5000', opening_qty: '20', opening_cost: '2000000' }] });
-  const find = async () => (await ok('sales', 'get', `/products?${new URLSearchParams({ q: 'PF-THB-1' })}`)).rows[0];
-  const p = await find();
-  assert.equal(p.price_currency, 'THB');
-  assert.equal(Number(p.fx_retail), 5700);
-  assert.equal(p.price_retail, 3420000);
-  assert.equal(p.price_dealer, 3000000);
-  assert.equal(p.price_wholesale, 0, 'ไม่ตั้งราคาส่ง → ใช้ราคาปลีก');
+test('THB เป็นฐาน: ราคาบาทเก็บเป็น DECIMAL บาท, เรตเก็บประวัติ (ใคร เมื่อไร เดิม→ใหม่), สิทธิ์', async () => {
+  await ok('owner', 'post', '/products/import', { rows: [{ sku: 'PF-THB-1', name: 'Profender THB test', price_retail: '5700', price_dealer: '5000', opening_qty: '20', opening_cost: '2000' }] });
+  const p = (await ok('sales', 'get', `/products?${new URLSearchParams({ q: 'PF-THB-1' })}`)).rows[0];
+  assert.deepEqual([p.price_retail, p.price_dealer, p.price_wholesale], [570000, 500000, 0]);
+  assert.equal(p.price_currency, undefined, 'ไม่มีราคาสกุลอื่นรายสินค้าแล้ว');
   S.thb = p;
+  const [raw] = await m.sequelize.query('SELECT price_retail FROM products WHERE id = ?', { replacements: [p.id], type: m.sequelize.QueryTypes.SELECT });
+  assert.equal(String(raw.price_retail), '5700.00', 'ฐานเก็บบาท ทศนิยม 2 ตำแหน่ง');
 
-  await fail('owner', 'post', '/products', { sku: 'PF-THB-2', name: 'no price', price_currency: 'THB' }, 400, 'INVALID_NUMBER');
-  await fail('owner', 'post', '/products', { sku: 'PF-THB-2', name: 'bad', price_currency: 'EUR', fx_retail: 10 }, 400, 'INVALID_VALUE');
-  const p2 = await ok('owner', 'post', '/products', { sku: 'PF-THB-2', name: 'manual THB', price_currency: 'THB', fx_retail: '1234.50' });
-  assert.equal(p2.price_retail, 740700);
-  const p3 = await ok('owner', 'put', `/products/${p2.id}`, { price_currency: 'LAK', price_retail: 800000 });
-  assert.equal(p3.fx_retail, null);
-  assert.equal(p3.price_retail, 800000);
+  // เปลี่ยนเรต USD เป็นค่าจริง 33.50 → แถวใหม่ เก็บค่าเดิม ผู้แก้ หมายเหตุ
+  await ok('owner', 'post', '/rates', { currency: 'USD', rate: '33.50', note: 'bank rate' });
+  const hist = await ok('accountant', 'get', '/rates?currency=USD');
+  assert.ok(hist.length >= 2);
+  assert.deepEqual([hist[0].rate, hist[0].prev_rate, hist[0].note, hist[0].user.full_name], ['33.500000', '215.000000', 'bank rate', 'Owner']);
+  assert.equal(hist[1].rate, '215.000000', 'แถวเก่ายังอยู่');
+  const log = await m.AuditLog.findOne({ where: { action: 'set_rate' }, order: [['id', 'DESC']] });
+  assert.deepEqual([log.detail.old, log.detail.new], ['215', '33.5']);
+  await fail('owner', 'put', `/rates/${hist[0].id}`, { rate: 1 }, 404);
+  await fail('owner', 'delete', `/rates/${hist[0].id}`, null, 404);
 
-  // ขาย: บิลเก็บราคาบาทและเรต
-  const o = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 2 }], deliver_now: true, payments: cashLak(6840000) });
-  assert.equal(o.total_lak, 6840000);
-  assert.equal(o.items[0].fx_currency, 'THB');
-  assert.equal(Number(o.items[0].fx_unit_price), 5700);
-  assert.equal(Number(o.items[0].fx_rate), 600);
-
-  // ลูกค้าตัวแทน → 5,000 บาท = 3,000,000
-  const dealer = await ok('owner', 'post', '/customers', { name: 'Dealer THB', price_level: 'dealer' });
-  const od = await ok('sales', 'post', '/sales-orders', { customer_id: dealer.id, items: [{ item_type: 'product', product_id: p.id, qty: 1 }], deliver_now: true, payments: cashLak(3000000) });
-  assert.equal(od.total_lak, 3000000);
-
-  // เรตเปลี่ยนเป็น 610 → ราคาเป็น 3,477,000 ทันที
-  await ok('accountant', 'post', '/rates', { currency: 'THB', rate: 610, rate_date: today });
-  assert.equal((await find()).price_retail, 3477000);
-  const o2 = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 1 }], deliver_now: true, payments: cashLak(3477000) });
-  assert.equal(o2.total_lak, 3477000);
-  await ok('accountant', 'post', '/rates', { currency: 'THB', rate: 600, rate_date: today });
-
-  // แก้ราคาเอง (มีสิทธิ์) → ไม่เก็บราคาบาท เพราะไม่ใช่ราคาตามรายการ
-  const o3 = await ok('manager', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 1, unit_price_lak: 3300000 }], deliver_now: true, payments: cashLak(3300000) });
-  assert.equal(o3.items[0].fx_currency, null);
+  const meta = await ok('sales', 'get', '/meta');
+  assert.deepEqual([meta.rates.THB, meta.rates.LAK, meta.rates.USD], ['1', '600', '33.5']);
+  assert.deepEqual(meta.currencies.map((c) => c.code), ['THB', 'LAK', 'USD']);
+  assert.deepEqual(meta.methods, ['cash', 'transfer']);
+  // ขั้นปัด: พนักงานขายแก้ไม่ได้, ปิด THB ไม่ได้, กีบต้องเป็นจำนวนเต็ม
+  await fail('sales', 'put', '/currencies/LAK', { change_step: 500 }, 403);
+  await fail('owner', 'put', '/currencies/THB', { is_active: false }, 400, 'INVALID_VALUE');
+  await fail('owner', 'put', '/currencies/LAK', { change_step: '500.5' }, 400, 'INVALID_NUMBER');
 });
 
-test('รับเงินหลายสกุล + ทอน: 6,000 บาท ทอน 300 บาท / 4,000,000 กีบ ทอน 580,000 / $160 ทอน 20,000 / $159.07 เศษ 5 ไม่ทอน', async () => {
+test('รับเงินหลายสกุล + ทอน (บิล 5,700 บาท · 1 THB = 600 LAK · 1 USD = 33.50 THB)', async () => {
   const sale = (payments, extra = {}) => ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.thb.id, qty: 1 }], deliver_now: true, payments, ...extra });
-  const lines = (o) => o.payments[0].lines.map((l) => [l.method, l.currency, Number(l.amount), Number(l.amount_lak)]);
+  const lines = (o) => o.payments[0].lines.map((l) => [l.method, l.currency, Number(l.amount), l.amount_thb]);
 
+  // บาท 6,000 ทอน 300 บาท
   let o = await sale([{ method: 'cash', currency: 'THB', amount: 6000 }], { change_currency: 'THB' });
-  assert.equal(o.paid_lak, 3420000);
-  assert.deepEqual(lines(o), [['cash', 'THB', 6000, 3600000], ['cash', 'THB', -300, -180000]]);
-  assert.equal(o.payments[0].rounding_lak, 0);
+  assert.equal(o.paid_thb, 570000);
+  assert.deepEqual(lines(o), [['cash', 'THB', 6000, 600000], ['cash', 'THB', -300, -30000]]);
+  assert.equal(o.payments[0].rounding_thb, 0);
 
-  o = await sale(cashLak(4000000));
-  assert.deepEqual(lines(o), [['cash', 'LAK', 4000000, 4000000], ['cash', 'LAK', -580000, -580000]]);
+  // กีบ 3,500,000 (= 5,833.33) ทอน 80,000 กีบ
+  o = await sale([{ method: 'cash', currency: 'LAK', amount: 3500000 }]);
+  assert.deepEqual(lines(o), [['cash', 'LAK', 3500000, 583333], ['cash', 'LAK', -80000, -13333]]);
+  assert.equal(o.payments[0].rounding_thb, 0);
+  S.lakOrder = o;
 
-  o = await sale([{ method: 'cash', currency: 'USD', amount: 160 }]);
-  assert.deepEqual(lines(o), [['cash', 'USD', 160, 3440000], ['cash', 'LAK', -20000, -20000]]);
+  // ดอลลาร์ 200 (= 6,700) ทอนเป็นดอลลาร์ 29 (971.50) ที่เหลือ 28.50 บาท ทอนกีบ 17,000 (28.33) เศษ 0.17 ไม่ทอน
+  o = await sale([{ method: 'cash', currency: 'USD', amount: 200 }], { change_currency: 'USD' });
+  assert.deepEqual(lines(o), [['cash', 'USD', 200, 670000], ['cash', 'USD', -29, -97150], ['cash', 'LAK', -17000, -2833]]);
+  assert.equal(o.payments[0].rounding_thb, 17);
+  assert.equal(o.paid_thb, 570000);
 
-  o = await sale([{ method: 'transfer', currency: 'USD', amount: '159.07' }]);
-  assert.equal(o.paid_lak, 3420000);
-  assert.equal(o.payments[0].rounding_lak, 5);
-  assert.deepEqual(lines(o), [['transfer', 'USD', 159.07, 3420005]]);
+  // โอน USD ตามยอดที่ต้องจ่าย 170.15 (ปัดขึ้น) = 5,700.025 → 5,700.03 เศษ 0.03 ไม่ทอน
+  o = await sale([{ method: 'transfer', currency: 'USD', amount: '170.15' }]);
+  assert.deepEqual(lines(o), [['transfer', 'USD', 170.15, 570003]]);
+  assert.equal(o.payments[0].rounding_thb, 3);
 
-  // ทอนเป็นบาทไม่ลงตัว: เกิน 280,000 → 466 บาท (279,600) + เศษ 400 ไม่ทอน
-  o = await sale(cashLak(3700000), { change_currency: 'THB' });
-  assert.deepEqual(lines(o), [['cash', 'LAK', 3700000, 3700000], ['cash', 'THB', -466, -279600]]);
-  assert.equal(o.payments[0].rounding_lak, 400);
+  // แบ่งจ่าย: บาท 2,000 + โอนกีบ 2,220,000 (= 3,700) พอดี
+  o = await sale([{ method: 'cash', currency: 'THB', amount: 2000 }, { method: 'transfer', currency: 'LAK', amount: 2220000 }]);
+  assert.deepEqual(lines(o), [['cash', 'THB', 2000, 200000], ['transfer', 'LAK', 2220000, 370000]]);
 
-  // เงินทอนกีบปัดลงทีละ 500: เกิน 180,350 → ทอน 180,000 เศษ 350
-  o = await sale(cashLak(3600350));
-  assert.deepEqual(lines(o), [['cash', 'LAK', 3600350, 3600350], ['cash', 'LAK', -180000, -180000]]);
-  assert.equal(o.payments[0].rounding_lak, 350);
-
-  // QR (ค่าเดิม) = โอน, บัตรไม่รับ, โอนเกินตั้งแต่ 500 ไม่รับ
+  // QR = โอน · บัตรไม่รับ · โอนเกินโดยไม่มีเงินสดให้ทอนไม่ได้ · กีบมีทศนิยมไม่ได้ · จ่ายไม่พอส่งของไม่ได้
   o = await sale([{ method: 'qr', currency: 'LAK', amount: 3420000 }]);
   assert.equal(o.payments[0].lines[0].method, 'transfer');
   const body = (payments) => ({ items: [{ item_type: 'product', product_id: S.thb.id, qty: 1 }], deliver_now: true, payments });
   await fail('sales', 'post', '/sales-orders', body([{ method: 'card', currency: 'LAK', amount: 3420000 }]), 400, 'INVALID_VALUE');
-  await fail('sales', 'post', '/sales-orders', body([{ method: 'transfer', currency: 'LAK', amount: 3420500 }]), 409, 'OVER_PAYMENT');
-  await fail('sales', 'post', '/sales-orders', { ...body(cashLak(3500000)), change_currency: 'EUR' }, 400, 'INVALID_VALUE');
-  const meta = await ok('sales', 'get', '/meta');
-  assert.deepEqual(meta.methods, ['cash', 'transfer']);
+  await fail('sales', 'post', '/sales-orders', body([{ method: 'transfer', currency: 'LAK', amount: 3421000 }]), 409, 'OVER_PAYMENT');
+  await fail('sales', 'post', '/sales-orders', { ...body(cashThb(600000)), change_currency: 'EUR' }, 400, 'INVALID_VALUE');
+  await fail('sales', 'post', '/sales-orders', body([{ method: 'cash', currency: 'LAK', amount: '3420000.5' }]), 400, 'INVALID_NUMBER');
+  await fail('sales', 'post', '/sales-orders', body([{ method: 'cash', currency: 'LAK', amount: 3419000 }]), 409, 'PAYMENT_REQUIRED');
 
-  // ledger เงินลูกค้าสุทธิ = paid_lak ทุกบิล + เศษที่ไม่ทอน; ทุกใบรับเงิน ผลรวมบรรทัด = ยอดตัดบิล + เศษ
+  // ledger เงินลูกค้าสุทธิ = paid ทุกบิล + เศษที่ไม่ทอน; ทุกใบรับเงิน ผลรวมบรรทัด = ยอดตัดบิล + เศษ
   const q = (sql) => m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT });
-  const [{ paid }] = await q('SELECT SUM(paid_lak) AS paid FROM sales_orders');
-  const [{ rnd }] = await q("SELECT COALESCE(SUM(rounding_lak),0) AS rnd FROM payments WHERE status='posted'");
-  const [{ net }] = await q(`SELECT SUM(CASE WHEN direction='in' THEN amount_lak ELSE -amount_lak END) AS net
+  const [{ paid }] = await q('SELECT SUM(paid_thb) AS paid FROM sales_orders');
+  const [{ rnd }] = await q("SELECT COALESCE(SUM(rounding_thb),0) AS rnd FROM payments WHERE status='posted'");
+  const [{ net }] = await q(`SELECT SUM(CASE WHEN direction='in' THEN amount_thb ELSE -amount_thb END) AS net
     FROM cash_transactions WHERE voided = 0 AND source IN ('sale','deposit','refund','change')`);
-  assert.equal(Number(net), Number(paid) + Number(rnd));
-  const bad = await q(`SELECT p.id FROM payments p JOIN (SELECT payment_id, SUM(amount_lak) s FROM payment_lines GROUP BY payment_id) l ON l.payment_id = p.id
-    WHERE p.type <> 'refund' AND l.s <> p.total_lak + p.rounding_lak`);
+  assert.equal(Number(net).toFixed(2), (Number(paid) + Number(rnd)).toFixed(2));
+  const bad = await q(`SELECT p.id FROM payments p JOIN (SELECT payment_id, SUM(amount_thb) s FROM payment_lines GROUP BY payment_id) l ON l.payment_id = p.id
+    WHERE p.type <> 'refund' AND l.s <> p.total_thb + p.rounding_thb`);
   assert.deepEqual(bad, []);
+  // ทุกบรรทัดสกุลอื่นมีแถวเรตอ้างอิง
+  const noRate = await q("SELECT id FROM payment_lines WHERE currency <> 'THB' AND rate_id IS NULL");
+  assert.deepEqual(noRate, []);
+});
+
+test('เปลี่ยนเรตแล้วบิลเก่าไม่เปลี่ยน, client_ref กันรับซ้ำ, คืนเงินตามสกุลที่จ่าย, ปิดรับสกุล', async () => {
+  await ok('accountant', 'post', '/rates', { currency: 'LAK', rate: 610 });
+  const old = await ok('owner', 'get', `/sales-orders/${S.lakOrder.id}`);
+  const ln = old.payments[0].lines[0];
+  assert.deepEqual([ln.currency, Number(ln.amount), ln.exchange_rate, ln.amount_thb, old.paid_thb], ['LAK', 3500000, '600.000000', 583333, 570000]);
+  assert.ok(ln.rate_id);
+  assert.equal(old.deliveries[0].rate_lak, '600.000000');
+
+  // บิลใหม่ใช้ 610: 5,700 บาท = 3,477,000 กีบ
+  const o = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.thb.id, qty: 1 }], deliver_now: true, payments: [{ method: 'cash', currency: 'LAK', amount: 3477000 }] });
+  assert.deepEqual([o.payments[0].lines[0].amount_thb, o.payments[0].lines[0].exchange_rate], [570000, '610.000000']);
+  assert.deepEqual([o.deliveries[0].rate_lak, o.deliveries[0].rate_usd], ['610.000000', '33.500000']);
+
+  // client_ref: ส่งซ้ำได้บิลเดิม (กดซ้ำ / เน็ตหลุดแล้วส่งใหม่) ทั้งแบบต่อกันและพร้อมกัน
+  const req = { items: [{ item_type: 'product', product_id: S.thb.id, qty: 1 }], deliver_now: true, payments: cashThb(570000) };
+  const before = (await ok('owner', 'get', '/sales-orders')).count;
+  const qty0 = await qtyOf(S.thb.id);
+  const a = await ok('sales', 'post', '/sales-orders', { ...req, client_ref: `pos-a-${Date.now()}` });
+  const b = await ok('sales', 'post', '/sales-orders', { ...req, client_ref: a.payments[0].client_ref });
+  assert.equal(a.id, b.id);
+  const ref2 = `pos-b-${Date.now()}`;
+  const [x, y] = await Promise.all([call('sales', 'post', '/sales-orders', { ...req, client_ref: ref2 }), call('manager', 'post', '/sales-orders', { ...req, client_ref: ref2 })]);
+  assert.deepEqual([x.status, y.status], [200, 200], JSON.stringify([x.body, y.body]));
+  assert.equal(x.body.id, y.body.id);
+  assert.equal((await ok('owner', 'get', '/sales-orders')).count, before + 2);
+  assert.equal(await qtyOf(S.thb.id), qty0 - 2, 'ตัด stock ครั้งเดียวต่อ client_ref');
+
+  const open = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.thb.id, qty: 1 }] });
+  const pref = `pay-${Date.now()}`;
+  const p1 = await ok('sales', 'post', `/sales-orders/${open.id}/pay`, { lines: cashThb(100000), client_ref: pref });
+  const p2 = await ok('sales', 'post', `/sales-orders/${open.id}/pay`, { lines: cashThb(100000), client_ref: pref });
+  assert.equal(p1.payment_id, p2.payment_id);
+  assert.equal(p2.order.paid_thb, 100000);
+  const other = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.thb.id, qty: 1 }] });
+  await fail('sales', 'post', `/sales-orders/${other.id}/pay`, { lines: cashThb(100000), client_ref: pref }, 409, 'DUPLICATE_REF');
+  await fail('sales', 'post', `/sales-orders/${other.id}/pay`, { lines: cashThb(100000), client_ref: 'bad ref!' }, 400, 'INVALID_VALUE');
+
+  // ยกเลิกมัดจำ คืนเป็นกีบตามที่ลูกค้าขอ: 1,000 บาท × 610 = 610,000 กีบ
+  const c = await ok('sales', 'post', `/sales-orders/${open.id}/cancel`, { refund_method: 'cash', refund_currency: 'LAK' });
+  const rf = c.payments.find((p) => p.type === 'refund').lines[0];
+  assert.deepEqual([rf.currency, Number(rf.amount), rf.amount_thb, rf.exchange_rate], ['LAK', -610000, -100000, '610.000000']);
+  // คืนสินค้า: ค่าเริ่มต้นคืนเป็นสกุลที่จ่ายมา (กีบ) ด้วยเรตวันนี้ 5,700 × 610 = 3,477,000
+  const r = await ok('sales', 'post', `/sales-orders/${S.lakOrder.id}/return`, { items: [{ order_item_id: old.items[0].id, qty: 1 }], refund_method: 'cash' });
+  const rf2 = r.payments.find((p) => p.type === 'refund').lines[0];
+  assert.deepEqual([rf2.currency, Number(rf2.amount), rf2.amount_thb], ['LAK', -3477000, -570000]);
+  assert.equal(r.returns[0].rate_lak, '610.000000');
+
+  // ปิดรับดอลลาร์ชั่วคราว
+  await ok('owner', 'put', '/currencies/USD', { is_active: false });
+  await fail('sales', 'post', `/sales-orders/${other.id}/pay`, { lines: [{ method: 'cash', currency: 'USD', amount: 200 }] }, 409, 'CURRENCY_INACTIVE');
+  await ok('owner', 'put', '/currencies/USD', { is_active: true });
+  await ok('sales', 'post', `/sales-orders/${other.id}/cancel`, {});
+});
+
+test('รายงานกำไร THB / LAK / USD ด้วยเรตของเอกสาร, ค่าใช้จ่ายกีบตรงยอดจริง, เงินสดแยกสกุล', async () => {
+  const cats = (await ok('accountant', 'get', '/finance-categories')).rows;
+  const wage = cats.find((c) => c.kind === 'expense');
+  await ok('accountant', 'post', '/finance/entries', { category_id: wage.id, currency: 'LAK', amount: 15000000, note: 'wages' });
+  const get = (cur) => ok('owner', 'get', `/reports/profit?from=${today}&to=${today}${cur ? `&currency=${cur}` : ''}`);
+  const [thb, lak, usd] = [await get(), await get('LAK'), await get('USD')];
+  await fail('owner', 'get', `/reports/profit?currency=EUR`, null, 400, 'INVALID_VALUE');
+  assert.deepEqual([thb.currency, lak.currency, usd.currency], ['THB', 'LAK', 'USD']);
+  assert.equal(lak.missing_rate + usd.missing_rate, 0);
+  // ค่าเช่า 5,000 บาท (เรต 600) = 3,000,000 กีบ + ค่าแรง 15,000,000 กีบ (ยอดจริง ไม่ผ่านการปัดบาท)
+  assert.equal(lak.expenses, 18000000);
+  assert.equal(thb.expenses, 500000 + 2459016); // 15,000,000 ÷ 610 = 24,590.16
+  const wageRow = thb.by_currency.find((r) => r.kind === 'expense' && r.currency === 'LAK');
+  assert.deepEqual([wageRow.amount, wageRow.amount_thb], ['15000000.00', 2459016]);
+  // รายได้เป็นกีบ = Σ ยอดบาท × เรตกีบของใบส่งของแต่ละใบ − คืน (เรตเก่าไม่ถูกแทนด้วยเรตวันนี้)
+  const q = async (sql) => (await m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT }))[0];
+  const d = await q('SELECT ROUND(SUM(di.revenue_thb * d.rate_lak)) r, SUM(d.rate_lak = 600) old600 FROM delivery_items di JOIN deliveries d ON d.id = di.delivery_id');
+  const rr = await q('SELECT ROUND(SUM(ri.amount_thb * r.rate_lak)) r FROM sales_return_items ri JOIN sales_returns r ON r.id = ri.return_id');
+  assert.equal(lak.revenue, Number(d.r) - Number(rr.r));
+  assert.ok(Number(d.old600) > 0);
+  assert.equal(thb.net_profit, thb.gross_profit + thb.other_income - thb.expenses);
+  assert.equal(usd.net_profit, usd.gross_profit + usd.other_income - usd.expenses);
+
+  // เงินสดแยกสกุล: ยอดจริงต่อสกุล + ส่วนต่างจากเรต = มูลค่าตามเรตวันนี้ − ยอดบาทที่บันทึก
+  const cash = await ok('owner', 'get', '/finance/cash-summary');
+  const lakCash = cash.by_currency.find((x) => x.currency === 'LAK');
+  const net = await q("SELECT SUM(CASE WHEN direction='in' THEN amount ELSE -amount END) a FROM cash_transactions WHERE voided = 0 AND currency = 'LAK'");
+  assert.equal(lakCash.net_amount, Number(net.a).toFixed(2));
+  assert.equal(lakCash.rate, '610');
+  assert.equal(lakCash.fx_diff_thb, lakCash.value_thb - lakCash.booked_thb);
+  assert.notEqual(lakCash.fx_diff_thb, 0, 'มีเงินกีบที่รับตอนเรต 600');
+  assert.equal(cash.fx_diff_thb, cash.by_currency.reduce((a, x) => a + (x.fx_diff_thb || 0), 0));
 });

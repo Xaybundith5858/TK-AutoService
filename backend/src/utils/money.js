@@ -1,10 +1,10 @@
-// เงิน LAK เป็นจำนวนเต็มเสมอ การคูณ/หารที่มีทศนิยมทำผ่าน decimal.js เท่านั้น
+// เงินฐาน THB เป็น "สตางค์" จำนวนเต็มเสมอ (กฎ E1) การคูณ/หารที่มีทศนิยมทำผ่าน decimal.js เท่านั้น
 const Decimal = require('decimal.js');
 const { bad } = require('./errors');
 
 const HALF_UP = Decimal.ROUND_HALF_UP;
 
-/** จำนวนเต็ม >= min (ใช้กับ LAK และจำนวนสินค้า) */
+/** จำนวนเต็ม >= min (ใช้กับยอดสตางค์และจำนวนสินค้า) */
 function int(v, name, min = 0, max = 1e12) {
   const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
   if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < min || n > max) {
@@ -30,8 +30,54 @@ function rate(v, name = 'exchange_rate') {
   return d.toDecimalPlaces(6).toString();
 }
 
-/** แปลงยอดสกุลอื่นเป็น LAK: round_half_up(amount × rate) */
-const toLak = (amt, r) => new Decimal(amt).mul(r).toDecimalPlaces(0, HALF_UP).toNumber();
+// ทิศทางเรต (กฎ E4): LAK เรต = กีบต่อ 1 บาท (600) · USD เรต = บาทต่อ 1 ดอลลาร์ (33.50)
+const RATE_MODE = { THB: 'base', LAK: 'per_base', USD: 'to_base' };
+const DECIMALS = { THB: 2, LAK: 0, USD: 2 };
+
+/** มูลค่าเป็นบาท (Decimal ไม่ปัด) ของยอดสกุล currency */
+function baseExact(amt, currency, r) {
+  const a = new Decimal(amt);
+  const mode = RATE_MODE[currency];
+  if (mode === 'base') return a;
+  if (mode === 'per_base') return a.div(r);
+  if (mode === 'to_base') return a.mul(r);
+  throw bad('INVALID_CURRENCY', `Unknown currency ${currency}`);
+}
+
+/** ยอดสกุลอื่น → สตางค์ ปัดครึ่งขึ้น เช่น 6,000,000 LAK ÷ 600 = 1,000,000 สตางค์ */
+const toBase = (amt, currency, r) => baseExact(amt, currency, r).mul(100).toDecimalPlaces(0, HALF_UP).toNumber();
+
+/** สตางค์ → ยอดสกุล currency (Decimal ไม่ปัด) */
+function fromBase(satang, currency, r) {
+  const thbAmt = new Decimal(satang).div(100);
+  const mode = RATE_MODE[currency];
+  if (mode === 'base') return thbAmt;
+  if (mode === 'per_base') return thbAmt.mul(r);
+  if (mode === 'to_base') return thbAmt.div(r);
+  throw bad('INVALID_CURRENCY', `Unknown currency ${currency}`);
+}
+
+/** ปัดขึ้น/ลงเป็นทวีคูณของ step แล้วคืน string ตามจำนวนทศนิยมของสกุล */
+const toStep = (d, step, currency, up) => {
+  const s = new Decimal(step);
+  const q = d.div(s);
+  return (up ? q.ceil() : q.floor()).mul(s).toFixed(DECIMALS[currency] ?? 2);
+};
+
+/** ยอดที่ลูกค้าต้องจ่ายในสกุลนั้น: ปัดขึ้นเป็นทวีคูณ due_step (ไม่ทำให้ร้านขาด) */
+const dueIn = (satang, currency, r, step) => toStep(fromBase(satang, currency, r), step, currency, true);
+
+/** ยอดเงินทอนสูงสุดในสกุลนั้นที่มูลค่าไม่เกิน satang: ปัดลงเป็นทวีคูณ change_step */
+function changeIn(satang, currency, r, step) {
+  let amt = new Decimal(toStep(fromBase(satang, currency, r), step, currency, false));
+  while (amt.gt(0) && toBase(amt, currency, r) > satang) amt = amt.minus(step); // กันปัดครึ่งขึ้นแล้วเกิน
+  // ยอดที่ปัดเป็นสตางค์แล้วเท่ากันพอดีก็ทอนได้ เช่น รับ 3,500,000 กีบ บิล 3,420,000 → ทอน 80,000 (ไม่ใช่ 79,000)
+  while (toBase(amt.plus(step), currency, r) <= satang) amt = amt.plus(step);
+  return amt.toFixed(DECIMALS[currency] ?? 2);
+}
+
+/** สตางค์ → "5700.00" */
+const thbStr = (satang) => new Decimal(satang).div(100).toFixed(2);
 
 /** round_half_up(a × b / c) เป็นจำนวนเต็ม */
 const mulDiv = (a, b, c) => new Decimal(a).mul(b).div(c).toDecimalPlaces(0, HALF_UP).toNumber();
@@ -67,4 +113,4 @@ function dateOnly(v, name = 'date') {
   return String(v);
 }
 
-module.exports = { int, amount, rate, toLak, mulDiv, allocate, vatIncluded, dec, today, dateOnly };
+module.exports = { int, amount, rate, RATE_MODE, DECIMALS, toBase, fromBase, dueIn, changeIn, thbStr, mulDiv, allocate, vatIncluded, dec, today, dateOnly };

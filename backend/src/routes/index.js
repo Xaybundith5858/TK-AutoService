@@ -29,6 +29,8 @@ r.get('/settings', h(mc.getSettings));
 r.put('/settings', need('settings.manage'), h(mc.updateSettings));
 r.get('/rates', h(mc.listRates));
 r.post('/rates', need('rates.manage'), h(mc.setRate));
+r.get('/currencies', h(mc.listCurrencies));
+r.put('/currencies/:code', need('rates.manage'), h(mc.updateCurrency));
 
 // ----- master data -----
 function crudRoutes(path, name, readPerms, writePerms) {

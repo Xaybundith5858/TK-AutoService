@@ -13,13 +13,13 @@ async function initDb({ reset = false } = {}) {
 
   const m = require('../models');
   const seed = require('./seedData');
-  await m.sequelize.sync({ force: reset });
   // sync สร้างตารางใหม่ได้แต่ไม่เพิ่ม column ในตารางเดิม → migration ทำส่วนนั้น (รันซ้ำได้)
-  await require('./migrate').runMigrations(m);
+  await require('./migrate').prepareSchema(m, { force: reset });
 
   for (const [key, value] of Object.entries(seed.settings)) await m.Setting.findOrCreate({ where: { key }, defaults: { value } });
   for (const c of seed.categories) await m.Category.findOrCreate({ where: { name: c.name }, defaults: c });
   for (const s of seed.services) await m.Service.findOrCreate({ where: { code: s.code }, defaults: s });
+  for (const c of require('../migrations/003_thb_base').CURRENCIES) await m.Currency.findOrCreate({ where: { code: c.code }, defaults: c });
   for (const f of seed.financeCategories) await m.FinanceCategory.findOrCreate({ where: { name: f.name, kind: f.kind }, defaults: f });
   await m.Warehouse.findOrCreate({ where: { code: 'MAIN' }, defaults: { name: 'ສາງຫຼັກ (ໜ້າຮ້ານ)' } });
 

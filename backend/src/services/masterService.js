@@ -8,7 +8,6 @@ const { Op, tx } = m;
 const { bad, conflict, notFound, AppError } = require('../utils/errors');
 const money = require('../utils/money');
 const common = require('./commonService');
-const pricing = require('./pricingService');
 const stock = require('./stockService');
 
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
@@ -93,24 +92,74 @@ async function updateSettings(data, actor) {
   return common.getSettings();
 }
 
-async function setRate(data, actor) {
-  const currency = common.oneOf(data.currency, ['THB', 'USD'], 'currency');
-  const rate_date = money.dateOnly(data.rate_date, 'rate_date');
+// ---------- เรต (กฎ E3): เพิ่มแถวใหม่ทุกครั้ง ไม่แก้/ลบแถวเก่า ใช้ทันทีกับรายการใหม่ ----------
+const RATE_CURRENCIES = ['LAK', 'USD'];
+const latestRate = (currency, t) => m.ExchangeRate.findOne({ where: { currency }, order: [['effective_at', 'DESC'], ['id', 'DESC']], transaction: t });
+
+function setRate(data, actor) {
+  const currency = common.oneOf(data.currency, RATE_CURRENCIES, 'currency');
   const rate = money.rate(data.rate, 'rate');
-  const [row, created] = await m.ExchangeRate.findOrCreate({ where: { rate_date, currency }, defaults: { rate, user_id: actor.id } });
-  if (!created) await row.update({ rate, user_id: actor.id });
-  await common.audit(actor, 'set_rate', 'exchange_rate', row.id, { rate_date, currency, rate });
-  return row;
+  const note = data.note ? String(data.note).slice(0, 255) : null;
+  return m.tx(null, async (t) => {
+    await m.Currency.findByPk(currency, { transaction: t, lock: t.LOCK.UPDATE }); // ตั้งเรตพร้อมกัน 2 คน → เรียงคิว prev_rate ถูก
+    const prev = await latestRate(currency, t);
+    if (prev && money.dec(prev.rate).eq(rate)) throw conflict('RATE_UNCHANGED', 'Rate is the same as the current rate');
+    const row = await m.ExchangeRate.create({
+      currency, rate, prev_rate: prev ? prev.rate : null, effective_at: new Date(), note, user_id: actor.id,
+    }, { transaction: t });
+    await common.audit(actor, 'set_rate', 'exchange_rate', row.id, { currency, old: prev ? money.dec(prev.rate).toString() : null, new: rate, note }, t);
+    return row;
+  });
 }
-const listRates = () => m.ExchangeRate.findAll({ order: [['rate_date', 'DESC'], ['currency', 'ASC']], limit: 120 });
+
+async function listRates(query = {}) {
+  const where = {};
+  if (query.currency) where.currency = common.oneOf(query.currency, RATE_CURRENCIES, 'currency');
+  return m.ExchangeRate.findAll({
+    where, order: [['effective_at', 'DESC'], ['id', 'DESC']], limit: Math.min(parseInt(query.limit, 10) || 200, 500),
+    include: [{ model: m.User, as: 'user', attributes: ['id', 'full_name', 'username'] }],
+  });
+}
+
+/** เรตที่ใช้อยู่ตอนนี้ { THB: '1', LAK: '600' | null, USD: '33.5' | null, at: { LAK, USD }, by: { LAK, USD } } */
 async function currentRates() {
-  const date = money.today();
-  const out = { date, LAK: '1' };
-  for (const c of ['THB', 'USD']) {
-    const r = await m.ExchangeRate.findOne({ where: { currency: c, rate_date: { [Op.lte]: date } }, order: [['rate_date', 'DESC']] });
-    out[c] = r ? String(r.rate) : null;
+  const out = { THB: '1', at: {}, by: {} };
+  for (const c of RATE_CURRENCIES) {
+    const r = await m.ExchangeRate.findOne({
+      where: { currency: c }, order: [['effective_at', 'DESC'], ['id', 'DESC']],
+      include: [{ model: m.User, as: 'user', attributes: ['id', 'full_name'] }],
+    });
+    out[c] = r ? money.dec(r.rate).toString() : null;
+    out.at[c] = r ? r.effective_at : null;
+    out.by[c] = r?.user?.full_name || null;
   }
   return out;
+}
+
+const listCurrencies = () => m.Currency.findAll({ order: [['is_base', 'DESC'], ['code', 'ASC']] });
+
+/** ขั้นปัดยอดที่ต้องรับ/เงินทอน และเปิด-ปิดสกุล (กฎ E5) THB ปิดไม่ได้ */
+function updateCurrency(code, data, actor) {
+  return m.tx(null, async (t) => {
+    const c = await m.Currency.findByPk(code, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!c) throw notFound('Currency');
+    const before = c.toJSON();
+    const patch = {};
+    const step = (v, k) => {
+      const d = money.dec(money.amount(v, k));
+      if (c.decimals === 0 && !d.isInteger()) throw bad('INVALID_NUMBER', `${k} must be a whole number for ${code}`, { field: k });
+      return d.toFixed(2);
+    };
+    if (data.due_step !== undefined) patch.due_step = step(data.due_step, 'due_step');
+    if (data.change_step !== undefined) patch.change_step = step(data.change_step, 'change_step');
+    if (data.is_active !== undefined) {
+      if (c.is_base && !data.is_active) throw bad('INVALID_VALUE', 'Base currency cannot be disabled', { field: 'is_active' });
+      patch.is_active = !!data.is_active;
+    }
+    await c.update(patch, { transaction: t });
+    await common.audit(actor, 'update', 'currency', null, { code, before: pick(before, Object.keys(patch)), after: patch }, t);
+    return c;
+  });
 }
 
 // ---------- generic CRUD ----------
@@ -159,7 +208,7 @@ function crud(Model, { fields, search = ['name'], required = ['name'], codePrefi
   };
 }
 
-const lakFields = (row, keys) => {
+const satangFields = (row, keys) => {
   for (const k of keys) if (row[k] !== undefined && row[k] !== null) row[k] = money.int(row[k], k, 0);
   return row;
 };
@@ -179,7 +228,7 @@ const categories = crud(m.Category, {
 const brands = crud(m.Brand, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const services = crud(m.Service, {
   fields: ['code', 'name', 'name_th', 'name_en', 'price', 'warranty_days', 'is_active'], search: ['name', 'code'], codePrefix: 'SV', order: [['id', 'ASC']],
-  clean: (row) => lakFields(row, ['price', 'warranty_days']),
+  clean: (row) => satangFields(row, ['price', 'warranty_days']),
 });
 const suppliers = crud(m.Supplier, {
   fields: ['code', 'name', 'contact_name', 'phone', 'email', 'address', 'country', 'currency', 'note', 'is_active'],
@@ -192,7 +241,7 @@ const customers = crud(m.Customer, {
   clean: (row) => {
     if (row.type) common.oneOf(row.type, ['general', 'regular', 'dealer', 'garage', 'wholesale'], 'type');
     if (row.price_level) common.oneOf(row.price_level, ['retail', 'wholesale', 'dealer'], 'price_level');
-    return lakFields(row, ['credit_limit', 'credit_days']);
+    return satangFields(row, ['credit_limit', 'credit_days']);
   },
 });
 const vehicles = crud(m.Vehicle, {
@@ -213,7 +262,7 @@ const financeCategories = crud(m.FinanceCategory, {
 
 // ---------- products ----------
 const PRODUCT_FIELDS = ['sku', 'barcode', 'name', 'category_id', 'brand_id', 'default_supplier_id', 'model', 'unit', 'specs', 'description',
-  'cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'price_currency', 'fx_retail', 'fx_wholesale', 'fx_dealer', 'min_stock', 'is_stocked', 'is_active'];
+  'cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock', 'is_stocked', 'is_active'];
 const productInclude = [
   { model: m.Category, as: 'category', attributes: ['id', 'name', 'name_th', 'name_en', 'spec_schema'] },
   { model: m.Brand, as: 'brand', attributes: ['id', 'name'] },
@@ -226,7 +275,7 @@ function prepProduct(data, isCreate) {
   if (isCreate || row.sku !== undefined) row.sku = text(row.sku, 'sku', 50);
   if (isCreate || row.name !== undefined) row.name = text(row.name, 'name');
   for (const k of ['barcode', 'category_id', 'brand_id', 'default_supplier_id', 'model', 'unit', 'description']) if (row[k] === '') row[k] = null;
-  lakFields(row, ['cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock']);
+  satangFields(row, ['cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock']);
   if (row.specs !== undefined && (row.specs === null || typeof row.specs !== 'object' || Array.isArray(row.specs))) throw bad('INVALID_VALUE', 'specs must be an object');
   return row;
 }
@@ -260,7 +309,7 @@ async function listProducts(query) {
     attributes: ['product_id', [m.sequelize.fn('SUM', m.sequelize.col('qty_remaining')), 'qty']], group: ['product_id'], raw: true,
   }) : [];
   const qtyById = new Map(sums.map((s) => [s.product_id, Number(s.qty)]));
-  return { rows: await pricing.refresh(rows.map((r) => ({ ...r.toJSON(), stock_qty: qtyById.get(r.id) || 0 }))), count, page, limit };
+  return { rows: rows.map((r) => ({ ...r.toJSON(), stock_qty: qtyById.get(r.id) || 0 })), count, page, limit };
 }
 
 async function getProduct(id) {
@@ -270,20 +319,20 @@ async function getProduct(id) {
     where: { product_id: p.id, qty_remaining: { [Op.gt]: 0 } },
     attributes: ['warehouse_id', [m.sequelize.fn('SUM', m.sequelize.col('qty_remaining')), 'qty']], group: ['warehouse_id'], raw: true,
   });
-  const [json] = await pricing.refresh([p.toJSON()]);
+  const json = p.toJSON();
   return { ...json, stock_qty: await stock.onHand(p.id), stock_by_warehouse: byWarehouse.map((x) => ({ warehouse_id: x.warehouse_id, qty: Number(x.qty) })) };
 }
 
 async function createProduct(data, actor) {
-  const p = await m.Product.create(await pricing.prepare(prepProduct(data, true), null));
+  const p = await m.Product.create(prepProduct(data, true));
   await common.audit(actor, 'create', 'products', p.id, { sku: p.sku });
   return getProduct(p.id);
 }
 async function updateProduct(id, data, actor) {
   const p = await m.Product.findByPk(id);
   if (!p) throw notFound('Product');
-  const patch = await pricing.prepare(prepProduct(data, false), p);
-  const before = pick(p.toJSON(), ['price_currency', 'fx_retail', 'fx_wholesale', 'fx_dealer', 'price_retail', 'price_wholesale', 'price_dealer', 'cost_price']);
+  const patch = prepProduct(data, false);
+  const before = pick(p.toJSON(), ['price_retail', 'price_wholesale', 'price_dealer', 'cost_price']);
   await p.update(patch);
   await common.audit(actor, 'update', 'products', p.id, { before, after: pick(patch, Object.keys(before)) });
   return getProduct(p.id);
@@ -304,13 +353,13 @@ async function removeProductImage(id, imageId) {
 async function getCustomer(id) {
   const c = await m.Customer.findByPk(id, { include: [{ model: m.Vehicle, as: 'vehicles' }] });
   if (!c) throw notFound('Customer');
-  const outstanding_lak = await require('./salesService').customerExposure(c.id);
-  return { ...c.toJSON(), outstanding_lak };
+  const outstanding_thb = await require('./salesService').customerExposure(c.id);
+  return { ...c.toJSON(), outstanding_thb };
 }
 
 module.exports = {
   login, publicUser, createUser, updateUser, changeOwnPassword, listUsers, staffOptions,
-  updateSettings, setRate, listRates, currentRates,
+  updateSettings, setRate, listRates, currentRates, listCurrencies, updateCurrency,
   categories, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
   listProducts, getProduct, createProduct, updateProduct, addProductImage, removeProductImage, getCustomer,
 };

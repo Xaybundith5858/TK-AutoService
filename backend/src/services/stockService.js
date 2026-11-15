@@ -8,13 +8,13 @@ const money = require('../utils/money');
 const common = require('./commonService');
 
 /** รับเข้า: สร้างล็อตใหม่ + movement */
-async function addLot({ product_id, warehouse_id, qty, unit_cost_lak, received_at, source_type, goods_receipt_item_id, type, ref, user, note }, t) {
+async function addLot({ product_id, warehouse_id, qty, unit_cost_thb, received_at, source_type, goods_receipt_item_id, type, ref, user, note }, t) {
   const lot = await StockLot.create({
-    product_id, warehouse_id, qty_in: qty, qty_remaining: qty, unit_cost_lak,
+    product_id, warehouse_id, qty_in: qty, qty_remaining: qty, unit_cost_thb,
     received_at: received_at || new Date(), source_type, goods_receipt_item_id: goods_receipt_item_id || null,
   }, { transaction: t });
   await StockMovement.create({
-    product_id, warehouse_id, lot_id: lot.id, type, qty, unit_cost_lak,
+    product_id, warehouse_id, lot_id: lot.id, type, qty, unit_cost_thb,
     ref_type: ref?.type, ref_id: ref?.id, ref_no: ref?.no, user_id: user?.id, note,
   }, { transaction: t });
   return lot;
@@ -34,7 +34,7 @@ async function consumeFifo({ product_id, warehouse_id, qty, type, ref, user, not
       { product_id, sku: p?.sku, name: p?.name, need: qty, available });
   }
   let rest = qty;
-  let cost_lak = 0;
+  let cost_thb = 0;
   const parts = [];
   for (const lot of lots) {
     if (rest === 0) break;
@@ -42,14 +42,14 @@ async function consumeFifo({ product_id, warehouse_id, qty, type, ref, user, not
     lot.qty_remaining -= take;
     await lot.save({ transaction: t });
     await StockMovement.create({
-      product_id, warehouse_id, lot_id: lot.id, type, qty: -take, unit_cost_lak: lot.unit_cost_lak,
+      product_id, warehouse_id, lot_id: lot.id, type, qty: -take, unit_cost_thb: lot.unit_cost_thb,
       ref_type: ref?.type, ref_id: ref?.id, ref_no: ref?.no, user_id: user?.id, note,
     }, { transaction: t });
-    cost_lak += take * lot.unit_cost_lak;
-    parts.push({ lot_id: lot.id, qty: take, unit_cost_lak: lot.unit_cost_lak, received_at: lot.received_at });
+    cost_thb += take * lot.unit_cost_thb;
+    parts.push({ lot_id: lot.id, qty: take, unit_cost_thb: lot.unit_cost_thb, received_at: lot.received_at });
     rest -= take;
   }
-  return { cost_lak, parts };
+  return { cost_thb, parts };
 }
 
 async function onHand(product_id, warehouse_id, t) {
@@ -61,7 +61,7 @@ async function onHand(product_id, warehouse_id, t) {
 /** ต้นทุนอ้างอิงเมื่อปรับยอดเข้าโดยไม่มีล็อต: ล็อตล่าสุด → cost_price */
 async function referenceCost(product_id, t) {
   const last = await StockLot.findOne({ where: { product_id }, order: [['received_at', 'DESC'], ['id', 'DESC']], transaction: t });
-  if (last) return last.unit_cost_lak;
+  if (last) return last.unit_cost_thb;
   const p = await Product.findByPk(product_id, { transaction: t });
   return p ? p.cost_price : 0;
 }
@@ -86,7 +86,7 @@ async function balances({ warehouse_id, q, category_id, low_only, in_stock_only 
     SELECT p.id AS product_id, p.sku, p.barcode, p.name, p.unit, p.min_stock, p.is_stocked,
            c.name AS category_name, b.name AS brand_name,
            CAST(COALESCE(SUM(l.qty_remaining), 0) AS SIGNED) AS qty,
-           CAST(COALESCE(SUM(l.qty_remaining * l.unit_cost_lak), 0) AS SIGNED) AS value_lak
+           CAST(COALESCE(ROUND(SUM(l.qty_remaining * l.unit_cost_thb)*100), 0) AS SIGNED) AS value_thb
     FROM products p
     LEFT JOIN categories c ON c.id = p.category_id
     LEFT JOIN brands b ON b.id = p.brand_id
@@ -97,7 +97,7 @@ async function balances({ warehouse_id, q, category_id, low_only, in_stock_only 
     GROUP BY p.id
     ORDER BY p.name`, { replacements: rep, type: sequelize.QueryTypes.SELECT });
   return rows
-    .map((r) => ({ ...r, qty: Number(r.qty), value_lak: Number(r.value_lak), is_low: !!r.is_stocked && Number(r.qty) <= r.min_stock }))
+    .map((r) => ({ ...r, qty: Number(r.qty), value_thb: Number(r.value_thb), is_low: !!r.is_stocked && Number(r.qty) <= r.min_stock }))
     .filter((r) => (!low_only || r.is_low) && (!in_stock_only || r.qty > 0));
 }
 
@@ -176,23 +176,23 @@ function createAdjustment(data, user, t0) {
         change = Number(it.qty);
         if (!Number.isSafeInteger(change) || change === 0) throw bad('INVALID_NUMBER', 'qty must be a non-zero integer');
       }
-      let cost_lak = 0;
+      let cost_thb = 0;
       if (change < 0) {
         const r = await consumeFifo({
           product_id: product.id, warehouse_id: warehouse.id, qty: -change,
           type: type === 'damage' ? 'damage' : 'adjust_out', ref, user, note: it.reason,
         }, t);
-        cost_lak = -r.cost_lak;
+        cost_thb = -r.cost_thb;
       } else if (change > 0) {
         const unit = await referenceCost(product.id, t);
         await addLot({
-          product_id: product.id, warehouse_id: warehouse.id, qty: change, unit_cost_lak: unit,
+          product_id: product.id, warehouse_id: warehouse.id, qty: change, unit_cost_thb: unit,
           source_type: 'adjust', type: 'adjust_in', ref, user, note: it.reason,
         }, t);
-        cost_lak = unit * change;
+        cost_thb = unit * change;
       }
       await StockAdjustmentItem.create({
-        adjustment_id: doc.id, product_id: product.id, system_qty, counted_qty: counted, qty_change: change, cost_lak, reason: it.reason || null,
+        adjustment_id: doc.id, product_id: product.id, system_qty, counted_qty: counted, qty_change: change, cost_thb, reason: it.reason || null,
       }, { transaction: t });
     }
     await common.audit(user, 'create', 'stock_adjustment', doc.id, { number, type }, t);
@@ -218,11 +218,11 @@ function createTransfer(data, user, t0) {
       const r = await consumeFifo({ product_id: it.product_id, warehouse_id: from.id, qty, type: 'transfer_out', ref, user }, t);
       for (const p of r.parts) {
         await addLot({
-          product_id: it.product_id, warehouse_id: to.id, qty: p.qty, unit_cost_lak: p.unit_cost_lak,
+          product_id: it.product_id, warehouse_id: to.id, qty: p.qty, unit_cost_thb: p.unit_cost_thb,
           received_at: p.received_at, source_type: 'transfer', type: 'transfer_in', ref, user,
         }, t);
       }
-      await StockTransferItem.create({ transfer_id: doc.id, product_id: it.product_id, qty, cost_lak: r.cost_lak }, { transaction: t });
+      await StockTransferItem.create({ transfer_id: doc.id, product_id: it.product_id, qty, cost_thb: r.cost_thb }, { transaction: t });
     }
     await common.audit(user, 'create', 'stock_transfer', doc.id, { number }, t);
     return doc.id;

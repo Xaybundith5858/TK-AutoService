@@ -4,4 +4,5 @@
 module.exports = [
   require('./001_po_shipping_and_specs'),
   require('./002_thb_prices_and_change'),
+  require('./003_thb_base'),
 ];

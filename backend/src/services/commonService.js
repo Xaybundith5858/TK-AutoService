@@ -1,7 +1,8 @@
 // ของใช้ร่วม: เลขเอกสาร, อัตราแลกเปลี่ยน, ตั้งค่า, audit log, ledger เงินสด
-const { Op, DocSequence, ExchangeRate, Setting, AuditLog, CashTransaction } = require('../models');
+const { Op, DocSequence, Currency, ExchangeRate, Setting, AuditLog, CashTransaction } = require('../models');
 const { bad, conflict, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
+const Decimal = require('decimal.js');
 const money = require('../utils/money');
 
 /** เลขเอกสารรันต่อเนื่องต่อ prefix/ปี เช่น SO-2026-00001 (ล็อกแถวกันเลขซ้ำ) */
@@ -14,20 +15,42 @@ async function nextNumber(prefix, t) {
   return `${prefix}-${year}-${String(row.last_no).padStart(5, '0')}`;
 }
 
-/** เรตร้าน: ล่าสุดที่วันที่ <= date (LAK = 1) */
-async function shopRate(currency, date, t) {
-  if (currency === 'LAK') return '1';
-  if (!['THB', 'USD'].includes(currency)) throw bad('INVALID_CURRENCY', `Unknown currency ${currency}`);
+/** เวลาสิ้นวันของ date ตามเวลาลาว (เอกสารวันนี้ = ตอนนี้) */
+function rateCutoff(date) {
+  if (!date || date >= money.today()) return new Date();
+  return new Date(new Date(`${date}T00:00:00+07:00`).getTime() + 86400000 - 1);
+}
+
+/**
+ * แถวเรตที่ใช้กับเอกสารวันที่ date (กฎ E3): แถวล่าสุดที่ effective_at <= สิ้นวันนั้น
+ * THB = { rate: '1', id: null } · ไม่มีเรต → RATE_NOT_SET (ห้ามรับเงินสกุลนั้น)
+ */
+async function shopRateRow(currency, date, t) {
+  if (currency === 'THB') return { rate: '1', id: null };
+  if (!money.RATE_MODE[currency]) throw bad('INVALID_CURRENCY', `Unknown currency ${currency}`);
   const row = await ExchangeRate.findOne({
-    where: { currency, rate_date: { [Op.lte]: date } }, order: [['rate_date', 'DESC']], transaction: t,
+    where: { currency, effective_at: { [Op.lte]: rateCutoff(date) } }, order: [['effective_at', 'DESC'], ['id', 'DESC']], transaction: t,
   });
-  if (!row) throw conflict('RATE_NOT_SET', `No exchange rate for ${currency} on or before ${date}`, { currency, date });
-  return String(row.rate);
+  if (!row) throw conflict('RATE_NOT_SET', `No exchange rate for ${currency}`, { currency, date });
+  return { rate: new Decimal(row.rate).toString(), id: row.id };
+}
+const shopRate = async (currency, date, t) => (await shopRateRow(currency, date, t)).rate;
+
+/** เรตของเอกสารสำหรับรายงานเป็นกีบ/ดอลลาร์ (กฎ E7) ไม่มีเรต → null */
+async function rateSnapshot(date, t) {
+  const get = (c) => shopRate(c, date, t).catch((e) => { if (e.code === 'RATE_NOT_SET') return null; throw e; });
+  return { rate_lak: await get('LAK'), rate_usd: await get('USD') };
+}
+
+/** ขั้นปัดของแต่ละสกุล (กฎ E5) จากตาราง currencies */
+async function currencySteps(t) {
+  const rows = await Currency.findAll({ transaction: t });
+  return Object.fromEntries(rows.map((c) => [c.code, { due: String(c.due_step), change: String(c.change_step), active: c.is_active }]));
 }
 
 /** เรตที่ผู้ใช้กรอกเอง (PO/ใบรับ/จ่าย supplier) ถ้าไม่กรอกใช้เรตร้าน */
 async function givenOrShopRate(currency, given, date, t) {
-  if (currency === 'LAK') return '1';
+  if (currency === 'THB') return '1';
   if (given != null && given !== '') return money.rate(given);
   return shopRate(currency, date, t);
 }
@@ -67,15 +90,13 @@ function paging(q) {
   return { limit, offset: (page - 1) * limit, page };
 }
 
-// ลาวจ่ายเงินได้ 2 ทาง: เงินสด / โอน (QR คือการโอน) — ค่า qr ของข้อมูลเก่าอ่านเป็น transfer (กฎ D13)
+// ลาวจ่ายเงินได้ 2 ทาง: เงินสด / โอน (QR คือการโอน) — ค่า qr ของข้อมูลเก่าอ่านเป็น transfer (กฎ E11)
 const METHODS = ['cash', 'transfer'];
-const CURRENCIES = ['LAK', 'THB', 'USD'];
-// เงินทอนกีบปัดลงทีละ 500 (ไม่มีเหรียญ/แบงก์ย่อยกว่านี้) เศษที่เหลือไม่ทอน บันทึกเป็น rounding (กฎ D14)
-const CHANGE_STEP = 500;
+const CURRENCIES = ['THB', 'LAK', 'USD'];
 function oneOf(v, list, name) {
   if (!list.includes(v)) throw bad('INVALID_VALUE', `${name} must be one of ${list.join(', ')}`, { field: name });
   return v;
 }
 const method = (v, name = 'method') => oneOf(v === 'qr' ? 'transfer' : v, METHODS, name);
 
-module.exports = { docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, paging, oneOf, method, METHODS, CURRENCIES, CHANGE_STEP };
+module.exports = { docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, paging, oneOf, method, METHODS, CURRENCIES, shopRateRow, rateSnapshot, currencySteps, rateCutoff };

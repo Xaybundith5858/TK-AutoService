@@ -11,7 +11,7 @@ module.exports = {
   me: (req) => master.publicUser(req.user),
   changePassword: (req) => master.changeOwnPassword(req.user, req.body.current_password, req.body.new_password).then(() => ({ ok: true })),
   meta: async () => ({
-    roles: ROLE_NAMES, permissions: ROLES, currencies: common.CURRENCIES, methods: common.METHODS,
+    roles: ROLE_NAMES, permissions: ROLES, currencies: await master.listCurrencies(), methods: common.METHODS,
     settings: await common.getSettings(), rates: await master.currentRates(),
   }),
 
@@ -22,7 +22,9 @@ module.exports = {
 
   getSettings: () => common.getSettings(),
   updateSettings: (req) => master.updateSettings(req.body, req.user),
-  listRates: () => master.listRates(),
+  listRates: (req) => master.listRates(req.query),
+  listCurrencies: () => master.listCurrencies(),
+  updateCurrency: (req) => master.updateCurrency(req.params.code, req.body, req.user),
   setRate: (req) => master.setRate(req.body, req.user),
 
   /** สร้าง handler ชุด list/get/create/update จาก crud service */

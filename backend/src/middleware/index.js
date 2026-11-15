@@ -83,8 +83,8 @@ function errorHandler(err, req, res, next) {
 }
 
 // ---------- ซ่อนต้นทุน/ราคาซื้อ ----------
-const COST_KEYS = ['cost_price', 'unit_cost_lak', 'cost_lak', 'value_lak', 'total_value_lak', 'cost', 'gross_profit', 'product_profit', 'profit', 'profit_today', 'profit_month'];
-const PURCHASE_KEYS = [...COST_KEYS, 'unit_price', 'total_amount', 'received_amount', 'paid_amount', 'amount', 'amount_lak', 'goods_lak', 'landed_lak', 'shipping_amount', 'shipping_lak', 'exchange_rate', 'payments', 'landed_costs'];
+const COST_KEYS = ['cost_price', 'unit_cost_thb', 'cost_thb', 'value_thb', 'total_value_thb', 'cost', 'gross_profit', 'product_profit', 'profit', 'profit_today', 'profit_month'];
+const PURCHASE_KEYS = [...COST_KEYS, 'unit_price', 'total_amount', 'received_amount', 'paid_amount', 'amount', 'amount_thb', 'goods_thb', 'landed_thb', 'shipping_amount', 'shipping_thb', 'exchange_rate', 'payments', 'landed_costs'];
 
 function omitDeep(value, keys) {
   if (Array.isArray(value)) return value.map((v) => omitDeep(v, keys));
@@ -96,7 +96,7 @@ function omitDeep(value, keys) {
   return value;
 }
 const plain = (data) => JSON.parse(JSON.stringify(data));
-const PRICE_KEYS = ['unit_price_lak', 'line_total_lak', 'total_lak', 'paid_lak', 'returned_lak', 'payment_term', 'fx_unit_price', 'fx_rate', 'rounding_lak'];
+const PRICE_KEYS = ['unit_price_thb', 'line_total_thb', 'total_thb', 'paid_thb', 'returned_thb', 'payment_term', 'rounding_thb'];
 /** ผู้ไม่มีสิทธิ์ sales.view (เช่น ช่าง) จะไม่ได้รับราคาและยอดเงินของบิล */
 const hidePrices = (req, data) => (req.can('sales.view') ? data : omitDeep(plain(data), PRICE_KEYS));
 /** ผู้ไม่มีสิทธิ์ cost.view จะไม่ได้รับ field ต้นทุน/กำไร */

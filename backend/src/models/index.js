@@ -1,4 +1,5 @@
 const { Sequelize, DataTypes: T, Op } = require('sequelize');
+const Decimal = require('decimal.js');
 const env = require('../config/env');
 
 const sequelize = new Sequelize(env.DB_NAME, env.DB_USER, env.DB_PASSWORD, {
@@ -13,9 +14,18 @@ const sequelize = new Sequelize(env.DB_NAME, env.DB_USER, env.DB_PASSWORD, {
 });
 
 // ---------- column helpers ----------
-const lak = (name, extra = {}) => ({
-  type: T.BIGINT, allowNull: false, defaultValue: 0,
-  get() { const v = this.getDataValue(name); return v == null ? null : Number(v); },
+// เงินฐาน THB (กฎ E1): ในฐานเก็บ DECIMAL(18,2) เป็นบาท · ใน JS และ API เป็น "สตางค์" จำนวนเต็ม (570000 = 5,700.00 บาท)
+// ทุกฟิลด์ที่ลงท้าย _thb และราคา/ต้นทุน/วงเงิน ใช้หน่วยนี้ คำนวณด้วยจำนวนเต็มได้ตรง ไม่มี float
+// raw SQL (รายงาน) อ่านค่าจากฐานเป็นบาท ต้องคูณ 100 เอง
+const thb = (name, extra = {}) => ({
+  type: T.DECIMAL(18, 2), allowNull: false, defaultValue: 0,
+  get() { const v = this.getDataValue(name); return v == null ? null : new Decimal(v).mul(100).toNumber(); },
+  set(v) {
+    if (v == null) return this.setDataValue(name, v);
+    const n = typeof v === 'string' ? Number(v) : v;
+    if (!Number.isSafeInteger(n)) throw new Error(`${name}: satang must be an integer (got ${v})`);
+    this.setDataValue(name, new Decimal(n).div(100).toFixed(2));
+  },
   ...extra,
 });
 const amt = () => ({ type: T.DECIMAL(18, 2), allowNull: false, defaultValue: 0 });
@@ -24,7 +34,7 @@ const fk = (allowNull = true) => ({ type: T.INTEGER, allowNull });
 const str = (len = 191, allowNull = true) => ({ type: T.STRING(len), allowNull });
 const qty = (def = 0) => ({ type: T.INTEGER, allowNull: false, defaultValue: def });
 const bool = (def = true) => ({ type: T.BOOLEAN, allowNull: false, defaultValue: def });
-const CUR = () => ({ type: T.ENUM('LAK', 'THB', 'USD'), allowNull: false, defaultValue: 'LAK' });
+const CUR = () => ({ type: T.ENUM('LAK', 'THB', 'USD'), allowNull: false, defaultValue: 'THB' });
 const METHOD = () => ({ type: T.ENUM('cash', 'transfer', 'qr', 'card'), allowNull: false, defaultValue: 'cash' });
 const docNo = () => ({ type: T.STRING(30), allowNull: false, unique: true });
 const def = (name, tableName, attrs, opts = {}) => sequelize.define(name, attrs, { tableName, ...opts });
@@ -44,12 +54,28 @@ const Setting = def('Setting', 'settings', {
   value: { type: T.TEXT, allowNull: true },
 });
 
+// สกุลเงิน (กฎ E1–E5): THB เป็นฐาน · rate_mode: per_base = จำนวนสกุลนี้ต่อ 1 THB (1 THB = 600 LAK)
+// to_base = THB ต่อ 1 หน่วยสกุลนี้ (1 USD = 33.50 THB) · due_step = ยอดที่ต้องรับปัดขึ้นทีละ · change_step = ทอนปัดลงทีละ
+const Currency = def('Currency', 'currencies', {
+  code: { type: T.CHAR(3), primaryKey: true },
+  name: str(50, false),
+  decimals: { type: T.TINYINT, allowNull: false, defaultValue: 2 },
+  rate_mode: { type: T.ENUM('base', 'per_base', 'to_base'), allowNull: false },
+  due_step: { type: T.DECIMAL(18, 2), allowNull: false, defaultValue: 0.01 },
+  change_step: { type: T.DECIMAL(18, 2), allowNull: false, defaultValue: 1 },
+  is_base: bool(false),
+  is_active: bool(),
+});
+
+// ประวัติเรต (กฎ E3): เพิ่มแถวอย่างเดียว ห้าม UPDATE/DELETE · เรตที่ใช้ = แถวล่าสุดที่ effective_at <= เวลาเอกสาร
 const ExchangeRate = def('ExchangeRate', 'exchange_rates', {
-  rate_date: { type: T.DATEONLY, allowNull: false },
-  currency: { type: T.ENUM('THB', 'USD'), allowNull: false },
-  rate: rate(),
-  user_id: fk(),
-}, { indexes: [{ unique: true, fields: ['rate_date', 'currency'] }] });
+  currency: { type: T.CHAR(3), allowNull: false, references: { model: 'currencies', key: 'code' } },
+  rate: { type: T.DECIMAL(18, 6), allowNull: false },
+  prev_rate: { type: T.DECIMAL(18, 6), allowNull: true },
+  effective_at: { type: T.DATE, allowNull: false },
+  note: str(255),
+  user_id: { type: T.INTEGER, allowNull: false, references: { model: 'users', key: 'id' } },
+}, { updatedAt: false, indexes: [{ fields: ['currency', 'effective_at'] }] });
 
 const DocSequence = def('DocSequence', 'doc_sequences', {
   prefix: str(10, false),
@@ -83,15 +109,10 @@ const Product = def('Product', 'products', {
   unit: str(30),
   specs: { type: T.JSON, allowNull: false, defaultValue: {} },
   description: { type: T.TEXT },
-  cost_price: lak('cost_price'),
-  price_retail: lak('price_retail'),
-  price_wholesale: lak('price_wholesale'),
-  price_dealer: lak('price_dealer'),
-  // ราคาตั้งเป็น THB (กฎ D12): fx_* = ราคา THB, price_* = ค่าแปลงตอนบันทึกล่าสุด (ตอนขายคิดใหม่ด้วยเรตวันนั้น)
-  price_currency: { type: T.ENUM('LAK', 'THB'), allowNull: false, defaultValue: 'LAK' },
-  fx_retail: { type: T.DECIMAL(18, 2), allowNull: true },
-  fx_wholesale: { type: T.DECIMAL(18, 2), allowNull: true },
-  fx_dealer: { type: T.DECIMAL(18, 2), allowNull: true },
+  cost_price: thb('cost_price'),
+  price_retail: thb('price_retail'),
+  price_wholesale: thb('price_wholesale'),
+  price_dealer: thb('price_dealer'),
   min_stock: qty(),
   is_stocked: bool(), // false = ไม่เก็บ stock ต้องสั่งก่อน
   is_active: bool(),
@@ -110,7 +131,7 @@ const ProductSetItem = def('ProductSetItem', 'product_set_items', { set_id: fk(f
 const Service = def('Service', 'services', {
   code: { type: T.STRING(30), allowNull: false, unique: true },
   name: str(150, false), name_th: str(150), name_en: str(150),
-  price: lak('price'),
+  price: thb('price'),
   warranty_days: qty(),
   is_active: bool(),
 });
@@ -128,7 +149,7 @@ const Customer = def('Customer', 'customers', {
   type: { type: T.ENUM('general', 'regular', 'dealer', 'garage', 'wholesale'), allowNull: false, defaultValue: 'general' },
   price_level: { type: T.ENUM('retail', 'wholesale', 'dealer'), allowNull: false, defaultValue: 'retail' },
   phone: str(50), address: str(255), tax_id: str(50),
-  credit_limit: lak('credit_limit'),
+  credit_limit: thb('credit_limit'),
   credit_days: qty(),
   note: { type: T.TEXT }, is_active: bool(),
 });
@@ -148,7 +169,7 @@ const StockLot = def('StockLot', 'stock_lots', {
   product_id: fk(false), warehouse_id: fk(false),
   received_at: { type: T.DATE, allowNull: false },
   qty_in: qty(), qty_remaining: qty(),
-  unit_cost_lak: lak('unit_cost_lak'),
+  unit_cost_thb: thb('unit_cost_thb'),
   source_type: str(30, false), // receipt | sale_return | adjust | transfer
   goods_receipt_item_id: fk(),
 }, { indexes: [{ fields: ['product_id', 'warehouse_id', 'received_at'] }] });
@@ -160,7 +181,7 @@ const StockMovement = def('StockMovement', 'stock_movements', {
     allowNull: false,
   },
   qty: { type: T.INTEGER, allowNull: false }, // + เข้า / − ออก
-  unit_cost_lak: lak('unit_cost_lak'),
+  unit_cost_thb: thb('unit_cost_thb'),
   ref_type: str(30), ref_id: fk(), ref_no: str(30),
   user_id: fk(), note: str(255),
 }, { updatedAt: false, indexes: [{ fields: ['product_id', 'created_at'] }, { fields: ['ref_type', 'ref_id'] }] });
@@ -174,7 +195,7 @@ const StockAdjustment = def('StockAdjustment', 'stock_adjustments', {
 const StockAdjustmentItem = def('StockAdjustmentItem', 'stock_adjustment_items', {
   adjustment_id: fk(false), product_id: fk(false),
   system_qty: qty(), counted_qty: { type: T.INTEGER }, qty_change: { type: T.INTEGER, allowNull: false },
-  cost_lak: lak('cost_lak'), reason: str(255),
+  cost_thb: thb('cost_thb'), reason: str(255),
 });
 
 const StockTransfer = def('StockTransfer', 'stock_transfers', {
@@ -182,7 +203,7 @@ const StockTransfer = def('StockTransfer', 'stock_transfers', {
   transfer_date: { type: T.DATEONLY, allowNull: false }, note: str(255), user_id: fk(),
 });
 const StockTransferItem = def('StockTransferItem', 'stock_transfer_items', {
-  transfer_id: fk(false), product_id: fk(false), qty: qty(), cost_lak: lak('cost_lak'),
+  transfer_id: fk(false), product_id: fk(false), qty: qty(), cost_thb: thb('cost_thb'),
 });
 
 // ---------- purchasing ----------
@@ -203,25 +224,25 @@ const PurchaseOrderItem = def('PurchaseOrderItem', 'purchase_order_items', {
 const GoodsReceipt = def('GoodsReceipt', 'goods_receipts', {
   number: docNo(), po_id: fk(false), warehouse_id: fk(false),
   receipt_date: { type: T.DATEONLY, allowNull: false }, exchange_rate: rate(),
-  // shipping_* = ส่วนของค่าขนส่งใน PO ที่ตกกับใบรับนี้ (จ่ายผ่าน supplier ไม่ลงเงินสด) รวมอยู่ใน landed_lak แล้ว
-  shipping_amount: amt(), shipping_lak: lak('shipping_lak'),
-  goods_lak: lak('goods_lak'), landed_lak: lak('landed_lak'), note: str(255), user_id: fk(),
+  // shipping_* = ส่วนของค่าขนส่งใน PO ที่ตกกับใบรับนี้ (จ่ายผ่าน supplier ไม่ลงเงินสด) รวมอยู่ใน landed_thb แล้ว
+  shipping_amount: amt(), shipping_thb: thb('shipping_thb'),
+  goods_thb: thb('goods_thb'), landed_thb: thb('landed_thb'), note: str(255), user_id: fk(),
 });
 const GoodsReceiptItem = def('GoodsReceiptItem', 'goods_receipt_items', {
   receipt_id: fk(false), po_item_id: fk(false), product_id: fk(false), qty: qty(), unit_price: amt(),
-  goods_lak: lak('goods_lak'), landed_lak: lak('landed_lak'), unit_cost_lak: lak('unit_cost_lak'),
+  goods_thb: thb('goods_thb'), landed_thb: thb('landed_thb'), unit_cost_thb: thb('unit_cost_thb'),
 });
 const LandedCost = def('LandedCost', 'landed_costs', {
   receipt_id: fk(false),
   type: { type: T.ENUM('freight', 'import_tax', 'handling', 'bank_fee', 'other'), allowNull: false },
-  currency: CUR(), amount: amt(), exchange_rate: rate(), amount_lak: lak('amount_lak'),
+  currency: CUR(), amount: amt(), exchange_rate: rate(), amount_thb: thb('amount_thb'),
   method: METHOD(), note: str(255), user_id: fk(),
 });
 
 const SupplierPayment = def('SupplierPayment', 'supplier_payments', {
   number: docNo(), supplier_id: fk(false), po_id: fk(false),
   pay_date: { type: T.DATEONLY, allowNull: false }, method: METHOD(),
-  currency: CUR(), amount: amt(), exchange_rate: rate(), amount_lak: lak('amount_lak'),
+  currency: CUR(), amount: amt(), exchange_rate: rate(), amount_thb: thb('amount_thb'),
   status: { type: T.ENUM('posted', 'void'), allowNull: false, defaultValue: 'posted' },
   note: str(255), user_id: fk(), voided_by: fk(),
 });
@@ -231,7 +252,7 @@ const SupplierReturn = def('SupplierReturn', 'supplier_returns', {
   return_date: { type: T.DATEONLY, allowNull: false }, amount: amt(), note: str(255), user_id: fk(),
 });
 const SupplierReturnItem = def('SupplierReturnItem', 'supplier_return_items', {
-  return_id: fk(false), po_item_id: fk(false), product_id: fk(false), qty: qty(), unit_price: amt(), cost_lak: lak('cost_lak'),
+  return_id: fk(false), po_item_id: fk(false), product_id: fk(false), qty: qty(), unit_price: amt(), cost_thb: thb('cost_thb'),
 });
 
 // ---------- sales ----------
@@ -240,17 +261,13 @@ const itemCols = () => ({
   product_id: fk(), service_id: fk(),
   description: str(255, false),
   qty: qty(1),
-  unit_price_lak: lak('unit_price_lak'),
-  // ราคาตั้งต้นเป็นสกุลอื่น (ใช้ราคาตามรายการ): ราคาต่อหน่วยสกุลนั้น + เรตที่ใช้แปลง
-  fx_currency: { type: T.STRING(3), allowNull: true },
-  fx_unit_price: { type: T.DECIMAL(18, 2), allowNull: true },
-  fx_rate: { type: T.DECIMAL(18, 6), allowNull: true },
-  discount_lak: lak('discount_lak'),
-  line_total_lak: lak('line_total_lak'),
+  unit_price_thb: thb('unit_price_thb'),
+  discount_thb: thb('discount_thb'),
+  line_total_thb: thb('line_total_thb'),
 });
 const totalCols = () => ({
-  subtotal_lak: lak('subtotal_lak'), discount_lak: lak('discount_lak'),
-  total_lak: lak('total_lak'), vat_lak: lak('vat_lak'),
+  subtotal_thb: thb('subtotal_thb'), discount_thb: thb('discount_thb'),
+  total_thb: thb('total_thb'), vat_thb: thb('vat_thb'),
 });
 
 const Quotation = def('Quotation', 'quotations', {
@@ -267,7 +284,7 @@ const SalesOrder = def('SalesOrder', 'sales_orders', {
   channel: { type: T.ENUM('store', 'phone', 'online', 'wholesale'), allowNull: false, defaultValue: 'store' },
   status: { type: T.ENUM('open', 'partial', 'delivered', 'cancelled'), allowNull: false, defaultValue: 'open' },
   ...totalCols(),
-  paid_lak: lak('paid_lak'), returned_lak: lak('returned_lak'),
+  paid_thb: thb('paid_thb'), returned_thb: thb('returned_thb'),
   payment_term: { type: T.ENUM('cash', 'credit', 'installment'), allowNull: false, defaultValue: 'cash' },
   due_date: { type: T.DATEONLY }, credit_approved_by: fk(),
   tax_invoice_no: { type: T.STRING(30), unique: true },
@@ -275,19 +292,20 @@ const SalesOrder = def('SalesOrder', 'sales_orders', {
 }, { indexes: [{ fields: ['order_date'] }, { fields: ['customer_id'] }] });
 const SalesOrderItem = def('SalesOrderItem', 'sales_order_items', {
   order_id: fk(false), ...itemCols(),
-  net_total_lak: lak('net_total_lak'), // หลังกระจายส่วนลดท้ายบิล
+  net_total_thb: thb('net_total_thb'), // หลังกระจายส่วนลดท้ายบิล
   delivered_qty: qty(), returned_qty: qty(),
-  revenue_lak: lak('revenue_lak'), // รายได้ที่รับรู้แล้ว (ตามที่ส่ง)
-  cost_lak: lak('cost_lak'), // ต้นทุน FIFO ที่ตัดแล้ว
+  revenue_thb: thb('revenue_thb'), // รายได้ที่รับรู้แล้ว (ตามที่ส่ง)
+  cost_thb: thb('cost_thb'), // ต้นทุน FIFO ที่ตัดแล้ว
 });
 
 const Delivery = def('Delivery', 'deliveries', {
   number: docNo(), order_id: fk(false), warehouse_id: fk(false),
   delivery_date: { type: T.DATEONLY, allowNull: false }, note: str(255), user_id: fk(),
+  rate_lak: { type: T.DECIMAL(18, 6), allowNull: true }, rate_usd: { type: T.DECIMAL(18, 6), allowNull: true }, // เรตตอนออกเอกสาร (รายงานเป็นกีบ/ดอลลาร์ กฎ E7)
 }, { indexes: [{ fields: ['delivery_date'] }] });
 const DeliveryItem = def('DeliveryItem', 'delivery_items', {
   delivery_id: fk(false), order_item_id: fk(false), item_type: { type: T.ENUM('product', 'service'), allowNull: false },
-  product_id: fk(), service_id: fk(), qty: qty(), revenue_lak: lak('revenue_lak'), cost_lak: lak('cost_lak'),
+  product_id: fk(), service_id: fk(), qty: qty(), revenue_thb: thb('revenue_thb'), cost_thb: thb('cost_thb'),
 });
 
 const Payment = def('Payment', 'payments', {
@@ -295,30 +313,33 @@ const Payment = def('Payment', 'payments', {
   type: { type: T.ENUM('deposit', 'payment', 'refund'), allowNull: false },
   customer_id: fk(), order_id: fk(false),
   pay_date: { type: T.DATEONLY, allowNull: false },
-  total_lak: lak('total_lak'), // ยอดที่ตัดบิล (refund เก็บเป็นค่าบวก)
-  rounding_lak: lak('rounding_lak'), // เศษที่ไม่ทอน (< 500 LAK, กฎ D14): รับจริง = total + เงินทอน + rounding
+  total_thb: thb('total_thb'), // ยอดที่ตัดบิล (refund เก็บเป็นค่าบวก)
+  rounding_thb: thb('rounding_thb'), // เศษที่ไม่ทอน (กฎ E5): รับจริง = total + เงินทอน + rounding
+  client_ref: { type: T.STRING(40), allowNull: true, unique: true }, // กันกดรับเงินซ้ำ (กฎ E9)
   status: { type: T.ENUM('posted', 'void'), allowNull: false, defaultValue: 'posted' },
   note: str(255), user_id: fk(), voided_by: fk(),
 }, { indexes: [{ fields: ['pay_date'] }] });
 const PaymentLine = def('PaymentLine', 'payment_lines', {
   payment_id: fk(false), method: METHOD(), currency: CUR(),
-  amount: { type: T.DECIMAL(18, 2), allowNull: false }, // ติดลบ = เงินทอน
-  exchange_rate: rate(), amount_lak: lak('amount_lak'),
+  amount: { type: T.DECIMAL(18, 2), allowNull: false }, // ยอดที่รับจริงในสกุลนั้น ติดลบ = เงินทอน/คืนเงิน
+  exchange_rate: rate(), rate_id: fk(), // เรตที่ใช้ (สแนปช็อต) + แถวในประวัติเรต
+  amount_thb: thb('amount_thb'), // ยอดเทียบเท่าบาท
 });
 
 const Installment = def('Installment', 'installments', {
   order_id: fk(false), seq: qty(1), due_date: { type: T.DATEONLY, allowNull: false },
-  amount_lak: lak('amount_lak'), paid_lak: lak('paid_lak'),
+  amount_thb: thb('amount_thb'), paid_thb: thb('paid_thb'),
 });
 
 const SalesReturn = def('SalesReturn', 'sales_returns', {
   number: docNo(), order_id: fk(false), customer_id: fk(), warehouse_id: fk(false),
   return_date: { type: T.DATEONLY, allowNull: false },
-  total_lak: lak('total_lak'), refund_lak: lak('refund_lak'), note: str(255), user_id: fk(),
+  total_thb: thb('total_thb'), refund_thb: thb('refund_thb'), note: str(255), user_id: fk(),
+  rate_lak: { type: T.DECIMAL(18, 6), allowNull: true }, rate_usd: { type: T.DECIMAL(18, 6), allowNull: true }, // เรตตอนออกเอกสาร (รายงานเป็นกีบ/ดอลลาร์ กฎ E7)
 }, { indexes: [{ fields: ['return_date'] }] });
 const SalesReturnItem = def('SalesReturnItem', 'sales_return_items', {
   return_id: fk(false), order_item_id: fk(false), product_id: fk(), service_id: fk(), qty: qty(),
-  amount_lak: lak('amount_lak'), cost_lak: lak('cost_lak'), restock: bool(),
+  amount_thb: thb('amount_thb'), cost_thb: thb('cost_thb'), restock: bool(),
 });
 
 // ---------- service jobs ----------
@@ -347,15 +368,16 @@ const FinanceCategory = def('FinanceCategory', 'finance_categories', {
 const FinanceEntry = def('FinanceEntry', 'finance_entries', {
   number: docNo(), kind: { type: T.ENUM('income', 'expense'), allowNull: false }, category_id: fk(false),
   entry_date: { type: T.DATEONLY, allowNull: false }, method: METHOD(),
-  currency: CUR(), amount: amt(), exchange_rate: rate(), amount_lak: lak('amount_lak'),
+  currency: CUR(), amount: amt(), exchange_rate: rate(), amount_thb: thb('amount_thb'),
   status: { type: T.ENUM('posted', 'void'), allowNull: false, defaultValue: 'posted' },
   note: str(255), user_id: fk(), voided_by: fk(),
+  rate_lak: { type: T.DECIMAL(18, 6), allowNull: true }, rate_usd: { type: T.DECIMAL(18, 6), allowNull: true }, // เรตตอนออกเอกสาร (รายงานเป็นกีบ/ดอลลาร์ กฎ E7)
 });
 const CashTransaction = def('CashTransaction', 'cash_transactions', {
   txn_date: { type: T.DATEONLY, allowNull: false },
   direction: { type: T.ENUM('in', 'out'), allowNull: false },
   source: { type: T.ENUM('sale', 'deposit', 'refund', 'change', 'supplier_payment', 'landed_cost', 'expense', 'income'), allowNull: false },
-  method: METHOD(), currency: CUR(), amount: amt(), exchange_rate: rate(), amount_lak: lak('amount_lak'),
+  method: METHOD(), currency: CUR(), amount: amt(), exchange_rate: rate(), amount_thb: thb('amount_thb'),
   ref_type: str(30), ref_id: fk(), ref_no: str(30), voided: bool(false), user_id: fk(),
 }, { updatedAt: false, indexes: [{ fields: ['txn_date'] }, { fields: ['ref_type', 'ref_id'] }] });
 
@@ -430,6 +452,9 @@ link(Warranty, Vehicle, 'vehicle_id', 'vehicle');
 link(FinanceEntry, FinanceCategory, 'category_id', 'category');
 link(FinanceEntry, User, 'user_id', 'user');
 link(AuditLog, User, 'user_id', 'user');
+link(ExchangeRate, User, 'user_id', 'user');
+link(ExchangeRate, Currency, 'currency', 'cur');
+link(PaymentLine, ExchangeRate, 'rate_id', 'rate_row');
 link(ProductSetItem, ProductSet, 'set_id', 'set', 'items');
 link(ProductSetItem, Product, 'product_id', 'product');
 link(ProductSet, Category, 'category_id', 'category');
@@ -440,7 +465,7 @@ const tx = (t, fn) => (t ? fn(t) : sequelize.transaction(fn));
 
 module.exports = {
   sequelize, Sequelize, Op, tx,
-  User, Setting, ExchangeRate, DocSequence, AuditLog,
+  User, Setting, Currency, ExchangeRate, DocSequence, AuditLog,
   Category, Brand, Product, ProductImage, ProductSet, ProductSetItem, Service,
   Supplier, Customer, Vehicle,
   Warehouse, StockLot, StockMovement, StockAdjustment, StockAdjustmentItem, StockTransfer, StockTransferItem,

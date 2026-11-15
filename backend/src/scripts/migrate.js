@@ -22,12 +22,27 @@ async function runMigrations(m, log = console.log) {
   return ran;
 }
 
-module.exports = { runMigrations };
+/**
+ * เตรียม schema: ฐานใหม่ → sync สร้างตารางตาม model แล้ว migration (ซึ่งตรวจก่อนทำทุกขั้น)
+ * ฐานที่มีอยู่แล้ว → migration ก่อน (แปลงตารางเดิมให้ตรง model) แล้ว sync สร้างเฉพาะตารางใหม่
+ * (sync ก่อนบนตารางเดิมจะพยายามสร้าง index ของ model ใหม่บน column ที่ยังไม่มี แล้วล้ม)
+ */
+async function prepareSchema(m, { force = false, log } = {}) {
+  const tables = (await m.sequelize.getQueryInterface().showAllTables()).map((t) => (typeof t === 'string' ? t : t.tableName));
+  if (force || !tables.includes('users')) {
+    await m.sequelize.sync({ force });
+    return runMigrations(m, log);
+  }
+  const ran = await runMigrations(m, log);
+  await m.sequelize.sync();
+  return ran;
+}
+
+module.exports = { runMigrations, prepareSchema };
 
 if (require.main === module) {
   const m = require('../models');
-  m.sequelize.sync() // สร้างตารางใหม่ที่ยังไม่มี (ไม่แก้ตารางเดิม)
-    .then(() => runMigrations(m))
+  prepareSchema(m)
     .then(async (ran) => { console.log(`DB ${env.DB_NAME}: ${ran.length ? ran.join(', ') : 'up to date'}`); await m.sequelize.close(); })
     .catch((e) => { console.error(e); process.exit(1); });
 }

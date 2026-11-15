@@ -17,16 +17,18 @@ function createEntry(data, user) {
     const amount = currency === 'LAK' ? String(money.int(data.amount, 'amount', 1)) : money.amount(data.amount, 'amount');
     const exchange_rate = await common.givenOrShopRate(currency, data.exchange_rate, entry_date, t);
     const method = common.method(data.method || 'cash');
-    const amount_lak = money.toLak(amount, exchange_rate);
+    const amount_thb = money.toBase(amount, currency, exchange_rate);
+    const snap = await common.rateSnapshot(entry_date, t); // รายงานเป็นกีบ/ดอลลาร์ (กฎ E7)
     const number = await common.nextNumber(kind === 'expense' ? 'EX' : 'IN', t);
     const e = await FinanceEntry.create({
-      number, kind, category_id: category.id, entry_date, method, currency, amount, exchange_rate, amount_lak, note: data.note || null, user_id: user.id,
+      number, kind, category_id: category.id, entry_date, method, currency, amount, exchange_rate, amount_thb, note: data.note || null, user_id: user.id,
+      ...snap, ...(currency === 'LAK' ? { rate_lak: exchange_rate } : {}), ...(currency === 'USD' ? { rate_usd: exchange_rate } : {}),
     }, { transaction: t });
     await common.cash({
-      txn_date: entry_date, direction: kind === 'expense' ? 'out' : 'in', source: kind, method, currency, amount, exchange_rate, amount_lak,
+      txn_date: entry_date, direction: kind === 'expense' ? 'out' : 'in', source: kind, method, currency, amount, exchange_rate, amount_thb,
       ref_type: 'finance_entry', ref_id: e.id, ref_no: number, user_id: user.id,
     }, t);
-    await common.audit(user, 'create', 'finance_entry', e.id, { number, amount_lak }, t);
+    await common.audit(user, 'create', 'finance_entry', e.id, { number, amount_thb }, t);
     return e.id;
   });
 }
@@ -76,18 +78,34 @@ async function cashLedger(query) {
 async function cashSummary(query) {
   const rep = { from: query.from ? money.dateOnly(query.from) : '1900-01-01', to: query.to ? money.dateOnly(query.to) : '2999-12-31' };
   const base = 'FROM cash_transactions WHERE voided = 0 AND txn_date BETWEEN :from AND :to';
-  const bySource = num(await sequelize.query(`SELECT direction, source, SUM(amount_lak) AS amount_lak ${base} GROUP BY direction, source ORDER BY direction, source`, { replacements: rep, ...SELECT }), ['amount_lak']);
+  const bySource = num(await sequelize.query(`SELECT direction, source, ROUND(SUM(amount_thb)*100) AS amount_thb ${base} GROUP BY direction, source ORDER BY direction, source`, { replacements: rep, ...SELECT }), ['amount_thb']);
   const byMethod = await sequelize.query(
     `SELECT method, currency, SUM(CASE WHEN direction='in' THEN amount ELSE -amount END) AS net_amount,
-            SUM(CASE WHEN direction='in' THEN amount_lak ELSE -amount_lak END) AS net_lak ${base} GROUP BY method, currency ORDER BY method, currency`,
+            ROUND(SUM(CASE WHEN direction='in' THEN amount_thb ELSE -amount_thb END)*100) AS net_thb ${base} GROUP BY method, currency ORDER BY method, currency`,
     { replacements: rep, ...SELECT });
   const byDay = num(await sequelize.query(
-    `SELECT txn_date AS date, SUM(CASE WHEN direction='in' THEN amount_lak ELSE 0 END) AS in_lak,
-            SUM(CASE WHEN direction='out' THEN amount_lak ELSE 0 END) AS out_lak ${base} GROUP BY txn_date ORDER BY txn_date`,
-    { replacements: rep, ...SELECT }), ['in_lak', 'out_lak']);
-  const in_lak = bySource.filter((r) => r.direction === 'in').reduce((a, r) => a + r.amount_lak, 0);
-  const out_lak = bySource.filter((r) => r.direction === 'out').reduce((a, r) => a + r.amount_lak, 0);
-  return { in_lak, out_lak, net_lak: in_lak - out_lak, by_source: bySource, by_method: byMethod.map((r) => ({ ...r, net_lak: Number(r.net_lak) })), by_day: byDay };
+    `SELECT txn_date AS date, ROUND(SUM(CASE WHEN direction='in' THEN amount_thb ELSE 0 END)*100) AS in_thb,
+            ROUND(SUM(CASE WHEN direction='out' THEN amount_thb ELSE 0 END)*100) AS out_thb ${base} GROUP BY txn_date ORDER BY txn_date`,
+    { replacements: rep, ...SELECT }), ['in_thb', 'out_thb']);
+  const in_thb = bySource.filter((r) => r.direction === 'in').reduce((a, r) => a + r.amount_thb, 0);
+  const out_thb = bySource.filter((r) => r.direction === 'out').reduce((a, r) => a + r.amount_thb, 0);
+  // ยอดจริงแยกสกุล (นับได้ตรงลิ้นชัก) + ส่วนต่างมูลค่าจากเรต (กฎ E8): มูลค่าตามเรตวันนี้ − ยอดบาทที่บันทึกตอนรับ/จ่าย
+  const byCurrency = new Map();
+  for (const r of byMethod) {
+    const x = byCurrency.get(r.currency) || { currency: r.currency, net_amount: money.dec(0), booked_thb: 0 };
+    x.net_amount = x.net_amount.add(r.net_amount || 0); x.booked_thb += Number(r.net_thb);
+    byCurrency.set(r.currency, x);
+  }
+  const by_currency = [];
+  for (const x of byCurrency.values()) {
+    const rate = await common.shopRate(x.currency, rep.to < money.today() ? rep.to : money.today()).catch(() => null);
+    const value_thb = rate ? money.toBase(x.net_amount, x.currency, rate) : null;
+    by_currency.push({ currency: x.currency, net_amount: x.net_amount.toFixed(2), booked_thb: x.booked_thb, rate, value_thb, fx_diff_thb: value_thb === null ? null : value_thb - x.booked_thb });
+  }
+  return {
+    in_thb, out_thb, net_thb: in_thb - out_thb, by_source: bySource, by_method: byMethod.map((r) => ({ ...r, net_thb: Number(r.net_thb) })), by_day: byDay,
+    by_currency, fx_diff_thb: by_currency.reduce((a, x) => a + (x.fx_diff_thb || 0), 0),
+  };
 }
 
 /** ลูกหนี้: บิลที่ส่งสินค้าแล้วและยังมียอดค้าง */
@@ -95,13 +113,14 @@ async function receivables() {
   const rows = num(await sequelize.query(`
     SELECT o.id, o.number, o.order_date, o.due_date, o.payment_term, o.status, o.customer_id,
            c.code AS customer_code, c.name AS customer_name, c.phone AS customer_phone,
-           o.total_lak, o.returned_lak, o.paid_lak, (o.total_lak - o.returned_lak - o.paid_lak) AS balance_lak,
+           o.total_thb * 100 AS total_thb, o.returned_thb * 100 AS returned_thb, o.paid_thb * 100 AS paid_thb,
+           (o.total_thb - o.returned_thb - o.paid_thb) * 100 AS balance_thb,
            (o.due_date IS NOT NULL AND o.due_date < :today) AS overdue
     FROM sales_orders o LEFT JOIN customers c ON c.id = o.customer_id
-    WHERE o.status IN ('partial','delivered') AND o.total_lak - o.returned_lak - o.paid_lak > 0
+    WHERE o.status IN ('partial','delivered') AND o.total_thb - o.returned_thb - o.paid_thb > 0
     ORDER BY o.due_date IS NULL, o.due_date, o.id`, { replacements: { today: money.today() }, ...SELECT }),
-  ['total_lak', 'returned_lak', 'paid_lak', 'balance_lak', 'overdue']);
-  return { total_lak: rows.reduce((a, r) => a + r.balance_lak, 0), overdue_lak: rows.filter((r) => r.overdue).reduce((a, r) => a + r.balance_lak, 0), rows };
+  ['total_thb', 'returned_thb', 'paid_thb', 'balance_thb', 'overdue']);
+  return { total_thb: rows.reduce((a, r) => a + r.balance_thb, 0), overdue_thb: rows.filter((r) => r.overdue).reduce((a, r) => a + r.balance_thb, 0), rows };
 }
 
 /** เจ้าหนี้: PO ที่รับสินค้าแล้วมากกว่าที่จ่าย (ติดลบ = จ่ายล่วงหน้า) แยกตามสกุลเงิน */
@@ -120,10 +139,10 @@ async function payables() {
 /** เงินมัดจำที่ถืออยู่: บิลที่ยังไม่ส่งสินค้าแต่รับเงินแล้ว */
 async function deposits() {
   const rows = num(await sequelize.query(`
-    SELECT o.id, o.number, o.order_date, o.customer_id, c.name AS customer_name, c.phone AS customer_phone, o.total_lak, o.paid_lak
+    SELECT o.id, o.number, o.order_date, o.customer_id, c.name AS customer_name, c.phone AS customer_phone, o.total_thb * 100 AS total_thb, o.paid_thb * 100 AS paid_thb
     FROM sales_orders o LEFT JOIN customers c ON c.id = o.customer_id
-    WHERE o.status = 'open' AND o.paid_lak > 0 ORDER BY o.order_date, o.id`, SELECT), ['total_lak', 'paid_lak']);
-  return { total_lak: rows.reduce((a, r) => a + r.paid_lak, 0), rows };
+    WHERE o.status = 'open' AND o.paid_thb > 0 ORDER BY o.order_date, o.id`, SELECT), ['total_thb', 'paid_thb']);
+  return { total_thb: rows.reduce((a, r) => a + r.paid_thb, 0), rows };
 }
 
 module.exports = { createEntry, voidEntry, listEntries, cashLedger, cashSummary, receivables, payables, deposits };

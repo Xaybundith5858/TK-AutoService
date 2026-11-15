@@ -167,8 +167,8 @@ const jobInclude = (full) => [
   { model: Customer, as: 'customer', attributes: ['id', 'code', 'name', 'phone'] },
   { model: Vehicle, as: 'vehicle' },
   { model: JobTechnician, as: 'technicians', include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] },
-  { model: SalesOrder, as: 'order', attributes: ['id', 'number', 'status', 'total_lak', 'paid_lak', 'returned_lak', 'payment_term'],
-    ...(full ? { include: [{ model: SalesOrderItem, as: 'items', attributes: ['id', 'item_type', 'product_id', 'service_id', 'description', 'qty', 'unit_price_lak', 'line_total_lak', 'delivered_qty'],
+  { model: SalesOrder, as: 'order', attributes: ['id', 'number', 'status', 'total_thb', 'paid_thb', 'returned_thb', 'payment_term'],
+    ...(full ? { include: [{ model: SalesOrderItem, as: 'items', attributes: ['id', 'item_type', 'product_id', 'service_id', 'description', 'qty', 'unit_price_thb', 'line_total_thb', 'delivered_qty'],
       include: [{ model: Product, as: 'product', attributes: ['id', 'sku', 'unit'] }] }] } : {}) },
   ...(full ? [{ model: JobPhoto, as: 'photos' }, { model: Warranty, as: 'warranties' }] : []),
 ];

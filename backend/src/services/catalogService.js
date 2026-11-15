@@ -5,9 +5,8 @@ const { bad, conflict, notFound } = require('../utils/errors');
 const money = require('../utils/money');
 const common = require('./commonService');
 const stock = require('./stockService');
-const pricing = require('./pricingService');
 
-const PRODUCT_ATTR = ['id', 'sku', 'name', 'unit', 'price_retail', 'price_wholesale', 'price_dealer', 'price_currency', 'fx_retail', 'fx_wholesale', 'fx_dealer', 'is_active', 'is_stocked'];
+const PRODUCT_ATTR = ['id', 'sku', 'name', 'unit', 'price_retail', 'price_wholesale', 'price_dealer', 'is_active', 'is_stocked'];
 
 // ---------- ชุดสินค้า ----------
 const setInclude = [
@@ -36,7 +35,6 @@ async function withStock(sets) {
     json.available = json.items.length ? Math.min(...json.items.map((i) => Math.floor((qty.get(i.product_id) || 0) / i.qty))) : 0;
     return json;
   });
-  await pricing.refresh(out.flatMap((s) => s.items.map((i) => i.product)));
   return out;
 }
 
@@ -149,7 +147,6 @@ function importProducts(data, user, { allowOpening }) {
       where: { product_id: { [Op.in]: [...existing.values()].map((p) => p.id) } }, attributes: ['product_id'], group: ['product_id'], raw: true, transaction: t,
     })).map((x) => x.product_id));
 
-    const thbRate = await pricing.rateOrNull('THB', money.today(), t);
     const errors = [];
     const parsed = [];
     const seenSku = new Set();
@@ -173,24 +170,12 @@ function importProducts(data, user, { allowOpening }) {
           if (!category) err('category', 'UNKNOWN_CATEGORY');
         }
         const num = (k, max) => { try { return intCell(r[k], k, max); } catch { err(k, 'INVALID_NUMBER'); return null; } };
-        const prev0 = sku ? existing.get(sku) : null;
-        const currency = blank(r.price_currency) ? (prev0?.price_currency || 'LAK') : String(r.price_currency).trim().toUpperCase();
-        let prices;
-        if (currency === 'THB') { // ราคาในไฟล์เป็นบาท (กฎ D12) → เก็บ fx_* และค่าแปลง LAK ด้วยเรตวันนี้
-          const amt = (k) => { if (blank(r[k])) return null; try { return money.amount(r[k], k, { allowZero: true }); } catch { err(k, 'INVALID_NUMBER'); return null; } };
-          const fx = { retail: amt('price_retail'), wholesale: amt('price_wholesale'), dealer: amt('price_dealer') };
-          if (!(Number(fx.retail) > 0) && !(Number(prev0?.fx_retail) > 0)) err('price_retail', 'REQUIRED');
-          if (!thbRate) err('price_currency', 'RATE_NOT_SET');
-          prices = { price_currency: 'THB' };
-          for (const [lv, v] of Object.entries(fx)) if (v !== null) { prices[`fx_${lv}`] = v; prices[`price_${lv}`] = thbRate ? money.toLak(v, thbRate) : 0; }
-        } else {
-          if (currency !== 'LAK') err('price_currency', 'INVALID_VALUE');
-          prices = { price_currency: 'LAK', price_retail: num('price_retail', 1e10), price_wholesale: num('price_wholesale', 1e10), price_dealer: num('price_dealer', 1e10) };
-          if (prev0?.price_currency === 'THB') Object.assign(prices, { fx_retail: null, fx_wholesale: null, fx_dealer: null });
-        }
+        // ราคาและต้นทุนในไฟล์เป็นบาท ทศนิยมได้ 2 ตำแหน่ง (กฎ E1) → เก็บเป็นสตางค์
+        const baht = (k) => { if (blank(r[k])) return null; try { return money.toBase(money.amount(String(r[k]).replace(/[,\s]/g, ''), k, { allowZero: true }), 'THB', '1'); } catch { err(k, 'INVALID_NUMBER'); return null; } };
+        const prices = { price_retail: baht('price_retail'), price_wholesale: baht('price_wholesale'), price_dealer: baht('price_dealer') };
         const min_stock = num('min_stock', 100000);
         const opening_qty = num('opening_qty', 100000);
-        const opening_cost = num('opening_cost', 1e10);
+        const opening_cost = baht('opening_cost');
         const specs = r.specs && typeof r.specs === 'object' && !Array.isArray(r.specs)
           ? Object.fromEntries(Object.entries(r.specs).filter(([, v]) => !blank(v)).map(([k, v]) => [String(k).slice(0, 50), String(v).trim().slice(0, 100)]))
           : {};
@@ -206,7 +191,7 @@ function importProducts(data, user, { allowOpening }) {
           fields: {
             sku, name, barcode, category_id: category?.id ?? (prev ? prev.category_id : null),
             model: cleanText(r.model, 100), unit: cleanText(r.unit, 30), specs,
-            ...Object.fromEntries(Object.entries(prices).filter(([k, v]) => v !== null || k.startsWith('fx_'))),
+            ...Object.fromEntries(Object.entries(prices).filter(([, v]) => v !== null)),
             ...(min_stock !== null ? { min_stock } : {}),
           },
         });
@@ -228,7 +213,7 @@ function importProducts(data, user, { allowOpening }) {
       create: parsed.filter((p) => !p.prev).length,
       update: parsed.filter((p) => p.prev).length,
       opening_qty: parsed.reduce((a, p) => a + p.opening_qty, 0),
-      opening_value_lak: parsed.reduce((a, p) => a + p.opening_qty * p.opening_cost, 0),
+      opening_value_thb: parsed.reduce((a, p) => a + p.opening_qty * p.opening_cost, 0),
       new_brands: [...new Map(parsed.map((p) => p.brandName).filter((b) => b && !brandByName.has(b.toLowerCase()))
         .map((b) => [b.toLowerCase(), b])).values()],
     };
@@ -269,11 +254,11 @@ function importProducts(data, user, { allowOpening }) {
       const ref = { type: 'stock_adjustment', id: adjustment.id, no: number };
       for (const o of opening) {
         await stock.addLot({
-          product_id: o.product.id, warehouse_id: warehouse.id, qty: o.qty, unit_cost_lak: o.unit,
+          product_id: o.product.id, warehouse_id: warehouse.id, qty: o.qty, unit_cost_thb: o.unit,
           source_type: 'adjust', type: 'adjust_in', ref, user, note: 'opening',
         }, t);
         await m.StockAdjustmentItem.create({
-          adjustment_id: adjustment.id, product_id: o.product.id, system_qty: 0, counted_qty: null, qty_change: o.qty, cost_lak: o.qty * o.unit, reason: 'opening',
+          adjustment_id: adjustment.id, product_id: o.product.id, system_qty: 0, counted_qty: null, qty_change: o.qty, cost_thb: o.qty * o.unit, reason: 'opening',
         }, { transaction: t });
         if (!o.product.cost_price) await o.product.update({ cost_price: o.unit }, { transaction: t });
       }
