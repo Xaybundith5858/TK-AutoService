@@ -83,6 +83,16 @@ const pay = ref({ show: false, lines: [] });
 const openPay = () => { pay.value = { show: true, ref: newRef(), lines: [{ method: 'cash', currency: 'THB', amount: D.fromCents(o.value.balance_thb) }] }; };
 const doPay = () => run(() => api.post(`/sales-orders/${props.id}/pay`, { lines: pay.value.lines.filter((l) => l.amount), change_currency: 'THB', client_ref: pay.value.ref }), () => { pay.value.show = false; });
 // คืนเงินเป็นสกุลที่ลูกค้าจ่ายมา (ค่าเริ่มต้น) หรือเลือกสกุลอื่น (กฎ E10)
+// สกุลที่จะคืนจริง (ว่าง = สกุลล่าสุดที่ลูกค้าจ่าย เหมือน server) และยอดโดยประมาณตามเรตวันนี้
+const lastPaidCur = computed(() => {
+  const ls = (o.value?.payments || []).filter((p) => p.status !== 'void' && p.type !== 'refund').flatMap((p) => p.lines || []).filter((l) => Number(l.amount) > 0);
+  return ls.length ? ls[ls.length - 1].currency : 'THB';
+});
+const refundPreview = (satang, sel) => {
+  const c = sel || lastPaidCur.value;
+  const v = D.refundIn(satang, c, c === 'THB' ? '1' : app.rates[c]);
+  return v === null ? t('pos.noRateFor', { c }) : `${cur(v, c)}${c === 'THB' ? '' : ` · ${rateLabel(c, app.rates[c])}`}`;
+};
 const refundCurrencies = computed(() => [{ title: t('sale.refundAsPaid'), value: null }, ...app.payable.map((c) => ({ title: c, value: c }))]);
 
 // ----- คืนสินค้า -----
@@ -370,7 +380,8 @@ const doPrint = () => window.print();
           </div>
           <div class="sum-row mt-3"><span class="muted">{{ $t('doc.returnTotal') }}</span><span class="num">{{ thb(retTotal) }}</span></div>
           <template v-if="retRefund > 0">
-            <div class="sum-row font-weight-bold"><span>{{ $t('sale.refundDue') }}</span><span class="num">{{ thb(retRefund) }}</span></div>
+            <div class="sum-row font-weight-bold"><span>{{ $t('sale.refundDue') }}</span><span class="num">฿{{ thb(retRefund) }}</span></div>
+            <div class="sum-row small muted"><span>{{ $t('sale.refundAs') }}</span><span class="num">{{ refundPreview(retRefund, ret.refund_currency) }}</span></div>
             <div class="d-flex ga-3 mt-3">
               <v-select v-model="ret.refund_method" :items="methods" :label="$t('sale.refundMethod')" />
               <v-select v-model="ret.refund_currency" :items="refundCurrencies" :label="$t('sale.refundCurrency')" />
@@ -390,7 +401,7 @@ const doPrint = () => window.print();
       <v-card v-if="o">
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('sale.cancelOrder') }} {{ o.number }}</v-card-title>
         <v-card-text class="px-5 d-flex flex-column ga-3">
-          <v-alert v-if="o.paid_thb > 0" type="warning" variant="tonal" density="compact">{{ $t('sale.cancelRefund', { a: thb(o.paid_thb) }) }}</v-alert>
+          <v-alert v-if="o.paid_thb > 0" type="warning" variant="tonal" density="compact">{{ $t('sale.cancelRefund', { a: thb(o.paid_thb) }) }}<div class="small mt-1">{{ $t('sale.refundAs') }}: {{ refundPreview(o.paid_thb, cancel.refund_currency) }}</div></v-alert>
           <div v-if="o.paid_thb > 0" class="d-flex ga-3">
             <v-select v-model="cancel.refund_method" :items="methods" :label="$t('sale.refundMethod')" />
             <v-select v-model="cancel.refund_currency" :items="refundCurrencies" :label="$t('sale.refundCurrency')" />

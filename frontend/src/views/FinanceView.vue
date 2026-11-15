@@ -3,8 +3,9 @@ import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
+import D from '../utils/decimal';
 import { useApp } from '../stores/app';
-import { thb, cur, date, today, monthStart, locName, rateLabel } from '../utils/format';
+import { thb, cur, date, today, monthStart, locName, rateLabel, lak } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
 import FormDialog from '../components/FormDialog.vue';
@@ -26,8 +27,13 @@ const entryParams = computed(() => ({ ...range.value, kind: kind.value }));
 const entryHeaders = computed(() => [
   { key: 'number', title: t('c.docNo') }, { key: 'entry_date', title: t('c.date') }, { key: 'kind', title: t('c.type') },
   { key: 'category', title: t('fin.category'), sortable: false }, { key: 'note', title: t('c.note') }, { key: 'method', title: t('pay.method') },
-  { key: 'amount_thb', title: 'THB', align: 'end' }, { key: 'act', title: '', sortable: false, align: 'end' },
+  { key: 'amount_thb', title: 'THB', align: 'end' }, { key: 'lak_eq', title: 'LAK', align: 'end', sortable: false }, { key: 'act', title: '', sortable: false, align: 'end' },
 ]);
+const lakEq = (e) => {
+  if (e.currency === 'LAK') return lak(e.amount);
+  const v = e.rate_lak ? D.refundIn(e.amount_thb, 'LAK', e.rate_lak) : null;
+  return v === null ? '–' : lak(v);
+};
 const dlg = ref({ show: false, busy: false, kind: 'expense' });
 const entryFields = computed(() => [
   { key: 'category_id', label: t('fin.category'), type: 'select', required: true, options: categories.value.filter((c) => c.kind === dlg.value.kind && c.is_active).map((c) => ({ value: c.id, title: locName(c, locale.value) })) },
@@ -112,7 +118,11 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
       <template #item.method="{ item }">{{ $t(`method.${item.method}`) }}</template>
       <template #item.amount_thb="{ item }">
         <span class="num font-weight-medium" :class="{ 'muted text-decoration-line-through': item.status === 'void' }">{{ thb(item.amount_thb) }}</span>
-        <div v-if="item.currency !== 'THB'" class="text-caption muted num">{{ cur(item.amount, item.currency) }}</div>
+        <div v-if="item.currency !== 'THB'" class="text-caption muted num">{{ cur(item.amount, item.currency) }} · {{ rateLabel(item.currency, item.exchange_rate) }}</div>
+      </template>
+      <!-- ยอดเทียบกีบ (ใช้ยื่นภาษี/บัญชีรัฐ กฎ E13): รายการกีบใช้ยอดจริง สกุลอื่นใช้เรต ณ วันที่เอกสาร -->
+      <template #item.lak_eq="{ item }">
+        <span class="num" :class="{ 'muted text-decoration-line-through': item.status === 'void' }">{{ lakEq(item) }}</span>
       </template>
       <template #item.act="{ item }">
         <v-btn v-if="canManage && item.status === 'posted'" icon="mdi-cancel" variant="text" size="small" :title="$t('pay.void')" :aria-label="$t('pay.void')" @click="voidEntry(item)" />

@@ -193,6 +193,7 @@ export default {
   'sale.refundMethod': ['ຊ່ອງທາງຄືນເງິນ', 'ช่องทางคืนเงิน', 'Refund method'],
   'sale.refundCurrency': ['ສະກຸນທີ່ຄືນ', 'สกุลที่คืน', 'Refund currency'],
   'sale.refundAsPaid': ['ຕາມສະກຸນທີ່ຮັບມາ', 'ตามสกุลที่รับมา', 'Same as received'],
+  'sale.refundAs': ['ຈ່າຍຄືນເປັນ', 'จ่ายคืนเป็น', 'Pay back as'],
   'sale.cancelOrder': ['ຍົກເລີກບິນ', 'ยกเลิกบิล', 'Cancel order'],
   'sale.cancelRefund': ['ບິນນີ້ຮັບເງິນແລ້ວ ฿{a} ລະບົບຈະບັນທຶກການຄືນເງິນ', 'บิลนี้รับเงินแล้ว ฿{a} ระบบจะบันทึกการคืนเงิน', '฿{a} was received on this order; a refund will be recorded'],
   'sale.cancelQuotation': ['ຍົກເລີກໃບສະເໜີລາຄາ', 'ยกเลิกใบเสนอราคา', 'Cancel quotation'],

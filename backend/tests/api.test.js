@@ -844,6 +844,12 @@ test('รับเงินหลายสกุล + ทอน (บิล 5,700
   o = await sale([{ method: 'cash', currency: 'THB', amount: 2000 }, { method: 'transfer', currency: 'LAK', amount: 2220000 }]);
   assert.deepEqual(lines(o), [['cash', 'THB', 2000, 200000], ['transfer', 'LAK', 2220000, 370000]]);
 
+  // แบ่งจ่าย กีบ + ดอลลาร์: กีบ 1,200,000 (= 2,000) + $110.45 (= 3,700.075 → 3,700.08) เกิน 0.08 บาท ทอนไม่ได้ = เศษ 8 สตางค์
+  o = await sale([{ method: 'cash', currency: 'LAK', amount: 1200000 }, { method: 'cash', currency: 'USD', amount: '110.45' }]);
+  assert.deepEqual(lines(o), [['cash', 'LAK', 1200000, 200000], ['cash', 'USD', 110.45, 370008]]);
+  assert.equal(o.payments[0].rounding_thb, 8);
+  assert.equal(o.paid_thb, 570000);
+
   // QR = โอน · บัตรไม่รับ · โอนเกินโดยไม่มีเงินสดให้ทอนไม่ได้ · กีบมีทศนิยมไม่ได้ · จ่ายไม่พอส่งของไม่ได้
   o = await sale([{ method: 'qr', currency: 'LAK', amount: 3420000 }]);
   assert.equal(o.payments[0].lines[0].method, 'transfer');

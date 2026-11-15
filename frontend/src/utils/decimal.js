@@ -70,6 +70,15 @@ function changeIn(satang, currency, rate, step) {
   return show(amt, currency);
 }
 
+/** ยอดคืนเงิน: สตางค์ → ยอดสกุลนั้น ปัดครึ่งขึ้นตามทศนิยมของสกุล (ตรงกับ server refundInner) */
+function refundIn(satang, currency, rate) {
+  const s = BigInt(satang);
+  if (currency === 'THB') return fromCents(s);
+  const r = parse(rate);
+  if (r <= 0n) return null;
+  if (currency === 'LAK') return String(roundDiv(s * r, 100n * POW));
+  return fromCents(roundDiv(s * POW, r)); // USD เซนต์
+}
 /** amount (ทศนิยม ≤ 2) × qty → string ทศนิยม 2 ตำแหน่ง */
 function mulQty(amount, qty) {
   const c = (parse(amount) / (POW / 100n)) * BigInt(qty || 0);
@@ -89,4 +98,4 @@ const cents = (v) => Number(parse(v) / (POW / 100n));
 /** 570050 → "5700.50" */
 const fromCents = (c) => { const n = BigInt(c); const neg = n < 0n; const a = neg ? -n : n; return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`; };
 
-export default { DECIMALS, toBase, dueIn, changeIn, mulQty, sub, cents, fromCents };
+export default { DECIMALS, toBase, dueIn, changeIn, refundIn, mulQty, sub, cents, fromCents };
