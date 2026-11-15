@@ -107,4 +107,5 @@ module.exports = {
   reportPurchases: (req) => reports.purchases(req.query),
   reportStaff: async (req) => hideCost(req, await reports.staff(req.query)),
   dashboard: (req) => reports.dashboard(req.user, req.can),
+  dashboardSummary: (req) => require('../services/dashboardService').summary(req.query, req.user, req.can),
 };

@@ -18,6 +18,7 @@ r.get('/auth/me', h(mc.me));
 r.post('/auth/password', h(mc.changePassword));
 r.get('/meta', h(mc.meta));
 r.get('/dashboard', h(oc.dashboard));
+r.get('/dashboard/summary', h(oc.dashboardSummary));
 
 // ----- users / settings -----
 r.get('/users', need('users.manage'), h(mc.listUsers));

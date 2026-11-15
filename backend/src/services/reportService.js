@@ -15,7 +15,7 @@ function range(query) {
   return { from, to };
 }
 
-const FMT = { day: '%Y-%m-%d', month: '%Y-%m', year: '%Y' };
+const FMT = { day: '%Y-%m-%d', week: '%x-W%v', month: '%Y-%m', year: '%Y' };
 
 /**
  * รายงานเงินดูได้ 3 สกุล (กฎ E7): THB = สตางค์, LAK = กีบ, USD = เซนต์

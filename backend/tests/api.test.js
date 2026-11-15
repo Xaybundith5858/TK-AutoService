@@ -1124,3 +1124,41 @@ test('หน่วยนับจัดการได้ + เพิ่มอ�
   const vv = await ok('sales', 'get', '/vehicles/value-options');
   assert.ok(vv.brands.includes('Toyota') && vv.models.Toyota.includes('Hilux'));
 });
+
+test('dashboard summary: KPI = รายงานเดิม, รับเงิน = payment_lines, ช่วงเทียบ, สิทธิ์ตามบทบาท', async () => {
+  const q = async (sql) => (await m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT }))[0];
+  const st = (v) => Math.round(Number(v || 0) * 100);
+  const d = await ok('owner', 'get', `/dashboard/summary?from=${today}&to=${today}`);
+  assert.equal(d.days, 1);
+  assert.equal(d.group, 'day');
+  const rep = await ok('owner', 'get', `/reports/sales?from=${today}&to=${today}`);
+  assert.equal(d.sales.revenue, rep.total.revenue);
+  assert.equal(d.sales.gross_profit, rep.total.gross_profit);
+  assert.equal(d.sales.orders, rep.total.orders);
+  const lak = await ok('owner', 'get', `/reports/sales?from=${today}&to=${today}&currency=LAK`);
+  assert.equal(d.sales.lak.revenue, lak.total.revenue);
+  assert.equal(d.trend.rows.reduce((a, x) => a + x.revenue, 0), d.sales.revenue);
+  // รับเงิน = payment_lines ของใบรับที่ posted (ไม่รวมคืนเงิน) · แยกสกุลเก็บยอดเดิม ไม่บวกข้ามสกุล
+  const pay = await q("SELECT SUM(l.amount_thb) s FROM payment_lines l JOIN payments p ON p.id = l.payment_id WHERE p.status = 'posted' AND p.type <> 'refund'");
+  assert.equal(d.payments.total_thb, st(pay.s));
+  assert.equal(d.payments.by_currency.reduce((a, x) => a + x.amount_thb, 0), d.payments.total_thb);
+  assert.equal(d.payments.by_method.reduce((a, x) => a + x.amount_thb, 0), d.payments.total_thb);
+  const ar = await ok('owner', 'get', '/finance/receivables');
+  assert.equal(d.receivables.total_thb, ar.total_thb);
+  // ช่วงเทียบ = ความยาวเท่ากันก่อนหน้า
+  const w = await ok('owner', 'get', '/dashboard/summary?from=2026-11-10&to=2026-11-16');
+  assert.equal(w.prev_from, '2026-11-03');
+  assert.equal(w.prev_to, '2026-11-09');
+  await fail('owner', 'get', '/dashboard/summary?from=2026-11-16&to=2026-11-01', null, 400);
+  // สิทธิ์: พนักงานขายไม่เห็นกำไร/ลูกหนี้/เงินในบัญชี · ช่างไม่เห็นยอดขาย
+  const s = await ok('sales', 'get', `/dashboard/summary?from=${today}&to=${today}`);
+  assert.equal(s.sales, undefined);
+  assert.equal(s.receivables, undefined);
+  assert.equal(s.cash, undefined);
+  const t = await ok('technician', 'get', `/dashboard/summary?from=${today}&to=${today}`);
+  assert.equal(t.sales, undefined);
+  assert.equal(t.payments, undefined);
+  assert.equal(t.recent.orders, undefined);
+  const acc = await ok('accountant', 'get', `/dashboard/summary?from=${today}&to=${today}`);
+  assert.ok(acc.sales && acc.payments && acc.receivables && acc.cash);
+});

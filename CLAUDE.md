@@ -36,7 +36,7 @@
 
 ## คำสั่ง
 - สร้างฐาน: `cd backend && npm run db:init` (จริง) / `npm run db:init:test` (ทดสอบ ล้างแล้วสร้างใหม่)
-- เทสต์ backend: `cd backend && npm test` (รันบนฐาน `_test` เท่านั้น 35 เทสต์ ล้างฐานทดสอบทุกครั้ง)
+- เทสต์ backend: `cd backend && npm test` (รันบนฐาน `_test` เท่านั้น 36 เทสต์ ล้างฐานทดสอบทุกครั้ง)
 - สำรองฐาน: `npm run db:backup` (จริง) → `backups/` · migration: `npm run db:migrate` (สำรองก่อนเสมอ) ไฟล์ใน `backend/src/migrations/` ต้องรันซ้ำได้
 - ชุดตรวจแยกเมื่อ 4101/5181 ถูกใช้: `backend-test` จะได้ 4102 อัตโนมัติ + `frontend-verify` (5182 อ่าน `frontend/.env.verify` → `API_PORT=4102`)
 - รัน: ดู `.claude/launch.json` (backend, frontend, backend-test, frontend-test)
@@ -57,4 +57,5 @@
 - ฐานจริงยังไม่ได้รัน migration 001–004 · ก่อนใช้จริงต้องใส่ยอดยกมาของแต่ละบัญชี (การเงิน › บัญชีเงิน)
 - 2026-11-15 (6): หน่วยนับจัดการได้ (ຂໍ້ມູນຫຼັກ › ໜ່ວຍນັບ, migration 005), ตัวเลือกสเปกต่อช่อง (สี ฯลฯ), หน้าลูกค้า `/customers/:id` รถ+ประวัติติดตั้ง/ซื้อ กรองตามรถ · เทสต์ 35 · branch `customer-vehicles` · QA_REPORT ข้อ 10
 - ฐานจริงยังไม่ได้รัน migration 001–005
+- 2026-11-16: POS รับเงินหน้าเดียว (เงินสด/โอน/QR กฎ E14, ทอนหลายสกุล, แบ่งจ่าย, คีย์ลัด) + Dashboard ธุรกิจ (`GET /dashboard/summary`, ช่วงวันที่, เทียบช่วงก่อน, รับเงินตามวิธี/สกุล, ลูกหนี้/เจ้าหนี้/เงินในบัญชี) · เทสต์ 36 · branch `pos-dashboard` · QA_REPORT ข้อ 11, `docs/POS_DASHBOARD_AUDIT.md`
 - ขั้นถัดไป: ให้เจ้าของลองใช้ชุดทดสอบ (4101/5181) แล้วเก็บข้อแก้ไข จากนั้นทำ Phase 8
