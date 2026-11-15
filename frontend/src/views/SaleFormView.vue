@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { lak, today, locName, fromLocalInput } from '../utils/format';
+import { thb, today, locName, fromLocalInput, newRef } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import PaymentLines from '../components/PaymentLines.vue';
@@ -36,7 +36,7 @@ watch(customer, async (c) => {
     if (vehicles.value.length === 1) vehicleId.value = vehicles.value[0].id;
   } else if (term.value !== 'cash') term.value = 'cash';
   // ราคาเปลี่ยนตามระดับลูกค้า (เฉพาะรายการที่ยังไม่ถูกแก้ราคาเอง)
-  for (const it of items.value) if (it.item_type === 'product' && !it.touched) it.unit_price_lak = priceOf(it.product);
+  for (const it of items.value) if (it.item_type === 'product' && !it.touched) it.unit_price_thb = priceOf(it.product);
 });
 const level = computed(() => customer.value?.price_level || 'retail');
 const priceOf = (p) => p[`price_${level.value}`] || p.price_retail;
@@ -66,16 +66,16 @@ const items = ref([]);
 function addProduct(p) {
   const ex = items.value.find((i) => i.item_type === 'product' && i.product_id === p.id);
   if (ex) { ex.qty += 1; return; }
-  items.value.push({ item_type: 'product', product_id: p.id, product: p, description: p.name, sku: p.sku, stock: p.stock_qty, qty: 1, unit_price_lak: priceOf(p), list: priceOf(p), discount_lak: 0, touched: false });
+  items.value.push({ item_type: 'product', product_id: p.id, product: p, description: p.name, sku: p.sku, stock: p.stock_qty, qty: 1, unit_price_thb: priceOf(p), list: priceOf(p), discount_thb: 0, touched: false });
 }
 function addService(s) {
   if (!s) return;
-  items.value.push({ item_type: 'service', service_id: s.id, description: locName(s, locale.value), qty: 1, unit_price_lak: s.price, list: s.price, discount_lak: 0, touched: false });
+  items.value.push({ item_type: 'service', service_id: s.id, description: locName(s, locale.value), qty: 1, unit_price_thb: s.price, list: s.price, discount_thb: 0, touched: false });
 }
 const pickService = ref(null);
 watch(pickService, (s) => { if (s) { addService(s); pickService.value = null; } });
 
-const lineTotal = (i) => (i.qty || 0) * (i.unit_price_lak || 0) - (i.discount_lak || 0);
+const lineTotal = (i) => (i.qty || 0) * (i.unit_price_thb || 0) - (i.discount_thb || 0);
 const subtotal = computed(() => items.value.reduce((a, i) => a + lineTotal(i), 0));
 const discount = ref(0);
 const total = computed(() => subtotal.value - (discount.value || 0));
@@ -103,12 +103,12 @@ function buildInstallments() {
   for (let k = 0; k < n; k += 1) {
     const d = new Date(`${orderDate.value}T00:00:00Z`);
     d.setUTCMonth(d.getUTCMonth() + k);
-    rows.push({ due_date: d.toISOString().slice(0, 10), amount_lak: k === n - 1 ? total.value - base * (n - 1) : base });
+    rows.push({ due_date: d.toISOString().slice(0, 10), amount_thb: k === n - 1 ? total.value - base * (n - 1) : base });
   }
   installments.value = rows;
 }
 watch([term, total], () => { if (term.value === 'installment') buildInstallments(); });
-const instSum = computed(() => installments.value.reduce((a, r) => a + (r.amount_lak || 0), 0));
+const instSum = computed(() => installments.value.reduce((a, r) => a + (r.amount_thb || 0), 0));
 
 onMounted(async () => {
   try {
@@ -125,7 +125,7 @@ const problems = computed(() => {
   if (!items.value.length) p.push(t('sale.needItems'));
   if (items.value.some((i) => !i.qty || i.qty < 1)) p.push(t('sale.badQty'));
   if (total.value < 0) p.push(t('sale.badDiscount'));
-  if (term.value === 'installment' && instSum.value !== total.value) p.push(t('sale.instMismatch', { a: lak(instSum.value), b: lak(total.value) }));
+  if (term.value === 'installment' && instSum.value !== total.value) p.push(t('sale.instMismatch', { a: thb(instSum.value), b: thb(total.value) }));
   if (props.mode === 'order' && deliverNow.value && shortItems.value.length) p.push(t('sale.shortStock'));
   return p;
 });
@@ -133,17 +133,18 @@ const problems = computed(() => {
 function payload(extra = {}) {
   return {
     customer_id: customer.value?.id || null, vehicle_id: vehicleId.value, order_date: orderDate.value, channel: channel.value,
-    payment_term: term.value, discount_lak: discount.value || 0, note: note.value || null,
+    payment_term: term.value, discount_thb: discount.value || 0, note: note.value || null,
     items: items.value.map((i) => ({
       item_type: i.item_type, product_id: i.product_id, service_id: i.service_id, description: i.description, qty: i.qty,
       // ส่งราคาเฉพาะเมื่อผู้ใช้แก้เอง ไม่งั้นให้ server ใช้ราคาตามระดับลูกค้า
-      ...(i.touched ? { unit_price_lak: i.unit_price_lak || 0 } : {}), discount_lak: i.discount_lak || 0,
+      ...(i.touched ? { unit_price_thb: i.unit_price_thb || 0 } : {}), discount_thb: i.discount_thb || 0,
     })),
     ...(term.value === 'installment' ? { installments: installments.value } : {}),
     ...extra,
   };
 }
 
+const clientRef = newRef(); // กันบันทึกรับเงินซ้ำเมื่อกดซ้ำ/เน็ตหลุด (กฎ E9)
 async function save(approve = false) {
   if (problems.value.length) return;
   busy.value = true;
@@ -159,7 +160,7 @@ async function save(approve = false) {
       router.push({ name: 'job', params: { id: r.id } });
     } else {
       const pays = payments.value.filter((l) => l.amount);
-      const r = await api.post('/sales-orders', payload({ deliver_now: deliverNow.value, payments: pays, approve_credit: approve }));
+      const r = await api.post('/sales-orders', payload({ deliver_now: deliverNow.value, payments: pays, approve_credit: approve, change_currency: 'THB', ...(pays.length ? { client_ref: clientRef } : {}) }));
       app.ok();
       router.push({ name: 'order', params: { id: r.id } });
     }
@@ -167,7 +168,7 @@ async function save(approve = false) {
     if (e.code === 'CREDIT_LIMIT_EXCEEDED' && app.can('sales.approve_credit') && !approve) {
       busy.value = false;
       const d = e.details || {};
-      if (await app.confirm(t('sale.creditOverTitle'), t('sale.creditOverText', { a: lak(d.exposure), b: lak(d.credit_limit) }))) return save(true);
+      if (await app.confirm(t('sale.creditOverTitle'), t('sale.creditOverText', { a: thb(d.exposure), b: thb(d.credit_limit) }))) return save(true);
       return;
     }
     app.fail(e);
@@ -201,7 +202,7 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
                     <div class="muted small">{{ p.sku }}<template v-if="p.brand"> · {{ p.brand.name }}</template><template v-if="p.model"> · {{ p.model }}</template></div>
                   </div>
                   <div class="text-right">
-                    <div class="num">{{ lak(priceOf(p)) }}</div>
+                    <div class="num">{{ thb(priceOf(p)) }}</div>
                     <div class="small" :class="p.stock_qty > 0 ? 'muted' : 'text-warning'">{{ $t('sale.inStock', { n: p.stock_qty }) }}</div>
                   </div>
                 </button>
@@ -239,11 +240,11 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
                 </td>
                 <td><MoneyInput v-model="i.qty" :aria-label="$t('c.qty')" /></td>
                 <td>
-                  <MoneyInput v-if="canOverride || i.item_type === 'service'" v-model="i.unit_price_lak" :aria-label="$t('c.unitPrice')" @update:model-value="i.touched = true" />
-                  <div v-else class="num">{{ lak(i.unit_price_lak) }}</div>
+                  <MoneyInput v-if="canOverride || i.item_type === 'service'" v-model="i.unit_price_thb" satang :aria-label="$t('c.unitPrice')" @update:model-value="i.touched = true" />
+                  <div v-else class="num">{{ thb(i.unit_price_thb) }}</div>
                 </td>
-                <td v-if="canOverride"><MoneyInput v-model="i.discount_lak" :aria-label="$t('c.discount')" /></td>
-                <td class="num font-weight-medium">{{ lak(lineTotal(i)) }}</td>
+                <td v-if="canOverride"><MoneyInput v-model="i.discount_thb" satang :aria-label="$t('c.discount')" /></td>
+                <td class="num font-weight-medium">{{ thb(lineTotal(i)) }}</td>
                 <td><v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="items.splice(k, 1)" /></td>
               </tr>
             </tbody>
@@ -281,7 +282,7 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
           <v-select
             v-if="mode !== 'quotation'" v-model="term" :label="$t('sale.term')" :disabled="!customer"
             :items="['cash', 'credit', 'installment'].map((v) => ({ value: v, title: $t(`term.${v}`) }))"
-            :hint="!customer ? $t('sale.termNeedsCustomer') : customer && term === 'credit' ? $t('sale.creditInfo', { a: lak(customer.credit_limit), d: customer.credit_days }) : ''" persistent-hint
+            :hint="!customer ? $t('sale.termNeedsCustomer') : customer && term === 'credit' ? $t('sale.creditInfo', { a: thb(customer.credit_limit), d: customer.credit_days }) : ''" persistent-hint
           />
           <v-textarea v-model="note" :label="$t('c.note')" />
         </div>
@@ -294,19 +295,19 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
           </div>
           <div v-for="(r, k) in installments" :key="k" class="two mb-2">
             <v-text-field v-model="r.due_date" type="date" :label="`${$t('sale.instNo')} ${k + 1}`" />
-            <MoneyInput v-model="r.amount_lak" suffix="LAK" />
+            <MoneyInput v-model="r.amount_thb" satang suffix="THB" />
           </div>
-          <div class="small" :class="instSum === total ? 'muted' : 'text-error'">{{ $t('sale.instSum') }}: {{ lak(instSum) }} / {{ lak(total) }}</div>
+          <div class="small" :class="instSum === total ? 'muted' : 'text-error'">{{ $t('sale.instSum') }}: {{ thb(instSum) }} / {{ thb(total) }}</div>
         </div>
 
         <div class="card card-pad">
-          <div class="sum-row"><span class="muted">{{ $t('c.subtotal') }}</span><span class="num">{{ lak(subtotal) }}</span></div>
+          <div class="sum-row"><span class="muted">{{ $t('c.subtotal') }}</span><span class="num">{{ thb(subtotal) }}</span></div>
           <div v-if="canOverride" class="sum-row align-center">
             <span class="muted">{{ $t('sale.billDiscount') }}</span>
-            <MoneyInput v-model="discount" style="max-width: 160px" :aria-label="$t('sale.billDiscount')" />
+            <MoneyInput v-model="discount" satang style="max-width: 160px" :aria-label="$t('sale.billDiscount')" />
           </div>
-          <div class="sum-row total"><span>{{ $t('c.grandTotal') }}</span><span class="num">{{ lak(total) }} <small>LAK</small></span></div>
-          <div v-if="vat" class="sum-row small muted"><span>{{ $t('sale.vatIncluded', { r: app.settings.vat_rate }) }}</span><span class="num">{{ lak(vat) }}</span></div>
+          <div class="sum-row total"><span>{{ $t('c.grandTotal') }}</span><span class="num">฿{{ thb(total) }}</span></div>
+          <div v-if="vat" class="sum-row small muted"><span>{{ $t('sale.vatIncluded', { r: app.settings.vat_rate }) }}</span><span class="num">{{ thb(vat) }}</span></div>
         </div>
 
         <div v-if="mode === 'order'" class="card card-pad">

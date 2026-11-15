@@ -4,7 +4,7 @@ import { useRouter, useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { lak, date } from '../utils/format';
+import { thb, date } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
 import StatusChip from '../components/StatusChip.vue';
@@ -21,7 +21,7 @@ const busy = ref(false);
 const headers = computed(() => [
   { key: 'number', title: t('c.docNo') }, { key: 'quote_date', title: t('c.date') },
   { key: 'customer', title: t('c.customer'), sortable: false }, { key: 'valid_until', title: t('sale.validUntil') },
-  { key: 'status', title: t('c.status') }, { key: 'total_lak', title: t('c.total'), align: 'end' },
+  { key: 'status', title: t('c.status') }, { key: 'total_thb', title: t('c.total'), align: 'end' },
 ]);
 
 async function open(id) {
@@ -40,11 +40,11 @@ const doc = computed(() => {
       { key: 'no', title: '#', align: 'c' }, { key: 'description', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' },
       { key: 'price', title: t('c.unitPrice'), align: 'r' }, { key: 'discount', title: t('c.discount'), align: 'r' }, { key: 'total', title: t('c.total'), align: 'r' },
     ],
-    rows: q.items.map((i, k) => ({ no: k + 1, description: i.description, qty: i.qty, price: lak(i.unit_price_lak), discount: i.discount_lak ? lak(i.discount_lak) : '', total: lak(i.line_total_lak) })),
+    rows: q.items.map((i, k) => ({ no: k + 1, description: i.description, qty: i.qty, price: thb(i.unit_price_thb), discount: i.discount_thb ? thb(i.discount_thb) : '', total: thb(i.line_total_thb) })),
     totals: [
-      ...(q.discount_lak ? [[t('c.subtotal'), lak(q.subtotal_lak)], [t('c.discount'), `-${lak(q.discount_lak)}`]] : []),
-      [t('c.grandTotal'), `${lak(q.total_lak)} LAK`, true],
-      ...(q.vat_lak ? [[t('sale.vatIncluded', { r: app.settings.vat_rate }), lak(q.vat_lak)]] : []),
+      ...(q.discount_thb ? [[t('c.subtotal'), thb(q.subtotal_thb)], [t('c.discount'), `-${thb(q.discount_thb)}`]] : []),
+      [t('c.grandTotal'), `฿${thb(q.total_thb)}`, true],
+      ...(q.vat_thb ? [[t('sale.vatIncluded', { r: app.settings.vat_rate }), thb(q.vat_thb)]] : []),
     ],
     note: q.note || '', signatures: [t('doc.signCustomer'), t('doc.signSeller')],
   };
@@ -73,7 +73,7 @@ const doPrint = () => window.print();
       <template #item.valid_until="{ item }">{{ date(item.valid_until) }}</template>
       <template #item.customer="{ item }">{{ item.customer?.name || $t('c.walkIn') }}</template>
       <template #item.status="{ item }"><StatusChip :status="item.status" /></template>
-      <template #item.total_lak="{ item }"><span class="num">{{ lak(item.total_lak) }}</span></template>
+      <template #item.total_thb="{ item }"><span class="num">{{ thb(item.total_thb) }}</span></template>
     </ListTable>
 
     <v-dialog v-model="view.show" max-width="900">

@@ -3,7 +3,7 @@ import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { lak, cur, num, date, dateTime, today, monthStart, locName } from '../utils/format';
+import { thb, cur, num, date, dateTime, today, monthStart, locName, minor, SYMBOL } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 
 const app = useApp();
@@ -27,6 +27,10 @@ const from = ref(monthStart());
 const to = ref(today());
 const group = ref('day');
 const days = ref(90);
+// ยอดขาย/กำไร ดูได้ 3 สกุล (กฎ E7) แปลงด้วยเรตที่บันทึกกับเอกสารแต่ละใบ ตัวเลขย้อนหลังไม่เปลี่ยนตามเรตวันนี้
+const repCur = ref('THB');
+const multiCur = computed(() => ['sales', 'profit'].includes(tab.value));
+const m = (v) => `${SYMBOL[data.value?.currency || 'THB']}${minor(v, data.value?.currency || 'THB')}`;
 const data = ref(null);
 const loading = ref(false);
 const error = ref('');
@@ -39,12 +43,13 @@ async function load() {
   try {
     const params = current.value.range ? { from: from.value, to: to.value } : {};
     if (tab.value === 'sales') params.group = group.value;
+    if (multiCur.value) params.currency = repCur.value;
     if (tab.value === 'slow') params.days = days.value;
     const r = await api.get(current.value.url, params);
     if (my === seq) data.value = r;
   } catch (e) { if (my === seq) error.value = e.message; } finally { if (my === seq) loading.value = false; }
 }
-watch([tab, from, to, group, days], load, { immediate: true });
+watch([tab, from, to, group, days, repCur], load, { immediate: true });
 
 const period = (p) => (p.length === 10 ? date(p) : p.length === 7 ? p.split('-').reverse().join('/') : p);
 const doPrint = () => window.print();
@@ -66,6 +71,9 @@ const doPrint = () => window.print();
         <v-text-field v-model="to" type="date" :label="$t('c.to')" style="max-width: 170px" />
       </template>
       <v-select v-if="tab === 'sales'" v-model="group" :items="['day', 'month', 'year'].map((v) => ({ value: v, title: $t(`rep.by_${v}`) }))" :label="$t('rep.groupBy')" style="max-width: 170px" />
+      <v-btn-toggle v-if="multiCur" v-model="repCur" mandatory divided variant="outlined" density="comfortable" color="primary" class="cur-toggle" :aria-label="$t('rep.showIn')">
+        <v-btn v-for="c in ['THB', 'LAK', 'USD']" :key="c" :value="c">{{ c }}</v-btn>
+      </v-btn-toggle>
       <v-select v-if="tab === 'slow'" v-model="days" :items="[30, 60, 90, 180, 365].map((v) => ({ value: v, title: $t('rep.days', { n: v }) }))" :label="$t('rep.noSaleFor')" style="max-width: 200px" />
     </div>
 
@@ -79,12 +87,13 @@ const doPrint = () => window.print();
       </div>
 
       <!-- ยอดขาย -->
+      <v-alert v-if="multiCur && data.missing_rate" type="warning" variant="tonal" density="compact" class="mb-4">{{ $t('rep.missingRate', { n: data.missing_rate, c: data.currency }) }}</v-alert>
       <template v-if="tab === 'sales'">
         <div class="kpis mb-4">
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.revenue') }}</div><div class="kpi-value">{{ lak(data.total.revenue || 0) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.productRevenue') }}</div><div class="kpi-value">{{ lak(data.total.product_revenue || 0) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.serviceRevenue') }}</div><div class="kpi-value">{{ lak(data.total.service_revenue || 0) }}</div></div>
-          <div v-if="showCost" class="card card-pad"><div class="kpi-label">{{ $t('rep.grossProfit') }}</div><div class="kpi-value text-success">{{ lak(data.total.gross_profit || 0) }}</div></div>
+          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.revenue') }}</div><div class="kpi-value">{{ m(data.total.revenue || 0) }}</div></div>
+          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.productRevenue') }}</div><div class="kpi-value">{{ m(data.total.product_revenue || 0) }}</div></div>
+          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.serviceRevenue') }}</div><div class="kpi-value">{{ m(data.total.service_revenue || 0) }}</div></div>
+          <div v-if="showCost" class="card card-pad"><div class="kpi-label">{{ $t('rep.grossProfit') }}</div><div class="kpi-value text-success">{{ m(data.total.gross_profit || 0) }}</div></div>
         </div>
         <div class="card">
           <v-table>
@@ -92,9 +101,9 @@ const doPrint = () => window.print();
             <tbody>
               <tr v-if="!data.rows.length"><td :colspan="showCost ? 8 : 6" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
               <tr v-for="r in data.rows" :key="r.period">
-                <td>{{ period(r.period) }}</td><td class="num">{{ r.orders }}</td><td class="num">{{ lak(r.product_revenue) }}</td><td class="num">{{ lak(r.service_revenue) }}</td>
-                <td class="num muted">{{ r.returns ? lak(r.returns) : '' }}</td><td class="num font-weight-medium">{{ lak(r.revenue) }}</td>
-                <template v-if="showCost"><td class="num muted">{{ lak(r.cost) }}</td><td class="num">{{ lak(r.gross_profit) }}</td></template>
+                <td>{{ period(r.period) }}</td><td class="num">{{ r.orders }}</td><td class="num">{{ m(r.product_revenue) }}</td><td class="num">{{ m(r.service_revenue) }}</td>
+                <td class="num muted">{{ r.returns ? m(r.returns) : '' }}</td><td class="num font-weight-medium">{{ m(r.revenue) }}</td>
+                <template v-if="showCost"><td class="num muted">{{ m(r.cost) }}</td><td class="num">{{ m(r.gross_profit) }}</td></template>
               </tr>
             </tbody>
           </v-table>
@@ -104,16 +113,24 @@ const doPrint = () => window.print();
       <!-- กำไร -->
       <template v-else-if="tab === 'profit'">
         <div class="card card-pad pl">
-          <div class="row"><span>{{ $t('rep.revenue') }}</span><span class="num">{{ lak(data.revenue) }}</span></div>
-          <div class="row"><span>{{ $t('rep.cogs') }}</span><span class="num">−{{ lak(data.cost) }}</span></div>
-          <div class="row strong"><span>{{ $t('rep.grossProfit') }}</span><span class="num">{{ lak(data.gross_profit) }}</span></div>
-          <div class="row sub"><span>{{ $t('rep.productProfit') }}</span><span class="num">{{ lak(data.product_profit) }}</span></div>
-          <div class="row sub"><span>{{ $t('rep.serviceProfit') }}</span><span class="num">{{ lak(data.service_profit) }}</span></div>
-          <div class="row"><span>{{ $t('rep.otherIncome') }}</span><span class="num">{{ lak(data.other_income) }}</span></div>
-          <div v-for="e in data.entries.filter((x) => x.kind === 'income')" :key="`i${e.category_id}`" class="row sub"><span>{{ locName(e, locale) }}</span><span class="num">{{ lak(e.amount_lak) }}</span></div>
-          <div class="row"><span>{{ $t('rep.expenses') }}</span><span class="num">−{{ lak(data.expenses) }}</span></div>
-          <div v-for="e in data.entries.filter((x) => x.kind === 'expense')" :key="`e${e.category_id}`" class="row sub"><span>{{ locName(e, locale) }}</span><span class="num">{{ lak(e.amount_lak) }}</span></div>
-          <div class="row total" :class="data.net_profit < 0 ? 'text-error' : 'text-success'"><span>{{ $t('rep.netProfit') }}</span><span class="num">{{ lak(data.net_profit) }}</span></div>
+          <div class="row"><span>{{ $t('rep.revenue') }}</span><span class="num">{{ m(data.revenue) }}</span></div>
+          <div class="row"><span>{{ $t('rep.cogs') }}</span><span class="num">−{{ m(data.cost) }}</span></div>
+          <div class="row strong"><span>{{ $t('rep.grossProfit') }}</span><span class="num">{{ m(data.gross_profit) }}</span></div>
+          <div class="row sub"><span>{{ $t('rep.productProfit') }}</span><span class="num">{{ m(data.product_profit) }}</span></div>
+          <div class="row sub"><span>{{ $t('rep.serviceProfit') }}</span><span class="num">{{ m(data.service_profit) }}</span></div>
+          <div class="row"><span>{{ $t('rep.otherIncome') }}</span><span class="num">{{ m(data.other_income) }}</span></div>
+          <div v-for="e in data.entries.filter((x) => x.kind === 'income')" :key="`i${e.category_id}`" class="row sub"><span>{{ locName(e, locale) }}</span><span class="num">{{ m(e.amount_thb) }}</span></div>
+          <div class="row"><span>{{ $t('rep.expenses') }}</span><span class="num">−{{ m(data.expenses) }}</span></div>
+          <div v-for="e in data.entries.filter((x) => x.kind === 'expense')" :key="`e${e.category_id}`" class="row sub"><span>{{ locName(e, locale) }}</span><span class="num">{{ m(e.amount_thb) }}</span></div>
+          <div class="row total" :class="data.net_profit < 0 ? 'text-error' : 'text-success'"><span>{{ $t('rep.netProfit') }}</span><span class="num">{{ m(data.net_profit) }}</span></div>
+        </div>
+        <!-- รายรับ/ค่าใช้จ่ายตามสกุลที่จ่ายจริง เช่น ค่าแรงเป็นกีบ (กฎ E6) -->
+        <div v-if="data.by_currency?.length" class="card card-pad pl mt-4">
+          <div class="kpi-label mb-2">{{ $t('rep.paidIn') }}</div>
+          <div v-for="r in data.by_currency" :key="r.kind + r.currency" class="row">
+            <span>{{ $t(`fin.${r.kind}`) }} · {{ r.currency }}</span>
+            <span class="num">{{ cur(r.amount, r.currency) }} <span v-if="r.currency !== 'THB'" class="muted text-caption">≈ ฿{{ thb(r.amount_thb) }}</span></span>
+          </div>
         </div>
       </template>
 
@@ -123,7 +140,7 @@ const doPrint = () => window.print();
           <thead><tr><th>#</th><th>SKU</th><th>{{ $t('c.item') }}</th><th class="num">{{ $t('rep.qtySold') }}</th><th class="num">{{ $t('rep.revenue') }}</th><th v-if="showCost" class="num">{{ $t('rep.grossProfit') }}</th></tr></thead>
           <tbody>
             <tr v-if="!data.rows.length"><td colspan="6" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
-            <tr v-for="(r, k) in data.rows" :key="r.product_id"><td class="muted">{{ k + 1 }}</td><td>{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium">{{ num(r.qty) }}</td><td class="num">{{ lak(r.revenue) }}</td><td v-if="showCost" class="num">{{ lak(r.profit) }}</td></tr>
+            <tr v-for="(r, k) in data.rows" :key="r.product_id"><td class="muted">{{ k + 1 }}</td><td>{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium">{{ num(r.qty) }}</td><td class="num">{{ thb(r.revenue) }}</td><td v-if="showCost" class="num">{{ thb(r.profit) }}</td></tr>
           </tbody>
         </v-table>
       </div>
@@ -136,7 +153,7 @@ const doPrint = () => window.print();
             <thead><tr><th>{{ $t('c.name') }}</th><th class="num">{{ $t('rep.bills') }}</th><th class="num">{{ $t('rep.revenue') }}</th><th v-if="showCost" class="num">{{ $t('rep.grossProfit') }}</th></tr></thead>
             <tbody>
               <tr v-if="!data.salespersons.length"><td colspan="4" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
-              <tr v-for="r in data.salespersons" :key="r.user_id"><td>{{ r.full_name }}</td><td class="num">{{ r.orders }}</td><td class="num font-weight-medium">{{ lak(r.revenue) }}</td><td v-if="showCost" class="num">{{ lak(r.profit) }}</td></tr>
+              <tr v-for="r in data.salespersons" :key="r.user_id"><td>{{ r.full_name }}</td><td class="num">{{ r.orders }}</td><td class="num font-weight-medium">{{ thb(r.revenue) }}</td><td v-if="showCost" class="num">{{ thb(r.profit) }}</td></tr>
             </tbody>
           </v-table>
         </div>
@@ -146,7 +163,7 @@ const doPrint = () => window.print();
             <thead><tr><th>{{ $t('c.name') }}</th><th class="num">{{ $t('rep.jobsDone') }}</th><th class="num">{{ $t('rep.serviceRevenue') }}</th></tr></thead>
             <tbody>
               <tr v-if="!data.technicians.length"><td colspan="3" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
-              <tr v-for="r in data.technicians" :key="r.user_id"><td>{{ r.full_name }}</td><td class="num">{{ r.jobs }}</td><td class="num font-weight-medium">{{ lak(r.service_revenue) }}</td></tr>
+              <tr v-for="r in data.technicians" :key="r.user_id"><td>{{ r.full_name }}</td><td class="num">{{ r.jobs }}</td><td class="num font-weight-medium">{{ thb(r.service_revenue) }}</td></tr>
             </tbody>
           </v-table>
         </div>
@@ -156,7 +173,7 @@ const doPrint = () => window.print();
       <template v-else-if="['stock', 'low', 'slow'].includes(tab)">
         <div v-if="tab === 'stock'" class="kpis mb-4">
           <div class="card card-pad"><div class="kpi-label">{{ $t('rep.totalQty') }}</div><div class="kpi-value">{{ num(data.total_qty) }}</div></div>
-          <div v-if="showCost" class="card card-pad"><div class="kpi-label">{{ $t('stock.value') }}</div><div class="kpi-value">{{ lak(data.total_value_lak) }}</div></div>
+          <div v-if="showCost" class="card card-pad"><div class="kpi-label">{{ $t('stock.value') }}</div><div class="kpi-value">{{ thb(data.total_value_thb) }}</div></div>
         </div>
         <div class="card">
           <v-table>
@@ -174,7 +191,7 @@ const doPrint = () => window.print();
                 <td>{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium" :class="{ 'text-warning': r.is_low }">{{ num(r.qty) }}</td>
                 <td v-if="tab !== 'slow'" class="num muted">{{ r.min_stock }}</td>
                 <td v-if="tab === 'slow'">{{ r.last_sold_at ? dateTime(r.last_sold_at) : $t('rep.neverSold') }}</td>
-                <td v-if="showCost" class="num">{{ lak(r.value_lak) }}</td>
+                <td v-if="showCost" class="num">{{ thb(r.value_thb) }}</td>
               </tr>
             </tbody>
           </v-table>
@@ -185,19 +202,19 @@ const doPrint = () => window.print();
       <template v-else-if="tab === 'purchases'">
         <div class="card mb-4">
           <v-table>
-            <thead><tr><th>{{ $t('po.supplier') }}</th><th class="num">{{ $t('rep.poCount') }}</th><th class="num">{{ $t('po.total') }}</th><th class="num">{{ $t('po.receivedValue') }}</th><th class="num">{{ $t('c.paid') }}</th><th class="num">≈ LAK</th></tr></thead>
+            <thead><tr><th>{{ $t('po.supplier') }}</th><th class="num">{{ $t('rep.poCount') }}</th><th class="num">{{ $t('po.total') }}</th><th class="num">{{ $t('po.receivedValue') }}</th><th class="num">{{ $t('c.paid') }}</th><th class="num">≈ THB</th></tr></thead>
             <tbody>
               <tr v-if="!data.rows.length"><td colspan="6" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
               <tr v-for="r in data.rows" :key="r.supplier_id + r.currency">
                 <td>{{ r.name }}</td><td class="num">{{ r.orders }}</td><td class="num">{{ cur(r.total_amount, r.currency) }}</td><td class="num">{{ cur(r.received_amount, r.currency) }}</td>
-                <td class="num">{{ cur(r.paid_amount, r.currency) }}</td><td class="num font-weight-medium">{{ lak(r.total_lak) }}</td>
+                <td class="num">{{ cur(r.paid_amount, r.currency) }}</td><td class="num font-weight-medium">{{ thb(r.total_thb) }}</td>
               </tr>
             </tbody>
           </v-table>
         </div>
         <div v-if="data.landed_costs.length" class="card card-pad" style="max-width: 420px">
           <div class="section-title">{{ $t('po.landed') }}</div>
-          <div v-for="c in data.landed_costs" :key="c.type" class="d-flex justify-space-between"><span>{{ $t(`landed.${c.type}`) }}</span><span class="num">{{ lak(c.amount_lak) }}</span></div>
+          <div v-for="c in data.landed_costs" :key="c.type" class="d-flex justify-space-between"><span>{{ $t(`landed.${c.type}`) }}</span><span class="num">{{ thb(c.amount_thb) }}</span></div>
         </div>
       </template>
     </div>
@@ -214,4 +231,5 @@ const doPrint = () => window.print();
 .pl .row.total { font-weight: 700; font-size: var(--fs-md); border-bottom: 0; border-top: 2px solid var(--c-text); margin-top: var(--sp-2); }
 .print-title { display: none; margin-bottom: 12px; }
 @media print { .print-title { display: block; } }
+.cur-toggle { height: 40px; }
 </style>

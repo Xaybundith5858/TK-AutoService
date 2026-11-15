@@ -13,6 +13,14 @@ export const useApp = defineStore('app', {
   getters: {
     settings: (s) => s.meta?.settings || {},
     rates: (s) => s.meta?.rates || {},
+    /** สกุลที่เปิดรับ [{ code, decimals, due_step, change_step, ... }] (THB อยู่แรก) */
+    currencies: (s) => (s.meta?.currencies || [{ code: 'THB', decimals: 2, due_step: '0.01', change_step: '1.00', is_active: true }]).filter((c) => c.is_active),
+    /** สกุลที่รับเงินได้ตอนนี้ = เปิดรับ + มีเรต (กฎ E3: ไม่มีเรต → ห้ามรับ) */
+    payable: (s) => (s.meta?.currencies || []).filter((c) => c.is_active && (c.code === 'THB' || s.meta?.rates?.[c.code])).map((c) => c.code),
+    stepOf: (s) => (code, kind = 'due') => {
+      const c = (s.meta?.currencies || []).find((x) => x.code === code);
+      return c ? String(kind === 'due' ? c.due_step : c.change_step) : (kind === 'due' ? '0.01' : '1');
+    },
   },
   actions: {
     can(...perms) { return !!this.user && perms.some((p) => this.user.permissions.includes(p)); },

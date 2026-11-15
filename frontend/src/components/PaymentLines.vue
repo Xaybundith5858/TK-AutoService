@@ -1,27 +1,30 @@
 <script setup>
-// รับชำระหลายช่องทาง/หลายสกุลในครั้งเดียว — ยอด LAK ที่แสดงเป็นค่าประมาณ ระบบคำนวณจริงที่ server ด้วยเรตร้าน
+// รับชำระหลายช่องทาง/หลายสกุลในครั้งเดียว (กฎ E2) — ยอดบาทที่แสดงคิดด้วยสูตรเดียวกับ server แต่ค่าจริงคิดที่ server ด้วยเรตร้าน ณ ตอนรับ
 import { computed } from 'vue';
-import Decimal from '../utils/decimal';
+import D from '../utils/decimal';
 import MoneyInput from './MoneyInput.vue';
 import { useApp } from '../stores/app';
-import { lak } from '../utils/format';
+import { thb, cur, rateLabel } from '../utils/format';
 
 const props = defineProps({
   modelValue: { type: Array, required: true }, // [{ method, currency, amount }]
-  due: { type: Number, default: 0 },
+  due: { type: Number, default: 0 }, // สตางค์
 });
 const emit = defineEmits(['update:modelValue']);
 const app = useApp();
 
 const methods = computed(() => (app.meta?.methods || []).map((m) => ({ value: m, title: `method.${m}` })));
-const currencies = computed(() => (app.meta?.currencies || ['LAK']).filter((c) => c === 'LAK' || app.rates[c]));
+const currencies = computed(() => app.payable);
+const rate = (c) => (c === 'THB' ? '1' : app.rates[c]);
 
-const lineLak = (l) => (l.amount ? Decimal.toLak(l.amount, l.currency === 'LAK' ? 1 : app.rates[l.currency] || 0) : 0);
-const received = computed(() => props.modelValue.reduce((a, l) => a + lineLak(l), 0));
+const lineThb = (l) => (l.amount ? D.toBase(l.amount, l.currency, rate(l.currency)) || 0 : 0);
+const received = computed(() => props.modelValue.reduce((a, l) => a + lineThb(l), 0));
 const diff = computed(() => received.value - props.due);
+const dueIn = (c) => D.dueIn(Math.max(-diff.value, 0), c, rate(c), app.stepOf(c));
 
 const update = (i, patch) => emit('update:modelValue', props.modelValue.map((l, k) => (k === i ? { ...l, ...patch } : l)));
-const add = () => emit('update:modelValue', [...props.modelValue, { method: 'cash', currency: 'LAK', amount: diff.value < 0 ? -diff.value : null }]);
+const setCurrency = (i, c) => update(i, { currency: c, amount: null });
+const add = () => emit('update:modelValue', [...props.modelValue, { method: 'cash', currency: 'THB', amount: diff.value < 0 ? D.fromCents(-diff.value) : null }]);
 const remove = (i) => emit('update:modelValue', props.modelValue.filter((_, k) => k !== i));
 defineExpose({ received });
 </script>
@@ -33,18 +36,23 @@ defineExpose({ received });
         :model-value="l.method" :items="methods" :item-title="(m) => $t(m.title)" item-value="value" :label="$t('pay.method')"
         class="method" @update:model-value="update(i, { method: $event })"
       />
-      <v-select :model-value="l.currency" :items="currencies" :label="$t('c.currency')" class="cur" @update:model-value="update(i, { currency: $event, amount: null })" />
+      <v-select :model-value="l.currency" :items="currencies" :label="$t('c.currency')" class="cur" @update:model-value="setCurrency(i, $event)" />
       <MoneyInput :model-value="l.amount" :decimals="l.currency === 'LAK' ? 0 : 2" :label="$t('c.amount')" class="amt" @update:model-value="update(i, { amount: $event })" />
       <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="remove(i)" />
-      <div v-if="l.currency !== 'LAK' && l.amount" class="conv muted">≈ {{ lak(lineLak(l)) }} LAK ({{ $t('pay.rate') }} {{ lak(app.rates[l.currency]) }})</div>
+      <div v-if="l.currency !== 'THB' && l.amount" class="conv muted">= ฿{{ thb(lineThb(l)) }} · {{ rateLabel(l.currency, rate(l.currency)) }}</div>
     </div>
     <v-btn variant="text" color="primary" size="small" prepend-icon="mdi-plus" @click="add">{{ $t('pay.addLine') }}</v-btn>
 
     <div class="sum">
-      <div><span class="muted">{{ $t('pay.due') }}</span><span class="num">{{ lak(due) }}</span></div>
-      <div><span class="muted">{{ $t('pay.received') }}</span><span class="num">{{ lak(received) }}</span></div>
-      <div v-if="diff > 0" class="change"><span>{{ $t('pay.change') }}</span><span class="num">{{ lak(diff) }}</span></div>
-      <div v-else-if="diff < 0"><span class="muted">{{ $t('pay.remaining') }}</span><span class="num">{{ lak(-diff) }}</span></div>
+      <div><span class="muted">{{ $t('pay.due') }}</span><span class="num">฿{{ thb(due) }}</span></div>
+      <div><span class="muted">{{ $t('pay.received') }}</span><span class="num">฿{{ thb(received) }}</span></div>
+      <div v-if="diff > 0" class="change"><span>{{ $t('pay.change') }}</span><span class="num">฿{{ thb(diff) }}</span></div>
+      <template v-else-if="diff < 0">
+        <div><span class="muted">{{ $t('pay.remaining') }}</span><span class="num">฿{{ thb(-diff) }}</span></div>
+        <div class="muted small eq">
+          <span v-for="c in currencies.filter((x) => x !== 'THB')" :key="c">= {{ cur(dueIn(c), c) }}</span>
+        </div>
+      </template>
     </div>
   </div>
 </template>
@@ -54,6 +62,7 @@ defineExpose({ received });
 .conv { grid-column: 1 / -1; font-size: var(--fs-xs); text-align: right; padding-right: 44px; margin-top: -4px; }
 .sum { margin-top: var(--sp-3); border-top: 1px solid var(--c-border); padding-top: var(--sp-3); display: grid; gap: var(--sp-1); }
 .sum > div { display: flex; justify-content: space-between; }
+.eq { justify-content: flex-end !important; gap: var(--sp-3); }
 .change { font-weight: 600; color: var(--c-success); }
 @media (max-width: 600px) { .line { grid-template-columns: 1fr 1fr 36px; } .amt { grid-column: 1 / 3; grid-row: 2; } }
 </style>

@@ -3,7 +3,7 @@
 import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
-import { lak, locName } from '../utils/format';
+import { thb, locName } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import CrudTable from '../components/CrudTable.vue';
 
@@ -71,7 +71,7 @@ const addSpec = (form) => { form.spec_schema = [...(form.spec_schema || []), { k
         <span v-if="locale !== 'lo' && item.name !== locName(item, locale)" class="muted text-caption"> · {{ item.name }}</span>
       </template>
       <template #item.specs="{ item }"><span class="muted text-caption">{{ (item.spec_schema || []).map((s) => s.label).join(', ') || '–' }}</span></template>
-      <template #item.price="{ item }"><span class="num">{{ lak(item.price) }}</span></template>
+      <template #item.price="{ item }"><span class="num">{{ thb(item.price) }}</span></template>
       <template #item.warranty_days="{ item }"><span class="num">{{ item.warranty_days || '–' }}</span></template>
       <template #item.kind="{ item }">{{ $t(`fin.${item.kind}`) }}</template>
 

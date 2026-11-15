@@ -5,7 +5,7 @@ import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { lak, locName } from '../utils/format';
+import { thb, locName } from '../utils/format';
 import ListTable from './ListTable.vue';
 import ProductPicker from './ProductPicker.vue';
 import MoneyInput from './MoneyInput.vue';
@@ -65,7 +65,7 @@ defineExpose({ add: () => open(null) });
       <template #item.items="{ item }">
         <div v-for="i in item.items" :key="i.id" class="small">{{ i.qty }} × {{ i.product?.name }}</div>
       </template>
-      <template #item.price="{ item }"><span class="num">{{ lak(sumRetail(item)) }}</span></template>
+      <template #item.price="{ item }"><span class="num">{{ thb(sumRetail(item)) }}</span></template>
       <template #item.available="{ item }"><span class="num" :class="{ 'text-warning': item.available < 1 }">{{ item.available }}</span></template>
     </ListTable>
 
@@ -81,7 +81,7 @@ defineExpose({ add: () => open(null) });
               <tr v-for="(i, k) in f.items" :key="i.product_id">
                 <td><div class="font-weight-medium">{{ i.product?.name }}</div><div class="small muted">{{ i.product?.sku }}</div></td>
                 <td><MoneyInput v-model="i.qty" :aria-label="$t('set.qtyPer')" hide-details /></td>
-                <td class="num">{{ lak((i.product?.price_retail || 0) * (i.qty || 0)) }}</td>
+                <td class="num">{{ thb((i.product?.price_retail || 0) * (i.qty || 0)) }}</td>
                 <td><v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="f.items.splice(k, 1)" /></td>
               </tr>
             </tbody>
@@ -93,7 +93,7 @@ defineExpose({ add: () => open(null) });
             <v-col cols="12" sm="8"><v-text-field v-model="f.note" :label="$t('c.note')" /></v-col>
             <v-col cols="12" sm="4"><v-switch v-model="f.is_active" :label="$t('c.active')" /></v-col>
           </v-row>
-          <div class="d-flex justify-space-between font-weight-bold"><span>{{ $t('set.price') }} ({{ $t('level.retail') }})</span><span class="num">{{ lak(preview) }} LAK</span></div>
+          <div class="d-flex justify-space-between font-weight-bold"><span>{{ $t('set.price') }} ({{ $t('level.retail') }})</span><span class="num">฿{{ thb(preview) }}</span></div>
           <div class="small muted">{{ $t('set.priceHint') }}</div>
         </v-card-text>
         <v-card-actions class="px-5 pb-4">

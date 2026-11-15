@@ -3,7 +3,7 @@ import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
-import { lak, date } from '../utils/format';
+import { thb, date } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
 import StatusChip from '../components/StatusChip.vue';
@@ -21,8 +21,8 @@ const headers = computed(() => [
   { key: 'order_date', title: t('c.date') },
   { key: 'customer', title: t('c.customer'), sortable: false },
   { key: 'status', title: t('c.status') },
-  { key: 'total_lak', title: t('c.total'), align: 'end' },
-  { key: 'balance_lak', title: t('c.balance'), align: 'end' },
+  { key: 'total_thb', title: t('c.total'), align: 'end' },
+  { key: 'balance_thb', title: t('c.balance'), align: 'end' },
 ]);
 </script>
 
@@ -44,10 +44,10 @@ const headers = computed(() => [
       <template #item.order_date="{ item }">{{ date(item.order_date) }}</template>
       <template #item.customer="{ item }">{{ item.customer?.name || $t('c.walkIn') }}</template>
       <template #item.status="{ item }"><StatusChip :status="item.status" /></template>
-      <template #item.total_lak="{ item }"><span class="num">{{ lak(item.total_lak) }}</span></template>
-      <template #item.balance_lak="{ item }">
-        <span class="num" :class="item.balance_lak > 0 && item.status !== 'cancelled' ? 'text-warning font-weight-medium' : 'muted'">
-          {{ item.status === 'cancelled' ? '–' : lak(item.balance_lak) }}
+      <template #item.total_thb="{ item }"><span class="num">{{ thb(item.total_thb) }}</span></template>
+      <template #item.balance_thb="{ item }">
+        <span class="num" :class="item.balance_thb > 0 && item.status !== 'cancelled' ? 'text-warning font-weight-medium' : 'muted'">
+          {{ item.status === 'cancelled' ? '–' : thb(item.balance_thb) }}
         </span>
       </template>
     </ListTable>

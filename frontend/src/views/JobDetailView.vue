@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { lak, date, dateTime, toLocalInput, fromLocalInput } from '../utils/format';
+import { thb, date, dateTime, toLocalInput, fromLocalInput } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import StatusChip from '../components/StatusChip.vue';
 
@@ -24,7 +24,7 @@ onMounted(load);
 const manage = app.can('jobs.manage');
 const mine = computed(() => manage || j.value?.technicians.some((x) => x.user_id === app.user.id));
 const open = computed(() => ['scheduled', 'in_progress'].includes(j.value?.status));
-const balance = computed(() => (j.value ? j.value.order.total_lak - j.value.order.returned_lak - j.value.order.paid_lak : 0));
+const balance = computed(() => (j.value ? j.value.order.total_thb - j.value.order.returned_thb - j.value.order.paid_thb : 0));
 
 async function act(action, confirmKey) {
   if (confirmKey && !(await app.confirm(t(confirmKey), j.value.number, action === 'cancel'))) return;
@@ -98,7 +98,7 @@ async function saveWarranty() {
                   <td><div class="font-weight-medium">{{ i.description }}</div><div v-if="i.product" class="small muted">{{ i.product.sku }}</div></td>
                   <td>{{ i.item_type === 'service' ? $t('c.service') : $t('job.part') }}</td>
                   <td class="num">{{ i.qty }}</td>
-                  <td v-if="app.can('sales.view')" class="num">{{ lak(i.line_total_lak) }}</td>
+                  <td v-if="app.can('sales.view')" class="num">{{ thb(i.line_total_thb) }}</td>
                 </tr>
               </tbody>
             </v-table>
@@ -159,9 +159,9 @@ async function saveWarranty() {
               <div class="section-title mb-0">{{ $t('job.billing') }}</div><v-spacer />
               <v-btn variant="text" size="small" color="primary" :to="`/orders/${j.order.id}`">{{ j.order.number }}</v-btn>
             </div>
-            <div class="sum-row"><span class="muted">{{ $t('c.grandTotal') }}</span><span class="num">{{ lak(j.order.total_lak) }}</span></div>
-            <div class="sum-row"><span class="muted">{{ $t('c.paid') }}</span><span class="num">{{ lak(j.order.paid_lak) }}</span></div>
-            <div class="sum-row font-weight-bold" :class="{ 'text-warning': balance > 0 }"><span>{{ $t('c.balance') }}</span><span class="num">{{ lak(balance) }}</span></div>
+            <div class="sum-row"><span class="muted">{{ $t('c.grandTotal') }}</span><span class="num">{{ thb(j.order.total_thb) }}</span></div>
+            <div class="sum-row"><span class="muted">{{ $t('c.paid') }}</span><span class="num">{{ thb(j.order.paid_thb) }}</span></div>
+            <div class="sum-row font-weight-bold" :class="{ 'text-warning': balance > 0 }"><span>{{ $t('c.balance') }}</span><span class="num">{{ thb(balance) }}</span></div>
           </div>
         </div>
       </div>

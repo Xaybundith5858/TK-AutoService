@@ -1,11 +1,11 @@
 <script setup>
-import Decimal from '../utils/decimal';
+import D from '../utils/decimal';
 import { ref, computed, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { lak, cur, date, fromLocalInput } from '../utils/format';
+import { thb, cur, date, fromLocalInput, rateLabel, newRef } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import StatusChip from '../components/StatusChip.vue';
 import MoneyInput from '../components/MoneyInput.vue';
@@ -41,11 +41,11 @@ onMounted(async () => {
 const active = computed(() => o.value && o.value.status !== 'cancelled');
 const lastPayment = computed(() => [...(o.value?.payments || [])].reverse().find((x) => x.status === 'posted' && x.type === 'payment'));
 const canDeliver = computed(() => app.can('sales.manage') && ['open', 'partial'].includes(o.value?.status));
-const canPay = computed(() => app.can('sales.pay') && active.value && o.value.balance_lak > 0);
+const canPay = computed(() => app.can('sales.pay') && active.value && o.value.balance_thb > 0);
 const canReturn = computed(() => app.can('sales.manage') && active.value && o.value.items.some((i) => i.delivered_qty - i.returned_qty > 0));
 const canCancel = computed(() => app.can('sales.manage') && o.value?.status === 'open');
 const canJob = computed(() => app.can('jobs.manage') && active.value);
-const showCost = computed(() => o.value?.items?.[0]?.cost_lak !== undefined);
+const showCost = computed(() => o.value?.items?.[0]?.cost_thb !== undefined);
 const methods = computed(() => (app.meta?.methods || []).map((m) => ({ value: m, title: t(`method.${m}`) })));
 
 async function run(fn, done) {
@@ -73,34 +73,37 @@ async function doDeliver(approve = false) {
   const e = await run(() => api.post(`/sales-orders/${props.id}/deliver`, body), () => { dlv.value.show = false; });
   if (e && !approve) {
     const d = e.details || {};
-    if (await app.confirm(t('sale.creditOverTitle'), t('sale.creditOverText', { a: lak(d.exposure), b: lak(d.credit_limit) }))) await doDeliver(true);
+    if (await app.confirm(t('sale.creditOverTitle'), t('sale.creditOverText', { a: thb(d.exposure), b: thb(d.credit_limit) }))) await doDeliver(true);
   } else if (e) app.fail(e);
 }
 
 // ----- รับชำระ -----
 const pay = ref({ show: false, lines: [] });
-const openPay = () => { pay.value = { show: true, lines: [{ method: 'cash', currency: 'LAK', amount: o.value.balance_lak }] }; };
-const doPay = () => run(() => api.post(`/sales-orders/${props.id}/pay`, { lines: pay.value.lines.filter((l) => l.amount) }), () => { pay.value.show = false; });
+// 1 ครั้งที่เปิดหน้าต่าง = 1 client_ref กดซ้ำ/เน็ตหลุดแล้วส่งใหม่ server ไม่บันทึกซ้ำ (กฎ E9)
+const openPay = () => { pay.value = { show: true, ref: newRef(), lines: [{ method: 'cash', currency: 'THB', amount: D.fromCents(o.value.balance_thb) }] }; };
+const doPay = () => run(() => api.post(`/sales-orders/${props.id}/pay`, { lines: pay.value.lines.filter((l) => l.amount), change_currency: 'THB', client_ref: pay.value.ref }), () => { pay.value.show = false; });
+// คืนเงินเป็นสกุลที่ลูกค้าจ่ายมา (ค่าเริ่มต้น) หรือเลือกสกุลอื่น (กฎ E10)
+const refundCurrencies = computed(() => [{ title: t('sale.refundAsPaid'), value: null }, ...app.payable.map((c) => ({ title: c, value: c }))]);
 
 // ----- คืนสินค้า -----
-const ret = ref({ show: false, lines: [], refund_method: 'cash', note: '' });
+const ret = ref({ show: false, lines: [], refund_method: 'cash', refund_currency: null, note: '' });
 function openReturn() {
   ret.value = {
-    show: true, refund_method: 'cash', note: '',
+    show: true, refund_method: 'cash', refund_currency: null, note: '',
     lines: o.value.items.filter((i) => i.delivered_qty - i.returned_qty > 0)
-      .map((i) => ({ id: i.id, description: i.description, isProduct: i.item_type === 'product', max: i.delivered_qty - i.returned_qty, qty: 0, restock: true, unit: Math.round(i.net_total_lak / i.qty) })),
+      .map((i) => ({ id: i.id, description: i.description, isProduct: i.item_type === 'product', max: i.delivered_qty - i.returned_qty, qty: 0, restock: true, unit: Math.round(i.net_total_thb / i.qty) })),
   };
 }
 const retTotal = computed(() => ret.value.lines.reduce((a, l) => a + (l.qty || 0) * l.unit, 0));
-const retRefund = computed(() => Math.max(retTotal.value - (o.value?.balance_lak || 0), 0));
+const retRefund = computed(() => Math.max(retTotal.value - (o.value?.balance_thb || 0), 0));
 const doReturn = () => run(() => api.post(`/sales-orders/${props.id}/return`, {
   items: ret.value.lines.filter((l) => l.qty > 0).map((l) => ({ order_item_id: l.id, qty: l.qty, restock: l.restock })),
-  refund_method: ret.value.refund_method, note: ret.value.note || null,
+  refund_method: ret.value.refund_method, refund_currency: ret.value.refund_currency || undefined, note: ret.value.note || null,
 }), () => { ret.value.show = false; });
 
 // ----- ยกเลิก -----
-const cancel = ref({ show: false, refund_method: 'cash', reason: '' });
-const doCancel = () => run(() => api.post(`/sales-orders/${props.id}/cancel`, { refund_method: o.value.paid_lak > 0 ? cancel.value.refund_method : undefined, reason: cancel.value.reason }), () => { cancel.value.show = false; });
+const cancel = ref({ show: false, refund_method: 'cash', refund_currency: null, reason: '' });
+const doCancel = () => run(() => api.post(`/sales-orders/${props.id}/cancel`, { refund_method: o.value.paid_thb > 0 ? cancel.value.refund_method : undefined, refund_currency: (o.value.paid_thb > 0 && cancel.value.refund_currency) || undefined, reason: cancel.value.reason }), () => { cancel.value.show = false; });
 
 async function voidPayment(p) {
   if (!(await app.confirm(t('pay.voidTitle', { n: p.number }), t('pay.voidText'), true))) return;
@@ -131,13 +134,11 @@ const itemCols = () => [
   { key: 'no', title: '#', align: 'c' }, { key: 'description', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' },
   { key: 'price', title: t('c.unitPrice'), align: 'r' }, { key: 'discount', title: t('c.discount'), align: 'r' }, { key: 'total', title: t('c.total'), align: 'r' },
 ];
-// รายการที่ตั้งราคาเป็นบาท: แสดงราคาบาทต่อหน่วยไว้ในชื่อ (ราคา LAK = บาท × เรตวันที่ขาย)
-const fxNote = (i) => (i.fx_currency ? ` · ${cur(i.fx_unit_price, i.fx_currency)} × ${lak(i.fx_rate)}` : '');
-const itemRows = () => o.value.items.map((i, k) => ({ no: k + 1, description: i.description + fxNote(i), qty: i.qty, price: lak(i.unit_price_lak), discount: i.discount_lak ? lak(i.discount_lak) : '', total: lak(i.line_total_lak) }));
+const itemRows = () => o.value.items.map((i, k) => ({ no: k + 1, description: i.description, qty: i.qty, price: thb(i.unit_price_thb), discount: i.discount_thb ? thb(i.discount_thb) : '', total: thb(i.line_total_thb) }));
 const totalRows = () => [
-  ...(o.value.discount_lak ? [[t('c.subtotal'), lak(o.value.subtotal_lak)], [t('c.discount'), `-${lak(o.value.discount_lak)}`]] : []),
-  [t('c.grandTotal'), `${lak(o.value.total_lak)} LAK`, true],
-  ...(o.value.vat_lak ? [[t('sale.vatIncluded', { r: app.settings.vat_rate }), lak(o.value.vat_lak)]] : []),
+  ...(o.value.discount_thb ? [[t('c.subtotal'), thb(o.value.subtotal_thb)], [t('c.discount'), `-${thb(o.value.discount_thb)}`]] : []),
+  [t('c.grandTotal'), `฿${thb(o.value.total_thb)}`, true],
+  ...(o.value.vat_thb ? [[t('sale.vatIncluded', { r: app.settings.vat_rate }), thb(o.value.vat_thb)]] : []),
 ];
 function printDoc(kind, x) {
   const base = { party: party.value, note: o.value.note || '' };
@@ -149,7 +150,7 @@ function printDoc(kind, x) {
       meta: [[t('c.date'), date(o.value.order_date)], kind === 'tax' ? [t('doc.refOrder'), o.value.number] : [t('sale.term'), t(`term.${o.value.payment_term}`)],
         [t('sale.dueDate'), o.value.due_date && date(o.value.due_date)], [t('sale.salesperson'), o.value.salesperson?.full_name]],
       columns: itemCols(), rows: itemRows(),
-      totals: [...totalRows(), [t('c.paid'), lak(o.value.paid_lak)], [t('c.balance'), lak(o.value.balance_lak)]],
+      totals: [...totalRows(), [t('c.paid'), thb(o.value.paid_thb)], [t('c.balance'), thb(o.value.balance_thb)]],
       signatures: [t('doc.signCustomer'), t('doc.signSeller')],
     };
   } else if (kind === 'delivery') {
@@ -164,18 +165,18 @@ function printDoc(kind, x) {
     // ใบเสร็จขายหน้าร้าน: รายการสินค้า + ยอดรับเงิน/เงินทอน ของการรับเงินครั้งนี้
     const pos = x.lines.filter((l) => Number(l.amount) > 0);
     const outs = x.lines.filter((l) => Number(l.amount) < 0);
-    const fx = [...new Map(x.lines.filter((l) => l.currency !== 'LAK').map((l) => [l.currency, l.exchange_rate])).entries()];
+    const fx = [...new Map(x.lines.filter((l) => l.currency !== 'THB').map((l) => [l.currency, l.exchange_rate])).entries()];
     doc = {
       ...base, title: t('doc.receipt'), number: x.number,
       meta: [[t('c.date'), date(x.pay_date)], [t('doc.refOrder'), o.value.number], [t('doc.cashier'), x.user?.full_name]],
       columns: itemCols(), rows: itemRows(),
       totals: [
         ...totalRows(),
-        ...fx.map(([c, r]) => [`= ${c} (1 ${c} = ${lak(r)})`, cur(Decimal.fromLakUp(o.value.total_lak, r), c)]),
-        ...pos.map((l) => [`${t('pay.received')} · ${t(`method.${l.method}`)}`, l.currency === 'LAK' ? cur(l.amount, 'LAK') : `${cur(l.amount, l.currency)} = ${lak(l.amount_lak)}`]),
-        ...outs.map((l) => [t('pay.change'), cur(Math.abs(Number(l.amount)), l.currency)]),
-        ...(x.rounding_lak ? [[t('pay.rounding'), lak(x.rounding_lak)]] : []),
-        ...(o.value.balance_lak ? [[t('c.balance'), lak(o.value.balance_lak)]] : []),
+        ...fx.map(([c, r]) => [`= ${c} (${rateLabel(c, r)})`, cur(D.dueIn(o.value.total_thb, c, r, app.stepOf(c)), c)]),
+        ...pos.map((l) => [`${t('pay.received')} · ${t(`method.${l.method}`)}`, l.currency === 'THB' ? cur(l.amount, 'THB') : `${cur(l.amount, l.currency)} = ฿${thb(l.amount_thb)}`]),
+        ...outs.map((l) => [t('pay.change'), cur(String(l.amount).replace('-', ''), l.currency)]),
+        ...(x.rounding_thb ? [[t('pay.rounding'), thb(x.rounding_thb)]] : []),
+        ...(o.value.balance_thb ? [[t('c.balance'), thb(o.value.balance_thb)]] : []),
       ],
       signatures: [t('doc.signCustomer'), t('doc.cashier')],
     };
@@ -183,12 +184,12 @@ function printDoc(kind, x) {
     doc = {
       ...base, title: t({ deposit: 'doc.depositReceipt', payment: 'doc.receipt', refund: 'doc.refund' }[x.type]), number: x.number,
       meta: [[t('c.date'), date(x.pay_date)], [t('doc.refOrder'), o.value.number], [t('doc.cashier'), x.user?.full_name]],
-      columns: [{ key: 'method', title: t('pay.method') }, { key: 'amount', title: t('c.amount'), align: 'r' }, { key: 'rate', title: t('pay.rate'), align: 'r' }, { key: 'lak', title: 'LAK', align: 'r' }],
+      columns: [{ key: 'method', title: t('pay.method') }, { key: 'amount', title: t('c.amount'), align: 'r' }, { key: 'rate', title: t('pay.rate'), align: 'r' }, { key: 'base', title: 'THB', align: 'r' }],
       rows: x.lines.map((l) => ({
         method: Number(l.amount) < 0 && x.type !== 'refund' ? t('pay.change') : t(`method.${l.method}`), amount: cur(l.amount, l.currency),
-        rate: l.currency === 'LAK' ? '' : lak(l.exchange_rate), lak: lak(l.amount_lak),
+        rate: l.currency === 'THB' ? '' : rateLabel(l.currency, l.exchange_rate), base: thb(l.amount_thb),
       })),
-      totals: [[t(x.type === 'refund' ? 'doc.refunded' : 'doc.receivedTotal'), `${lak(x.total_lak)} LAK`, true], ...(x.rounding_lak ? [[t('pay.rounding'), lak(x.rounding_lak)]] : []), [t('doc.billTotal'), lak(o.value.total_lak)], [t('c.balance'), lak(o.value.balance_lak)]],
+      totals: [[t(x.type === 'refund' ? 'doc.refunded' : 'doc.receivedTotal'), `฿${thb(x.total_thb)}`, true], ...(x.rounding_thb ? [[t('pay.rounding'), thb(x.rounding_thb)]] : []), [t('doc.billTotal'), thb(o.value.total_thb)], [t('c.balance'), thb(o.value.balance_thb)]],
       signatures: [t('doc.signCustomer'), t('doc.cashier')],
     };
   } else {
@@ -196,8 +197,8 @@ function printDoc(kind, x) {
     doc = {
       ...base, title: t('doc.returnNote'), number: x.number, meta,
       columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'description', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' }, { key: 'total', title: t('c.amount'), align: 'r' }],
-      rows: x.items.map((i, k) => ({ no: k + 1, description: byId[i.order_item_id]?.description, qty: i.qty, total: lak(i.amount_lak) })),
-      totals: [[t('doc.returnTotal'), `${lak(x.total_lak)} LAK`, true], [t('doc.refunded'), lak(x.refund_lak)]],
+      rows: x.items.map((i, k) => ({ no: k + 1, description: byId[i.order_item_id]?.description, qty: i.qty, total: thb(i.amount_thb) })),
+      totals: [[t('doc.returnTotal'), `฿${thb(x.total_thb)}`, true], [t('doc.refunded'), thb(x.refund_thb)]],
       signatures: [t('doc.signCustomer'), t('doc.signSeller')],
     };
   }
@@ -247,10 +248,10 @@ const doPrint = () => window.print();
                   <td><div class="font-weight-medium">{{ i.description }}</div><div class="small muted">{{ i.product?.sku || $t('c.service') }}</div></td>
                   <td class="num">{{ i.qty }}</td>
                   <td class="num">{{ i.delivered_qty }}<span v-if="i.returned_qty" class="text-warning"> (−{{ i.returned_qty }})</span></td>
-                  <td class="num">{{ lak(i.unit_price_lak) }}</td>
-                  <td class="num">{{ i.discount_lak ? lak(i.discount_lak) : '' }}</td>
-                  <td class="num font-weight-medium">{{ lak(i.line_total_lak) }}</td>
-                  <td v-if="showCost" class="num muted">{{ lak(i.cost_lak) }}</td>
+                  <td class="num">{{ thb(i.unit_price_thb) }}</td>
+                  <td class="num">{{ i.discount_thb ? thb(i.discount_thb) : '' }}</td>
+                  <td class="num font-weight-medium">{{ thb(i.line_total_thb) }}</td>
+                  <td v-if="showCost" class="num muted">{{ thb(i.cost_thb) }}</td>
                 </tr>
               </tbody>
             </v-table>
@@ -259,13 +260,13 @@ const doPrint = () => window.print();
           <div v-if="o.payments.length" class="card">
             <div class="card-pad section-title mb-0">{{ $t('pay.history') }}</div>
             <v-table>
-              <thead><tr><th>{{ $t('c.docNo') }}</th><th>{{ $t('c.date') }}</th><th>{{ $t('c.type') }}</th><th>{{ $t('pay.method') }}</th><th class="num">LAK</th><th /></tr></thead>
+              <thead><tr><th>{{ $t('c.docNo') }}</th><th>{{ $t('c.date') }}</th><th>{{ $t('c.type') }}</th><th>{{ $t('pay.method') }}</th><th class="num">THB</th><th /></tr></thead>
               <tbody>
                 <tr v-for="p in o.payments" :key="p.id" :class="{ voided: p.status === 'void' }">
                   <td>{{ p.number }}</td><td>{{ date(p.pay_date) }}</td>
                   <td><StatusChip :status="p.status === 'void' ? 'void' : p.type" /></td>
                   <td class="small">{{ p.lines.filter((l) => Number(l.amount) > 0 || p.type === 'refund').map((l) => `${$t(`method.${l.method}`)} ${cur(Math.abs(l.amount), l.currency)}`).join(', ') }}</td>
-                  <td class="num font-weight-medium">{{ p.type === 'refund' ? '−' : '' }}{{ lak(p.total_lak) }}</td>
+                  <td class="num font-weight-medium">{{ p.type === 'refund' ? '−' : '' }}{{ thb(p.total_thb) }}</td>
                   <td class="text-right" style="white-space: nowrap">
                     <v-btn icon="mdi-printer-outline" variant="text" size="small" :aria-label="$t('c.print')" @click="printDoc('payment', p)" />
                     <v-btn v-if="p.status === 'posted' && p.type !== 'refund' && app.can('finance.manage')" icon="mdi-cancel" variant="text" size="small" :aria-label="$t('pay.void')" :title="$t('pay.void')" @click="voidPayment(p)" />
@@ -282,7 +283,7 @@ const doPrint = () => window.print();
               <v-spacer /><v-btn icon="mdi-printer-outline" variant="text" size="small" :aria-label="$t('c.print')" @click="printDoc('delivery', d)" />
             </div>
             <div v-for="r in o.returns" :key="`r${r.id}`" class="doc-row">
-              <v-icon icon="mdi-keyboard-return" size="18" class="muted" /> <span>{{ $t('doc.returnNote') }} {{ r.number }}</span> <span class="muted">{{ date(r.return_date) }} · {{ lak(r.total_lak) }} LAK</span>
+              <v-icon icon="mdi-keyboard-return" size="18" class="muted" /> <span>{{ $t('doc.returnNote') }} {{ r.number }}</span> <span class="muted">{{ date(r.return_date) }} · ฿{{ thb(r.total_thb) }}</span>
               <v-spacer /><v-btn icon="mdi-printer-outline" variant="text" size="small" :aria-label="$t('c.print')" @click="printDoc('return', r)" />
             </div>
           </div>
@@ -290,13 +291,13 @@ const doPrint = () => window.print();
 
         <div class="d-flex flex-column ga-4">
           <div class="card card-pad">
-            <div class="sum-row"><span class="muted">{{ $t('c.subtotal') }}</span><span class="num">{{ lak(o.subtotal_lak) }}</span></div>
-            <div v-if="o.discount_lak" class="sum-row"><span class="muted">{{ $t('c.discount') }}</span><span class="num">−{{ lak(o.discount_lak) }}</span></div>
-            <div class="sum-row total"><span>{{ $t('c.grandTotal') }}</span><span class="num">{{ lak(o.total_lak) }}</span></div>
-            <div v-if="o.vat_lak" class="sum-row small muted"><span>{{ $t('sale.vatIncluded', { r: app.settings.vat_rate }) }}</span><span class="num">{{ lak(o.vat_lak) }}</span></div>
-            <div v-if="o.returned_lak" class="sum-row"><span class="muted">{{ $t('sale.returned') }}</span><span class="num">−{{ lak(o.returned_lak) }}</span></div>
-            <div class="sum-row"><span class="muted">{{ $t('c.paid') }}</span><span class="num">{{ lak(o.paid_lak) }}</span></div>
-            <div class="sum-row balance" :class="{ due: o.balance_lak > 0 && active }"><span>{{ $t('c.balance') }}</span><span class="num">{{ active ? lak(o.balance_lak) : '–' }}</span></div>
+            <div class="sum-row"><span class="muted">{{ $t('c.subtotal') }}</span><span class="num">{{ thb(o.subtotal_thb) }}</span></div>
+            <div v-if="o.discount_thb" class="sum-row"><span class="muted">{{ $t('c.discount') }}</span><span class="num">−{{ thb(o.discount_thb) }}</span></div>
+            <div class="sum-row total"><span>{{ $t('c.grandTotal') }}</span><span class="num">{{ thb(o.total_thb) }}</span></div>
+            <div v-if="o.vat_thb" class="sum-row small muted"><span>{{ $t('sale.vatIncluded', { r: app.settings.vat_rate }) }}</span><span class="num">{{ thb(o.vat_thb) }}</span></div>
+            <div v-if="o.returned_thb" class="sum-row"><span class="muted">{{ $t('sale.returned') }}</span><span class="num">−{{ thb(o.returned_thb) }}</span></div>
+            <div class="sum-row"><span class="muted">{{ $t('c.paid') }}</span><span class="num">{{ thb(o.paid_thb) }}</span></div>
+            <div class="sum-row balance" :class="{ due: o.balance_thb > 0 && active }"><span>{{ $t('c.balance') }}</span><span class="num">{{ active ? thb(o.balance_thb) : '–' }}</span></div>
           </div>
 
           <div class="card card-pad">
@@ -317,7 +318,7 @@ const doPrint = () => window.print();
             <div class="section-title">{{ $t('sale.installments') }}</div>
             <div v-for="r in o.installments" :key="r.id" class="sum-row">
               <span>{{ r.seq }}. {{ date(r.due_date) }}</span>
-              <span class="num"><span :class="r.paid_lak >= r.amount_lak ? 'text-success' : 'muted'">{{ lak(r.paid_lak) }}</span> / {{ lak(r.amount_lak) }}</span>
+              <span class="num"><span :class="r.paid_thb >= r.amount_thb ? 'text-success' : 'muted'">{{ thb(r.paid_thb) }}</span> / {{ thb(r.amount_thb) }}</span>
             </div>
           </div>
         </div>
@@ -333,9 +334,9 @@ const doPrint = () => window.print();
             <div><div>{{ l.description }}</div><div class="small muted">{{ $t('sale.leftToDeliver', { n: l.left }) }}</div></div>
             <MoneyInput v-model="l.qty" style="max-width: 110px" :aria-label="$t('c.qty')" />
           </div>
-          <template v-if="app.can('sales.pay') && o.balance_lak > 0">
+          <template v-if="app.can('sales.pay') && o.balance_thb > 0">
             <div class="section-title mt-4">{{ $t('pay.title') }}</div>
-            <PaymentLines v-model="dlv.payments" :due="o.balance_lak" />
+            <PaymentLines v-model="dlv.payments" :due="o.balance_thb" />
           </template>
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
@@ -349,7 +350,7 @@ const doPrint = () => window.print();
     <v-dialog v-model="pay.show" max-width="560">
       <v-card v-if="o">
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ o.status === 'open' ? $t('pay.deposit') : $t('pay.title') }}</v-card-title>
-        <v-card-text class="px-5"><PaymentLines v-model="pay.lines" :due="o.balance_lak" /></v-card-text>
+        <v-card-text class="px-5"><PaymentLines v-model="pay.lines" :due="o.balance_thb" /></v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="pay.show = false">{{ $t('c.cancel') }}</v-btn>
           <v-btn variant="flat" color="primary" :loading="busy" :disabled="!pay.lines.some((l) => l.amount)" @click="doPay">{{ $t('pay.confirm') }}</v-btn>
@@ -363,14 +364,17 @@ const doPrint = () => window.print();
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('sale.return') }}</v-card-title>
         <v-card-text class="px-5">
           <div v-for="l in ret.lines" :key="l.id" class="dlg-line">
-            <div><div>{{ l.description }}</div><div class="small muted">{{ $t('sale.canReturn', { n: l.max }) }} · {{ lak(l.unit) }} LAK</div></div>
+            <div><div>{{ l.description }}</div><div class="small muted">{{ $t('sale.canReturn', { n: l.max }) }} · ฿{{ thb(l.unit) }}</div></div>
             <v-checkbox v-if="l.isProduct" v-model="l.restock" :label="$t('sale.restock')" />
             <MoneyInput v-model="l.qty" style="max-width: 100px" :aria-label="$t('c.qty')" />
           </div>
-          <div class="sum-row mt-3"><span class="muted">{{ $t('doc.returnTotal') }}</span><span class="num">{{ lak(retTotal) }}</span></div>
+          <div class="sum-row mt-3"><span class="muted">{{ $t('doc.returnTotal') }}</span><span class="num">{{ thb(retTotal) }}</span></div>
           <template v-if="retRefund > 0">
-            <div class="sum-row font-weight-bold"><span>{{ $t('sale.refundDue') }}</span><span class="num">{{ lak(retRefund) }}</span></div>
-            <v-select v-model="ret.refund_method" :items="methods" :label="$t('sale.refundMethod')" class="mt-3" />
+            <div class="sum-row font-weight-bold"><span>{{ $t('sale.refundDue') }}</span><span class="num">{{ thb(retRefund) }}</span></div>
+            <div class="d-flex ga-3 mt-3">
+              <v-select v-model="ret.refund_method" :items="methods" :label="$t('sale.refundMethod')" />
+              <v-select v-model="ret.refund_currency" :items="refundCurrencies" :label="$t('sale.refundCurrency')" />
+            </div>
           </template>
           <v-textarea v-model="ret.note" :label="$t('c.note')" class="mt-3" />
         </v-card-text>
@@ -386,8 +390,11 @@ const doPrint = () => window.print();
       <v-card v-if="o">
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('sale.cancelOrder') }} {{ o.number }}</v-card-title>
         <v-card-text class="px-5 d-flex flex-column ga-3">
-          <v-alert v-if="o.paid_lak > 0" type="warning" variant="tonal" density="compact">{{ $t('sale.cancelRefund', { a: lak(o.paid_lak) }) }}</v-alert>
-          <v-select v-if="o.paid_lak > 0" v-model="cancel.refund_method" :items="methods" :label="$t('sale.refundMethod')" />
+          <v-alert v-if="o.paid_thb > 0" type="warning" variant="tonal" density="compact">{{ $t('sale.cancelRefund', { a: thb(o.paid_thb) }) }}</v-alert>
+          <div v-if="o.paid_thb > 0" class="d-flex ga-3">
+            <v-select v-model="cancel.refund_method" :items="methods" :label="$t('sale.refundMethod')" />
+            <v-select v-model="cancel.refund_currency" :items="refundCurrencies" :label="$t('sale.refundCurrency')" />
+          </div>
           <v-textarea v-model="cancel.reason" :label="$t('c.reason')" />
         </v-card-text>
         <v-card-actions class="px-5 pb-4">

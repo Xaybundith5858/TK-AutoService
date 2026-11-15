@@ -1,6 +1,8 @@
-// คำนวณเงินฝั่งหน้าจอด้วย BigInt (ไม่ใช้ float) — ใช้แสดงค่าประมาณเท่านั้น ค่าจริงคำนวณที่ server
+// คำนวณเงินฝั่งหน้าจอด้วย BigInt (ไม่ใช้ float) — สูตรเดียวกับ server (backend/src/utils/money.js) ใช้แสดงผล ค่าจริงคิดที่ server
+// เงินฐาน = สตางค์จำนวนเต็ม · เรต (กฎ E4): LAK = กีบต่อ 1 บาท (600), USD = บาทต่อ 1 ดอลลาร์ (33.50)
 const SCALE = 8n;
 const POW = 10n ** SCALE;
+const DECIMALS = { THB: 2, LAK: 0, USD: 2 };
 
 function parse(v) {
   const s = String(v ?? '0').trim();
@@ -9,13 +11,63 @@ function parse(v) {
   const n = BigInt(i || '0') * POW + BigInt((d + '0'.repeat(Number(SCALE))).slice(0, Number(SCALE)) || '0');
   return neg ? -n : n;
 }
+/** round_half_up(n / d) สำหรับ BigInt */
+function roundDiv(n, d) {
+  const neg = (n < 0n) !== (d < 0n);
+  const a = n < 0n ? -n : n;
+  const b = d < 0n ? -d : d;
+  const q = (a * 2n + b) / (2n * b);
+  return neg ? -q : q;
+}
+/** ค่า scaled (×1e8) → string ตามทศนิยมของสกุล */
+function show(x, currency) {
+  const dec = DECIMALS[currency] ?? 2;
+  const neg = x < 0n;
+  const a = neg ? -x : x;
+  const unit = 10n ** (SCALE - BigInt(dec));
+  const v = a / unit;
+  if (dec === 0) return `${neg ? '-' : ''}${v}`;
+  const p = 10n ** BigInt(dec);
+  return `${neg ? '-' : ''}${v / p}.${String(v % p).padStart(dec, '0')}`;
+}
 
-/** round_half_up(amount × rate) เป็นจำนวนเต็ม LAK */
-function toLak(amount, rate) {
-  const p = parse(amount) * parse(rate); // scale 2×SCALE
-  const unit = POW * POW;
-  const q = (p + unit / 2n) / unit;
-  return Number(q);
+/** ยอดสกุลอื่น → สตางค์ (ปัดครึ่งขึ้น) */
+function toBase(amount, currency, rate) {
+  const a = parse(amount);
+  if (currency === 'THB') return Number(roundDiv(a * 100n, POW));
+  const r = parse(rate);
+  if (r <= 0n) return null;
+  if (currency === 'LAK') return Number(roundDiv(a * 100n, r));
+  return Number(roundDiv(a * r * 100n, POW * POW)); // USD
+}
+/** สตางค์ → ยอดสกุลนั้น (scaled ×1e8, ปัดลง) */
+function fromBaseScaled(satang, currency, rate) {
+  const s = BigInt(satang) * (POW / 100n);
+  if (currency === 'THB') return s;
+  const r = parse(rate);
+  if (currency === 'LAK') return (s * r) / POW;
+  return (s * POW) / r; // USD
+}
+const stepOf = (step) => parse(step || '0.01');
+
+/** ยอดที่ลูกค้าต้องจ่ายในสกุลนั้น ปัดขึ้นเป็นทวีคูณ due_step และรับประกันว่าแปลงกลับแล้วไม่ขาด */
+function dueIn(satang, currency, rate, step) {
+  if (currency !== 'THB' && !(parse(rate) > 0n)) return null;
+  const st = stepOf(step);
+  const x = fromBaseScaled(satang, currency, rate);
+  let q = x / st; if (q * st < x) q += 1n;
+  let amt = q * st;
+  while (toBase(show(amt, currency), currency, rate) < satang) amt += st;
+  return show(amt, currency);
+}
+/** เงินทอนสูงสุดในสกุลนั้นที่มูลค่าไม่เกิน satang (ปัดลงตาม change_step) — ตรงกับ server */
+function changeIn(satang, currency, rate, step) {
+  if (satang <= 0 || (currency !== 'THB' && !(parse(rate) > 0n))) return show(0n, currency);
+  const st = stepOf(step);
+  let amt = (fromBaseScaled(satang, currency, rate) / st) * st;
+  while (amt > 0n && toBase(show(amt, currency), currency, rate) > satang) amt -= st;
+  while (toBase(show(amt + st, currency), currency, rate) <= satang) amt += st;
+  return show(amt, currency);
 }
 
 /** amount (ทศนิยม ≤ 2) × qty → string ทศนิยม 2 ตำแหน่ง */
@@ -25,7 +77,6 @@ function mulQty(amount, qty) {
   const a = neg ? -c : c;
   return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
 }
-
 /** a − b (ทศนิยม ≤ 2) → string */
 function sub(a, b) {
   const c = (parse(a) - parse(b)) / (POW / 100n);
@@ -33,28 +84,9 @@ function sub(a, b) {
   const x = neg ? -c : c;
   return `${neg ? '-' : ''}${x / 100n}.${String(x % 100n).padStart(2, '0')}`;
 }
-
-/** LAK → สกุลอื่น ปัดขึ้น 2 ตำแหน่ง (ยอดที่ลูกค้าต้องจ่าย เช่น 3,420,000 ÷ 21,500 = 159.07) */
-function fromLakUp(lakInt, rate) {
-  const r = parse(rate);
-  if (r <= 0n) return null;
-  const n = BigInt(lakInt) * POW * 100n;
-  let c = n / r;
-  if (c * r < n) c += 1n;
-  return `${c / 100n}.${String(c % 100n).padStart(2, '0')}`;
-}
-
-/** จำนวนเต็มหน่วยสูงสุดของสกุลอื่นที่มูลค่า ≤ lakInt (ใช้ทอนเป็นบาท/ดอลลาร์) */
-function wholeUnits(lakInt, rate) {
-  const r = parse(rate);
-  if (r <= 0n) return 0;
-  let u = (BigInt(lakInt) * POW) / r;
-  while (u > 0n && toLak(String(u), rate) > lakInt) u -= 1n;
-  return Number(u);
-}
-
-/** "5700.5" → 570050 (เซนต์) */
+/** "5700.5" → 570050 (สตางค์) */
 const cents = (v) => Number(parse(v) / (POW / 100n));
-const fromCents = (c) => `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+/** 570050 → "5700.50" */
+const fromCents = (c) => { const n = BigInt(c); const neg = n < 0n; const a = neg ? -n : n; return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`; };
 
-export default { toLak, mulQty, sub, fromLakUp, wholeUnits, cents, fromCents };
+export default { DECIMALS, toBase, dueIn, changeIn, mulQty, sub, cents, fromCents };

@@ -5,7 +5,7 @@ import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { lak, num, locName } from '../utils/format';
+import { thb, num, locName } from '../utils/format';
 import { buildProductName } from '../utils/productName';
 
 const props = defineProps({ categories: { type: Array, default: () => [] } });
@@ -15,7 +15,7 @@ const app = useApp();
 const { t, te, locale } = useI18n();
 const canOpening = app.can('stock.manage') && app.can('cost.view');
 
-const BASE = ['sku', 'name', 'category', 'brand', 'model', 'unit', 'barcode', 'price_currency', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock', 'opening_qty', 'opening_cost'];
+const BASE = ['sku', 'name', 'category', 'brand', 'model', 'unit', 'barcode', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock', 'opening_qty', 'opening_cost'];
 const specKeys = computed(() => [...new Set(props.categories.flatMap((c) => (c.spec_schema || []).map((s) => s.key)))]);
 const columns = computed(() => [...BASE.filter((k) => canOpening || !k.startsWith('opening')), ...specKeys.value.map((k) => `spec_${k}`)]);
 
@@ -67,8 +67,8 @@ const signature = computed(() => JSON.stringify([payloadRows.value, updateExisti
 const ready = computed(() => result.value?.ok && checkedFor.value === signature.value);
 
 function template() {
-  const sample = { sku: 'AVX-AX066-2095', category: 'Alloy wheels', brand: 'AVIRAX', model: 'AX066', unit: 'ວົງ', price_retail: '4500000',
-    opening_qty: '8', opening_cost: '3000000', spec_diameter: '20', spec_width: '9.5', spec_pcd: '6x139.7', spec_offset: '0', spec_cb: '106', spec_color: 'CANDY BLACK' };
+  const sample = { sku: 'AVX-AX066-2095', category: 'Alloy wheels', brand: 'AVIRAX', model: 'AX066', unit: 'ວົງ', price_retail: '7500',
+    opening_qty: '8', opening_cost: '5000', spec_diameter: '20', spec_width: '9.5', spec_pcd: '6x139.7', spec_offset: '0', spec_cb: '106', spec_color: 'CANDY BLACK' };
   const csv = [columns.value.join(','), columns.value.map((c) => sample[c] ?? '').join(',')].join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }));
@@ -143,7 +143,7 @@ const catNames = computed(() => props.categories.map((c) => locName(c, locale.va
           <div v-for="(e, k) in result.errors.slice(0, 30)" :key="k" class="small">{{ errText(e) }}</div>
         </v-alert>
         <v-alert v-if="result?.ok" type="success" variant="tonal" density="compact" class="mt-3">
-          {{ $t('imp.summary', { c: result.summary.create, u: result.summary.update, q: num(result.summary.opening_qty), v: lak(result.summary.opening_value_lak) }) }}
+          {{ $t('imp.summary', { c: result.summary.create, u: result.summary.update, q: num(result.summary.opening_qty), v: thb(result.summary.opening_value_thb) }) }}
           <div v-if="result.summary.new_brands.length" class="small">{{ $t('imp.newBrands') }}: {{ result.summary.new_brands.join(', ') }}</div>
         </v-alert>
       </v-card-text>

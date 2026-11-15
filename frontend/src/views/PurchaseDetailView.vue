@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { lak, cur, date } from '../utils/format';
+import { thb, cur, date, rateLabel, rateUnit } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import StatusChip from '../components/StatusChip.vue';
 import MoneyInput from '../components/MoneyInput.vue';
@@ -64,7 +64,7 @@ const doLanded = () => run(() => api.post(`/goods-receipts/${lc.value.receipt.id
 
 // ----- จ่ายเงิน -----
 const pay = ref({ show: false, amount: null, exchange_rate: null, method: 'transfer', note: '' });
-const openPay = () => { pay.value = { show: true, amount: unpaid.value > 0 ? String(payable.value > 0 ? payable.value : unpaid.value) : null, exchange_rate: po.value.currency === 'LAK' ? null : String(Number(app.rates[po.value.currency] || po.value.exchange_rate)), method: 'transfer', note: '' }; };
+const openPay = () => { pay.value = { show: true, amount: unpaid.value > 0 ? String(payable.value > 0 ? payable.value : unpaid.value) : null, exchange_rate: po.value.currency === 'THB' ? null : String(Number(app.rates[po.value.currency] || po.value.exchange_rate)), method: 'transfer', note: '' }; };
 const doPay = () => run(() => api.post(`/purchase-orders/${props.id}/pay`, { ...pay.value, amount: String(pay.value.amount), exchange_rate: pay.value.exchange_rate || undefined }), () => { pay.value.show = false; });
 async function voidPay(p) {
   if (!(await app.confirm(t('pay.voidTitle', { n: p.number }), t('pay.voidText'), true))) return;
@@ -155,7 +155,7 @@ const doPrint = () => window.print();
               <tbody>
                 <tr v-for="i in r.items" :key="i.id">
                   <td>{{ i.product?.name }}</td><td class="num">{{ i.qty }}</td>
-                  <template v-if="showMoney"><td class="num">{{ lak(i.goods_lak) }}</td><td class="num">{{ lak(i.landed_lak) }}</td><td class="num font-weight-medium">{{ lak(i.unit_cost_lak) }}</td></template>
+                  <template v-if="showMoney"><td class="num">{{ thb(i.goods_thb) }}</td><td class="num">{{ thb(i.landed_thb) }}</td><td class="num font-weight-medium">{{ thb(i.unit_cost_thb) }}</td></template>
                 </tr>
               </tbody>
             </v-table>
@@ -174,13 +174,13 @@ const doPrint = () => window.print();
             <div class="sum-row"><span class="muted">{{ $t('po.receivedValue') }}</span><span class="num">{{ cur(po.received_amount, po.currency) }}</span></div>
             <div class="sum-row"><span class="muted">{{ $t('c.paid') }}</span><span class="num">{{ cur(po.paid_amount, po.currency) }}</span></div>
             <div class="sum-row bal" :class="{ 'text-warning': payable > 0 }"><span>{{ payable < 0 ? $t('po.advance') : $t('po.payable') }}</span><span class="num">{{ cur(Math.abs(payable).toFixed(2), po.currency) }}</span></div>
-            <div v-if="po.currency !== 'LAK'" class="small muted mt-2">{{ $t('pay.rate') }}: 1 {{ po.currency }} = {{ lak(po.exchange_rate) }} LAK</div>
+            <div v-if="po.currency !== 'THB'" class="small muted mt-2">{{ $t('pay.rate') }}: {{ rateLabel(po.currency, po.exchange_rate) }}</div>
           </div>
 
           <div v-if="po.payments?.length" class="card card-pad">
             <div class="section-title">{{ $t('po.payments') }}</div>
             <div v-for="p in po.payments" :key="p.id" class="pay-row" :class="{ voided: p.status === 'void' }">
-              <div><div>{{ p.number }} · {{ date(p.pay_date) }}</div><div class="small muted">{{ $t(`method.${p.method}`) }}<span v-if="p.currency !== 'LAK'"> · {{ lak(p.amount_lak) }} LAK</span></div></div>
+              <div><div>{{ p.number }} · {{ date(p.pay_date) }}</div><div class="small muted">{{ $t(`method.${p.method}`) }}<span v-if="p.currency !== 'THB'"> · ฿{{ thb(p.amount_thb) }}</span></div></div>
               <v-spacer />
               <span class="num font-weight-medium">{{ cur(p.amount, p.currency) }}</span>
               <v-btn v-if="p.status === 'posted' && app.can('purchase.pay')" icon="mdi-cancel" variant="text" size="small" :title="$t('pay.void')" :aria-label="$t('pay.void')" @click="voidPay(p)" />
@@ -206,7 +206,7 @@ const doPrint = () => window.print();
         <v-card-text class="px-5">
           <v-row dense>
             <v-col cols="12" sm="6"><v-select v-model="rc.warehouse_id" :items="warehouses" item-title="name" item-value="id" :label="$t('stock.warehouse')" /></v-col>
-            <v-col v-if="canManage && po.currency !== 'LAK'" cols="12" sm="6"><MoneyInput v-model="rc.exchange_rate" :decimals="4" :label="$t('po.rateAtReceipt')" suffix="LAK" /></v-col>
+            <v-col v-if="canManage && po.currency !== 'THB'" cols="12" sm="6"><MoneyInput v-model="rc.exchange_rate" :decimals="4" :label="$t('po.rateAtReceipt')" :suffix="rateUnit(po.currency)" /></v-col>
           </v-row>
           <div v-for="l in rc.lines" :key="l.id" class="dlg-line">
             <div><div>{{ l.name }}</div><div class="small muted">{{ l.sku }} · {{ $t('po.outstanding', { n: l.left }) }}</div></div>
@@ -220,7 +220,7 @@ const doPrint = () => window.print();
             <div class="small muted mb-2">{{ $t('po.landedHint') }}</div>
             <div v-for="(c, k) in rc.costs" :key="k" class="cost-line">
               <v-select v-model="c.type" :items="landedTypes" :label="$t('c.type')" />
-              <v-select v-model="c.currency" :items="app.meta?.currencies || []" :label="$t('c.currency')" />
+              <v-select v-model="c.currency" :items="app.currencies.map((c) => c.code)" :label="$t('c.currency')" />
               <MoneyInput v-model="c.amount" :decimals="c.currency === 'LAK' ? 0 : 2" :label="$t('c.amount')" />
               <v-select v-model="c.method" :items="methods" :label="$t('pay.method')" />
               <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="rc.costs.splice(k, 1)" />
@@ -242,7 +242,7 @@ const doPrint = () => window.print();
           <div class="small muted mb-3">{{ $t('po.landedLateHint') }}</div>
           <div v-for="(c, k) in lc.costs" :key="k" class="cost-line">
             <v-select v-model="c.type" :items="landedTypes" :label="$t('c.type')" />
-            <v-select v-model="c.currency" :items="app.meta?.currencies || []" :label="$t('c.currency')" />
+            <v-select v-model="c.currency" :items="app.currencies.map((c) => c.code)" :label="$t('c.currency')" />
             <MoneyInput v-model="c.amount" :decimals="c.currency === 'LAK' ? 0 : 2" :label="$t('c.amount')" />
             <v-select v-model="c.method" :items="methods" :label="$t('pay.method')" />
             <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="lc.costs.splice(k, 1)" />
@@ -263,7 +263,7 @@ const doPrint = () => window.print();
         <v-card-text class="px-5 d-flex flex-column ga-3">
           <div class="small muted">{{ $t('po.unpaid') }}: {{ cur(unpaid.toFixed(2), po.currency) }}</div>
           <MoneyInput v-model="pay.amount" :decimals="po.currency === 'LAK' ? 0 : 2" :label="$t('c.amount')" :suffix="po.currency" />
-          <MoneyInput v-if="po.currency !== 'LAK'" v-model="pay.exchange_rate" :decimals="4" :label="$t('po.rateAtPay')" suffix="LAK" />
+          <MoneyInput v-if="po.currency !== 'THB'" v-model="pay.exchange_rate" :decimals="4" :label="$t('po.rateAtPay')" :suffix="rateUnit(po.currency)" />
           <v-select v-model="pay.method" :items="methods" :label="$t('pay.method')" />
           <v-textarea v-model="pay.note" :label="$t('c.note')" />
         </v-card-text>

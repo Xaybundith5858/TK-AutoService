@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { lak, dateTime, date } from '../utils/format';
+import { thb, dateTime, date } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
 import MoneyInput from '../components/MoneyInput.vue';
@@ -28,12 +28,12 @@ const balParams = computed(() => ({ warehouse_id: warehouseId.value, low: lowOnl
 const balHeaders = computed(() => [
   { key: 'sku', title: 'SKU' }, { key: 'name', title: t('c.name') }, { key: 'category_name', title: t('prod.category') },
   { key: 'qty', title: t('stock.onHand'), align: 'end' }, { key: 'min_stock', title: t('prod.minStock'), align: 'end' },
-  ...(showCost ? [{ key: 'value_lak', title: t('stock.value'), align: 'end' }] : []),
+  ...(showCost ? [{ key: 'value_thb', title: t('stock.value'), align: 'end' }] : []),
 ]);
 const moveParams = computed(() => ({ warehouse_id: warehouseId.value, type: moveType.value }));
 const moveHeaders = computed(() => [
   { key: 'created_at', title: t('c.date') }, { key: 'product', title: t('c.item'), sortable: false }, { key: 'type', title: t('c.type') },
-  { key: 'qty', title: t('c.qty'), align: 'end' }, ...(showCost ? [{ key: 'unit_cost_lak', title: t('c.cost'), align: 'end' }] : []),
+  { key: 'qty', title: t('c.qty'), align: 'end' }, ...(showCost ? [{ key: 'unit_cost_thb', title: t('c.cost'), align: 'end' }] : []),
   { key: 'ref_no', title: t('c.docNo') }, { key: 'warehouse', title: t('stock.warehouse'), sortable: false }, { key: 'user', title: t('c.by'), sortable: false },
 ]);
 const MOVE_TYPES = ['receipt', 'sale', 'sale_return', 'supplier_return', 'adjust_in', 'adjust_out', 'damage', 'transfer_in', 'transfer_out'];
@@ -114,7 +114,7 @@ async function openAdjustment(row) {
         <v-chip v-if="item.is_low" color="warning" class="ml-2">{{ $t('stock.low') }}</v-chip>
       </template>
       <template #item.min_stock="{ item }"><span class="num muted">{{ item.min_stock }}</span></template>
-      <template #item.value_lak="{ item }"><span class="num">{{ lak(item.value_lak) }}</span></template>
+      <template #item.value_thb="{ item }"><span class="num">{{ thb(item.value_thb) }}</span></template>
     </ListTable>
 
     <ListTable v-else-if="tab === 'movements'" endpoint="/stock/movements" :headers="moveHeaders" :params="moveParams" :searchable="false">
@@ -126,7 +126,7 @@ async function openAdjustment(row) {
       <template #item.product="{ item }"><div class="font-weight-medium">{{ item.product?.name }}</div><div class="small muted">{{ item.product?.sku }}</div></template>
       <template #item.type="{ item }">{{ $t(`move.${item.type}`) }}</template>
       <template #item.qty="{ item }"><span class="num font-weight-medium" :class="item.qty > 0 ? 'text-success' : 'text-error'">{{ item.qty > 0 ? '+' : '' }}{{ item.qty }}</span></template>
-      <template #item.unit_cost_lak="{ item }"><span class="num muted">{{ lak(item.unit_cost_lak) }}</span></template>
+      <template #item.unit_cost_thb="{ item }"><span class="num muted">{{ thb(item.unit_cost_thb) }}</span></template>
       <template #item.warehouse="{ item }">{{ item.warehouse?.name }}</template>
       <template #item.user="{ item }">{{ item.user?.full_name }}</template>
     </ListTable>

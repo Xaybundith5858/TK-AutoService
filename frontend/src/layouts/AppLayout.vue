@@ -1,4 +1,5 @@
 <script setup>
+import { rateLabel } from '../utils/format';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useDisplay } from 'vuetify';
@@ -83,9 +84,9 @@ async function changePassword() {
     <v-app-bar-nav-icon v-if="!mdAndUp" :aria-label="$t('nav.menu')" @click="drawer = !drawer" />
     <v-chip v-if="isTest" color="warning" class="ml-4" prepend-icon="mdi-flask-outline">{{ $t('c.testMode') }}</v-chip>
     <v-spacer />
-    <div v-if="app.rates.USD || app.rates.THB" class="rates muted d-none d-sm-flex">
-      <span v-if="app.rates.USD">1 USD = {{ Number(app.rates.USD).toLocaleString('en-US') }}</span>
-      <span v-if="app.rates.THB">1 THB = {{ Number(app.rates.THB).toLocaleString('en-US') }}</span>
+    <div v-if="app.rates.LAK || app.rates.USD" class="rates muted d-none d-sm-flex">
+      <span v-if="app.rates.LAK">{{ rateLabel('LAK', app.rates.LAK) }}</span>
+      <span v-if="app.rates.USD">{{ rateLabel('USD', app.rates.USD) }}</span>
     </div>
     <v-menu>
       <template #activator="{ props }">

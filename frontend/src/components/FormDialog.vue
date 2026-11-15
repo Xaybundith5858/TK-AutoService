@@ -50,7 +50,7 @@ const errs = (f) => (tried.value && missing(f) ? [' '] : []);
                 <v-textarea v-if="f.type === 'textarea'" v-model="form[f.key]" :label="f.label" />
                 <MoneyInput
                   v-else-if="f.type === 'money' || f.type === 'int'" v-model="form[f.key]" :label="f.label + (f.required ? ' *' : '')"
-                  :suffix="f.suffix || (f.type === 'money' ? 'LAK' : '')" :decimals="f.decimals || 0" :error-messages="errs(f)" :hint="f.hint" :persistent-hint="!!f.hint"
+                  :suffix="f.suffix || (f.type === 'money' ? 'THB' : '')" :decimals="f.decimals || 0" :satang="f.type === 'money'" :error-messages="errs(f)" :hint="f.hint" :persistent-hint="!!f.hint"
                 />
                 <v-select
                   v-else-if="f.type === 'select'" v-model="form[f.key]" :label="f.label + (f.required ? ' *' : '')" :items="f.options"

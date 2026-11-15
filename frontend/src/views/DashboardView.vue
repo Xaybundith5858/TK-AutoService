@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from 'vue';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { lak, cur, num, dateTime, date } from '../utils/format';
+import { thb, cur, num, dateTime, date } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import StatusChip from '../components/StatusChip.vue';
 
@@ -27,10 +27,10 @@ onMounted(load);
 const kpis = computed(() => {
   const x = d.value || {};
   const list = [];
-  if (x.sales_today !== undefined) list.push({ label: 'dash.salesToday', value: lak(x.sales_today), unit: 'LAK', sub: ['dash.bills', { n: x.orders_today }], to: '/reports' });
-  if (x.sales_month !== undefined) list.push({ label: 'dash.salesMonth', value: lak(x.sales_month), unit: 'LAK', to: '/reports' });
-  if (x.profit_month !== undefined) list.push({ label: 'dash.profitMonth', value: lak(x.profit_month), unit: 'LAK', to: '/reports' });
-  if (x.receivable_lak !== undefined) list.push({ label: 'dash.receivable', value: lak(x.receivable_lak), unit: 'LAK', to: '/finance' });
+  if (x.sales_today !== undefined) list.push({ label: 'dash.salesToday', value: thb(x.sales_today), unit: 'LAK', sub: ['dash.bills', { n: x.orders_today }], to: '/reports' });
+  if (x.sales_month !== undefined) list.push({ label: 'dash.salesMonth', value: thb(x.sales_month), unit: 'LAK', to: '/reports' });
+  if (x.profit_month !== undefined) list.push({ label: 'dash.profitMonth', value: thb(x.profit_month), unit: 'LAK', to: '/reports' });
+  if (x.receivable_thb !== undefined) list.push({ label: 'dash.receivable', value: thb(x.receivable_thb), unit: 'LAK', to: '/finance' });
   if (x.open_orders !== undefined) list.push({ label: 'dash.openOrders', value: num(x.open_orders), to: '/orders' });
   if (x.low_stock !== undefined) list.push({ label: 'dash.lowStock', value: num(x.low_stock), warn: x.low_stock > 0, to: '/stock' });
   if (x.jobs) list.push({ label: 'dash.jobsToday', value: num(x.jobs.today), sub: ['dash.jobsInProgress', { n: x.jobs.in_progress }], to: '/jobs' });
@@ -68,7 +68,7 @@ const chart = computed(() => {
         <div v-if="d.sales_14d" class="card card-pad">
           <div class="section-title">{{ $t('dash.sales14') }}</div>
           <div v-if="chart.max > 0" class="bars" role="img" :aria-label="$t('dash.sales14')">
-            <div v-for="r in chart.rows" :key="r.period" class="bar-col" :title="`${date(r.period)}: ${lak(r.revenue)} LAK`">
+            <div v-for="r in chart.rows" :key="r.period" class="bar-col" :title="`${date(r.period)}: ฿${thb(r.revenue)}`">
               <div class="bar" :style="{ height: `${Math.max((r.revenue / chart.max) * 100, 2)}%` }" />
               <div class="bar-label">{{ r.period.slice(8) }}</div>
             </div>
@@ -95,11 +95,11 @@ const chart = computed(() => {
           </router-link>
         </div>
 
-        <div v-if="d.payable && (payables.length || d.deposit_lak)" class="card card-pad">
+        <div v-if="d.payable && (payables.length || d.deposit_thb)" class="card card-pad">
           <div class="section-title">{{ $t('dash.money') }}</div>
           <dl class="dl">
             <template v-for="[c, v] in payables" :key="c"><dt>{{ $t('dash.payable') }} ({{ c }})</dt><dd class="num">{{ cur(v, c) }}</dd></template>
-            <template v-if="d.deposit_lak"><dt>{{ $t('dash.deposits') }}</dt><dd class="num">{{ lak(d.deposit_lak) }} LAK</dd></template>
+            <template v-if="d.deposit_thb"><dt>{{ $t('dash.deposits') }}</dt><dd class="num">฿{{ thb(d.deposit_thb) }}</dd></template>
           </dl>
         </div>
       </div>

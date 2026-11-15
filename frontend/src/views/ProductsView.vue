@@ -3,13 +3,12 @@ import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { lak, locName } from '../utils/format';
+import { thb, locName } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import ProductImport from '../components/ProductImport.vue';
 import ProductSets from '../components/ProductSets.vue';
-import Decimal from '../utils/decimal';
 import { buildProductName } from '../utils/productName';
 
 const app = useApp();
@@ -49,7 +48,7 @@ const headers = computed(() => [
 // ----- ฟอร์ม -----
 const blank = () => ({
   id: null, sku: '', barcode: '', name: '', category_id: null, brand_id: null, default_supplier_id: null, model: '', unit: '', specs: {}, description: '',
-  cost_price: 0, price_retail: 0, price_wholesale: 0, price_dealer: 0, price_currency: 'LAK', fx_retail: null, fx_wholesale: null, fx_dealer: null, min_stock: 0, is_stocked: true, is_active: true, images: [],
+  cost_price: 0, price_retail: 0, price_wholesale: 0, price_dealer: 0, min_stock: 0, is_stocked: true, is_active: true, images: [],
 });
 const dlg = ref({ show: false, busy: false, tried: false });
 const f = ref(blank());
@@ -62,8 +61,6 @@ function autoName() {
   if (name) f.value.name = name;
 }
 // ราคาตั้งเป็นบาท (D12): กีบคิดจากเรตร้านของวันที่ขาย
-const thbRate = computed(() => app.rates.THB);
-const thbToLak = (v) => (v && thbRate.value ? lak(Decimal.toLak(v, thbRate.value)) : '–');
 const specLabel = (s) => (locale.value === 'th' && s.label_th) || (locale.value === 'en' && s.label_en) || s.label;
 
 async function open(row) {
@@ -138,13 +135,12 @@ async function removeImage(img) {
         <span class="num" :class="{ 'text-warning font-weight-medium': item.is_stocked && item.stock_qty <= item.min_stock }">{{ item.stock_qty }}</span>
         <div v-if="!item.is_stocked" class="small muted">{{ $t('prod.onDemand') }}</div>
       </template>
-      <template #item.cost_price="{ item }"><span class="num muted">{{ lak(item.cost_price) }}</span></template>
+      <template #item.cost_price="{ item }"><span class="num muted">{{ thb(item.cost_price) }}</span></template>
       <template #item.price_retail="{ item }">
-        <span v-if="item.price_currency === 'THB'" class="num">฿{{ lak(item.fx_retail) }}<div class="small muted">{{ lak(item.price_retail) }}</div></span>
-        <span v-else class="num">{{ lak(item.price_retail) }}</span>
+        <span class="num">{{ thb(item.price_retail) }}</span>
       </template>
-      <template #item.price_wholesale="{ item }"><span class="num">{{ item.price_wholesale ? lak(item.price_wholesale) : '–' }}</span></template>
-      <template #item.price_dealer="{ item }"><span class="num">{{ item.price_dealer ? lak(item.price_dealer) : '–' }}</span></template>
+      <template #item.price_wholesale="{ item }"><span class="num">{{ item.price_wholesale ? thb(item.price_wholesale) : '–' }}</span></template>
+      <template #item.price_dealer="{ item }"><span class="num">{{ item.price_dealer ? thb(item.price_dealer) : '–' }}</span></template>
     </ListTable>
 
     <v-dialog v-model="dlg.show" max-width="860">
@@ -178,24 +174,10 @@ async function removeImage(img) {
 
           <div class="group">{{ $t('prod.gPrice') }}</div>
           <v-row dense>
-            <v-col cols="12" class="d-flex align-center flex-wrap ga-3">
-              <span class="small muted">{{ $t('prod.priceCurrency') }}</span>
-              <v-btn-toggle v-model="f.price_currency" mandatory divided variant="outlined" density="compact">
-                <v-btn value="LAK">LAK</v-btn><v-btn value="THB">THB ฿</v-btn>
-              </v-btn-toggle>
-              <span v-if="f.price_currency === 'THB'" class="small" :class="thbRate ? 'muted' : 'text-error'">{{ thbRate ? $t('prod.thbHint', { r: lak(thbRate) }) : $t('pos.noRate') }}</span>
-            </v-col>
-            <template v-if="f.price_currency === 'THB'">
-              <v-col v-for="lv in ['retail', 'wholesale', 'dealer']" :key="lv" cols="12" sm="4">
-                <MoneyInput v-model="f[`fx_${lv}`]" :decimals="2" :label="$t(`level.${lv}`) + (lv === 'retail' ? ' *' : '')" suffix="THB" :hint="`= ${thbToLak(f[`fx_${lv}`])} LAK`" persistent-hint />
-              </v-col>
-            </template>
-            <template v-else>
-              <v-col cols="12" sm="4"><MoneyInput v-model="f.price_retail" :label="$t('level.retail')" suffix="LAK" /></v-col>
-              <v-col cols="12" sm="4"><MoneyInput v-model="f.price_wholesale" :label="$t('level.wholesale')" suffix="LAK" /></v-col>
-              <v-col cols="12" sm="4"><MoneyInput v-model="f.price_dealer" :label="$t('level.dealer')" suffix="LAK" /></v-col>
-            </template>
-            <v-col v-if="showCost" cols="12" sm="4"><MoneyInput v-model="f.cost_price" :label="$t('prod.costRef')" suffix="LAK" :hint="$t('prod.costHint')" persistent-hint /></v-col>
+            <v-col cols="12" sm="4"><MoneyInput v-model="f.price_retail" satang :label="$t('level.retail')" suffix="THB" /></v-col>
+            <v-col cols="12" sm="4"><MoneyInput v-model="f.price_wholesale" satang :label="$t('level.wholesale')" suffix="THB" /></v-col>
+            <v-col cols="12" sm="4"><MoneyInput v-model="f.price_dealer" satang :label="$t('level.dealer')" suffix="THB" /></v-col>
+            <v-col v-if="showCost" cols="12" sm="4"><MoneyInput v-model="f.cost_price" satang :label="$t('prod.costRef')" suffix="THB" :hint="$t('prod.costHint')" persistent-hint /></v-col>
             <v-col cols="12" sm="4"><MoneyInput v-model="f.min_stock" :label="$t('prod.minStock')" /></v-col>
             <v-col cols="12" sm="4" class="d-flex flex-column">
               <v-switch v-model="f.is_stocked" :label="$t('prod.isStocked')" />

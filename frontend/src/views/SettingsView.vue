@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { lak, date, dateTime, today } from '../utils/format';
+import { dateTime, rateLabel, rateUnit } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import CrudTable from '../components/CrudTable.vue';
 import ListTable from '../components/ListTable.vue';
@@ -17,18 +17,37 @@ const tabs = [
 ].filter((x) => x.perm);
 const tab = ref(tabs[0]?.key);
 
-// ----- เรต -----
-const rateTable = ref(null);
-const rate = ref({ rate_date: today(), USD: null, THB: null, busy: false });
-onMounted(() => { rate.value.USD = app.rates.USD ? String(Number(app.rates.USD)) : null; rate.value.THB = app.rates.THB ? String(Number(app.rates.THB)) : null; });
-async function saveRates() {
-  rate.value.busy = true;
+// ----- เรต (กฎ E3–E5): admin ตั้งเอง ใช้ทันทีกับรายการใหม่ เก็บประวัติทุกครั้ง (ใคร เมื่อไร เก่า→ใหม่) -----
+const RATE_CURS = ['LAK', 'USD'];
+const rateForm = ref({ LAK: { rate: null, note: '', busy: false }, USD: { rate: null, note: '', busy: false } });
+const history = ref([]);
+const histLoading = ref(false);
+const histError = ref(null);
+const curRows = ref([]);
+async function loadRates() {
+  histLoading.value = true; histError.value = null;
   try {
-    for (const c of ['USD', 'THB']) if (rate.value[c]) await api.post('/rates', { currency: c, rate: rate.value[c], rate_date: rate.value.rate_date });
-    await app.loadMeta(); app.ok(); rateTable.value?.reload();
-  } catch (e) { app.fail(e); } finally { rate.value.busy = false; }
+    const [h, c] = await Promise.all([api.get('/rates', { limit: 200 }), api.get('/currencies')]);
+    history.value = h; curRows.value = c.map((x) => ({ ...x, due_step: String(Number(x.due_step)), change_step: String(Number(x.change_step)), busy: false }));
+  } catch (e) { histError.value = e; } finally { histLoading.value = false; }
 }
-const rateHeaders = computed(() => [{ key: 'rate_date', title: t('c.date') }, { key: 'currency', title: t('c.currency') }, { key: 'rate', title: t('set.rateLak'), align: 'end' }]);
+async function saveRate(c) {
+  const f = rateForm.value[c];
+  f.busy = true;
+  try {
+    await api.post('/rates', { currency: c, rate: String(f.rate), note: f.note || null });
+    f.rate = null; f.note = '';
+    await Promise.all([app.loadMeta(), loadRates()]); app.ok();
+  } catch (e) { app.fail(e); } finally { f.busy = false; }
+}
+async function saveCurrency(row) {
+  row.busy = true;
+  try {
+    await api.put(`/currencies/${row.code}`, { due_step: row.due_step, change_step: row.change_step, is_active: row.is_active });
+    await Promise.all([app.loadMeta(), loadRates()]); app.ok();
+  } catch (e) { app.fail(e); } finally { row.busy = false; }
+}
+onMounted(() => { if (tabs.some((x) => x.key === 'rates')) loadRates(); });
 
 // ----- ร้าน -----
 const shop = ref({ ...app.settings, busy: false });
@@ -68,20 +87,63 @@ const auditHeaders = computed(() => [
     </v-tabs>
 
     <template v-if="tab === 'rates'">
-      <div class="card card-pad mb-4 narrow">
-        <div class="section-title">{{ $t('set.setRate') }}</div>
-        <div class="text-caption muted mb-3">{{ $t('set.rateHint') }}</div>
-        <div class="rate-row">
-          <v-text-field v-model="rate.rate_date" type="date" :label="$t('c.date')" />
-          <MoneyInput v-model="rate.USD" :decimals="4" label="1 USD" suffix="LAK" />
-          <MoneyInput v-model="rate.THB" :decimals="4" label="1 THB" suffix="LAK" />
-          <v-btn variant="flat" color="primary" :loading="rate.busy" :disabled="!rate.USD && !rate.THB" height="40" @click="saveRates">{{ $t('c.save') }}</v-btn>
+      <div class="rate-grid mb-4">
+        <div v-for="c in RATE_CURS" :key="c" class="card card-pad">
+          <div class="d-flex align-baseline justify-space-between">
+            <div class="section-title mb-0">{{ c }}</div>
+            <span class="text-caption muted">{{ c === 'LAK' ? $t('set.rateLakHint') : $t('set.rateUsdHint') }}</span>
+          </div>
+          <div class="now num">{{ app.rates[c] ? rateLabel(c, app.rates[c]) : $t('set.noRateYet') }}</div>
+          <div class="text-caption muted mb-3">
+            <template v-if="app.rates[c]">{{ $t('set.rateSince', { at: dateTime(app.meta?.rates?.at?.[c]), by: app.meta?.rates?.by?.[c] || '–' }) }}</template>
+            <template v-else>{{ $t('set.noRateBlock', { c }) }}</template>
+          </div>
+          <div class="d-flex ga-2 align-start flex-wrap">
+            <MoneyInput v-model="rateForm[c].rate" :decimals="c === 'LAK' ? 2 : 4" :label="$t('set.newRate')" :suffix="rateUnit(c)" class="flex-grow-1" style="min-width: 170px" />
+            <v-text-field v-model="rateForm[c].note" :label="$t('c.note')" class="flex-grow-1" style="min-width: 140px" />
+            <v-btn variant="flat" color="primary" height="40" :loading="rateForm[c].busy" :disabled="!rateForm[c].rate || Number(rateForm[c].rate) <= 0" @click="saveRate(c)">{{ $t('set.applyRate') }}</v-btn>
+          </div>
         </div>
       </div>
-      <ListTable ref="rateTable" endpoint="/rates" :headers="rateHeaders" :searchable="false" class="narrow">
-        <template #item.rate_date="{ item }">{{ date(item.rate_date) }}</template>
-        <template #item.rate="{ item }"><span class="num">{{ lak(Number(item.rate)) }}</span></template>
-      </ListTable>
+
+      <div class="card mb-4">
+        <div class="card-pad pb-0">
+          <div class="section-title mb-1">{{ $t('set.currencies') }}</div>
+          <div class="text-caption muted">{{ $t('set.stepHint') }}</div>
+        </div>
+        <v-table density="comfortable">
+          <thead><tr><th>{{ $t('c.currency') }}</th><th>{{ $t('set.dueStep') }}</th><th>{{ $t('set.changeStep') }}</th><th>{{ $t('set.accept') }}</th><th /></tr></thead>
+          <tbody>
+            <tr v-for="r in curRows" :key="r.code">
+              <td class="font-weight-medium">{{ r.code }} <span v-if="r.is_base" class="text-caption muted">· {{ $t('set.base') }}</span></td>
+              <td style="max-width: 170px"><MoneyInput v-model="r.due_step" :decimals="r.decimals" :suffix="r.code" density="compact" hide-details /></td>
+              <td style="max-width: 170px"><MoneyInput v-model="r.change_step" :decimals="r.decimals" :suffix="r.code" density="compact" hide-details /></td>
+              <td><v-switch v-model="r.is_active" :disabled="r.is_base" color="primary" density="compact" hide-details inset /></td>
+              <td class="text-right"><v-btn variant="text" color="primary" size="small" :loading="r.busy" @click="saveCurrency(r)">{{ $t('c.save') }}</v-btn></td>
+            </tr>
+          </tbody>
+        </v-table>
+      </div>
+
+      <div class="card">
+        <div class="card-pad pb-0"><div class="section-title mb-0">{{ $t('set.rateHistory') }}</div></div>
+        <v-progress-linear v-if="histLoading" indeterminate color="primary" height="2" />
+        <div v-if="histError" class="card-pad text-error">{{ histError.message }} <v-btn variant="text" size="small" @click="loadRates">{{ $t('c.retry') }}</v-btn></div>
+        <div v-else-if="!history.length && !histLoading" class="card-pad muted">{{ $t('c.empty') }}</div>
+        <v-table v-else density="comfortable">
+          <thead><tr><th>{{ $t('c.date') }}</th><th>{{ $t('c.currency') }}</th><th class="num">{{ $t('set.oldRate') }}</th><th class="num">{{ $t('set.newRate') }}</th><th>{{ $t('c.by') }}</th><th>{{ $t('c.note') }}</th></tr></thead>
+          <tbody>
+            <tr v-for="h in history" :key="h.id">
+              <td class="text-no-wrap">{{ dateTime(h.effective_at) }}</td>
+              <td>{{ h.currency }}</td>
+              <td class="num muted">{{ h.prev_rate ? rateLabel(h.currency, h.prev_rate) : '–' }}</td>
+              <td class="num font-weight-medium">{{ rateLabel(h.currency, h.rate) }}</td>
+              <td>{{ h.user?.full_name || '–' }}</td>
+              <td class="muted">{{ h.note || '' }}</td>
+            </tr>
+          </tbody>
+        </v-table>
+      </div>
     </template>
 
     <div v-else-if="tab === 'shop'" class="card card-pad narrow">
@@ -115,7 +177,7 @@ const auditHeaders = computed(() => [
 
 <style scoped>
 .narrow { max-width: 760px; }
-.rate-row { display: grid; grid-template-columns: 170px 1fr 1fr auto; gap: var(--sp-3); align-items: start; }
-@media (max-width: 700px) { .rate-row { grid-template-columns: 1fr 1fr; } }
+.rate-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--sp-4); }
+.now { font-size: var(--fs-lg); font-weight: 600; margin-top: var(--sp-2); }
 .detail { display: inline-block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 </style>

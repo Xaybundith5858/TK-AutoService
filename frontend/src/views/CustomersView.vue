@@ -3,7 +3,7 @@ import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { lak, dateTime } from '../utils/format';
+import { thb, dateTime } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import CrudTable from '../components/CrudTable.vue';
 import ListTable from '../components/ListTable.vue';
@@ -74,7 +74,7 @@ const veh = (v) => [v.brand, v.model, v.year].filter(Boolean).join(' ');
     <CrudTable v-if="tab === 'customers'" endpoint="/customers" :headers="headers" :fields="fields" :can-write="canWrite" :add-text="$t('cust.add')">
       <template #item.type="{ item }">{{ $t(`custType.${item.type}`) }}</template>
       <template #item.price_level="{ item }">{{ $t(`level.${item.price_level}`) }}</template>
-      <template #item.credit_limit="{ item }"><span class="num">{{ item.credit_limit ? lak(item.credit_limit) : '–' }}</span></template>
+      <template #item.credit_limit="{ item }"><span class="num">{{ item.credit_limit ? thb(item.credit_limit) : '–' }}</span></template>
       <template #item.view="{ item }">
         <v-btn variant="text" size="small" color="primary" @click.stop="openDetail(item)">{{ $t('cust.vehiclesHistory') }}</v-btn>
       </template>
@@ -92,8 +92,8 @@ const veh = (v) => [v.brand, v.model, v.year].filter(Boolean).join(' ');
         </v-card-title>
         <v-card-text class="px-5">
           <div class="stats">
-            <div><div class="kpi-label">{{ $t('cust.outstanding') }}</div><div class="kpi-value" :class="{ 'text-warning': detail.c.outstanding_lak > 0 }">{{ lak(detail.c.outstanding_lak) }}</div></div>
-            <div><div class="kpi-label">{{ $t('cust.creditLimit') }}</div><div class="kpi-value">{{ lak(detail.c.credit_limit) }}</div></div>
+            <div><div class="kpi-label">{{ $t('cust.outstanding') }}</div><div class="kpi-value" :class="{ 'text-warning': detail.c.outstanding_thb > 0 }">{{ thb(detail.c.outstanding_thb) }}</div></div>
+            <div><div class="kpi-label">{{ $t('cust.creditLimit') }}</div><div class="kpi-value">{{ thb(detail.c.credit_limit) }}</div></div>
             <div><div class="kpi-label">{{ $t('cust.creditDays') }}</div><div class="kpi-value">{{ detail.c.credit_days }}</div></div>
           </div>
 

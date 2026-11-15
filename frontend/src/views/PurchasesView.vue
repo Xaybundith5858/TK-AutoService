@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { cur, date, today } from '../utils/format';
+import { cur, date, today, rateUnit } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
 import StatusChip from '../components/StatusChip.vue';
@@ -36,17 +36,17 @@ const payable = (p) => D.sub(p.received_amount, p.paid_amount);
 const dlg = ref({ show: false, busy: false });
 const f = ref({});
 function open() {
-  f.value = { supplier_id: null, order_date: today(), expected_date: '', currency: 'LAK', exchange_rate: null, is_import: false, shipping_amount: null, note: '', items: [] };
+  f.value = { supplier_id: null, order_date: today(), expected_date: '', currency: 'THB', exchange_rate: null, is_import: false, shipping_amount: null, note: '', items: [] };
   dlg.value = { show: true, busy: false };
 }
 watch(() => f.value.supplier_id, (id) => {
   const s = suppliers.value.find((x) => x.id === id);
-  if (s) { f.value.currency = s.currency; f.value.is_import = s.currency !== 'LAK'; }
+  if (s) { f.value.currency = s.currency; f.value.is_import = s.currency !== 'THB'; }
 });
-watch(() => f.value.currency, (c) => { f.value.exchange_rate = c === 'LAK' ? null : app.rates[c] || null; });
+watch(() => f.value.currency, (c) => { f.value.exchange_rate = c === 'THB' ? null : app.rates[c] || null; });
 function addItem(p) {
   if (f.value.items.some((i) => i.product_id === p.id)) return;
-  f.value.items.push({ product_id: p.id, sku: p.sku, name: p.name, qty: 1, unit_price: f.value.currency === 'LAK' && p.cost_price ? String(p.cost_price) : null });
+  f.value.items.push({ product_id: p.id, sku: p.sku, name: p.name, qty: 1, unit_price: f.value.currency === 'THB' && p.cost_price ? D.fromCents(p.cost_price) : null });
 }
 // ยอดรวมแสดงผล: คูณด้วยจำนวนเต็มของ "สตางค์" เพื่อไม่ใช้ float
 const cents = (v) => { const [i, d = ''] = String(v || '0').split('.'); return BigInt(i || '0') * 100n + BigInt((d + '00').slice(0, 2)); };
@@ -54,7 +54,7 @@ const total = computed(() => {
   const c = (f.value.items?.reduce((a, i) => a + cents(i.unit_price) * BigInt(i.qty || 0), 0n) || 0n) + cents(f.value.shipping_amount);
   return `${c / 100n}.${String(c % 100n).padStart(2, '0')}`;
 });
-const valid = computed(() => f.value.supplier_id && f.value.items?.length && f.value.items.every((i) => i.qty > 0 && i.unit_price !== null) && (f.value.currency === 'LAK' || f.value.exchange_rate));
+const valid = computed(() => f.value.supplier_id && f.value.items?.length && f.value.items.every((i) => i.qty > 0 && i.unit_price !== null) && (f.value.currency === 'THB' || f.value.exchange_rate));
 async function save() {
   dlg.value.busy = true;
   try {
@@ -97,8 +97,8 @@ async function save() {
             <v-col cols="12" sm="6"><v-autocomplete v-model="f.supplier_id" :items="suppliers" item-title="name" item-value="id" :label="$t('po.supplier') + ' *'" /></v-col>
             <v-col cols="6" sm="3"><v-text-field v-model="f.order_date" type="date" :label="$t('c.date')" /></v-col>
             <v-col cols="6" sm="3"><v-text-field v-model="f.expected_date" type="date" :label="$t('po.expected')" /></v-col>
-            <v-col cols="6" sm="3"><v-select v-model="f.currency" :items="app.meta?.currencies || []" :label="$t('c.currency')" /></v-col>
-            <v-col v-if="f.currency !== 'LAK'" cols="6" sm="3"><MoneyInput v-model="f.exchange_rate" :decimals="4" :label="$t('pay.rate') + ' *'" suffix="LAK" /></v-col>
+            <v-col cols="6" sm="3"><v-select v-model="f.currency" :items="app.currencies.map((c) => c.code)" :label="$t('c.currency')" /></v-col>
+            <v-col v-if="f.currency !== 'THB'" cols="6" sm="3"><MoneyInput v-model="f.exchange_rate" :decimals="4" :label="$t('pay.rate') + ' *'" :suffix="rateUnit(f.currency)" /></v-col>
             <v-col cols="12" sm="3"><v-switch v-model="f.is_import" :label="$t('po.isImport')" /></v-col>
             <v-col cols="12"><ProductPicker @pick="addItem" /></v-col>
           </v-row>
