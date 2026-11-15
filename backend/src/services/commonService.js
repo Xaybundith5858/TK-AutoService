@@ -1,5 +1,5 @@
 // ของใช้ร่วม: เลขเอกสาร, อัตราแลกเปลี่ยน, ตั้งค่า, audit log, ledger เงินสด
-const { Op, DocSequence, Currency, ExchangeRate, Setting, AuditLog, CashTransaction } = require('../models');
+const { Op, DocSequence, Currency, ExchangeRate, Setting, AuditLog, CashTransaction, FinancialAccount } = require('../models');
 const { bad, conflict, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
 const Decimal = require('decimal.js');
@@ -64,8 +64,34 @@ async function getSettings(t) {
 const audit = (user, action, entity, entity_id, detail, t) =>
   AuditLog.create({ user_id: user?.id || null, action, entity, entity_id, detail: detail || null }, { transaction: t });
 
-/** ลง ledger เงินเข้า/ออก (amount เป็นค่าบวกเสมอ) */
-const cash = (row, t) => CashTransaction.create(row, { transaction: t });
+/** ประเภทบัญชีที่ตรงกับช่องทาง: เงินสด → ลิ้นชัก, โอน/QR → ธนาคาร */
+const accountType = (method) => (method === 'cash' ? 'cash' : 'bank');
+
+/**
+ * บัญชีเงินของรายการ: ระบุ account_id มา → ต้องเปิดใช้, สกุลตรง และประเภทตรงกับช่องทาง
+ * ไม่ระบุ → บัญชีตั้งต้นของ (ประเภท, สกุล) · ไม่มี → ACCOUNT_NOT_SET (ห้ามลงเงินลอย ๆ)
+ */
+async function resolveAccount({ account_id, method, currency }, t) {
+  const type = accountType(method);
+  if (account_id != null && account_id !== '') {
+    const a = await FinancialAccount.findByPk(account_id, { transaction: t });
+    if (!a) throw bad('INVALID_ACCOUNT', 'Account not found', { field: 'account_id' });
+    if (!a.is_active) throw conflict('ACCOUNT_INACTIVE', `Account ${a.code} is inactive`, { account: a.code });
+    if (a.currency !== currency || a.type !== type) {
+      throw bad('ACCOUNT_MISMATCH', `Account ${a.code} is ${a.type} ${a.currency}, not ${type} ${currency}`, { account: a.code, type, currency });
+    }
+    return a;
+  }
+  const a = await FinancialAccount.findOne({ where: { type, currency, is_default: true, is_active: true }, transaction: t });
+  if (!a) throw conflict('ACCOUNT_NOT_SET', `No default ${type} account for ${currency}`, { type, currency });
+  return a;
+}
+
+/** ลง ledger เงินเข้า/ออก (amount เป็นค่าบวกเสมอ) ทุกแถวต้องมีบัญชีเงิน */
+async function cash(row, t) {
+  const a = await resolveAccount(row, t);
+  return CashTransaction.create({ ...row, account_id: a.id }, { transaction: t });
+}
 
 const voidCash = (ref_type, ref_id, t) =>
   CashTransaction.update({ voided: true }, { where: { ref_type, ref_id }, transaction: t });
@@ -99,4 +125,4 @@ function oneOf(v, list, name) {
 }
 const method = (v, name = 'method') => oneOf(v === 'qr' ? 'transfer' : v, METHODS, name);
 
-module.exports = { docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, paging, oneOf, method, METHODS, CURRENCIES, shopRateRow, rateSnapshot, currencySteps, rateCutoff };
+module.exports = { resolveAccount, accountType, docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, paging, oneOf, method, METHODS, CURRENCIES, shopRateRow, rateSnapshot, currencySteps, rateCutoff };

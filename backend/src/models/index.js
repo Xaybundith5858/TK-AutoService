@@ -376,10 +376,31 @@ const FinanceEntry = def('FinanceEntry', 'finance_entries', {
 const CashTransaction = def('CashTransaction', 'cash_transactions', {
   txn_date: { type: T.DATEONLY, allowNull: false },
   direction: { type: T.ENUM('in', 'out'), allowNull: false },
-  source: { type: T.ENUM('sale', 'deposit', 'refund', 'change', 'supplier_payment', 'landed_cost', 'expense', 'income'), allowNull: false },
+  source: { type: T.ENUM('sale', 'deposit', 'refund', 'change', 'supplier_payment', 'landed_cost', 'expense', 'income', 'transfer'), allowNull: false },
   method: METHOD(), currency: CUR(), amount: amt(), exchange_rate: rate(), amount_thb: thb('amount_thb'),
   ref_type: str(30), ref_id: fk(), ref_no: str(30), voided: bool(false), user_id: fk(),
-}, { updatedAt: false, indexes: [{ fields: ['txn_date'] }, { fields: ['ref_type', 'ref_id'] }] });
+  account_id: fk(), // บัญชีเงินที่เงินเข้า/ออก (ลิ้นชักหรือธนาคาร แยกสกุล)
+}, { updatedAt: false, indexes: [{ fields: ['txn_date'] }, { fields: ['ref_type', 'ref_id'] }, { fields: ['account_id', 'txn_date'] }] });
+// บัญชีเงิน: เงินสด/ธนาคาร หนึ่งบัญชีมีสกุลเดียว ยอดคงเหลือ = ยอดยกมา + Σ cash_transactions ของบัญชีนั้น (ไม่เก็บยอดตรง ๆ)
+const FinancialAccount = def('FinancialAccount', 'financial_accounts', {
+  code: { type: T.STRING(20), allowNull: false, unique: true }, name: str(100, false),
+  type: { type: T.ENUM('cash', 'bank'), allowNull: false }, currency: CUR(),
+  is_default: bool(false), is_active: bool(),
+  opening_balance: amt(), opening_date: { type: T.DATEONLY, allowNull: true }, // ยอดนับได้ ณ ต้นวัน opening_date (สกุลของบัญชี)
+  bank_name: str(100), account_no: str(50), note: str(255), user_id: fk(),
+});
+// โอนระหว่างบัญชี / ฝาก / ถอน / แลกเงินข้ามสกุล: ลง ledger 2 แถว (ออกจากต้นทาง เข้าปลายทาง) source = 'transfer'
+// ยอดบาทของแต่ละขาใช้เรตร้าน ณ วันนั้น · fx_diff_thb = to_amount_thb − from_amount_thb (กำไร/ขาดทุนจากการแลกเทียบเรตร้าน)
+const AccountTransfer = def('AccountTransfer', 'account_transfers', {
+  number: docNo(), transfer_date: { type: T.DATEONLY, allowNull: false },
+  from_account_id: fk(false), to_account_id: fk(false),
+  from_currency: CUR(), from_amount: amt(), from_rate: rate(), from_amount_thb: thb('from_amount_thb'),
+  to_currency: CUR(), to_amount: amt(), to_rate: rate(), to_amount_thb: thb('to_amount_thb'),
+  fx_diff_thb: thb('fx_diff_thb'),
+  status: { type: T.ENUM('posted', 'void'), allowNull: false, defaultValue: 'posted' },
+  note: str(255), user_id: fk(), voided_by: fk(), void_reason: str(255),
+  client_ref: { type: T.STRING(40), allowNull: true, unique: true }, // กันกดซ้ำ
+});
 
 // ---------- associations ----------
 const link = (Child, Parent, key, as, many) => {
@@ -459,6 +480,12 @@ link(ProductSetItem, ProductSet, 'set_id', 'set', 'items');
 link(ProductSetItem, Product, 'product_id', 'product');
 link(ProductSet, Category, 'category_id', 'category');
 link(ProductSet, Brand, 'brand_id', 'brand');
+link(CashTransaction, FinancialAccount, 'account_id', 'account');
+link(CashTransaction, User, 'user_id', 'user');
+link(FinancialAccount, User, 'user_id', 'user');
+link(AccountTransfer, FinancialAccount, 'from_account_id', 'from_account');
+link(AccountTransfer, FinancialAccount, 'to_account_id', 'to_account');
+link(AccountTransfer, User, 'user_id', 'user');
 
 /** ใช้ transaction ที่ส่งมา หรือเปิดใหม่ */
 const tx = (t, fn) => (t ? fn(t) : sequelize.transaction(fn));
@@ -472,5 +499,5 @@ module.exports = {
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem,
   JobOrder, JobTechnician, JobPhoto, Warranty,
-  FinanceCategory, FinanceEntry, CashTransaction,
+  FinanceCategory, FinanceEntry, CashTransaction, FinancialAccount, AccountTransfer,
 };

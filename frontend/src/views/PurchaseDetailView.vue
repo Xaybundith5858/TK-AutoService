@@ -7,6 +7,7 @@ import { thb, cur, date, rateLabel, rateUnit } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import StatusChip from '../components/StatusChip.vue';
 import MoneyInput from '../components/MoneyInput.vue';
+import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
 import D from '../utils/decimal';
 
@@ -50,7 +51,7 @@ function openReceive() {
     lines: po.value.items.filter((i) => i.received_qty < i.qty).map((i) => ({ id: i.id, name: i.product?.name, sku: i.product?.sku, left: i.qty - i.received_qty, qty: i.qty - i.received_qty })),
   };
 }
-const addCost = (target) => target.push({ type: 'freight', currency: 'LAK', amount: null, method: 'cash' });
+const addCost = (target) => target.push({ type: 'freight', currency: 'LAK', amount: null, method: 'cash', account_id: null });
 const cleanCosts = (list) => list.filter((c) => c.amount).map((c) => ({ ...c, amount: String(c.amount) }));
 const doReceive = () => run(() => api.post(`/purchase-orders/${props.id}/receive`, {
   warehouse_id: rc.value.warehouse_id, exchange_rate: rc.value.exchange_rate || undefined,
@@ -59,12 +60,12 @@ const doReceive = () => run(() => api.post(`/purchase-orders/${props.id}/receive
 
 // ----- ค่าใช้จ่ายนำเข้าเพิ่มทีหลัง -----
 const lc = ref({ show: false, receipt: null, costs: [] });
-const openLanded = (r) => { lc.value = { show: true, receipt: r, costs: [{ type: 'freight', currency: 'LAK', amount: null, method: 'cash' }] }; };
+const openLanded = (r) => { lc.value = { show: true, receipt: r, costs: [{ type: 'freight', currency: 'LAK', amount: null, method: 'cash', account_id: null }] }; };
 const doLanded = () => run(() => api.post(`/goods-receipts/${lc.value.receipt.id}/landed-costs`, { landed_costs: cleanCosts(lc.value.costs) }), () => { lc.value.show = false; });
 
 // ----- จ่ายเงิน -----
-const pay = ref({ show: false, amount: null, exchange_rate: null, method: 'transfer', note: '' });
-const openPay = () => { pay.value = { show: true, amount: unpaid.value > 0 ? String(payable.value > 0 ? payable.value : unpaid.value) : null, exchange_rate: po.value.currency === 'THB' ? null : String(Number(app.rates[po.value.currency] || po.value.exchange_rate)), method: 'transfer', note: '' }; };
+const pay = ref({ show: false, amount: null, exchange_rate: null, method: 'transfer', account_id: null, note: '' });
+const openPay = () => { pay.value = { show: true, amount: unpaid.value > 0 ? String(payable.value > 0 ? payable.value : unpaid.value) : null, exchange_rate: po.value.currency === 'THB' ? null : String(Number(app.rates[po.value.currency] || po.value.exchange_rate)), method: 'transfer', account_id: null, note: '' }; };
 const doPay = () => run(() => api.post(`/purchase-orders/${props.id}/pay`, { ...pay.value, amount: String(pay.value.amount), exchange_rate: pay.value.exchange_rate || undefined }), () => { pay.value.show = false; });
 async function voidPay(p) {
   if (!(await app.confirm(t('pay.voidTitle', { n: p.number }), t('pay.voidText'), true))) return;
@@ -224,6 +225,7 @@ const doPrint = () => window.print();
               <MoneyInput v-model="c.amount" :decimals="c.currency === 'LAK' ? 0 : 2" :label="$t('c.amount')" />
               <v-select v-model="c.method" :items="methods" :label="$t('pay.method')" />
               <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="rc.costs.splice(k, 1)" />
+              <AccountSelect v-model="c.account_id" :method="c.method" :currency="c.currency" class="cost-acct" />
             </div>
           </template>
         </v-card-text>
@@ -246,6 +248,7 @@ const doPrint = () => window.print();
             <MoneyInput v-model="c.amount" :decimals="c.currency === 'LAK' ? 0 : 2" :label="$t('c.amount')" />
             <v-select v-model="c.method" :items="methods" :label="$t('pay.method')" />
             <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="lc.costs.splice(k, 1)" />
+            <AccountSelect v-model="c.account_id" :method="c.method" :currency="c.currency" class="cost-acct" />
           </div>
           <v-btn variant="text" size="small" color="primary" prepend-icon="mdi-plus" @click="addCost(lc.costs)">{{ $t('c.add') }}</v-btn>
         </v-card-text>
@@ -265,6 +268,7 @@ const doPrint = () => window.print();
           <MoneyInput v-model="pay.amount" :decimals="po.currency === 'LAK' ? 0 : 2" :label="$t('c.amount')" :suffix="po.currency" />
           <MoneyInput v-if="po.currency !== 'THB'" v-model="pay.exchange_rate" :decimals="4" :label="$t('po.rateAtPay')" :suffix="rateUnit(po.currency)" />
           <v-select v-model="pay.method" :items="methods" :label="$t('pay.method')" />
+          <AccountSelect v-model="pay.account_id" :method="pay.method" :currency="po.currency" />
           <v-textarea v-model="pay.note" :label="$t('c.note')" />
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
@@ -315,5 +319,6 @@ const doPrint = () => window.print();
 .pay-row.voided { color: var(--c-muted); text-decoration: line-through; }
 .dlg-line { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border); }
 .cost-line { display: grid; grid-template-columns: 1.3fr 0.8fr 1.2fr 1fr 36px; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.cost-acct { grid-column: 1 / -1; }
 @media (max-width: 600px) { .cost-line { grid-template-columns: 1fr 1fr; } }
 </style>

@@ -12,6 +12,7 @@ import { thb, cur, locName, rateLabel, newRef } from '../utils/format';
 import D from '../utils/decimal';
 import MoneyInput from '../components/MoneyInput.vue';
 import PaymentLines from '../components/PaymentLines.vue';
+import AccountSelect from '../components/AccountSelect.vue';
 
 const app = useApp();
 const router = useRouter();
@@ -170,6 +171,7 @@ const credit = ref(false);
 const method = ref('cash');
 const payCur = ref('THB');
 const amountIn = ref(null);
+const accountId = ref(null); // บัญชีที่รับเงิน (null = บัญชีหลัก)
 const changeCur = ref('THB');
 const multi = ref(false);
 const lines = ref([]);
@@ -208,7 +210,7 @@ const quickLabel = (v) => {
 
 const payments = computed(() => {
   if (multi.value) return lines.value.filter((l) => l.amount);
-  return amountIn.value ? [{ method: method.value, currency: payCur.value, amount: amountIn.value }] : [];
+  return amountIn.value ? [{ method: method.value, currency: payCur.value, amount: amountIn.value, account_id: accountId.value }] : [];
 });
 const received = computed(() => payments.value.reduce((a, l) => a + toBaseOf(l.amount, l.currency), 0));
 const cashIn = computed(() => payments.value.filter((l) => l.method === 'cash').reduce((a, l) => a + toBaseOf(l.amount, l.currency), 0));
@@ -250,13 +252,13 @@ function setMethod(m) { method.value = m; amountIn.value = m === 'transfer' ? du
 function openPay() {
   if (!cart.value.length || problems.value.length) return;
   editing.value = null;
-  credit.value = false; method.value = 'cash'; payCur.value = 'THB'; amountIn.value = null; changeCur.value = 'THB'; multi.value = false; lines.value = [];
+  credit.value = false; method.value = 'cash'; payCur.value = 'THB'; amountIn.value = null; accountId.value = null; changeCur.value = 'THB'; multi.value = false; lines.value = [];
   clientRef.value = newRef(); // 1 ใบ = 1 ref กดซ้ำ/เน็ตหลุดแล้วส่งใหม่ server ไม่บันทึกซ้ำ (กฎ E9)
   payDlg.value = true;
 }
 function toggleMulti() {
   multi.value = !multi.value;
-  lines.value = multi.value ? [{ method: method.value, currency: payCur.value, amount: amountIn.value }] : [];
+  lines.value = multi.value ? [{ method: method.value, currency: payCur.value, amount: amountIn.value, account_id: accountId.value }] : [];
 }
 watch(credit, (v) => { if (v) amountIn.value = null; });
 watch(changeOptions, (opts) => { if (opts.length && !opts.some((o) => o.c === changeCur.value)) changeCur.value = opts[0].c; });
@@ -516,6 +518,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
             <div v-if="!credit" class="quick">
               <button v-for="v in quick" :key="v" type="button" class="qbtn" @click="amountIn = v">{{ quickLabel(v) }}</button>
             </div>
+            <AccountSelect v-model="accountId" :method="method" :currency="payCur" class="mt-2" />
             <div v-if="method === 'transfer'" class="small muted mt-2">{{ $t('pos.nonCashHint') }}</div>
           </template>
           <PaymentLines v-else v-model="lines" :due="total" />

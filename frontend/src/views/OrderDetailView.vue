@@ -10,6 +10,7 @@ import PageHeader from '../components/PageHeader.vue';
 import StatusChip from '../components/StatusChip.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import PaymentLines from '../components/PaymentLines.vue';
+import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
@@ -96,10 +97,10 @@ const refundPreview = (satang, sel) => {
 const refundCurrencies = computed(() => [{ title: t('sale.refundAsPaid'), value: null }, ...app.payable.map((c) => ({ title: c, value: c }))]);
 
 // ----- คืนสินค้า -----
-const ret = ref({ show: false, lines: [], refund_method: 'cash', refund_currency: null, note: '' });
+const ret = ref({ show: false, lines: [], refund_method: 'cash', refund_currency: null, refund_account_id: null, note: '' });
 function openReturn() {
   ret.value = {
-    show: true, refund_method: 'cash', refund_currency: null, note: '',
+    show: true, refund_method: 'cash', refund_currency: null, refund_account_id: null, note: '',
     lines: o.value.items.filter((i) => i.delivered_qty - i.returned_qty > 0)
       .map((i) => ({ id: i.id, description: i.description, isProduct: i.item_type === 'product', max: i.delivered_qty - i.returned_qty, qty: 0, restock: true, unit: Math.round(i.net_total_thb / i.qty) })),
   };
@@ -108,12 +109,12 @@ const retTotal = computed(() => ret.value.lines.reduce((a, l) => a + (l.qty || 0
 const retRefund = computed(() => Math.max(retTotal.value - (o.value?.balance_thb || 0), 0));
 const doReturn = () => run(() => api.post(`/sales-orders/${props.id}/return`, {
   items: ret.value.lines.filter((l) => l.qty > 0).map((l) => ({ order_item_id: l.id, qty: l.qty, restock: l.restock })),
-  refund_method: ret.value.refund_method, refund_currency: ret.value.refund_currency || undefined, note: ret.value.note || null,
+  refund_method: ret.value.refund_method, refund_currency: ret.value.refund_currency || undefined, refund_account_id: ret.value.refund_account_id || undefined, note: ret.value.note || null,
 }), () => { ret.value.show = false; });
 
 // ----- ยกเลิก -----
-const cancel = ref({ show: false, refund_method: 'cash', refund_currency: null, reason: '' });
-const doCancel = () => run(() => api.post(`/sales-orders/${props.id}/cancel`, { refund_method: o.value.paid_thb > 0 ? cancel.value.refund_method : undefined, refund_currency: (o.value.paid_thb > 0 && cancel.value.refund_currency) || undefined, reason: cancel.value.reason }), () => { cancel.value.show = false; });
+const cancel = ref({ show: false, refund_method: 'cash', refund_currency: null, refund_account_id: null, reason: '' });
+const doCancel = () => run(() => api.post(`/sales-orders/${props.id}/cancel`, { refund_method: o.value.paid_thb > 0 ? cancel.value.refund_method : undefined, refund_currency: (o.value.paid_thb > 0 && cancel.value.refund_currency) || undefined, refund_account_id: (o.value.paid_thb > 0 && cancel.value.refund_account_id) || undefined, reason: cancel.value.reason }), () => { cancel.value.show = false; });
 
 async function voidPayment(p) {
   if (!(await app.confirm(t('pay.voidTitle', { n: p.number }), t('pay.voidText'), true))) return;
@@ -386,6 +387,7 @@ const doPrint = () => window.print();
               <v-select v-model="ret.refund_method" :items="methods" :label="$t('sale.refundMethod')" />
               <v-select v-model="ret.refund_currency" :items="refundCurrencies" :label="$t('sale.refundCurrency')" />
             </div>
+            <AccountSelect v-model="ret.refund_account_id" :method="ret.refund_method" :currency="ret.refund_currency || lastPaidCur" />
           </template>
           <v-textarea v-model="ret.note" :label="$t('c.note')" class="mt-3" />
         </v-card-text>
@@ -406,6 +408,7 @@ const doPrint = () => window.print();
             <v-select v-model="cancel.refund_method" :items="methods" :label="$t('sale.refundMethod')" />
             <v-select v-model="cancel.refund_currency" :items="refundCurrencies" :label="$t('sale.refundCurrency')" />
           </div>
+          <AccountSelect v-if="o.paid_thb > 0" v-model="cancel.refund_account_id" :method="cancel.refund_method" :currency="cancel.refund_currency || lastPaidCur" />
           <v-textarea v-model="cancel.reason" :label="$t('c.reason')" />
         </v-card-text>
         <v-card-actions class="px-5 pb-4">

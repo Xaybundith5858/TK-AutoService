@@ -127,6 +127,15 @@ r.get('/finance/cash-summary', need('finance.view'), h(oc.cashSummary));
 r.get('/finance/receivables', need('finance.view'), h(oc.receivables));
 r.get('/finance/payables', need('finance.view'), h(oc.payables));
 r.get('/finance/deposits', need('finance.view'), h(oc.deposits));
+// บัญชีเงินสด/ธนาคาร: รายชื่อบัญชี (ไม่มียอด) สำหรับทุกบทบาทที่รับ/จ่ายเงิน · ยอดและการโอนเฉพาะการเงิน
+r.get('/finance/accounts/options', need('finance.view', 'sales.pay', 'purchase.pay', 'purchase.receive'), h(oc.accountOptions));
+r.get('/finance/accounts', need('finance.view'), h(oc.listAccounts));
+r.post('/finance/accounts', need('finance.manage'), h(oc.createAccount));
+r.put('/finance/accounts/:id', need('finance.manage'), h(oc.updateAccount));
+r.get('/finance/accounts/:id/statement', need('finance.view'), h(oc.accountStatement));
+r.get('/finance/transfers', need('finance.view'), h(oc.listAccountTransfers));
+r.post('/finance/transfers', need('finance.manage'), h(oc.createAccountTransfer));
+r.post('/finance/transfers/:id/void', need('finance.manage'), h(oc.voidAccountTransfer));
 
 // ----- reports -----
 r.get('/reports/sales', need('reports.sales'), h(oc.reportSales));

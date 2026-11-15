@@ -4,6 +4,7 @@ const purchase = require('../services/purchaseService');
 const sales = require('../services/salesService');
 const jobs = require('../services/jobService');
 const finance = require('../services/financeService');
+const accounts = require('../services/accountService');
 const reports = require('../services/reportService');
 const { hideCost, hidePrices, uploadUrl, removeUpload } = require('../middleware');
 const { bad, forbidden } = require('../utils/errors');
@@ -87,6 +88,14 @@ module.exports = {
   receivables: () => finance.receivables(),
   payables: () => finance.payables(),
   deposits: () => finance.deposits(),
+  accountOptions: () => accounts.options(),
+  listAccounts: (req) => accounts.list(req.query),
+  createAccount: async (req) => ({ id: await accounts.create(req.body, req.user) }),
+  updateAccount: async (req) => ({ id: await accounts.update(id(req), req.body, req.user) }),
+  accountStatement: (req) => accounts.statement(id(req), req.query),
+  listAccountTransfers: (req) => accounts.listTransfers(req.query),
+  createAccountTransfer: async (req) => ({ id: await accounts.createTransfer(req.body, req.user) }),
+  voidAccountTransfer: async (req) => ({ id: await accounts.voidTransfer(id(req), req.body, req.user) }),
 
   // ----- reports -----
   reportSales: async (req) => hideCost(req, await reports.sales(req.query)),

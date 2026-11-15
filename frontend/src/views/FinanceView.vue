@@ -9,12 +9,15 @@ import { thb, cur, date, today, monthStart, locName, rateLabel, lak } from '../u
 import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
 import FormDialog from '../components/FormDialog.vue';
+import FinanceAccounts from '../components/FinanceAccounts.vue';
+import AccountSelect from '../components/AccountSelect.vue';
 
 const app = useApp();
 const router = useRouter();
 const { t, locale } = useI18n();
 const canManage = app.can('finance.manage');
 const tab = ref('entries');
+const accRef = ref(null);
 const from = ref(monthStart());
 const to = ref(today());
 const range = computed(() => ({ from: from.value, to: to.value }));
@@ -56,7 +59,7 @@ async function voidEntry(e) {
 const summary = ref(null);
 const cashHeaders = computed(() => [
   { key: 'txn_date', title: t('c.date') }, { key: 'source', title: t('c.type') }, { key: 'ref_no', title: t('c.docNo') },
-  { key: 'method', title: t('pay.method') }, { key: 'amount', title: t('c.amount'), align: 'end' }, { key: 'amount_thb', title: 'THB', align: 'end' },
+  { key: 'account', title: t('acc.account'), sortable: false }, { key: 'amount', title: t('c.amount'), align: 'end' }, { key: 'amount_thb', title: 'THB', align: 'end' },
 ]);
 async function loadSummary() {
   try { summary.value = await api.get('/finance/cash-summary', range.value); } catch (e) { app.fail(e); }
@@ -89,6 +92,10 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
 <template>
   <div class="page">
     <PageHeader :title="$t('nav.finance')">
+      <template v-if="canManage && tab === 'accounts'">
+        <v-btn variant="outlined" prepend-icon="mdi-plus" @click="accRef?.openAcc()">{{ $t('acc.add') }}</v-btn>
+        <v-btn variant="flat" color="primary" prepend-icon="mdi-swap-horizontal" @click="accRef?.openTransfer()">{{ $t('acc.transferShort') }}</v-btn>
+      </template>
       <template v-if="canManage && tab === 'entries'">
         <v-btn variant="outlined" prepend-icon="mdi-plus" @click="dlg = { show: true, busy: false, kind: 'income' }">{{ $t('fin.addIncome') }}</v-btn>
         <v-btn variant="flat" color="primary" prepend-icon="mdi-plus" @click="dlg = { show: true, busy: false, kind: 'expense' }">{{ $t('fin.addExpense') }}</v-btn>
@@ -97,6 +104,7 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
 
     <v-tabs v-model="tab" class="mb-4" show-arrows>
       <v-tab value="entries">{{ $t('fin.entries') }}</v-tab>
+      <v-tab value="accounts">{{ $t('acc.tab') }}</v-tab>
       <v-tab value="cash">{{ $t('fin.cash') }}</v-tab>
       <v-tab value="ar">{{ $t('fin.receivables') }}</v-tab>
       <v-tab value="ap">{{ $t('fin.payables') }}</v-tab>
@@ -129,6 +137,8 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
       </template>
     </ListTable>
 
+    <FinanceAccounts v-else-if="tab === 'accounts'" ref="accRef" />
+
     <template v-else-if="tab === 'cash'">
       <div v-if="summary" class="kpis mb-4">
         <div class="card card-pad"><div class="kpi-label">{{ $t('fin.cashIn') }}</div><div class="kpi-value text-success">{{ thb(summary.in_thb) }}</div></div>
@@ -156,6 +166,10 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
           <v-spacer />
           <span class="text-caption muted">{{ $t('fin.fxDiff') }}:</span>
           <span class="num font-weight-medium ml-1" :class="summary.fx_diff_thb < 0 ? 'text-error' : summary.fx_diff_thb > 0 ? 'text-success' : ''">{{ summary.fx_diff_thb > 0 ? '+' : '' }}{{ thb(summary.fx_diff_thb) }}</span>
+          <template v-if="summary.exchange_fx_thb">
+            <span class="text-caption muted ml-4">{{ $t('acc.exchangeFx') }}:</span>
+            <span class="num font-weight-medium ml-1" :class="summary.exchange_fx_thb < 0 ? 'text-error' : 'text-success'">{{ summary.exchange_fx_thb > 0 ? '+' : '' }}{{ thb(summary.exchange_fx_thb) }}</span>
+          </template>
         </div>
         <v-table density="compact">
               <thead><tr><th>{{ $t('c.currency') }}</th><th class="num">{{ $t('fin.netHeld') }}</th><th class="num">{{ $t('fin.bookedThb') }}</th><th class="num">{{ $t('fin.rateToday') }}</th><th class="num">{{ $t('fin.valueToday') }}</th><th class="num">{{ $t('fin.fxDiff') }}</th></tr></thead>
@@ -174,7 +188,7 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
       <ListTable endpoint="/finance/cash" :headers="cashHeaders" :params="range" :searchable="false">
         <template #item.txn_date="{ item }">{{ date(item.txn_date) }}</template>
         <template #item.source="{ item }">{{ $t(`src.${item.source}`) }}</template>
-        <template #item.method="{ item }">{{ $t(`method.${item.method}`) }}</template>
+        <template #item.account="{ item }"><v-icon :icon="item.method === 'cash' ? 'mdi-cash' : 'mdi-bank-outline'" size="16" class="mr-1" />{{ item.account?.name || $t(`method.${item.method}`) }}</template>
         <template #item.amount="{ item }"><span class="num">{{ item.currency === 'THB' ? '' : cur(item.amount, item.currency) }}</span></template>
         <template #item.amount_thb="{ item }"><span class="num font-weight-medium" :class="item.direction === 'in' ? 'text-success' : 'text-error'">{{ item.direction === 'in' ? '+' : '−' }}{{ thb(item.amount_thb) }}</span></template>
       </ListTable>
@@ -220,7 +234,9 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
       </ListTable>
     </template>
 
-    <FormDialog v-model="dlg.show" :title="dlg.kind === 'income' ? $t('fin.addIncome') : $t('fin.addExpense')" :fields="entryFields" :busy="dlg.busy" @save="saveEntry" />
+    <FormDialog v-model="dlg.show" :title="dlg.kind === 'income' ? $t('fin.addIncome') : $t('fin.addExpense')" :fields="entryFields" :busy="dlg.busy" @save="saveEntry">
+      <template #extra="{ form }"><AccountSelect v-model="form.account_id" :method="form.method" :currency="form.currency" class="mt-2" /></template>
+    </FormDialog>
   </div>
 </template>
 

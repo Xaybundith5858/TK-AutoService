@@ -116,18 +116,18 @@ async function parseLanded(list, date, t) {
     const amount = money.amount(c.amount, `landed_costs[${i}].amount`);
     const exchange_rate = await common.givenOrShopRate(currency, c.exchange_rate, date, t);
     const method = common.method(c.method || 'cash');
-    out.push({ type, currency, amount, exchange_rate, method, note: c.note || null, amount_thb: money.toBase(amount, currency, exchange_rate) });
+    out.push({ type, currency, amount, exchange_rate, method, note: c.note || null, amount_thb: money.toBase(amount, currency, exchange_rate), account_id: c.account_id ?? null });
   }
   return out;
 }
 
 async function saveLanded(receipt, costs, user, t) {
-  for (const c of costs) {
+  for (const { account_id, ...c } of costs) {
     const row = await LandedCost.create({ ...c, receipt_id: receipt.id, user_id: user.id }, { transaction: t });
     await common.cash({
       txn_date: receipt.receipt_date, direction: 'out', source: 'landed_cost', method: c.method, currency: c.currency,
       amount: c.amount, exchange_rate: c.exchange_rate, amount_thb: c.amount_thb,
-      ref_type: 'landed_cost', ref_id: row.id, ref_no: receipt.number, user_id: user.id,
+      ref_type: 'landed_cost', ref_id: row.id, ref_no: receipt.number, user_id: user.id, account_id,
     }, t);
   }
 }
@@ -261,7 +261,7 @@ function pay(poId, data, user) {
     await po.update({ paid_amount: paid.toFixed(2) }, { transaction: t });
     await common.cash({
       txn_date: pay_date, direction: 'out', source: 'supplier_payment', method, currency: po.currency, amount, exchange_rate, amount_thb,
-      ref_type: 'supplier_payment', ref_id: p.id, ref_no: number, user_id: user.id,
+      ref_type: 'supplier_payment', ref_id: p.id, ref_no: number, user_id: user.id, account_id: data.account_id,
     }, t);
     await common.audit(user, 'create', 'supplier_payment', p.id, { number, amount, currency: po.currency }, t);
     return p.id;

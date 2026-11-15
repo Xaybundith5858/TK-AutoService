@@ -1,5 +1,5 @@
 // การเงิน: รายรับ-รายจ่ายร้าน, ledger เงินสด, ลูกหนี้, เจ้าหนี้, เงินมัดจำ
-const { sequelize, Op, tx, FinanceEntry, FinanceCategory, CashTransaction, User } = require('../models');
+const { sequelize, Op, tx, FinanceEntry, FinanceCategory, CashTransaction, FinancialAccount, User } = require('../models');
 const { bad, conflict, notFound } = require('../utils/errors');
 const money = require('../utils/money');
 const common = require('./commonService');
@@ -26,7 +26,7 @@ function createEntry(data, user) {
     }, { transaction: t });
     await common.cash({
       txn_date: entry_date, direction: kind === 'expense' ? 'out' : 'in', source: kind, method, currency, amount, exchange_rate, amount_thb,
-      ref_type: 'finance_entry', ref_id: e.id, ref_no: number, user_id: user.id,
+      ref_type: 'finance_entry', ref_id: e.id, ref_no: number, user_id: user.id, account_id: data.account_id,
     }, t);
     await common.audit(user, 'create', 'finance_entry', e.id, { number, amount_thb }, t);
     return e.id;
@@ -70,7 +70,11 @@ async function cashLedger(query) {
   if (query.direction) where.direction = query.direction;
   if (query.source) where.source = query.source;
   if (query.method) where.method = query.method;
-  const { rows, count } = await CashTransaction.findAndCountAll({ where, limit, offset, order: [['txn_date', 'DESC'], ['id', 'DESC']] });
+  if (query.account_id) where.account_id = query.account_id;
+  const { rows, count } = await CashTransaction.findAndCountAll({
+    where, limit, offset, order: [['txn_date', 'DESC'], ['id', 'DESC']],
+    include: [{ model: FinancialAccount, as: 'account', attributes: ['id', 'code', 'name', 'type'] }],
+  });
   return { rows, count, page, limit };
 }
 
@@ -78,14 +82,17 @@ async function cashLedger(query) {
 async function cashSummary(query) {
   const rep = { from: query.from ? money.dateOnly(query.from) : '1900-01-01', to: query.to ? money.dateOnly(query.to) : '2999-12-31' };
   const base = 'FROM cash_transactions WHERE voided = 0 AND txn_date BETWEEN :from AND :to';
-  const bySource = num(await sequelize.query(`SELECT direction, source, ROUND(SUM(amount_thb)*100) AS amount_thb ${base} GROUP BY direction, source ORDER BY direction, source`, { replacements: rep, ...SELECT }), ['amount_thb']);
+  // โอนระหว่างบัญชี (source = transfer) ไม่ใช่รายรับ/รายจ่าย: ไม่นับใน in/out แต่ยังอยู่ในยอดแยกสกุล/ช่องทาง (เงินย้ายที่อยู่จริง)
+  const ext = `${base} AND source <> 'transfer'`;
+  const bySource = num(await sequelize.query(`SELECT direction, source, ROUND(SUM(amount_thb)*100) AS amount_thb ${ext} GROUP BY direction, source ORDER BY direction, source`, { replacements: rep, ...SELECT }), ['amount_thb']);
+  const [fx] = await sequelize.query(`SELECT ROUND(SUM(CASE WHEN direction='in' THEN amount_thb ELSE -amount_thb END)*100) AS fx ${base} AND source = 'transfer'`, { replacements: rep, ...SELECT });
   const byMethod = await sequelize.query(
     `SELECT method, currency, SUM(CASE WHEN direction='in' THEN amount ELSE -amount END) AS net_amount,
             ROUND(SUM(CASE WHEN direction='in' THEN amount_thb ELSE -amount_thb END)*100) AS net_thb ${base} GROUP BY method, currency ORDER BY method, currency`,
     { replacements: rep, ...SELECT });
   const byDay = num(await sequelize.query(
     `SELECT txn_date AS date, ROUND(SUM(CASE WHEN direction='in' THEN amount_thb ELSE 0 END)*100) AS in_thb,
-            ROUND(SUM(CASE WHEN direction='out' THEN amount_thb ELSE 0 END)*100) AS out_thb ${base} GROUP BY txn_date ORDER BY txn_date`,
+            ROUND(SUM(CASE WHEN direction='out' THEN amount_thb ELSE 0 END)*100) AS out_thb ${ext} GROUP BY txn_date ORDER BY txn_date`,
     { replacements: rep, ...SELECT }), ['in_thb', 'out_thb']);
   const in_thb = bySource.filter((r) => r.direction === 'in').reduce((a, r) => a + r.amount_thb, 0);
   const out_thb = bySource.filter((r) => r.direction === 'out').reduce((a, r) => a + r.amount_thb, 0);
@@ -105,6 +112,7 @@ async function cashSummary(query) {
   return {
     in_thb, out_thb, net_thb: in_thb - out_thb, by_source: bySource, by_method: byMethod.map((r) => ({ ...r, net_thb: Number(r.net_thb) })), by_day: byDay,
     by_currency, fx_diff_thb: by_currency.reduce((a, x) => a + (x.fx_diff_thb || 0), 0),
+    exchange_fx_thb: Number(fx?.fx || 0), // กำไร/ขาดทุนจากการแลกเงินระหว่างบัญชี (เทียบเรตร้าน)
   };
 }
 

@@ -6,6 +6,7 @@ export const useApp = defineStore('app', {
   state: () => ({
     user: null,
     meta: null, // { settings, rates, currencies, methods }
+    accounts: [], // บัญชีเงินที่เปิดใช้ (ไม่มียอด) สำหรับเลือกตอนรับ/จ่าย
     ready: false,
     snack: { show: false, text: '', color: 'success' },
     confirmState: { show: false, title: '', text: '', danger: false, resolve: null },
@@ -21,6 +22,8 @@ export const useApp = defineStore('app', {
       const c = (s.meta?.currencies || []).find((x) => x.code === code);
       return c ? String(kind === 'due' ? c.due_step : c.change_step) : (kind === 'due' ? '0.01' : '1');
     },
+    /** บัญชีที่ใช้กับช่องทาง+สกุลนี้ได้: เงินสด → ลิ้นชัก, โอน → ธนาคาร */
+    accountsFor: (s) => (method, currency) => s.accounts.filter((a) => a.currency === currency && a.type === (method === 'cash' ? 'cash' : 'bank')),
   },
   actions: {
     can(...perms) { return !!this.user && perms.some((p) => this.user.permissions.includes(p)); },
@@ -30,7 +33,14 @@ export const useApp = defineStore('app', {
       }
       this.ready = true;
     },
-    async loadMeta() { this.meta = await api.get('/meta'); },
+    async loadMeta() {
+      this.meta = await api.get('/meta');
+      await this.loadAccounts();
+    },
+    async loadAccounts() {
+      if (!this.can('finance.view', 'sales.pay', 'purchase.pay', 'purchase.receive')) { this.accounts = []; return; }
+      try { this.accounts = await api.get('/finance/accounts/options'); } catch (e) { this.accounts = []; this.fail(e); }
+    },
     async login(username, password) {
       const r = await api.post('/auth/login', { username, password });
       setToken(r.token);

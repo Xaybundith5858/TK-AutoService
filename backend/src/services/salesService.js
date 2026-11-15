@@ -345,7 +345,7 @@ async function payInner(order, data, user, t) {
     if (steps[currency] && !steps[currency].active) throw conflict('CURRENCY_INACTIVE', `${currency} is not accepted`, { currency });
     const amount = currency === 'LAK' ? String(money.int(l.amount, `lines[${i}].amount`, 1)) : money.amount(l.amount, `lines[${i}].amount`);
     const { rate, id } = await common.shopRateRow(currency, pay_date, t); // ไม่มีเรต → RATE_NOT_SET
-    lines.push({ method, currency, amount, exchange_rate: rate, rate_id: id, amount_thb: money.toBase(amount, currency, rate) });
+    lines.push({ method, currency, amount, exchange_rate: rate, rate_id: id, amount_thb: money.toBase(amount, currency, rate), account_id: l.account_id ?? null });
   }
   const received = lines.reduce((a, l) => a + l.amount_thb, 0);
   // รับเกิน → ทอนเงินสด (กฎ E5): สกุลที่เลือก ปัดลงตาม change_step แล้วส่วนที่เหลือทอนเป็นกีบ เศษที่ทอนไม่ได้ = rounding
@@ -377,9 +377,9 @@ async function payInner(order, data, user, t) {
   }, { transaction: t });
   const base = { ref_type: 'payment', ref_id: payment.id, ref_no: number, user_id: user.id, txn_date: pay_date };
   for (const l of lines) {
-    await PaymentLine.create({ ...l, payment_id: payment.id }, { transaction: t });
-    const { rate_id, ...c } = l;
-    await common.cash({ ...base, direction: 'in', source: type === 'deposit' ? 'deposit' : 'sale', ...c }, t);
+    const { rate_id, account_id, ...c } = l;
+    await PaymentLine.create({ ...c, rate_id, payment_id: payment.id }, { transaction: t });
+    await common.cash({ ...base, direction: 'in', source: type === 'deposit' ? 'deposit' : 'sale', ...c, account_id }, t);
   }
   for (const o of outs) { // เงินทอน (เงินสด) เป็นบรรทัดติดลบ
     const c = { method: 'cash', currency: o.currency, exchange_rate: o.exchange_rate };
@@ -430,7 +430,7 @@ async function lastPaidCurrency(order, t) {
  * คืนเงินลูกค้า amount สตางค์ เป็นสกุล currency ด้วยเรตปัจจุบัน (กฎ E10)
  * ยอดสกุลอื่นปัดครึ่งขึ้นตามทศนิยมของสกุล (LAK จำนวนเต็ม) · amount_thb ของบรรทัด = ยอดที่ตัดบิลพอดี
  */
-async function refundInner(order, amount, method, date, user, t, note, currency) {
+async function refundInner(order, amount, method, date, user, t, note, currency, account_id) {
   method = common.method(method, 'refund_method');
   const cur = common.oneOf(currency || (await lastPaidCurrency(order, t)), common.CURRENCIES, 'refund_currency');
   const { rate, id } = await common.shopRateRow(cur, date, t);
@@ -442,7 +442,7 @@ async function refundInner(order, amount, method, date, user, t, note, currency)
   const line = { method, currency: cur, exchange_rate: rate };
   await PaymentLine.create({ ...line, rate_id: id, payment_id: payment.id, amount: money.dec(foreign).neg().toFixed(2), amount_thb: -amount }, { transaction: t });
   await common.cash({
-    ...line, amount: foreign, amount_thb: amount, direction: 'out', source: 'refund', txn_date: date,
+    ...line, account_id, amount: foreign, amount_thb: amount, direction: 'out', source: 'refund', txn_date: date,
     ref_type: 'payment', ref_id: payment.id, ref_no: number, user_id: user.id,
   }, t);
   await order.update({ paid_thb: order.paid_thb - amount }, { transaction: t });
@@ -501,7 +501,7 @@ function returnItems(orderId, data, user) {
     if (over > 0) {
       if (!data.refund_method) throw bad('REFUND_METHOD_REQUIRED', `Customer overpaid ${over}; refund_method is required`, { refund_thb: over });
       refund = over;
-      await refundInner(order, refund, data.refund_method, return_date, user, t, number, data.refund_currency);
+      await refundInner(order, refund, data.refund_method, return_date, user, t, number, data.refund_currency, data.refund_account_id);
     }
     await doc.update({ total_thb: total, refund_thb: refund }, { transaction: t });
     await common.audit(user, 'create', 'sales_return', doc.id, { number, total, refund }, t);
@@ -516,7 +516,7 @@ function cancelOrder(orderId, data, user) {
     if (order.status !== 'open') throw conflict('ORDER_CLOSED', `Order is ${order.status}; use return instead`);
     if (order.paid_thb > 0) {
       if (!data.refund_method) throw bad('REFUND_METHOD_REQUIRED', `Deposit ${order.paid_thb} must be refunded`, { refund_thb: order.paid_thb });
-      await refundInner(order, order.paid_thb, data.refund_method, money.today(), user, t, 'cancel', data.refund_currency);
+      await refundInner(order, order.paid_thb, data.refund_method, money.today(), user, t, 'cancel', data.refund_currency, data.refund_account_id);
     }
     await order.update({ status: 'cancelled' }, { transaction: t });
     await JobOrder.update({ status: 'cancelled' }, { where: { order_id: order.id, status: { [Op.in]: ['scheduled', 'in_progress'] } }, transaction: t });

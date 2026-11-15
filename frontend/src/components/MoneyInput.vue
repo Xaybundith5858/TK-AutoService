@@ -44,6 +44,8 @@ function onInput(v) {
       emit('update:modelValue', s === '' || s === '.' ? null : D.cents(s));
     } else emit('update:modelValue', s === '' ? null : s);
   } else {
+    // จำนวนเต็ม (กีบ/จำนวน): ตัดส่วนหลังจุดทิ้ง ไม่ใช่ลบจุดแล้วต่อเลข (พิมพ์ 2500000.75 ต้องได้ 2,500,000 ไม่ใช่ 250,000,075)
+    s = String(v || '').replace(/,/g, '').split('.')[0].replace(/\D/g, '');
     s = s.replace(/^0+(?=\d)/, '').slice(0, 15);
     emit('update:modelValue', s === '' ? null : Number(s));
   }

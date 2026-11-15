@@ -3,6 +3,7 @@
 import { computed } from 'vue';
 import D from '../utils/decimal';
 import MoneyInput from './MoneyInput.vue';
+import AccountSelect from './AccountSelect.vue';
 import { useApp } from '../stores/app';
 import { thb, cur, rateLabel } from '../utils/format';
 
@@ -39,6 +40,7 @@ defineExpose({ received });
       <v-select :model-value="l.currency" :items="currencies" :label="$t('c.currency')" class="cur" @update:model-value="setCurrency(i, $event)" />
       <MoneyInput :model-value="l.amount" :decimals="l.currency === 'LAK' ? 0 : 2" :label="$t('c.amount')" class="amt" @update:model-value="update(i, { amount: $event })" />
       <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="remove(i)" />
+      <AccountSelect :model-value="l.account_id ?? null" :method="l.method" :currency="l.currency" class="acct" @update:model-value="update(i, { account_id: $event })" />
       <div v-if="l.currency !== 'THB' && l.amount" class="conv muted">= ฿{{ thb(lineThb(l)) }} · {{ rateLabel(l.currency, rate(l.currency)) }}</div>
     </div>
     <v-btn variant="text" color="primary" size="small" prepend-icon="mdi-plus" @click="add">{{ $t('pay.addLine') }}</v-btn>
@@ -59,6 +61,7 @@ defineExpose({ received });
 
 <style scoped>
 .line { display: grid; grid-template-columns: 1.2fr 0.8fr 1.4fr 36px; gap: var(--sp-2); margin-bottom: var(--sp-2); align-items: start; }
+.acct { grid-column: 1 / -1; }
 .conv { grid-column: 1 / -1; font-size: var(--fs-xs); text-align: right; padding-right: 44px; margin-top: -4px; }
 .sum { margin-top: var(--sp-3); border-top: 1px solid var(--c-border); padding-top: var(--sp-3); display: grid; gap: var(--sp-1); }
 .sum > div { display: flex; justify-content: space-between; }

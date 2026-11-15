@@ -22,6 +22,10 @@ async function initDb({ reset = false } = {}) {
   for (const c of require('../migrations/003_thb_base').CURRENCIES) await m.Currency.findOrCreate({ where: { code: c.code }, defaults: c });
   for (const f of seed.financeCategories) await m.FinanceCategory.findOrCreate({ where: { name: f.name, kind: f.kind }, defaults: f });
   await m.Warehouse.findOrCreate({ where: { code: 'MAIN' }, defaults: { name: 'ສາງຫຼັກ (ໜ້າຮ້ານ)' } });
+  // บัญชีเงินตั้งต้น 6 บัญชี (ฐานทดสอบที่ล้างใหม่ ไม่รัน migration ซ้ำจึงต้องสร้างที่นี่) แล้วผูกแถว ledger ที่ยังไม่มีบัญชี
+  const accounts = require('../migrations/004_financial_accounts');
+  for (const a of accounts.DEFAULT_ACCOUNTS) await m.FinancialAccount.findOrCreate({ where: { code: a.code }, defaults: a });
+  await accounts.backfill(m.sequelize);
 
   if (!env.ADMIN_PASSWORD) throw new Error('ADMIN_PASSWORD is empty in env file');
   const mk = async (username, full_name, role, password) => {

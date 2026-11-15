@@ -962,3 +962,132 @@ test('รายงานกำไร THB / LAK / USD ด้วยเรตขอ
   assert.notEqual(lakCash.fx_diff_thb, 0, 'มีเงินกีบที่รับตอนเรต 600');
   assert.equal(cash.fx_diff_thb, cash.by_currency.reduce((a, x) => a + (x.fx_diff_thb || 0), 0));
 });
+
+test('บัญชีเงินแยกสกุล: ทุกรายการมีบัญชี, ยอดคงเหลือ = ยอดยกมา + เข้า − ออก, เลือกบัญชีตอนรับเงิน, สิทธิ์', async () => {
+  const q = async (sql) => (await m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT }));
+  // ทุกแถว ledger ผูกบัญชีที่สกุลตรงและประเภทตรงช่องทาง
+  const [bad1] = await q(`SELECT COUNT(*) n FROM cash_transactions ct LEFT JOIN financial_accounts a ON a.id = ct.account_id
+    WHERE a.id IS NULL OR a.currency <> ct.currency OR a.type <> IF(ct.method = 'cash', 'cash', 'bank')`);
+  assert.equal(Number(bad1.n), 0);
+
+  const acc = await ok('accountant', 'get', '/finance/accounts');
+  assert.deepEqual(acc.rows.map((a) => a.code).sort(), ['BANK-LAK', 'BANK-THB', 'BANK-USD', 'CASH-LAK', 'CASH-THB', 'CASH-USD']);
+  const sums = await q(`SELECT account_id, SUM(CASE WHEN direction='in' THEN amount ELSE -amount END) net FROM cash_transactions WHERE voided = 0 GROUP BY account_id`);
+  for (const a of acc.rows) {
+    const s = sums.find((x) => x.account_id === a.id);
+    assert.equal(a.balance, Number(s ? s.net : 0).toFixed(2), a.code);
+  }
+  const lak = acc.by_currency.find((x) => x.currency === 'LAK');
+  assert.equal(Number(lak.total), Number(lak.cash) + Number(lak.bank));
+  assert.equal(lak.value_thb, Math.round((Number(lak.total) / 610) * 100));
+  S.acc = Object.fromEntries(acc.rows.map((a) => [a.code, a]));
+
+  // สิทธิ์: พนักงานขายเห็นรายชื่อบัญชี (ไม่มียอด) แต่ไม่เห็นยอดและสร้าง/โอนไม่ได้ · ช่างไม่เห็นเลย
+  const opts = await ok('sales', 'get', '/finance/accounts/options');
+  assert.equal(opts.length, 6);
+  assert.equal(opts[0].balance, undefined);
+  await fail('sales', 'get', '/finance/accounts', null, 403);
+  await fail('technician', 'get', '/finance/accounts/options', null, 403);
+  await fail('sales', 'post', '/finance/accounts', { code: 'X1', name: 'x', type: 'bank', currency: 'THB' }, 403);
+  await fail('sales', 'post', '/finance/transfers', {}, 403);
+
+  // บัญชีธนาคารที่สอง (BCEL บาท) ยอดยกมา 0 · บัญชีเงินสดสำรองยอดยกมา 500 บาท
+  const bcel = await ok('accountant', 'post', '/finance/accounts', { code: 'bcel-thb', name: 'BCEL THB', type: 'bank', currency: 'THB', bank_name: 'BCEL', account_no: '010-12-00-1234' });
+  await fail('accountant', 'post', '/finance/accounts', { code: 'BCEL-THB', name: 'dup', type: 'bank', currency: 'THB' }, 409, 'DUPLICATE_CODE');
+  await fail('accountant', 'post', '/finance/accounts', { code: 'L1', name: 'x', type: 'cash', currency: 'LAK', opening_balance: '100.50' }, 400, 'INVALID_NUMBER');
+  const spare = await ok('accountant', 'post', '/finance/accounts', { code: 'CASH-THB-2', name: 'Drawer 2', type: 'cash', currency: 'THB', opening_balance: '500', opening_date: today });
+  const list2 = await ok('accountant', 'get', '/finance/accounts');
+  assert.equal(list2.rows.find((a) => a.id === spare.id).balance, '500.00');
+  assert.equal(list2.rows.find((a) => a.id === bcel.id).code, 'BCEL-THB');
+
+  // รับโอนเข้าบัญชีที่เลือก / บัญชีไม่ตรงช่องทางหรือสกุล / บัญชีปิด
+  const o = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.thb.id, qty: 1 }] });
+  await fail('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'cash', currency: 'THB', amount: '100.00', account_id: bcel.id }] }, 400, 'ACCOUNT_MISMATCH');
+  await fail('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'transfer', currency: 'LAK', amount: 61000, account_id: bcel.id }] }, 400, 'ACCOUNT_MISMATCH');
+  await ok('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'transfer', currency: 'THB', amount: '5700.00', account_id: bcel.id }] });
+  const st = await ok('accountant', 'get', `/finance/accounts/${bcel.id}/statement`);
+  assert.deepEqual([st.opening, st.in_amount, st.closing, st.rows.length, st.rows[0].balance], ['0.00', '5700.00', '5700.00', 1, '5700.00']);
+  await ok('accountant', 'put', `/finance/accounts/${spare.id}`, { is_active: false });
+  const o2 = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.thb.id, qty: 1 }] });
+  await fail('sales', 'post', `/sales-orders/${o2.id}/pay`, { lines: [{ method: 'cash', currency: 'THB', amount: '100.00', account_id: spare.id }] }, 409, 'ACCOUNT_INACTIVE');
+
+  // บัญชีตั้งต้น: ตั้ง BCEL เป็นค่าเริ่มต้น → โอนเข้าไม่ระบุบัญชีจะเข้า BCEL · ปิดบัญชีตั้งต้นไม่ได้ · ประเภท/สกุลแก้ไม่ได้
+  await ok('accountant', 'put', `/finance/accounts/${bcel.id}`, { is_default: true });
+  assert.equal((await ok('accountant', 'get', '/finance/accounts')).rows.find((a) => a.code === 'BANK-THB').is_default, false);
+  await fail('accountant', 'put', `/finance/accounts/${bcel.id}`, { is_active: false }, 409, 'ACCOUNT_IS_DEFAULT');
+  await fail('accountant', 'put', `/finance/accounts/${bcel.id}`, { currency: 'LAK' }, 409, 'ACCOUNT_LOCKED_FIELDS');
+  await ok('sales', 'post', `/sales-orders/${o2.id}/pay`, { lines: [{ method: 'transfer', currency: 'THB', amount: '100.00' }] });
+  assert.equal((await ok('accountant', 'get', `/finance/accounts/${bcel.id}/statement`)).closing, '5800.00');
+  await ok('accountant', 'put', `/finance/accounts/${S.acc['BANK-THB'].id}`, { is_default: true });
+  // คืนเงินออกจากบัญชีที่เลือก
+  await ok('sales', 'post', `/sales-orders/${o2.id}/cancel`, { refund_method: 'transfer', refund_currency: 'THB', refund_account_id: bcel.id });
+  assert.equal((await ok('accountant', 'get', `/finance/accounts/${bcel.id}/statement`)).closing, '5700.00');
+
+  // จ่ายค่าใช้จ่ายจากบัญชีที่เลือก
+  const cats = await ok('accountant', 'get', '/finance-categories');
+  const rent = (cats.rows || cats).find((c) => c.kind === 'expense');
+  await ok('accountant', 'post', '/finance/entries', { category_id: rent.id, method: 'transfer', currency: 'THB', amount: '700.00', account_id: bcel.id });
+  assert.equal((await ok('accountant', 'get', `/finance/accounts/${bcel.id}/statement`)).closing, '5000.00');
+  S.bcel = bcel.id;
+});
+
+test('โอน/ฝาก/ถอน/แลกเงินข้ามสกุล: ยอดย้ายตรง, ไม่นับเป็นรายรับรายจ่าย, ส่วนต่างเรต, กันกดซ้ำ, ยกเลิก', async () => {
+  const bal = async () => Object.fromEntries((await ok('accountant', 'get', '/finance/accounts')).rows.map((a) => [a.id, a.balance]));
+  const A = S.acc;
+  const sum0 = await ok('owner', 'get', '/finance/cash-summary');
+  const b0 = await bal();
+
+  // ฝากเงินสดบาทเข้า BCEL 1,000 บาท (สกุลเดียวกัน ยอดเข้า = ยอดออก)
+  await fail('accountant', 'post', '/finance/transfers', { from_account_id: S.bcel, to_account_id: S.bcel, from_amount: '1' }, 400, 'SAME_ACCOUNT');
+  await fail('accountant', 'post', '/finance/transfers', { from_account_id: A['CASH-THB'].id, to_account_id: S.bcel, from_amount: '1000', to_amount: '999' }, 400, 'AMOUNT_MISMATCH');
+  await fail('accountant', 'post', '/finance/transfers', { from_account_id: A['CASH-THB'].id, to_account_id: S.bcel, from_amount: '999999999' }, 409, 'INSUFFICIENT_BALANCE');
+  const ref = `tf-${Date.now()}`;
+  const d1 = await ok('accountant', 'post', '/finance/transfers', { from_account_id: A['CASH-THB'].id, to_account_id: S.bcel, from_amount: '1000', client_ref: ref });
+  const d2 = await ok('accountant', 'post', '/finance/transfers', { from_account_id: A['CASH-THB'].id, to_account_id: S.bcel, from_amount: '1000', client_ref: ref });
+  assert.equal(d1.id, d2.id, 'กดซ้ำได้รายการเดิม');
+  const b1 = await bal();
+  assert.equal(Number(b1[A['CASH-THB'].id]), Number(b0[A['CASH-THB'].id]) - 1000);
+  assert.equal(Number(b1[S.bcel]), Number(b0[S.bcel]) + 1000);
+
+  // แลกเงินกีบ → บาท: 610,000 กีบ ได้ 990 บาท (เรตร้าน 610 = 1,000 บาท) ขาดทุนจากการแลก 10 บาท
+  if (Number(b1[A['CASH-LAK'].id]) < 610000) {
+    await ok('accountant', 'put', `/finance/accounts/${A['CASH-LAK'].id}`, { opening_balance: 1000000 });
+  }
+  const b1b = await bal();
+  await fail('accountant', 'post', '/finance/transfers', { from_account_id: A['CASH-LAK'].id, to_account_id: A['CASH-THB'].id, from_amount: 610000 }, 400, 'INVALID_NUMBER');
+  const ex = await ok('accountant', 'post', '/finance/transfers', { from_account_id: A['CASH-LAK'].id, to_account_id: A['CASH-THB'].id, from_amount: 610000, to_amount: '990', note: 'exchange' });
+  const list = await ok('accountant', 'get', `/finance/transfers?account_id=${A['CASH-LAK'].id}`);
+  const row = list.rows.find((x) => x.id === ex.id);
+  assert.deepEqual([row.from_amount_thb, row.to_amount_thb, row.fx_diff_thb, row.from_rate, row.to_rate], [100000, 99000, -1000, '610.000000', '1.000000']);
+  assert.match(row.number, /^TF-/);
+  const b2 = await bal();
+  assert.equal(Number(b2[A['CASH-LAK'].id]), Number(b1b[A['CASH-LAK'].id]) - 610000);
+  assert.equal(Number(b2[A['CASH-THB'].id]), Number(b1b[A['CASH-THB'].id]) + 990);
+
+  // ถอนจากบัญชีที่ไม่มีเงินไม่ได้
+  await fail('accountant', 'post', '/finance/transfers', { from_account_id: A['BANK-USD'].id, to_account_id: A['CASH-USD'].id, from_amount: '1' }, 409, 'INSUFFICIENT_BALANCE');
+
+  // รายรับ/รายจ่ายไม่เปลี่ยนเพราะการโอน · ส่วนต่างจากการแลกแสดงแยก · ยอดแยกสกุลเปลี่ยนตามเงินที่ย้ายจริง
+  const sum1 = await ok('owner', 'get', '/finance/cash-summary');
+  assert.deepEqual([sum1.in_thb, sum1.out_thb], [sum0.in_thb, sum0.out_thb]);
+  assert.equal(sum1.exchange_fx_thb, sum0.exchange_fx_thb - 1000);
+  assert.ok(!sum1.by_source.some((r) => r.source === 'transfer'));
+  const thbNet = (s) => Number(s.by_currency.find((x) => x.currency === 'THB').net_amount);
+  assert.equal(thbNet(sum1), thbNet(sum0) + 990);
+
+  // รายการเดินบัญชี: ยอดสะสมแถวสุดท้าย = ยอดปิด = ยอดคงเหลือในรายการบัญชี
+  const st = await ok('accountant', 'get', `/finance/accounts/${A['CASH-THB'].id}/statement`);
+  assert.equal(st.rows.at(-1).balance, st.closing);
+  assert.equal(st.closing, b2[A['CASH-THB'].id]);
+  assert.equal(st.rows.at(-1).ref_type, 'account_transfer');
+
+  // ยกเลิกการแลก → ยอดกลับ, ยกเลิกซ้ำไม่ได้, มี audit log
+  await ok('accountant', 'post', `/finance/transfers/${ex.id}/void`, { reason: 'wrong' });
+  await fail('accountant', 'post', `/finance/transfers/${ex.id}/void`, {}, 409, 'ALREADY_VOID');
+  const b3 = await bal();
+  assert.equal(b3[A['CASH-LAK'].id], b1b[A['CASH-LAK'].id]);
+  assert.equal(b3[A['CASH-THB'].id], b1b[A['CASH-THB'].id]);
+  assert.equal((await ok('owner', 'get', '/finance/cash-summary')).exchange_fx_thb, sum0.exchange_fx_thb);
+  const logs = await m.AuditLog.findAll({ where: { entity: 'account_transfer', entity_id: ex.id } });
+  assert.deepEqual(logs.map((l) => l.action).sort(), ['create', 'void']);
+});
