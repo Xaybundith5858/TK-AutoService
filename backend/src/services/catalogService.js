@@ -43,12 +43,12 @@ async function listSets(query) {
   if (query.q) where[Op.or] = [{ name: { [Op.like]: `%${query.q}%` } }, { code: { [Op.like]: `%${query.q}%` } }];
   if (query.active === '1') where.is_active = true;
   if (query.category_id) where.category_id = query.category_id;
-  const { rows, count } = await m.ProductSet.findAndCountAll({ where, limit, offset, order: [['name', 'ASC']], include: setInclude, distinct: true });
+  const { rows, count } = await m.ProductSet.findAndCountAll({ where, limit, offset, order: [['name', 'ASC'], [{ model: m.ProductSetItem, as: 'items' }, 'id', 'ASC']], include: setInclude, distinct: true });
   return { rows: await withStock(rows), count, page, limit };
 }
 
 async function getSet(id) {
-  const s = await m.ProductSet.findByPk(id, { include: setInclude });
+  const s = await m.ProductSet.findByPk(id, { include: setInclude, order: [[{ model: m.ProductSetItem, as: 'items' }, 'id', 'ASC']] });
   if (!s) throw notFound('Product set');
   return (await withStock([s]))[0];
 }

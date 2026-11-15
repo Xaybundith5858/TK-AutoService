@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRouter, useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
@@ -14,6 +14,7 @@ import PrintDoc from '../components/PrintDoc.vue';
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const app = useApp();
 const router = useRouter();
+const route = useRoute();
 const { t } = useI18n();
 
 const o = ref(null);
@@ -25,9 +26,19 @@ async function load() {
   loading.value = true; error.value = '';
   try { o.value = await api.get(`/sales-orders/${props.id}`); } catch (e) { error.value = e.message; } finally { loading.value = false; }
 }
-onMounted(load);
+onMounted(async () => {
+  await load();
+  // มาจากหน้า POS: เปิดใบเสร็จของการรับเงินล่าสุดให้พิมพ์ทันที
+  if (route.query.print === 'receipt' && o.value) {
+    const p = [...(o.value.payments || [])].reverse().find((x) => x.status === 'posted' && x.type === 'payment');
+    if (p) printDoc('sale', p);
+    // ล้าง ?print ออกจาก URL โดยไม่ navigate (router.replace จะสร้างหน้าใหม่และปิดหน้าพิมพ์)
+    window.history.replaceState(window.history.state, '', route.path);
+  }
+});
 
 const active = computed(() => o.value && o.value.status !== 'cancelled');
+const lastPayment = computed(() => [...(o.value?.payments || [])].reverse().find((x) => x.status === 'posted' && x.type === 'payment'));
 const canDeliver = computed(() => app.can('sales.manage') && ['open', 'partial'].includes(o.value?.status));
 const canPay = computed(() => app.can('sales.pay') && active.value && o.value.balance_lak > 0);
 const canReturn = computed(() => app.can('sales.manage') && active.value && o.value.items.some((i) => i.delivered_qty - i.returned_qty > 0));
@@ -146,6 +157,21 @@ function printDoc(kind, x) {
       rows: x.items.map((i, k) => ({ no: k + 1, description: byId[i.order_item_id]?.description, qty: i.qty })), totals: [],
       signatures: [t('doc.signReceiver'), t('doc.signSender')],
     };
+  } else if (kind === 'sale') {
+    // ใบเสร็จขายหน้าร้าน: รายการสินค้า + ยอดรับเงิน/เงินทอน ของการรับเงินครั้งนี้
+    const outLak = x.lines.filter((l) => Number(l.amount_lak) < 0).reduce((a, l) => a - Number(l.amount_lak), 0);
+    doc = {
+      ...base, title: t('doc.receipt'), number: x.number,
+      meta: [[t('c.date'), date(x.pay_date)], [t('doc.refOrder'), o.value.number], [t('doc.cashier'), x.user?.full_name]],
+      columns: itemCols(), rows: itemRows(),
+      totals: [
+        ...totalRows(),
+        ...x.lines.filter((l) => Number(l.amount) > 0).map((l) => [`${t('pay.received')} · ${t(`method.${l.method}`)}`, cur(l.amount, l.currency)]),
+        ...(outLak ? [[t('pay.change'), lak(outLak)]] : []),
+        ...(o.value.balance_lak ? [[t('c.balance'), lak(o.value.balance_lak)]] : []),
+      ],
+      signatures: [t('doc.signCustomer'), t('doc.cashier')],
+    };
   } else if (kind === 'payment') {
     doc = {
       ...base, title: t({ deposit: 'doc.depositReceipt', payment: 'doc.receipt', refund: 'doc.refund' }[x.type]), number: x.number,
@@ -187,6 +213,7 @@ const doPrint = () => window.print();
           <template #activator="{ props: mp }"><v-btn v-bind="mp" variant="outlined" prepend-icon="mdi-printer-outline">{{ $t('c.print') }}</v-btn></template>
           <v-list density="compact">
             <v-list-item :title="$t('doc.salesOrder')" @click="printDoc('order')" />
+            <v-list-item v-if="lastPayment" :title="$t('doc.saleReceipt')" @click="printDoc('sale', lastPayment)" />
             <v-list-item v-if="o.tax_invoice_no" :title="$t('doc.taxInvoice')" @click="printDoc('tax')" />
           </v-list>
         </v-menu>

@@ -36,7 +36,7 @@ const payable = (p) => D.sub(p.received_amount, p.paid_amount);
 const dlg = ref({ show: false, busy: false });
 const f = ref({});
 function open() {
-  f.value = { supplier_id: null, order_date: today(), expected_date: '', currency: 'LAK', exchange_rate: null, is_import: false, note: '', items: [] };
+  f.value = { supplier_id: null, order_date: today(), expected_date: '', currency: 'LAK', exchange_rate: null, is_import: false, shipping_amount: null, note: '', items: [] };
   dlg.value = { show: true, busy: false };
 }
 watch(() => f.value.supplier_id, (id) => {
@@ -51,7 +51,7 @@ function addItem(p) {
 // ยอดรวมแสดงผล: คูณด้วยจำนวนเต็มของ "สตางค์" เพื่อไม่ใช้ float
 const cents = (v) => { const [i, d = ''] = String(v || '0').split('.'); return BigInt(i || '0') * 100n + BigInt((d + '00').slice(0, 2)); };
 const total = computed(() => {
-  const c = f.value.items?.reduce((a, i) => a + cents(i.unit_price) * BigInt(i.qty || 0), 0n) || 0n;
+  const c = (f.value.items?.reduce((a, i) => a + cents(i.unit_price) * BigInt(i.qty || 0), 0n) || 0n) + cents(f.value.shipping_amount);
   return `${c / 100n}.${String(c % 100n).padStart(2, '0')}`;
 });
 const valid = computed(() => f.value.supplier_id && f.value.items?.length && f.value.items.every((i) => i.qty > 0 && i.unit_price !== null) && (f.value.currency === 'LAK' || f.value.exchange_rate));
@@ -59,7 +59,7 @@ async function save() {
   dlg.value.busy = true;
   try {
     const po = await api.post('/purchase-orders', {
-      ...f.value, expected_date: f.value.expected_date || null, exchange_rate: f.value.currency === 'LAK' ? undefined : f.value.exchange_rate,
+      ...f.value, expected_date: f.value.expected_date || null, shipping_amount: f.value.shipping_amount || 0, exchange_rate: f.value.currency === 'LAK' ? undefined : f.value.exchange_rate,
       items: f.value.items.map((i) => ({ product_id: i.product_id, qty: i.qty, unit_price: i.unit_price })),
     });
     app.ok();
@@ -114,6 +114,10 @@ async function save() {
               </tr>
             </tbody>
           </v-table>
+          <div class="d-flex justify-end align-center mt-3 ga-3">
+            <span class="muted small">{{ $t('po.shippingHint') }}</span>
+            <MoneyInput v-model="f.shipping_amount" :decimals="f.currency === 'LAK' ? 0 : 2" :label="$t('po.shipping')" :suffix="f.currency" hide-details style="max-width: 220px" />
+          </div>
           <div class="d-flex justify-end mt-3 font-weight-bold"><span class="mr-6">{{ $t('c.grandTotal') }}</span><span class="num">{{ cur(total, f.currency) }}</span></div>
           <v-textarea v-model="f.note" :label="$t('c.note')" class="mt-3" />
         </v-card-text>

@@ -7,6 +7,9 @@ import { lak, locName } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
 import MoneyInput from '../components/MoneyInput.vue';
+import ProductImport from '../components/ProductImport.vue';
+import ProductSets from '../components/ProductSets.vue';
+import { buildProductName } from '../utils/productName';
 
 const app = useApp();
 const { t, locale } = useI18n();
@@ -18,6 +21,13 @@ const brands = ref([]);
 const suppliers = ref([]);
 const categoryId = ref(null);
 const params = computed(() => ({ category_id: categoryId.value }));
+const view = ref('products'); // products | sets
+const importOpen = ref(false);
+const setsRef = ref(null);
+async function onImported() {
+  table.value?.reload();
+  try { brands.value = (await api.get('/brands', { limit: 500 })).rows; } catch (e) { app.fail(e); }
+}
 
 onMounted(async () => {
   try {
@@ -43,6 +53,13 @@ const blank = () => ({
 const dlg = ref({ show: false, busy: false, tried: false });
 const f = ref(blank());
 const specFields = computed(() => categories.value.find((c) => c.id === f.value.category_id)?.spec_schema || []);
+/** ชื่อมาตรฐานจาก ยี่ห้อ + รุ่น + สเปก (ช่วยให้ทุกคนตั้งชื่อแบบเดียวกัน ค้นหาง่าย) */
+function autoName() {
+  const cat = categories.value.find((c) => c.id === f.value.category_id);
+  const brand = brands.value.find((b) => b.id === f.value.brand_id)?.name;
+  const name = buildProductName({ brand, model: f.value.model, specs: f.value.specs, schema: cat?.spec_schema || [] });
+  if (name) f.value.name = name;
+}
 const specLabel = (s) => (locale.value === 'th' && s.label_th) || (locale.value === 'en' && s.label_en) || s.label;
 
 async function open(row) {
@@ -85,10 +102,21 @@ async function removeImage(img) {
 <template>
   <div class="page">
     <PageHeader :title="$t('nav.products')">
-      <v-btn variant="flat" v-if="canWrite" color="primary" prepend-icon="mdi-plus" @click="open(null)">{{ $t('prod.add') }}</v-btn>
+      <template v-if="canWrite">
+        <v-btn variant="outlined" prepend-icon="mdi-microsoft-excel" @click="importOpen = true">{{ $t('imp.title') }}</v-btn>
+        <v-btn v-if="view === 'sets'" variant="flat" color="primary" prepend-icon="mdi-plus" @click="setsRef?.add()">{{ $t('set.add') }}</v-btn>
+        <v-btn v-else variant="flat" color="primary" prepend-icon="mdi-plus" @click="open(null)">{{ $t('prod.add') }}</v-btn>
+      </template>
     </PageHeader>
 
-    <ListTable ref="table" endpoint="/products" :headers="headers" :params="params" :clickable="canWrite" @row="open">
+    <v-tabs v-model="view" color="primary" density="compact" class="mb-4">
+      <v-tab value="products">{{ $t('nav.products') }}</v-tab>
+      <v-tab value="sets">{{ $t('pos.sets') }}</v-tab>
+    </v-tabs>
+    <ProductSets v-if="view === 'sets'" ref="setsRef" :categories="categories" :brands="brands" />
+    <ProductImport v-model="importOpen" :categories="categories" @done="onImported" />
+
+    <ListTable v-show="view === 'products'" ref="table" endpoint="/products" :headers="headers" :params="params" :clickable="canWrite" @row="open">
       <template #filters>
         <v-select v-model="categoryId" :items="categories" :item-title="(c) => locName(c, locale)" item-value="id" clearable :label="$t('prod.category')" style="max-width: 240px" />
       </template>
@@ -121,7 +149,13 @@ async function removeImage(img) {
             <v-col cols="12" sm="4"><v-text-field v-model="f.sku" :label="'SKU *'" :error-messages="dlg.tried && !f.sku ? [' '] : []" /></v-col>
             <v-col cols="12" sm="4"><v-text-field v-model="f.barcode" :label="$t('prod.barcode')" /></v-col>
             <v-col cols="12" sm="4"><v-text-field v-model="f.unit" :label="$t('prod.unit')" /></v-col>
-            <v-col cols="12" sm="8"><v-text-field v-model="f.name" :label="$t('c.name') + ' *'" :error-messages="dlg.tried && !f.name ? [' '] : []" /></v-col>
+            <v-col cols="12" sm="8">
+              <v-text-field v-model="f.name" :label="$t('c.name') + ' *'" :error-messages="dlg.tried && !f.name ? [' '] : []">
+                <template #append-inner>
+                  <v-btn variant="text" size="small" density="comfortable" prepend-icon="mdi-auto-fix" :title="$t('prod.autoNameHint')" @click.stop="autoName">{{ $t('prod.autoName') }}</v-btn>
+                </template>
+              </v-text-field>
+            </v-col>
             <v-col cols="12" sm="4"><v-text-field v-model="f.model" :label="$t('prod.model')" /></v-col>
             <v-col cols="12" sm="4"><v-select v-model="f.category_id" :items="categories" :item-title="(c) => locName(c, locale)" item-value="id" clearable :label="$t('prod.category')" /></v-col>
             <v-col cols="12" sm="4"><v-autocomplete v-model="f.brand_id" :items="brands" item-title="name" item-value="id" clearable :label="$t('prod.brand')" /></v-col>

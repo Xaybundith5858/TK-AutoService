@@ -34,7 +34,9 @@
 
 ## คำสั่ง
 - สร้างฐาน: `cd backend && npm run db:init` (จริง) / `npm run db:init:test` (ทดสอบ ล้างแล้วสร้างใหม่)
-- เทสต์ backend: `cd backend && npm test` (รันบนฐาน `_test` เท่านั้น 23 เทสต์ ล้างฐานทดสอบทุกครั้ง)
+- เทสต์ backend: `cd backend && npm test` (รันบนฐาน `_test` เท่านั้น 28 เทสต์ ล้างฐานทดสอบทุกครั้ง)
+- สำรองฐาน: `npm run db:backup` (จริง) → `backups/` · migration: `npm run db:migrate` (สำรองก่อนเสมอ) ไฟล์ใน `backend/src/migrations/` ต้องรันซ้ำได้
+- ชุดตรวจแยกเมื่อ 4101/5181 ถูกใช้: `backend-test` จะได้ 4102 อัตโนมัติ + `frontend-verify` (5182 อ่าน `frontend/.env.verify` → `API_PORT=4102`)
 - รัน: ดู `.claude/launch.json` (backend, frontend, backend-test, frontend-test)
 - บัญชีทดสอบ (ฐาน `_test`): owner, manager, sales, warehouse, technician, technician2, accountant — รหัสใน `backend/.env.test` (`TEST_PASSWORD`)
 - บัญชีจริง: `ADMIN_USERNAME` / `ADMIN_PASSWORD` ใน `backend/.env`
@@ -43,4 +45,6 @@
 - 2026-11-14: Phase 1–7 เสร็จ — backend เทสต์ 23/23, frontend 18 หน้า 3 ภาษา, sweep 108 หน้าผ่าน, กดทดสอบผ่านหน้าจอ 8 โฟลว์, audit แก้ 3 จุด (ย้อนวันที่, ตัวเลขล้น, ช่างเห็นราคา) รายละเอียดใน `docs/QA_REPORT.md`
 - รอเจ้าของตัดสิน: ข้อ "ยังไม่แก้" 6 ข้อใน QA_REPORT, ข้อสมมติ C1–C14, โลโก้/ที่อยู่ร้าน, ชุดสี (แก้ที่ `frontend/src/styles/tokens.css`)
 - ยังไม่ทำ: Phase 8 (คู่มือผู้ใช้, สคริปต์สำรองข้อมูล, deploy), migration แยกไฟล์, รายการ "ยังไม่ได้ตรวจ" ใน QA_REPORT
+- 2026-11-15: หน้าขาย POS ใหม่ (`/sell`), ชุดสินค้า, ค้นหาหลายคำ+สเปก, นำเข้าสินค้า+ยอดยกมาจาก Excel, ค่าขนส่งใน PO, migration + สคริปต์สำรอง — กฎที่ตัดสิน D1–D11 ใน `BUSINESS_RULES.md`
+- ฐานจริงยังไม่ได้รัน migration 001: ก่อนใช้งานจริงรัน `npm run db:backup` แล้ว `npm run db:migrate`
 - ขั้นถัดไป: ให้เจ้าของลองใช้ชุดทดสอบ (4101/5181) แล้วเก็บข้อแก้ไข จากนั้นทำ Phase 8

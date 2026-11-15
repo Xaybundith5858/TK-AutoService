@@ -10,3 +10,4 @@ backups/
 .DS_Store
 Thumbs.db
 ~$*.xlsx
+.vite/

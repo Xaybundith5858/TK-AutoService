@@ -96,7 +96,10 @@ const doc = computed(() => po.value && showMoney.value && {
   party: { label: t('po.supplier'), name: po.value.supplier?.name, lines: [po.value.supplier?.address, po.value.supplier?.phone, po.value.supplier?.email] },
   columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'sku', title: 'SKU' }, { key: 'name', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' }, { key: 'price', title: t('po.unitPrice'), align: 'r' }, { key: 'total', title: t('c.total'), align: 'r' }],
   rows: po.value.items.map((i, k) => ({ no: k + 1, sku: i.product?.sku, name: i.product?.name, qty: i.qty, price: cur(i.unit_price, po.value.currency), total: cur(D.mulQty(i.unit_price, i.qty), po.value.currency) })),
-  totals: [[t('c.grandTotal'), cur(po.value.total_amount, po.value.currency), true]],
+  totals: [
+    ...(Number(po.value.shipping_amount) ? [[t('po.shipping'), cur(po.value.shipping_amount, po.value.currency)]] : []),
+    [t('c.grandTotal'), cur(po.value.total_amount, po.value.currency), true],
+  ],
   note: po.value.note || '', signatures: [t('doc.signBuyer'), t('doc.signApprover')],
 });
 const doPrint = () => window.print();
@@ -156,8 +159,9 @@ const doPrint = () => window.print();
                 </tr>
               </tbody>
             </v-table>
-            <div v-if="r.landed_costs?.length" class="card-pad small">
+            <div v-if="r.landed_costs?.length || Number(r.shipping_amount)" class="card-pad small">
               <span class="muted">{{ $t('po.landed') }}:</span>
+              <span v-if="Number(r.shipping_amount)" class="ml-3">{{ $t('po.shipping') }} {{ cur(r.shipping_amount, po.currency) }}</span>
               <span v-for="c in r.landed_costs" :key="c.id" class="ml-3">{{ $t(`landed.${c.type}`) }} {{ cur(c.amount, c.currency) }}</span>
             </div>
           </div>
@@ -165,6 +169,7 @@ const doPrint = () => window.print();
 
         <div class="d-flex flex-column ga-4">
           <div v-if="showMoney" class="card card-pad">
+            <div v-if="Number(po.shipping_amount)" class="sum-row"><span class="muted">{{ $t('po.shipping') }}</span><span class="num">{{ cur(po.shipping_amount, po.currency) }}</span></div>
             <div class="sum-row"><span class="muted">{{ $t('po.total') }}</span><span class="num">{{ cur(po.total_amount, po.currency) }}</span></div>
             <div class="sum-row"><span class="muted">{{ $t('po.receivedValue') }}</span><span class="num">{{ cur(po.received_amount, po.currency) }}</span></div>
             <div class="sum-row"><span class="muted">{{ $t('c.paid') }}</span><span class="num">{{ cur(po.paid_amount, po.currency) }}</span></div>

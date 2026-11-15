@@ -13,7 +13,8 @@ const routes = [
     component: () => import('./layouts/AppLayout.vue'),
     children: [
       page('', 'dashboard', () => import('./views/DashboardView.vue')),
-      page('sell', 'sell', () => import('./views/SaleFormView.vue'), ['sales.manage'], { mode: 'order' }),
+      page('sell', 'sell', () => import('./views/PosView.vue'), ['sales.manage']),
+      page('sell/order', 'sell-order', () => import('./views/SaleFormView.vue'), ['sales.manage'], { mode: 'order' }),
       page('orders', 'orders', () => import('./views/OrdersView.vue'), ['sales.view']),
       page('orders/:id', 'order', () => import('./views/OrderDetailView.vue'), ['sales.view'], true),
       page('quotations', 'quotations', () => import('./views/QuotationsView.vue'), ['sales.view']),

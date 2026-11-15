@@ -1,9 +1,62 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "backend-test", "runtimeExecutable": "node", "runtimeArgs": ["backend/src/server.js", "--env=.env.test"], "port": 4101 },
-    { "name": "frontend-test", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "frontend", "run", "dev:test"], "port": 5181 },
-    { "name": "backend", "runtimeExecutable": "node", "runtimeArgs": ["backend/src/server.js"], "port": 4100 },
-    { "name": "frontend", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "frontend", "run", "dev"], "port": 5180 }
+    {
+      "name": "backend-test",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "backend/src/server.js",
+        "--env=.env.test"
+      ],
+      "port": 4101
+    },
+    {
+      "name": "frontend-test",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "frontend",
+        "run",
+        "dev:test"
+      ],
+      "port": 5181
+    },
+    {
+      "name": "backend",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "backend/src/server.js"
+      ],
+      "port": 4100
+    },
+    {
+      "name": "frontend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "frontend",
+        "run",
+        "dev"
+      ],
+      "port": 5180
+    },
+    {
+      "name": "frontend-verify",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "frontend",
+        "exec",
+        "--",
+        "vite",
+        "frontend",
+        "--mode",
+        "verify",
+        "--port",
+        "5182",
+        "--strictPort"
+      ],
+      "port": 5182
+    }
   ]
 }
