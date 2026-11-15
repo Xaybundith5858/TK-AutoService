@@ -29,7 +29,7 @@ module.exports = {
     const qi = sequelize.getQueryInterface();
     await addColumn(qi, 'purchase_orders', 'shipping_amount', { type: T.DECIMAL(18, 2), allowNull: false, defaultValue: 0 });
     await addColumn(qi, 'goods_receipts', 'shipping_amount', { type: T.DECIMAL(18, 2), allowNull: false, defaultValue: 0 });
-    await addColumn(qi, 'goods_receipts', 'shipping_thb', { type: T.BIGINT, allowNull: false, defaultValue: 0 });
+    await addColumn(qi, 'goods_receipts', 'shipping_lak', { type: T.BIGINT, allowNull: false, defaultValue: 0 });
 
     const { categories } = require('../scripts/seedData');
     const [rows] = await sequelize.query('SELECT id, name, spec_schema FROM categories', { transaction: t });

@@ -18,6 +18,6 @@ module.exports = {
       await addColumn(qi, table, 'fx_unit_price', { type: T.DECIMAL(18, 2), allowNull: true });
       await addColumn(qi, table, 'fx_rate', { type: T.DECIMAL(18, 6), allowNull: true });
     }
-    await addColumn(qi, 'payments', 'rounding_thb', { type: T.BIGINT, allowNull: false, defaultValue: 0 });
+    await addColumn(qi, 'payments', 'rounding_lak', { type: T.BIGINT, allowNull: false, defaultValue: 0 });
   },
 };
