@@ -142,7 +142,7 @@ function setQty(line, n) {
 const removeLine = (k) => cart.value.splice(k, 1);
 async function clearCart() {
   if (cart.value.length && !(await app.confirm(t('pos.clearTitle')))) return;
-  cart.value = []; discount.value = 0; customer.value = null;
+  cart.value = []; discount.value = 0; customer.value = null; showDisc.value = false; resetPay();
 }
 
 const lineTotal = (i) => (i.qty || 0) * (i.unit_price_thb || 0) - (i.discount_thb || 0);
@@ -153,6 +153,7 @@ const vat = computed(() => (app.settings.vat_enabled ? Math.round((total.value *
 const count = computed(() => cart.value.reduce((a, i) => a + (i.qty || 0), 0));
 const short = computed(() => cart.value.filter((i) => i.item_type === 'product' && i.qty > i.stock));
 const editing = ref(null);
+const showDisc = ref(false);
 
 const problems = computed(() => {
   const p = [];
@@ -163,59 +164,72 @@ const problems = computed(() => {
   return p;
 });
 
-// ---------- รับเงิน ----------
+// ---------- รับเงิน (หน้าเดียว ไม่เปิด dialog สำหรับการขายปกติ) ----------
 // จ่ายได้หลายสกุล (กฎ E2–E5): THB, LAK, USD ตามเรตที่ admin ตั้ง สกุลที่ไม่มีเรตเลือกไม่ได้
-// เงินทอน: สกุลที่เลือก ปัดลงตาม change_step ส่วนที่เหลือทอนเป็นกีบ เศษที่ทอนไม่ได้ = rounding (สูตรเดียวกับ server)
-const payDlg = ref(false);
+// ยอดบนจอเป็นตัวอย่างที่คิดด้วยสูตรเดียวกับ server (utils/decimal) — ยอดจริง เรตจริง เงินทอนจริง คิดที่ server (salesService.payInner)
+// เงินทอน: สกุลที่เลือก ปัดลงตาม change_step ส่วนที่เหลือทอนเป็นกีบ เศษที่ทอนไม่ได้ = rounding
+const METHODS = [
+  { v: 'cash', icon: 'mdi-cash' }, { v: 'transfer', icon: 'mdi-bank-transfer' }, { v: 'qr', icon: 'mdi-qrcode-scan' },
+];
 const credit = ref(false);
 const method = ref('cash');
 const payCur = ref('THB');
 const amountIn = ref(null);
 const accountId = ref(null); // บัญชีที่รับเงิน (null = บัญชีหลัก)
 const changeCur = ref('THB');
-const multi = ref(false);
-const lines = ref([]);
+const split = ref([]); // แบ่งจ่ายหลายช่องทาง/หลายสกุล (ตั้งใน dialog)
+const splitDlg = ref({ show: false, lines: [] });
+const qrDlg = ref(false);
 const busy = ref(false);
 const done = ref(null);
 const cartOpen = ref(false);
-const clientRef = ref(null);
+const clientRef = ref(newRef()); // 1 บิล = 1 ref กดซ้ำ/เน็ตหลุดแล้วส่งใหม่ server ไม่บันทึกซ้ำ (กฎ E9)
+const amountEl = ref(null);
 
 const curs = computed(() => app.payable);
 const rateOf = (c) => (c === 'THB' ? '1' : app.rates[c]);
 const dueOf = (satang, c) => D.dueIn(satang, c, rateOf(c), app.stepOf(c));
 const dueIn = (c) => dueOf(total.value, c);
 const toBaseOf = (amt, c) => (amt ? D.toBase(amt, c, rateOf(c)) || 0 : 0);
-const otherRates = computed(() => curs.value.filter((c) => c !== 'THB').map((c) => ({ c, label: rateLabel(c, rateOf(c)) })));
 const totalFx = computed(() => curs.value.filter((c) => c !== 'THB').map((c) => ({ c, v: dueIn(c) })));
 const noRateCurs = computed(() => app.currencies.map((c) => c.code).filter((c) => !curs.value.includes(c)));
+const isSplit = computed(() => split.value.length > 0);
+const needsAmount = (m) => m !== 'cash'; // โอน/QR รับยอดพอดีเสมอ ใส่ให้อัตโนมัติ
 
-/** ปุ่มเงินด่วน: พอดี + ปัดขึ้นเป็นแบงก์ที่ใช้บ่อย (หน่วยย่อย: สตางค์/เซนต์/กีบ) */
+/** ปุ่มเงินด่วน: ปัดขึ้นเป็นแบงก์ที่ใช้บ่อย (หน่วยย่อย: สตางค์/เซนต์/กีบ) */
 const roundUp = (v, step) => Math.ceil(v / step) * step;
 const quick = computed(() => {
   const c = payCur.value;
   const due = dueIn(c);
-  if (due === null) return [];
+  if (due === null || !cart.value.length) return [];
   if (c === 'LAK') {
     const d = Number(due);
-    return [...new Set([d, ...[50000, 100000, 500000, 1000000].map((st) => roundUp(d, st))])].slice(0, 5);
+    return [...new Set([d, ...[50000, 100000, 500000, 1000000].map((st) => roundUp(d, st))])].slice(0, 4);
   }
   const d = D.cents(due);
   const steps = c === 'THB' ? [10000, 50000, 100000, 500000, 1000000] : [100, 1000, 5000, 10000];
-  return [...new Set([d, ...steps.map((st) => roundUp(d, st))])].slice(0, 5).map((x) => D.fromCents(x));
+  return [...new Set([d, ...steps.map((st) => roundUp(d, st))])].slice(0, 4).map((x) => D.fromCents(x));
 });
-const quickLabel = (v) => {
-  if (String(v) === String(dueIn(payCur.value))) return t('pos.exact');
-  return cur(v, payCur.value).replace(` ${payCur.value}`, '').replace(/\.00$/, '');
-};
+const quickLabel = (v) => (String(v) === String(dueIn(payCur.value)) ? t('pos.exact') : cur(v, payCur.value).replace(` ${payCur.value}`, '').replace(/\.00$/, ''));
 
+/** เงินสดช่องว่าง + ไม่ขายเชื่อ = รับพอดี (กด F9 ครั้งเดียวจบบิล) */
+const exactCash = computed(() => !isSplit.value && !credit.value && method.value === 'cash' && !amountIn.value);
 const payments = computed(() => {
-  if (multi.value) return lines.value.filter((l) => l.amount);
-  return amountIn.value ? [{ method: method.value, currency: payCur.value, amount: amountIn.value, account_id: accountId.value }] : [];
+  if (isSplit.value) return split.value.filter((l) => l.amount);
+  const amount = amountIn.value || (exactCash.value ? dueIn(payCur.value) : null);
+  return amount ? [{ method: method.value, currency: payCur.value, amount, account_id: accountId.value }] : [];
 });
 const received = computed(() => payments.value.reduce((a, l) => a + toBaseOf(l.amount, l.currency), 0));
 const cashIn = computed(() => payments.value.filter((l) => l.method === 'cash').reduce((a, l) => a + toBaseOf(l.amount, l.currency), 0));
 const over = computed(() => Math.max(0, received.value - total.value));
 const shortBy = computed(() => Math.max(0, total.value - received.value));
+/** สถานะการชำระของบิลนี้: ยังไม่จ่าย / จ่ายบางส่วน / จ่ายครบ */
+// นับเฉพาะยอดที่กรอกจริง (ช่องว่างที่จะรับพอดียังถือว่ายังไม่จ่าย)
+const payState = computed(() => {
+  if (!cart.value.length) return null;
+  if (received.value <= 0 || exactCash.value) return 'unpaid';
+  return received.value < total.value ? 'partial' : 'paid';
+});
 
 /** แผนทอนเงิน (สูตรเดียวกับ server payInner) */
 function changePlan(overSatang, c) {
@@ -235,38 +249,61 @@ const changeOptions = computed(() => (over.value <= 0 ? [] : curs.value
   .map((c) => ({ c, plan: changePlan(over.value, c) }))
   .filter((o) => o.plan.outs.some((x) => x.c === o.c))));
 const plan = computed(() => changePlan(over.value, changeCur.value));
+const remainingText = computed(() => {
+  const c = isSplit.value ? 'THB' : payCur.value;
+  return c === 'THB' ? `฿${thb(shortBy.value)}` : `${cur(dueOf(shortBy.value, c), c)} · ฿${thb(shortBy.value)}`;
+});
 
 const payProblem = computed(() => {
-  if (!credit.value && shortBy.value > 0) {
-    const c = multi.value ? 'THB' : payCur.value;
-    const a = c === 'THB' ? `฿${thb(shortBy.value)}` : `${cur(dueOf(shortBy.value, c), c)} (฿${thb(shortBy.value)})`;
-    return t('pos.shortIn', { a });
-  }
+  if (!cart.value.length) return null;
+  if (!canPay) return t('pos.noPayPerm');
+  if (problems.value.length) return problems.value[0];
+  if (!credit.value && shortBy.value > 0) return t('pos.shortIn', { a: remainingText.value });
   if (plan.value.change > cashIn.value) return t('pos.transferOver');
   return null;
 });
 const canCredit = computed(() => !!customer.value);
+const canSubmit = computed(() => cart.value.length > 0 && !payProblem.value && !busy.value);
+const confirmLabel = computed(() => {
+  if (credit.value) return received.value > 0 ? t('pos.confirmPartial') : t('pos.confirmCredit');
+  if (exactCash.value) return t('pos.confirmExact');
+  return t('pos.confirmPay');
+});
 
-function setCur(c) { payCur.value = c; amountIn.value = method.value === 'transfer' ? dueIn(c) : null; }
-function setMethod(m) { method.value = m; amountIn.value = m === 'transfer' ? dueIn(payCur.value) : null; }
-function openPay() {
-  if (!cart.value.length || problems.value.length) return;
-  editing.value = null;
-  credit.value = false; method.value = 'cash'; payCur.value = 'THB'; amountIn.value = null; accountId.value = null; changeCur.value = 'THB'; multi.value = false; lines.value = [];
-  clientRef.value = newRef(); // 1 ใบ = 1 ref กดซ้ำ/เน็ตหลุดแล้วส่งใหม่ server ไม่บันทึกซ้ำ (กฎ E9)
-  payDlg.value = true;
+function resetPay() {
+  credit.value = false; method.value = 'cash'; payCur.value = 'THB'; amountIn.value = null; accountId.value = null;
+  changeCur.value = 'THB'; split.value = []; clientRef.value = newRef();
 }
-function toggleMulti() {
-  multi.value = !multi.value;
-  lines.value = multi.value ? [{ method: method.value, currency: payCur.value, amount: amountIn.value, account_id: accountId.value }] : [];
+function focusAmount() { nextTick(() => amountEl.value?.$el?.querySelector('input')?.focus()); }
+function setCur(c) { payCur.value = c; amountIn.value = needsAmount(method.value) && !credit.value ? dueIn(c) : null; focusAmount(); }
+function setMethod(m) {
+  method.value = m; amountIn.value = needsAmount(m) && !credit.value ? dueIn(payCur.value) : null;
+  if (m === 'qr' && cart.value.length) qrDlg.value = true;
+  else focusAmount();
 }
-watch(credit, (v) => { if (v) amountIn.value = null; });
+// ยอดเปลี่ยน (เพิ่มสินค้า/ส่วนลด) → ยอดโอน/QR ที่ใส่อัตโนมัติต้องตามยอดใหม่
+watch(total, () => { if (!isSplit.value && needsAmount(method.value) && !credit.value) amountIn.value = cart.value.length ? dueIn(payCur.value) : null; });
+watch(credit, (v) => { if (v) amountIn.value = null; else if (needsAmount(method.value)) amountIn.value = dueIn(payCur.value); });
 watch(changeOptions, (opts) => { if (opts.length && !opts.some((o) => o.c === changeCur.value)) changeCur.value = opts[0].c; });
-// ลูกค้าจ่ายสกุลไหน เริ่มต้นทอนสกุลนั้น
-watch(payCur, (c) => { changeCur.value = c; });
+watch(payCur, (c) => { changeCur.value = c; }); // ลูกค้าจ่ายสกุลไหน เริ่มต้นทอนสกุลนั้น
+watch(() => cart.value.length, (n) => { if (n && done.value) done.value = null; if (!n) { split.value = []; amountIn.value = null; } });
+
+function openSplit() {
+  if (!cart.value.length) return;
+  const first = payments.value[0] || { method: method.value, currency: payCur.value, amount: null, account_id: accountId.value };
+  splitDlg.value = { show: true, lines: isSplit.value ? split.value.map((l) => ({ ...l })) : [{ ...first }] };
+}
+function applySplit() {
+  split.value = splitDlg.value.lines.filter((l) => l.amount);
+  splitDlg.value.show = false;
+}
+const qrAccount = computed(() => {
+  const list = app.accountsFor('qr', payCur.value);
+  return list.find((a) => a.id === accountId.value) || list.find((a) => a.is_default) || list[0] || null;
+});
 
 async function submit(approve = false) {
-  if (busy.value || payProblem.value) return;
+  if (busy.value || (!approve && !canSubmit.value)) return;
   busy.value = true;
   try {
     const body = {
@@ -278,17 +315,21 @@ async function submit(approve = false) {
       payments: payments.value, change_currency: changeCur.value, approve_credit: approve, client_ref: clientRef.value,
     };
     const o = await api.post('/sales-orders', body);
-    payDlg.value = false;
-    // สรุปจากผลของ server: รับเงินแต่ละสกุล, เงินทอน, เศษไม่ทอน
+    qrDlg.value = false;
+    // สรุปจากผลของ server: รับเงินแต่ละสกุล (เรตที่ใช้จริง), เงินทอน, เศษไม่ทอน, ยอดค้าง
     const pay = (o.payments || []).at(-1);
     const pl = pay?.lines || [];
     done.value = {
-      id: o.id, number: o.number, total: o.total_thb, balance: o.balance_thb, rounding: pay?.rounding_thb || 0,
-      received: pl.filter((l) => Number(l.amount) > 0).map((l) => `${cur(l.amount, l.currency)} · ${t(`method.${l.method}`)}`),
+      id: o.id, number: o.number, total: o.total_thb, balance: o.balance_thb, rounding: pay?.rounding_thb || 0, customer: customer.value?.name || null,
+      received: pl.filter((l) => Number(l.amount) > 0).map((l) => ({
+        text: cur(l.amount, l.currency), method: t(`method.${l.method}`), rate: l.currency === 'THB' ? '' : rateLabel(l.currency, l.exchange_rate),
+      })),
       change: pl.filter((l) => Number(l.amount) < 0).map((l) => cur(String(l.amount).replace('-', ''), l.currency)).join(' + '),
     };
-    cart.value = []; discount.value = 0; customer.value = null; cartOpen.value = false;
+    cart.value = []; discount.value = 0; customer.value = null; showDisc.value = false;
+    resetPay();
     loadAll(); // ยอดคงเหลือใหม่
+    app.loadMeta().catch(() => {}); // เรตล่าสุดสำหรับบิลถัดไป
   } catch (e) {
     if (e.code === 'CREDIT_LIMIT_EXCEEDED' && app.can('sales.approve_credit') && !approve) {
       busy.value = false;
@@ -299,16 +340,32 @@ async function submit(approve = false) {
     app.fail(e);
   } finally { busy.value = false; }
 }
-function newSale() { done.value = null; nextTick(() => searchEl.value?.focus()); }
-const printReceipt = () => router.push({ name: 'order', params: { id: done.value.id }, query: { print: 'receipt' } });
-
-// ---------- คีย์ลัด: F2 ค้นหา, F9 รับเงิน ----------
-function onKey(e) {
-  if (e.key === 'F2') { e.preventDefault(); searchEl.value?.focus(); }
-  if (e.key === 'F9') { e.preventDefault(); if (!payDlg.value && !done.value) openPay(); }
+function newSale() { done.value = null; cartOpen.value = false; nextTick(() => searchEl.value?.focus()); }
+/** ใบเสร็จเปิดในแท็บใหม่ — หน้า POS อยู่ที่เดิมพร้อมขายบิลต่อไป */
+function printReceipt() {
+  const href = router.resolve({ name: 'order', params: { id: done.value.id }, query: { print: 'receipt' } }).href;
+  window.open(href, '_blank', 'noopener');
 }
-onMounted(() => { loadAll(); searchCustomers(''); window.addEventListener('keydown', onKey); });
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+
+// ---------- คีย์ลัด: F2 ค้นหา, F4 ช่องรับเงิน, F8 แบ่งจ่าย, F9 ยืนยัน/บิลใหม่ ----------
+function onKey(e) {
+  const dlgOpen = splitDlg.value.show || qrDlg.value;
+  if (e.key === 'F2') { e.preventDefault(); searchEl.value?.focus(); }
+  if (e.key === 'F4') { e.preventDefault(); if (!wide.value) cartOpen.value = true; focusAmount(); }
+  if (e.key === 'F8') { e.preventDefault(); if (!dlgOpen) openSplit(); }
+  if (e.key === 'F9') {
+    e.preventDefault();
+    if (done.value) newSale();
+    else if (!dlgOpen) submit(false);
+  }
+}
+let rateTimer;
+onMounted(() => {
+  loadAll(); searchCustomers(''); window.addEventListener('keydown', onKey);
+  app.loadMeta().catch(() => {}); // เรตอาจถูกแก้หลังเข้าระบบ
+  rateTimer = setInterval(() => { if (!busy.value) app.loadMeta().catch(() => {}); }, 5 * 60 * 1000);
+});
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInterval(rateTimer); });
 </script>
 
 <template>
@@ -399,179 +456,239 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
       </div>
     </section>
 
-    <!-- ===== ขวา: ตะกร้า ===== -->
-    <component :is="wide ? 'aside' : VNavigationDrawer" v-bind="wide ? {} : { modelValue: cartOpen, location: 'right', temporary: true, width: 420 }" class="cart" @update:model-value="cartOpen = $event">
+    <!-- ===== ขวา: บิล + รับเงิน (หน้าเดียว) ===== -->
+    <component :is="wide ? 'aside' : VNavigationDrawer" v-bind="wide ? {} : { modelValue: cartOpen, location: 'right', temporary: true, width: 440 }" class="cart" @update:model-value="cartOpen = $event">
       <div class="cart-inner">
-        <div class="cart-head">
-          <v-autocomplete
-            v-model="customer" :items="customers" :item-title="custTitle" return-object clearable no-filter hide-details :label="$t('c.customer')"
-            :placeholder="$t('c.walkIn')" persistent-placeholder prepend-inner-icon="mdi-account-outline" @update:search="searchCustomers"
-          />
-          <div class="cust-meta">
-            <span class="level" :class="level">{{ $t(`level.${level}`) }}</span>
-            <span v-if="customer?.credit_limit" class="muted">{{ $t('sale.creditInfo', { a: thb(customer.credit_limit), d: customer.credit_days }) }}</span>
+        <!-- ขายสำเร็จ: แสดงในแผงเดิม ไม่เปิด dialog -->
+        <div v-if="done" class="done" role="status" aria-live="polite">
+          <div class="done-head">
+            <v-icon icon="mdi-check-circle" color="success" size="44" />
+            <div>
+              <div class="done-title">{{ $t('pos.doneTitle') }}</div>
+              <div class="muted small">{{ done.number }}<template v-if="done.customer"> · {{ done.customer }}</template></div>
+            </div>
             <v-spacer />
-            <v-btn v-if="cart.length" variant="text" size="small" prepend-icon="mdi-delete-outline" @click="clearCart">{{ $t('pos.clear') }}</v-btn>
-            <v-btn v-if="!wide" icon="mdi-close" variant="text" size="small" :aria-label="$t('c.close')" @click="cartOpen = false" />
+            <v-btn v-if="!wide" icon="mdi-close" variant="text" size="small" :aria-label="$t('c.close')" @click="newSale" />
+          </div>
+          <div v-if="done.change" class="done-change">
+            <div class="small">{{ $t('pay.change') }}</div>
+            <div class="num">{{ done.change }}</div>
+          </div>
+          <div class="done-grid">
+            <span class="muted">{{ $t('c.grandTotal') }}</span><span class="num">฿{{ thb(done.total) }}</span>
+            <template v-for="(r, k) in done.received" :key="k">
+              <span class="muted">{{ k === 0 ? $t('pay.received') : '' }}</span>
+              <span class="num">{{ r.text }} <span class="muted small">· {{ r.method }}<template v-if="r.rate"> · {{ r.rate }}</template></span></span>
+            </template>
+            <template v-if="done.rounding"><span class="muted">{{ $t('pay.rounding') }}</span><span class="num muted">฿{{ thb(done.rounding) }}</span></template>
+            <template v-if="done.balance"><span class="muted">{{ $t('pos.stateCredit') }}</span><span class="num text-warning">฿{{ thb(done.balance) }}</span></template>
+          </div>
+          <div class="done-actions">
+            <v-btn variant="flat" color="primary" size="large" block prepend-icon="mdi-cart-plus" @click="newSale">{{ $t('pos.newSale') }} <kbd class="kbd on-dark ml-2">F9</kbd></v-btn>
+            <div class="d-flex ga-2">
+              <v-btn variant="outlined" class="flex-grow-1" prepend-icon="mdi-printer-outline" @click="printReceipt">{{ $t('pos.printReceipt') }}</v-btn>
+              <v-btn variant="text" :to="{ name: 'order', params: { id: done.id } }">{{ $t('pos.viewBill') }}</v-btn>
+            </div>
           </div>
         </div>
 
-        <div class="lines">
-          <div v-if="!cart.length" class="empty">
-            <v-icon icon="mdi-cart-outline" size="40" />
-            <div>{{ $t('pos.emptyCart') }}</div>
-            <div class="small">{{ $t('pos.emptyHint') }}</div>
+        <template v-else>
+          <div class="cart-head">
+            <v-autocomplete
+              v-model="customer" :items="customers" :item-title="custTitle" return-object clearable no-filter hide-details :label="$t('c.customer')" density="compact"
+              :placeholder="$t('c.walkIn')" persistent-placeholder prepend-inner-icon="mdi-account-outline" @update:search="searchCustomers"
+            />
+            <div class="cust-meta">
+              <span class="level" :class="level">{{ $t(`level.${level}`) }}</span>
+              <span v-if="customer?.credit_limit" class="muted">{{ $t('sale.creditInfo', { a: thb(customer.credit_limit), d: customer.credit_days }) }}</span>
+              <v-spacer />
+              <v-btn v-if="cart.length" variant="text" size="small" prepend-icon="mdi-delete-outline" @click="clearCart">{{ $t('pos.clear') }}</v-btn>
+              <v-btn v-if="!wide" icon="mdi-close" variant="text" size="small" :aria-label="$t('c.close')" @click="cartOpen = false" />
+            </div>
           </div>
-          <div v-for="(i, k) in cart" :key="i.key" class="line" :class="{ flash: flash === i.key, warn: i.item_type === 'product' && i.qty > i.stock }">
-            <div class="line-top">
+
+          <div class="lines">
+            <div v-if="!cart.length" class="empty">
+              <v-icon icon="mdi-cart-outline" size="36" />
+              <div>{{ $t('pos.emptyCart') }}</div>
+              <div class="small">{{ $t('pos.emptyHint') }}</div>
+            </div>
+            <div v-for="(i, k) in cart" :key="i.key" class="line" :class="{ flash: flash === i.key, warn: i.item_type === 'product' && i.qty > i.stock }">
               <button type="button" class="line-name" :aria-expanded="editing === i.key" @click="editing = editing === i.key ? null : i.key">
                 <div class="ln">{{ i.description }}</div>
                 <div class="small muted">
-                  <template v-if="i.item_type === 'product'">{{ i.sku }} · ฿{{ thb(i.unit_price_thb) }}<template v-if="i.discount_thb"> − {{ thb(i.discount_thb) }}</template></template>
+                  <template v-if="i.item_type === 'product'">{{ i.sku }} · ฿{{ thb(i.unit_price_thb) }}</template>
                   <template v-else>{{ $t('c.service') }} · ฿{{ thb(i.unit_price_thb) }}</template>
+                  <template v-if="i.discount_thb"> − {{ thb(i.discount_thb) }}</template>
                 </div>
                 <div v-if="i.item_type === 'product' && i.qty > i.stock" class="small text-warning">{{ $t('pos.onlyLeft', { n: i.stock }) }}</div>
               </button>
-              <div class="line-total num">{{ thb(lineTotal(i)) }}</div>
-            </div>
-            <div class="line-ctl">
               <div class="stepper">
-                <button type="button" :aria-label="$t('pos.less')" :disabled="i.qty <= 1" @click="setQty(i, i.qty - 1)"><v-icon icon="mdi-minus" size="18" /></button>
+                <button type="button" :aria-label="$t('pos.less')" :disabled="i.qty <= 1" @click="setQty(i, i.qty - 1)"><v-icon icon="mdi-minus" size="16" /></button>
                 <input :value="i.qty" inputmode="numeric" :aria-label="$t('c.qty')" @change="setQty(i, parseInt($event.target.value.replace(/\D/g, ''), 10))">
-                <button type="button" :aria-label="$t('pos.more')" :disabled="i.item_type === 'product' && i.qty >= i.stock" @click="setQty(i, i.qty + 1)"><v-icon icon="mdi-plus" size="18" /></button>
+                <button type="button" :aria-label="$t('pos.more')" :disabled="i.item_type === 'product' && i.qty >= i.stock" @click="setQty(i, i.qty + 1)"><v-icon icon="mdi-plus" size="16" /></button>
               </div>
-              <v-spacer />
-              <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="removeLine(k)" />
-            </div>
-            <div v-if="editing === i.key && (canOverride || i.item_type === 'service')" class="line-edit">
-              <MoneyInput v-model="i.unit_price_thb" satang :label="$t('c.unitPrice')" suffix="THB" hide-details @update:model-value="i.touched = true" />
-              <MoneyInput v-if="canOverride" v-model="i.discount_thb" satang :label="$t('c.discount')" suffix="THB" hide-details />
+              <div class="line-total num">{{ thb(lineTotal(i)) }}</div>
+              <v-btn icon="mdi-close" variant="text" size="x-small" class="line-x" :aria-label="$t('c.remove')" @click="removeLine(k)" />
+              <div v-if="editing === i.key && (canOverride || i.item_type === 'service')" class="line-edit">
+                <MoneyInput v-model="i.unit_price_thb" satang :label="$t('c.unitPrice')" suffix="THB" hide-details @update:model-value="i.touched = true" />
+                <MoneyInput v-if="canOverride" v-model="i.discount_thb" satang :label="$t('c.discount')" suffix="THB" hide-details />
+              </div>
             </div>
           </div>
-        </div>
 
-        <div class="totals">
-          <div class="row"><span class="muted">{{ $t('pos.items', { n: count }) }}</span><span class="num">{{ thb(subtotal) }}</span></div>
-          <div v-if="canOverride && cart.length" class="row align-center">
-            <span class="muted">{{ $t('sale.billDiscount') }}</span>
-            <MoneyInput v-model="discount" satang hide-details density="compact" class="disc" :aria-label="$t('sale.billDiscount')" />
+          <!-- ===== รับเงิน ===== -->
+          <div class="checkout">
+            <div class="sums">
+              <span class="muted">{{ $t('pos.items', { n: count }) }} · <span class="num">{{ thb(subtotal) }}</span></span>
+              <template v-if="canOverride && cart.length">
+                <MoneyInput v-if="showDisc || discount" v-model="discount" satang hide-details density="compact" class="disc" :label="$t('sale.billDiscount')" />
+                <v-btn v-else variant="text" size="x-small" color="primary" prepend-icon="mdi-tag-outline" @click="showDisc = true">{{ $t('sale.billDiscount') }}</v-btn>
+              </template>
+            </div>
+            <div v-if="vat" class="small muted">{{ $t('sale.vatIncluded', { r: app.settings.vat_rate }) }} ฿{{ thb(vat) }}</div>
+
+            <div class="due-row">
+              <div class="min-w-0">
+                <div class="small muted">{{ $t('pay.due') }} · THB</div>
+                <div class="due-amt num">฿{{ thb(total) }}</div>
+              </div>
+              <div class="due-side">
+                <span v-if="payState" class="state-chip" :class="payState">{{ $t(`pos.state_${payState}`) }}</span>
+                <div v-if="cart.length && totalFx.length" class="fx-due">
+                  <button v-for="x in totalFx" :key="x.c" type="button" class="fx-chip" :class="{ on: !isSplit && payCur === x.c }" :disabled="isSplit" @click="setCur(x.c)">
+                    = <b class="num">{{ cur(x.v, x.c) }}</b>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div v-if="noRateCurs.length" class="small muted">{{ $t('pos.noRateFor', { c: noRateCurs.join(', ') }) }}</div>
+
+            <template v-if="!isSplit">
+              <div class="pay-grid">
+                <div class="seg" role="radiogroup" :aria-label="$t('pay.method')">
+                  <button v-for="m in METHODS" :key="m.v" type="button" role="radio" :aria-checked="method === m.v" class="seg-btn" :class="{ on: method === m.v }" @click="setMethod(m.v)">
+                    <v-icon :icon="m.icon" size="18" /><span>{{ $t(`method.${m.v}`) }}</span>
+                  </button>
+                </div>
+                <div class="seg" role="radiogroup" :aria-label="$t('c.currency')">
+                  <button v-for="c in curs" :key="c" type="button" role="radio" :aria-checked="payCur === c" class="seg-btn cur" :class="{ on: payCur === c }" @click="setCur(c)">{{ c }}</button>
+                </div>
+              </div>
+              <div class="amount-row">
+                <MoneyInput
+                  ref="amountEl" v-model="amountIn" :decimals="D.DECIMALS[payCur]" :suffix="payCur" class="cash-in" hide-details
+                  :label="credit ? $t('pos.payNow') : $t('pay.received')" :placeholder="exactCash && cart.length ? $t('pos.exactPlaceholder') : ''" persistent-placeholder
+                  @keydown.enter.prevent="submit(false)" @keydown.esc="amountIn = null"
+                />
+              </div>
+              <div v-if="!credit && method === 'cash' && quick.length" class="quick">
+                <button v-for="v in quick" :key="v" type="button" class="qbtn" @click="amountIn = v; focusAmount()">{{ quickLabel(v) }}</button>
+              </div>
+              <div class="rate-line small muted">
+                <span v-if="payCur !== 'THB'"><v-icon icon="mdi-swap-horizontal" size="14" /> {{ $t('pos.rateUsed') }}: {{ rateLabel(payCur, rateOf(payCur)) }}</span>
+                <span v-if="payCur !== 'THB' && received">= ฿{{ thb(received) }}</span>
+              </div>
+              <AccountSelect v-model="accountId" :method="method" :currency="payCur" class="mt-2" />
+              <div v-if="method !== 'cash'" class="small muted mt-1">
+                {{ $t('pos.nonCashHint') }}
+                <a v-if="method === 'qr'" href="#" class="link" @click.prevent="qrDlg = true">{{ $t('pos.qrDetails') }}</a>
+              </div>
+            </template>
+
+            <!-- แบ่งจ่าย: สรุปบรรทัดที่ตั้งไว้ -->
+            <div v-else class="split-box">
+              <div v-for="(l, k) in split" :key="k" class="row">
+                <span>{{ $t(`method.${l.method}`) }} · {{ l.currency }}</span>
+                <span class="num">{{ cur(l.amount, l.currency) }}<span v-if="l.currency !== 'THB'" class="muted small"> = ฿{{ thb(toBaseOf(l.amount, l.currency)) }}</span></span>
+              </div>
+              <div class="d-flex ga-2 mt-1">
+                <v-btn variant="text" size="small" color="primary" class="px-1" prepend-icon="mdi-pencil-outline" @click="openSplit">{{ $t('c.edit') }}</v-btn>
+                <v-btn variant="text" size="small" class="px-1" prepend-icon="mdi-close" @click="split = []">{{ $t('pos.simplePay') }}</v-btn>
+              </div>
+            </div>
+
+            <!-- ผลการรับเงิน: ยังขาด / เงินทอน -->
+            <div v-if="cart.length && received > 0 && shortBy > 0" class="result short">
+              <span>{{ credit ? $t('pos.stateCredit') : $t('pay.remaining') }}</span><span class="num">{{ remainingText }}</span>
+            </div>
+            <div v-if="over > 0 && plan.change <= 0" class="small muted mt-1">{{ $t('pos.roundingNote', { a: `฿${thb(plan.rounding)}` }) }}</div>
+            <div v-if="plan.change > 0" class="result change">
+              <div class="d-flex align-center justify-space-between ga-2">
+                <div class="min-w-0">
+                  <div class="small">{{ $t('pay.change') }}</div>
+                  <div class="change-amt num">{{ plan.text }}</div>
+                </div>
+                <div v-if="changeOptions.length > 1" class="seg small-seg" role="radiogroup" :aria-label="$t('pos.changeIn')">
+                  <button v-for="o in changeOptions" :key="o.c" type="button" role="radio" :aria-checked="changeCur === o.c" class="seg-btn cur" :class="{ on: changeCur === o.c }" @click="changeCur = o.c">{{ o.c }}</button>
+                </div>
+              </div>
+              <div v-if="plan.rounding > 0" class="small">{{ $t('pos.roundingNote', { a: `฿${thb(plan.rounding)}` }) }}</div>
+            </div>
+
+            <div class="opts">
+              <v-btn variant="text" size="small" color="primary" class="px-1" prepend-icon="mdi-cash-multiple" :disabled="!cart.length" @click="openSplit">
+                {{ $t('pos.multiPay') }} <kbd class="kbd ml-1">F8</kbd>
+              </v-btn>
+              <v-spacer />
+              <v-switch v-if="canCredit" v-model="credit" :label="$t('pos.creditSwitch')" color="warning" hide-details density="compact" inset />
+            </div>
+            <div v-if="credit" class="small text-warning">{{ $t('pos.creditHint') }}</div>
+            <div v-if="payProblem && (received > 0 || problems.length || !canPay)" class="problem">{{ payProblem }}</div>
+
+            <v-btn
+              variant="flat" color="primary" size="x-large" block class="pay-btn" :loading="busy" :disabled="!canSubmit" @click="submit(false)"
+            >
+              <span class="pay-row"><span>{{ confirmLabel }}</span><span class="num">฿{{ thb(total) }}</span></span>
+            </v-btn>
+            <div class="hint muted"><kbd class="kbd">F9</kbd> {{ $t('pos.keyConfirm') }} · <kbd class="kbd">F4</kbd> {{ $t('pos.keyAmount') }} · <kbd class="kbd">F2</kbd> {{ $t('pos.keySearch') }}</div>
           </div>
-          <div v-if="vat" class="row small muted"><span>{{ $t('sale.vatIncluded', { r: app.settings.vat_rate }) }}</span><span class="num">{{ thb(vat) }}</span></div>
-          <div v-if="cart.length && totalFx.length" class="row small muted"><span>{{ $t('pos.equals') }}</span><span class="num">{{ totalFx.map((x) => cur(x.v, x.c)).join(' · ') }}</span></div>
-          <div v-for="p in problems" :key="p" class="problem">{{ p }}</div>
-          <v-btn
-            variant="flat" color="primary" size="x-large" block class="pay-btn" :disabled="!cart.length || !!problems.length || !canPay" @click="openPay"
-          >
-            <span class="pay-row"><span>{{ $t('pos.pay') }}</span><span class="num">฿{{ thb(total) }}</span></span>
-          </v-btn>
-          <div class="hint muted">F9 · {{ $t('pos.payHint') }}</div>
-        </div>
+        </template>
       </div>
     </component>
 
     <!-- แถบล่างบนแท็บเล็ต/มือถือ -->
     <div v-if="!wide" class="mobile-bar">
-      <v-btn variant="outlined" prepend-icon="mdi-cart-outline" @click="cartOpen = true">{{ $t('pos.cart') }} · {{ count }}</v-btn>
-      <v-btn variant="flat" color="primary" class="flex-grow-1" :disabled="!cart.length || !!problems.length || !canPay" @click="openPay">
-        {{ $t('pos.pay') }} · ฿{{ thb(total) }}
+      <v-btn variant="flat" color="primary" class="flex-grow-1" size="large" :disabled="!cart.length && !done" @click="cartOpen = true">
+        <span class="pay-row"><span><v-icon icon="mdi-cart-outline" size="18" /> {{ $t('pos.cart') }} · {{ count }}</span><span class="num">฿{{ thb(total) }}</span></span>
       </v-btn>
     </div>
 
-    <!-- ===== รับเงิน ===== -->
-    <v-dialog v-model="payDlg" max-width="560" :persistent="busy">
+    <!-- ===== แบ่งจ่ายหลายช่องทาง / หลายสกุล ===== -->
+    <v-dialog v-model="splitDlg.show" max-width="640">
       <v-card>
-        <v-card-title class="pt-5 px-6">{{ $t('pay.title') }}</v-card-title>
+        <v-card-title class="pt-5 px-6">{{ $t('pos.multiPay') }}</v-card-title>
         <v-card-text class="px-6">
-          <div class="due">
-            <div class="muted small">{{ $t('pay.due') }}</div>
-            <div class="due-amt num">฿{{ thb(total) }}</div>
-            <div v-if="otherRates.length" class="rates small muted">
-              <v-icon icon="mdi-swap-horizontal" size="14" />{{ $t('pos.rateNow') }}: {{ otherRates.map((r) => r.label).join(' · ') }}
-            </div>
-          </div>
-
-          <!-- ยอดเป็นสกุลอื่น: แตะเพื่อรับเป็นสกุลนั้น -->
-          <div v-if="totalFx.length" class="fx-due">
-            <button v-for="x in totalFx" :key="x.c" type="button" class="fx-chip" :class="{ on: !multi && payCur === x.c }" @click="multi = false; setCur(x.c)">
-              = <b class="num">{{ cur(x.v, x.c) }}</b>
-            </button>
-          </div>
-
-          <div v-if="noRateCurs.length" class="small muted text-center mb-1">{{ $t('pos.noRateFor', { c: noRateCurs.join(', ') }) }}</div>
-
-          <template v-if="!multi">
-            <div class="label">{{ $t('pay.method') }}</div>
-            <div class="seg2">
-              <button v-for="mth in ['cash', 'transfer']" :key="mth" type="button" class="mth" :class="{ on: method === mth }" @click="setMethod(mth)">
-                <v-icon :icon="mth === 'cash' ? 'mdi-cash' : 'mdi-qrcode-scan'" size="22" /><span>{{ $t(`method.${mth}`) }}</span>
-              </button>
-            </div>
-            <div class="label">{{ $t('pos.payIn') }}</div>
-            <div class="seg3">
-              <button v-for="c in curs" :key="c" type="button" class="cur-btn" :class="{ on: payCur === c }" @click="setCur(c)">{{ c }}</button>
-            </div>
-            <MoneyInput
-              v-model="amountIn" :decimals="D.DECIMALS[payCur]" :suffix="payCur" class="cash-in mt-3" autofocus
-              :label="credit ? $t('pos.payNow') : $t('pay.received')" :hint="payCur !== 'THB' && amountIn ? `= ฿${thb(received)}` : ''" persistent-hint
-              @keydown.enter="submit(false)"
-            />
-            <div v-if="!credit" class="quick">
-              <button v-for="v in quick" :key="v" type="button" class="qbtn" @click="amountIn = v">{{ quickLabel(v) }}</button>
-            </div>
-            <AccountSelect v-model="accountId" :method="method" :currency="payCur" class="mt-2" />
-            <div v-if="method === 'transfer'" class="small muted mt-2">{{ $t('pos.nonCashHint') }}</div>
-          </template>
-          <PaymentLines v-else v-model="lines" :due="total" />
-
-          <!-- เงินทอน: เลือกทอนเป็นสกุลไหน -->
-          <div v-if="changeOptions.length" class="change-box">
-            <div class="d-flex align-center justify-space-between flex-wrap ga-2">
-              <span class="font-weight-medium">{{ $t('pos.changeIn') }}</span>
-              <div class="seg3 small-seg">
-                <button v-for="o in changeOptions" :key="o.c" type="button" class="cur-btn" :class="{ on: changeCur === o.c }" @click="changeCur = o.c">{{ o.c }}</button>
-              </div>
-            </div>
-            <div class="change"><span>{{ $t('pay.change') }}</span><span class="num">{{ plan.text }}</span></div>
-          </div>
-          <div v-if="plan.rounding > 0 && over > 0" class="small muted mt-2">{{ $t('pos.roundingNote', { a: `฿${thb(plan.rounding)}` }) }}</div>
-
-          <div class="d-flex align-center flex-wrap ga-2 mt-3">
-            <v-btn variant="text" size="small" color="primary" class="px-0" :prepend-icon="multi ? 'mdi-arrow-left' : 'mdi-cash-multiple'" @click="toggleMulti">
-              {{ multi ? $t('pos.simplePay') : $t('pos.multiPay') }}
-            </v-btn>
-            <v-spacer />
-            <v-switch v-if="canCredit" v-model="credit" :label="$t('pos.creditSwitch')" color="warning" hide-details density="compact" inset />
-          </div>
-          <div v-if="credit" class="small text-warning">{{ $t('pos.creditHint') }}</div>
-          <v-alert v-if="payProblem" type="warning" variant="tonal" density="compact" class="mt-3">{{ payProblem }}</v-alert>
+          <PaymentLines v-model="splitDlg.lines" :due="total" />
         </v-card-text>
         <v-card-actions class="px-6 pb-5">
-          <v-btn variant="text" :disabled="busy" @click="payDlg = false">{{ $t('c.cancel') }}</v-btn>
+          <v-btn variant="text" @click="splitDlg.show = false">{{ $t('c.cancel') }}</v-btn>
           <v-spacer />
-          <v-btn variant="flat" color="primary" size="large" :loading="busy" :disabled="!!payProblem" prepend-icon="mdi-check" @click="submit(false)">
-            {{ $t('pos.confirmPay') }}
-          </v-btn>
+          <v-btn variant="flat" color="primary" prepend-icon="mdi-check" @click="applySplit">{{ $t('pos.useSplit') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
-    <!-- ===== สำเร็จ ===== -->
-    <v-dialog :model-value="!!done" max-width="420" persistent>
-      <v-card v-if="done" class="text-center pa-6">
-        <v-icon icon="mdi-check-circle" color="success" size="56" class="mx-auto" />
-        <div class="text-h6 mt-2">{{ $t('pos.doneTitle') }}</div>
-        <div class="muted">{{ done.number }}</div>
-        <div class="done-grid">
-          <span class="muted">{{ $t('c.grandTotal') }}</span><span class="num">฿{{ thb(done.total) }}</span>
-          <template v-for="(r, k) in done.received" :key="k"><span class="muted">{{ k === 0 ? $t('pay.received') : '' }}</span><span class="num">{{ r }}</span></template>
-          <template v-if="done.change"><span class="muted">{{ $t('pay.change') }}</span><span class="num big">{{ done.change }}</span></template>
-          <template v-if="done.rounding"><span class="muted">{{ $t('pay.rounding') }}</span><span class="num muted">฿{{ thb(done.rounding) }}</span></template>
-          <template v-if="done.balance"><span class="muted">{{ $t('c.balance') }}</span><span class="num text-warning">฿{{ thb(done.balance) }}</span></template>
-        </div>
-        <div class="d-flex flex-column ga-2 mt-4">
-          <v-btn variant="flat" color="primary" size="large" prepend-icon="mdi-printer-outline" @click="printReceipt">{{ $t('pos.printReceipt') }}</v-btn>
-          <v-btn variant="outlined" size="large" prepend-icon="mdi-cart-plus" @click="newSale">{{ $t('pos.newSale') }}</v-btn>
-        </div>
+    <!-- ===== QR: ยอดและบัญชีปลายทาง ===== -->
+    <v-dialog v-model="qrDlg" max-width="440">
+      <v-card class="text-center">
+        <v-card-title class="pt-5 px-6">{{ $t('pos.qrTitle') }}</v-card-title>
+        <v-card-text class="px-6">
+          <div class="qr-amt num">{{ cur(amountIn || dueIn(payCur), payCur) }}</div>
+          <div v-if="payCur !== 'THB'" class="small muted">= ฿{{ thb(total) }} · {{ rateLabel(payCur, rateOf(payCur)) }}</div>
+          <div v-if="qrAccount" class="qr-acct">
+            <div class="font-weight-medium">{{ qrAccount.name }}</div>
+            <div v-if="qrAccount.bank_name || qrAccount.account_no" class="muted">{{ [qrAccount.bank_name, qrAccount.account_no].filter(Boolean).join(' · ') }}</div>
+          </div>
+          <div v-else class="small text-warning mt-3">{{ $t('pos.qrNoAccount', { c: payCur }) }}</div>
+          <div class="small muted mt-3">{{ $t('pos.qrRef') }}: <b>{{ clientRef.slice(-8).toUpperCase() }}</b></div>
+          <div class="small muted mt-1">{{ $t('pos.qrHint') }}</div>
+        </v-card-text>
+        <v-card-actions class="px-6 pb-5">
+          <v-btn variant="text" @click="qrDlg = false">{{ $t('c.close') }}</v-btn>
+          <v-spacer />
+          <v-btn variant="flat" color="primary" prepend-icon="mdi-check" :loading="busy" :disabled="!canSubmit" @click="submit(false)">{{ $t('pos.qrReceived') }}</v-btn>
+        </v-card-actions>
       </v-card>
     </v-dialog>
   </div>
@@ -579,7 +696,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 
 <style scoped>
 .pos { display: grid; grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 64px); background: var(--c-bg); }
-.pos.wide { grid-template-columns: minmax(0, 1fr) 400px; }
+.pos.wide { grid-template-columns: minmax(0, 1fr) 420px; }
+@media (min-width: 1440px) { .pos.wide { grid-template-columns: minmax(0, 1fr) 460px; } }
 .catalog { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: var(--sp-4) var(--sp-4) 0; }
 .bar { display: flex; gap: var(--sp-3); align-items: center; }
 .search { flex: 1; }
@@ -628,72 +746,97 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 .cart { background: var(--c-surface); border-left: 1px solid var(--c-border); min-height: 0; }
 aside.cart { display: flex; flex-direction: column; }
 .cart-inner { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.cart-head { padding: var(--sp-4) var(--sp-4) var(--sp-2); border-bottom: 1px solid var(--c-border); }
-.cust-meta { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); font-size: var(--fs-xs); min-height: 28px; }
+.cart-head { padding: var(--sp-3) var(--sp-4) var(--sp-1); border-bottom: 1px solid var(--c-border); }
+.cust-meta { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-xs); min-height: 28px; }
 .level { padding: 1px 8px; border-radius: 999px; background: #f0f2f5; color: var(--c-text); font-weight: 600; white-space: nowrap; flex-shrink: 0; }
 .cust-meta > .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .level.wholesale { background: #e8f2ec; color: var(--c-success); }
 .level.dealer { background: #fdf0e7; color: #a4521d; }
-.lines { flex: 1; overflow-y: auto; padding: var(--sp-2) var(--sp-4); }
-.empty { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); color: var(--c-muted); padding: var(--sp-8) var(--sp-4); text-align: center; }
+.lines { flex: 1; min-height: 96px; overflow-y: auto; padding: 0 var(--sp-4); }
+.empty { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); color: var(--c-muted); padding: var(--sp-6) var(--sp-4); text-align: center; }
 .small { font-size: var(--fs-xs); }
-.line { padding: var(--sp-3) 0; border-bottom: 1px solid var(--c-border); transition: background 0.3s; }
+/* แถวสินค้าแบบกะทัดรัด: ชื่อ | จำนวน | ยอด | ลบ */
+.line { display: grid; grid-template-columns: minmax(0, 1fr) auto 84px 28px; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border); transition: background 0.3s; }
 .line.flash { background: #fff7f1; }
-.line-top { display: flex; gap: var(--sp-3); align-items: flex-start; }
-.line-name { flex: 1; text-align: left; min-width: 0; }
-.ln { font-weight: 600; font-size: var(--fs-sm); line-height: 1.45; }
-.line-total { font-weight: 600; }
-.line-ctl { display: flex; align-items: center; margin-top: var(--sp-2); }
+.line-name { text-align: left; min-width: 0; }
+.ln { font-weight: 600; font-size: var(--fs-sm); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.line-total { font-weight: 600; text-align: right; font-size: var(--fs-sm); }
 .stepper { display: inline-flex; border: 1px solid var(--c-border); border-radius: var(--r-sm); overflow: hidden; }
-.stepper button { width: 36px; height: 34px; display: grid; place-items: center; }
+.stepper button { width: 28px; height: 30px; display: grid; place-items: center; }
 .stepper button:hover:not(:disabled) { background: var(--c-primary-soft); }
 .stepper button:disabled { opacity: 0.35; }
-.stepper input { width: 52px; text-align: center; font-variant-numeric: tabular-nums; border-left: 1px solid var(--c-border); border-right: 1px solid var(--c-border); outline: none; }
-.line-edit { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-top: var(--sp-2); }
-.totals { border-top: 1px solid var(--c-border); padding: var(--sp-3) var(--sp-4) var(--sp-4); }
-.row { display: flex; justify-content: space-between; gap: var(--sp-3); padding: 2px 0; }
-.disc { max-width: 150px; }
-.problem { font-size: var(--fs-xs); color: var(--c-warning); padding: var(--sp-1) 0; }
-.pay-btn { margin-top: var(--sp-3); height: 60px !important; font-size: var(--fs-md); font-weight: 600; }
-.pay-btn :deep(.v-btn__content) { width: 100%; }
+.stepper input { width: 36px; text-align: center; font-variant-numeric: tabular-nums; border-left: 1px solid var(--c-border); border-right: 1px solid var(--c-border); outline: none; font-size: var(--fs-sm); }
+.line-edit { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+
+.checkout { border-top: 1px solid var(--c-border); padding: var(--sp-2) var(--sp-4) var(--sp-3); background: var(--c-surface); box-shadow: 0 -6px 16px -12px rgba(16, 24, 40, 0.25); }
+.sums { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 30px; font-size: var(--fs-sm); }
+.disc { max-width: 170px; }
+.min-w-0 { min-width: 0; }
+.due-row { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-2); }
+.due-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.due-amt { font-size: 28px; font-weight: 700; color: var(--c-primary); line-height: 1.2; }
+.state-chip { font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
+.state-chip.unpaid { background: #f0f2f5; color: var(--c-muted); }
+.state-chip.partial { background: #fdf3e1; color: #9a6200; }
+.state-chip.paid { background: #e8f2ec; color: var(--c-success); }
+.fx-due { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.fx-chip { border: 1px solid var(--c-border); border-radius: 999px; padding: 1px var(--sp-2); font-size: 12px; }
+.fx-chip:hover:not(:disabled) { border-color: var(--c-primary); }
+.fx-chip.on { border-color: var(--c-primary); background: var(--c-primary-soft); }
+.pay-grid { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-2); margin-top: var(--sp-2); }
+.seg { display: flex; border: 1px solid var(--c-border); border-radius: var(--r-sm); overflow: hidden; }
+.seg-btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 38px; padding: 0 var(--sp-2); font-size: var(--fs-sm); border-left: 1px solid var(--c-border); white-space: nowrap; }
+.seg-btn:first-child { border-left: 0; }
+.seg-btn.cur { font-weight: 600; min-width: 48px; }
+.seg-btn:hover:not(.on) { background: var(--c-bg); }
+.seg-btn.on { background: var(--c-primary); color: #fff; font-weight: 600; }
+.seg-btn:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+.small-seg .seg-btn { height: 28px; min-width: 44px; font-size: 12px; }
+.amount-row { margin-top: var(--sp-2); }
+.cash-in :deep(input) { font-size: 20px; font-weight: 600; }
+.quick { display: flex; gap: var(--sp-1); margin-top: var(--sp-1); }
+.qbtn { flex: 1 1 0; min-width: 0; height: 34px; border: 1px solid var(--c-border); border-radius: var(--r-sm); font-variant-numeric: tabular-nums; font-weight: 600; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qbtn:hover { border-color: var(--c-primary); background: var(--c-primary-soft); }
+.qbtn:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+.rate-line { display: flex; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-1); min-height: 18px; }
+.rate-line span { display: inline-flex; align-items: center; gap: 2px; }
+.split-box { margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-border); border-radius: var(--r-sm); }
+.split-box .row { display: flex; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); padding: 2px 0; }
+.result { margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); font-weight: 600; }
+.result.short { display: flex; justify-content: space-between; gap: var(--sp-2); background: #fdf3e1; color: #9a6200; }
+.result.change { background: #e8f2ec; color: var(--c-success); }
+.change-amt { font-size: 22px; font-weight: 700; line-height: 1.25; }
+@media (max-height: 860px) {
+  .hint { display: none; }
+  .pay-btn { height: 50px !important; }
+  .due-amt { font-size: 24px; }
+  .seg-btn { height: 34px; }
+  .qbtn { height: 30px; }
+}
+.opts { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); min-height: 36px; }
+.problem { font-size: var(--fs-xs); color: var(--c-warning); padding: 2px 0; }
+.pay-btn { margin-top: var(--sp-2); height: 56px !important; font-size: var(--fs-md); font-weight: 600; }
+.pay-btn :deep(.v-btn__content), .mobile-bar :deep(.v-btn__content) { width: 100%; }
 .pay-row { display: flex; width: 100%; justify-content: space-between; align-items: baseline; gap: var(--sp-3); }
-.pay-btn small { font-size: var(--fs-xs); font-weight: 400; opacity: 0.8; }
-.hint { font-size: 12px; text-align: center; margin-top: var(--sp-2); }
+.hint { font-size: 11px; text-align: center; margin-top: var(--sp-1); }
+.kbd.on-dark { color: #fff; border-color: rgba(255, 255, 255, 0.5); }
+.link { color: var(--c-primary); }
+
+.done { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); height: 100%; overflow-y: auto; }
+.done-head { display: flex; align-items: center; gap: var(--sp-3); }
+.done-title { font-size: var(--fs-lg); font-weight: 700; }
+.done-change { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); background: #e8f2ec; color: var(--c-success); }
+.done-change .num { font-size: 32px; font-weight: 700; line-height: 1.25; }
+.done-grid { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-1) var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--c-bg); border-radius: var(--r-sm); }
+.done-grid > :nth-child(even) { text-align: right; }
+.done-actions { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: auto; }
+
+.qr-amt { font-size: 32px; font-weight: 700; color: var(--c-primary); margin-top: var(--sp-2); }
+.qr-acct { margin-top: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-sm); background: var(--c-bg); }
 
 .mobile-bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4);
   background: var(--c-surface); border-top: 1px solid var(--c-border);
 }
 .pos:not(.wide) .catalog { padding-bottom: 72px; }
-
-.due { text-align: center; padding: var(--sp-3) 0 var(--sp-4); }
-.due-amt { font-size: 34px; font-weight: 700; text-align: center; color: var(--c-primary); line-height: 1.3; }
-.rates { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; }
-.due-amt small { font-size: var(--fs-sm); font-weight: 400; color: var(--c-muted); }
-.label { font-size: var(--fs-xs); color: var(--c-muted); margin: var(--sp-3) 0 var(--sp-1); }
-.seg2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
-.mth { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); height: 52px; border: 1px solid var(--c-border); border-radius: var(--r-sm); font-size: var(--fs-md); }
-.seg3 { display: inline-flex; border: 1px solid var(--c-border); border-radius: var(--r-sm); overflow: hidden; }
-.cur-btn { min-width: 72px; height: 40px; padding: 0 var(--sp-3); font-weight: 600; border-left: 1px solid var(--c-border); }
-.cur-btn:first-child { border-left: 0; }
-.cur-btn.on { background: var(--c-primary); color: #fff; }
-.small-seg .cur-btn { min-width: 56px; height: 32px; }
-.fx-due { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin: calc(-1 * var(--sp-2)) 0 var(--sp-2); }
-.fx-chip { border: 1px solid var(--c-border); border-radius: 999px; padding: 4px var(--sp-3); font-size: var(--fs-sm); }
-.fx-chip:hover { border-color: var(--c-primary); }
-.fx-chip.on { border-color: var(--c-primary); background: var(--c-primary-soft); }
-.change-box { margin-top: var(--sp-4); }
-.change-box .change { margin-top: var(--sp-2); }
-.price .fx { display: block; font-size: 12px; font-weight: 400; color: var(--c-muted); }
-.cur-btn:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
-.mth:hover { border-color: #c9ced6; }
-.mth.on { border-color: var(--c-primary); background: var(--c-primary-soft); color: var(--c-primary); font-weight: 600; }
-.cash-in :deep(input) { font-size: 22px; font-weight: 600; }
-.quick { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.qbtn { flex: 1 1 auto; min-width: 96px; height: 40px; border: 1px solid var(--c-border); border-radius: var(--r-sm); font-variant-numeric: tabular-nums; font-weight: 600; }
-.qbtn:hover { border-color: var(--c-primary); background: var(--c-primary-soft); }
-.change { display: flex; justify-content: space-between; margin-top: var(--sp-4); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-sm); background: #e8f2ec; color: var(--c-success); font-weight: 700; font-size: var(--fs-lg); }
-.seg :deep(.v-btn) { text-transform: none; }
-.done-grid { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-1) var(--sp-4); text-align: left; margin-top: var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--c-bg); border-radius: var(--r-sm); }
-.done-grid .big { font-size: var(--fs-lg); font-weight: 700; color: var(--c-success); }
 </style>
