@@ -9,17 +9,14 @@ const { can } = require('../config/permissions');
 const money = require('../utils/money');
 const common = require('./commonService');
 const stock = require('./stockService');
+const pricing = require('./pricingService');
 
 const CHANNELS = ['store', 'phone', 'online', 'wholesale'];
 const TERMS = ['cash', 'credit', 'installment'];
 
 // ---------- คำนวณรายการและยอดรวม ----------
-function listPrice(product, level) {
-  const p = product[`price_${level}`];
-  return p > 0 ? p : product.price_retail;
-}
 
-async function buildItems(input, customer, user, t) {
+async function buildItems(input, customer, user, t, date = money.today()) {
   if (!Array.isArray(input) || input.length === 0) throw bad('NO_ITEMS', 'At least one item is required');
   const level = customer?.price_level || 'retail';
   const mayOverride = can(user.role, 'sales.price_override');
@@ -27,11 +24,11 @@ async function buildItems(input, customer, user, t) {
   for (const [i, it] of input.entries()) {
     const item_type = common.oneOf(it.item_type, ['product', 'service'], `items[${i}].item_type`);
     const qty = money.int(it.qty, `items[${i}].qty`, 1, 100000);
-    let list; let description; let product_id = null; let service_id = null;
+    let list; let fx = null; let description; let product_id = null; let service_id = null;
     if (item_type === 'product') {
       const p = await Product.findByPk(it.product_id, { transaction: t });
       if (!p || !p.is_active) throw bad('INVALID_PRODUCT', `items[${i}]: product not found`);
-      list = listPrice(p, level); description = p.name; product_id = p.id;
+      ({ lak: list, fx } = await pricing.listPrice(p, level, date, t)); description = p.name; product_id = p.id;
     } else {
       const s = await Service.findByPk(it.service_id, { transaction: t });
       if (!s || !s.is_active) throw bad('INVALID_SERVICE', `items[${i}]: service not found`);
@@ -47,6 +44,7 @@ async function buildItems(input, customer, user, t) {
     rows.push({
       item_type, product_id, service_id, description: (it.description || description).slice(0, 255),
       qty, unit_price_lak, discount_lak, line_total_lak: gross - discount_lak,
+      ...(fx && unit_price_lak === list ? { fx_currency: fx.currency, fx_unit_price: fx.unit_price, fx_rate: fx.rate } : {}),
     });
   }
   return rows;
@@ -82,12 +80,13 @@ async function loadParty(data, t) {
 function createQuotation(data, user) {
   return tx(null, async (t) => {
     const { customer, vehicle } = await loadParty(data, t);
-    const rows = await buildItems(data.items, customer, user, t);
+    const quote_date = common.docDate(data.quote_date, user, 'quote_date');
+    const rows = await buildItems(data.items, customer, user, t, quote_date);
     const totals = await buildTotals(rows, data.discount_lak, user, t);
     const number = await common.nextNumber('QT', t);
     const q = await Quotation.create({
       number, customer_id: customer?.id || null, vehicle_id: vehicle?.id || null,
-      quote_date: common.docDate(data.quote_date, user, 'quote_date'),
+      quote_date,
       valid_until: data.valid_until ? money.dateOnly(data.valid_until, 'valid_until') : null,
       ...totals, note: data.note || null, user_id: user.id,
     }, { transaction: t });
@@ -156,9 +155,9 @@ function createOrder(data, user, t0, opts = {}) {
     if (payment_term !== 'cash' && !customer) throw bad('CUSTOMER_REQUIRED', 'Credit or installment sale needs a customer');
     // ราคาจากใบเสนอราคาผ่านการตรวจสิทธิ์มาแล้วตอนสร้าง จึงไม่ตรวจซ้ำ
     const pricingUser = opts.trustedPrices ? { ...user, role: 'owner' } : user;
-    const rows = await buildItems(data.items, customer, pricingUser, t);
-    const totals = await buildTotals(rows, data.discount_lak, pricingUser, t);
     const order_date = common.docDate(data.order_date, user, 'order_date');
+    const rows = await buildItems(data.items, customer, pricingUser, t, order_date);
+    const totals = await buildTotals(rows, data.discount_lak, pricingUser, t);
     const warehouse = await stock.mustWarehouse(data.warehouse_id || (await stock.defaultWarehouseId(t)), t);
 
     let due_date = null;
@@ -191,7 +190,7 @@ function createOrder(data, user, t0, opts = {}) {
 
     const locked = await lockOrder(order.id, t);
     if (Array.isArray(data.payments) && data.payments.length) {
-      await payInner(locked, { lines: data.payments, pay_date: order_date, type: data.deliver_now ? 'payment' : undefined }, user, t);
+      await payInner(locked, { lines: data.payments, change_currency: data.change_currency, pay_date: order_date, type: data.deliver_now ? 'payment' : undefined }, user, t);
     }
     if (data.deliver_now) {
       await deliverInner(locked, { delivery_date: order_date, approve_credit: data.approve_credit }, user, t);
@@ -316,33 +315,51 @@ async function payInner(order, data, user, t) {
 
   const lines = [];
   for (const [i, l] of data.lines.entries()) {
-    const method = common.oneOf(l.method, common.METHODS, `lines[${i}].method`);
+    const method = common.method(l.method, `lines[${i}].method`);
     const currency = common.oneOf(l.currency || 'LAK', common.CURRENCIES, `lines[${i}].currency`);
     const amount = currency === 'LAK' ? String(money.int(l.amount, `lines[${i}].amount`, 1)) : money.amount(l.amount, `lines[${i}].amount`);
     const exchange_rate = await common.shopRate(currency, pay_date, t); // เรตร้านเท่านั้น (กฎ C6)
     lines.push({ method, currency, amount, exchange_rate, amount_lak: money.toLak(amount, exchange_rate) });
   }
   const received = lines.reduce((a, l) => a + l.amount_lak, 0);
-  const change = Math.max(received - balance, 0);
-  if (change > 0) {
+  // รับเกิน: ทอนเป็นเงินสด ปัดลงทีละ 500 LAK เศษไม่ทอน (กฎ D14) เช่น จ่าย $159.07 = 3,420,005 บิล 3,420,000 → เศษ 5 ไม่ทอน
+  const over = Math.max(received - balance, 0);
+  const changeLak = Math.floor(over / common.CHANGE_STEP) * common.CHANGE_STEP;
+  let rounding = over - changeLak;
+  if (changeLak > 0) {
     const cashIn = lines.filter((l) => l.method === 'cash').reduce((a, l) => a + l.amount_lak, 0);
-    if (change > cashIn) throw conflict('OVER_PAYMENT', `Payment ${received} exceeds outstanding ${balance}`, { balance, received });
+    if (changeLak > cashIn) throw conflict('OVER_PAYMENT', `Payment ${received} exceeds outstanding ${balance}`, { balance, received });
   }
-  const applied = received - change;
+  // ทอนเป็นสกุลที่เลือก (เต็มหน่วย เช่น 300 บาท) ส่วนที่เหลือทอนเป็นกีบ (กฎ D15)
+  const changeCurrency = common.oneOf(data.change_currency || 'LAK', common.CURRENCIES, 'change_currency');
+  const outs = [];
+  let rest = changeLak;
+  if (rest > 0 && changeCurrency !== 'LAK') {
+    const r = await common.shopRate(changeCurrency, pay_date, t);
+    let units = money.dec(rest).div(r).floor().toNumber();
+    let unitsLak = money.toLak(units, r);
+    if (unitsLak > rest) { units -= 1; unitsLak = money.toLak(units, r); }
+    if (units > 0) { outs.push({ currency: changeCurrency, amount: units.toFixed(2), exchange_rate: r, amount_lak: unitsLak }); rest -= unitsLak; }
+  }
+  const restLak = Math.floor(rest / common.CHANGE_STEP) * common.CHANGE_STEP;
+  rounding += rest - restLak;
+  if (restLak > 0) outs.push({ currency: 'LAK', amount: String(restLak), exchange_rate: '1', amount_lak: restLak });
+  const change = outs.reduce((a, o) => a + o.amount_lak, 0);
+  const applied = received - change - rounding;
   const type = data.type || (order.status === 'open' ? 'deposit' : 'payment');
   const number = await common.nextNumber(type === 'deposit' ? 'DP' : 'RC', t);
   const payment = await Payment.create({
-    number, type, customer_id: order.customer_id, order_id: order.id, pay_date, total_lak: applied, note: data.note || null, user_id: user.id,
+    number, type, customer_id: order.customer_id, order_id: order.id, pay_date, total_lak: applied, rounding_lak: rounding, note: data.note || null, user_id: user.id,
   }, { transaction: t });
   const base = { ref_type: 'payment', ref_id: payment.id, ref_no: number, user_id: user.id, txn_date: pay_date };
   for (const l of lines) {
     await PaymentLine.create({ ...l, payment_id: payment.id }, { transaction: t });
     await common.cash({ ...base, direction: 'in', source: type === 'deposit' ? 'deposit' : 'sale', ...l }, t);
   }
-  if (change > 0) { // เงินทอนเป็น LAK เงินสด (กฎ C11)
-    const c = { method: 'cash', currency: 'LAK', exchange_rate: '1' };
-    await PaymentLine.create({ ...c, payment_id: payment.id, amount: String(-change), amount_lak: -change }, { transaction: t });
-    await common.cash({ ...base, ...c, direction: 'out', source: 'change', amount: String(change), amount_lak: change }, t);
+  for (const o of outs) { // เงินทอน (เงินสด) เป็นบรรทัดติดลบ
+    const c = { method: 'cash', currency: o.currency, exchange_rate: o.exchange_rate };
+    await PaymentLine.create({ ...c, payment_id: payment.id, amount: money.dec(o.amount).neg().toFixed(2), amount_lak: -o.amount_lak }, { transaction: t });
+    await common.cash({ ...base, ...c, direction: 'out', source: 'change', amount: o.amount, amount_lak: o.amount_lak }, t);
   }
   await order.update({ paid_lak: order.paid_lak + applied }, { transaction: t });
   await recomputeInstallments(order, t);
@@ -373,7 +390,7 @@ function voidPayment(paymentId, user) {
 
 /** คืนเงินลูกค้าเป็น LAK */
 async function refundInner(order, amount, method, date, user, t, note) {
-  common.oneOf(method, common.METHODS, 'refund_method');
+  method = common.method(method, 'refund_method');
   const number = await common.nextNumber('RF', t);
   const payment = await Payment.create({
     number, type: 'refund', customer_id: order.customer_id, order_id: order.id, pay_date: date, total_lak: amount, note: note || null, user_id: user.id,

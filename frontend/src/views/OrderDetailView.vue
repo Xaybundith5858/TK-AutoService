@@ -1,4 +1,5 @@
 <script setup>
+import Decimal from '../utils/decimal';
 import { ref, computed, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
@@ -130,7 +131,9 @@ const itemCols = () => [
   { key: 'no', title: '#', align: 'c' }, { key: 'description', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' },
   { key: 'price', title: t('c.unitPrice'), align: 'r' }, { key: 'discount', title: t('c.discount'), align: 'r' }, { key: 'total', title: t('c.total'), align: 'r' },
 ];
-const itemRows = () => o.value.items.map((i, k) => ({ no: k + 1, description: i.description, qty: i.qty, price: lak(i.unit_price_lak), discount: i.discount_lak ? lak(i.discount_lak) : '', total: lak(i.line_total_lak) }));
+// รายการที่ตั้งราคาเป็นบาท: แสดงราคาบาทต่อหน่วยไว้ในชื่อ (ราคา LAK = บาท × เรตวันที่ขาย)
+const fxNote = (i) => (i.fx_currency ? ` · ${cur(i.fx_unit_price, i.fx_currency)} × ${lak(i.fx_rate)}` : '');
+const itemRows = () => o.value.items.map((i, k) => ({ no: k + 1, description: i.description + fxNote(i), qty: i.qty, price: lak(i.unit_price_lak), discount: i.discount_lak ? lak(i.discount_lak) : '', total: lak(i.line_total_lak) }));
 const totalRows = () => [
   ...(o.value.discount_lak ? [[t('c.subtotal'), lak(o.value.subtotal_lak)], [t('c.discount'), `-${lak(o.value.discount_lak)}`]] : []),
   [t('c.grandTotal'), `${lak(o.value.total_lak)} LAK`, true],
@@ -159,15 +162,19 @@ function printDoc(kind, x) {
     };
   } else if (kind === 'sale') {
     // ใบเสร็จขายหน้าร้าน: รายการสินค้า + ยอดรับเงิน/เงินทอน ของการรับเงินครั้งนี้
-    const outLak = x.lines.filter((l) => Number(l.amount_lak) < 0).reduce((a, l) => a - Number(l.amount_lak), 0);
+    const pos = x.lines.filter((l) => Number(l.amount) > 0);
+    const outs = x.lines.filter((l) => Number(l.amount) < 0);
+    const fx = [...new Map(x.lines.filter((l) => l.currency !== 'LAK').map((l) => [l.currency, l.exchange_rate])).entries()];
     doc = {
       ...base, title: t('doc.receipt'), number: x.number,
       meta: [[t('c.date'), date(x.pay_date)], [t('doc.refOrder'), o.value.number], [t('doc.cashier'), x.user?.full_name]],
       columns: itemCols(), rows: itemRows(),
       totals: [
         ...totalRows(),
-        ...x.lines.filter((l) => Number(l.amount) > 0).map((l) => [`${t('pay.received')} · ${t(`method.${l.method}`)}`, cur(l.amount, l.currency)]),
-        ...(outLak ? [[t('pay.change'), lak(outLak)]] : []),
+        ...fx.map(([c, r]) => [`= ${c} (1 ${c} = ${lak(r)})`, cur(Decimal.fromLakUp(o.value.total_lak, r), c)]),
+        ...pos.map((l) => [`${t('pay.received')} · ${t(`method.${l.method}`)}`, l.currency === 'LAK' ? cur(l.amount, 'LAK') : `${cur(l.amount, l.currency)} = ${lak(l.amount_lak)}`]),
+        ...outs.map((l) => [t('pay.change'), cur(Math.abs(Number(l.amount)), l.currency)]),
+        ...(x.rounding_lak ? [[t('pay.rounding'), lak(x.rounding_lak)]] : []),
         ...(o.value.balance_lak ? [[t('c.balance'), lak(o.value.balance_lak)]] : []),
       ],
       signatures: [t('doc.signCustomer'), t('doc.cashier')],
@@ -181,7 +188,7 @@ function printDoc(kind, x) {
         method: Number(l.amount) < 0 && x.type !== 'refund' ? t('pay.change') : t(`method.${l.method}`), amount: cur(l.amount, l.currency),
         rate: l.currency === 'LAK' ? '' : lak(l.exchange_rate), lak: lak(l.amount_lak),
       })),
-      totals: [[t(x.type === 'refund' ? 'doc.refunded' : 'doc.receivedTotal'), `${lak(x.total_lak)} LAK`, true], [t('doc.billTotal'), lak(o.value.total_lak)], [t('c.balance'), lak(o.value.balance_lak)]],
+      totals: [[t(x.type === 'refund' ? 'doc.refunded' : 'doc.receivedTotal'), `${lak(x.total_lak)} LAK`, true], ...(x.rounding_lak ? [[t('pay.rounding'), lak(x.rounding_lak)]] : []), [t('doc.billTotal'), lak(o.value.total_lak)], [t('c.balance'), lak(o.value.balance_lak)]],
       signatures: [t('doc.signCustomer'), t('doc.cashier')],
     };
   } else {

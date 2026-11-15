@@ -15,7 +15,7 @@ const app = useApp();
 const { t, te, locale } = useI18n();
 const canOpening = app.can('stock.manage') && app.can('cost.view');
 
-const BASE = ['sku', 'name', 'category', 'brand', 'model', 'unit', 'barcode', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock', 'opening_qty', 'opening_cost'];
+const BASE = ['sku', 'name', 'category', 'brand', 'model', 'unit', 'barcode', 'price_currency', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock', 'opening_qty', 'opening_cost'];
 const specKeys = computed(() => [...new Set(props.categories.flatMap((c) => (c.spec_schema || []).map((s) => s.key)))]);
 const columns = computed(() => [...BASE.filter((k) => canOpening || !k.startsWith('opening')), ...specKeys.value.map((k) => `spec_${k}`)]);
 

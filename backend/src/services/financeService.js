@@ -16,7 +16,7 @@ function createEntry(data, user) {
     const currency = common.oneOf(data.currency || 'LAK', common.CURRENCIES, 'currency');
     const amount = currency === 'LAK' ? String(money.int(data.amount, 'amount', 1)) : money.amount(data.amount, 'amount');
     const exchange_rate = await common.givenOrShopRate(currency, data.exchange_rate, entry_date, t);
-    const method = common.oneOf(data.method || 'cash', common.METHODS, 'method');
+    const method = common.method(data.method || 'cash');
     const amount_lak = money.toLak(amount, exchange_rate);
     const number = await common.nextNumber(kind === 'expense' ? 'EX' : 'IN', t);
     const e = await FinanceEntry.create({

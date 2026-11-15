@@ -87,6 +87,11 @@ const Product = def('Product', 'products', {
   price_retail: lak('price_retail'),
   price_wholesale: lak('price_wholesale'),
   price_dealer: lak('price_dealer'),
+  // ราคาตั้งเป็น THB (กฎ D12): fx_* = ราคา THB, price_* = ค่าแปลงตอนบันทึกล่าสุด (ตอนขายคิดใหม่ด้วยเรตวันนั้น)
+  price_currency: { type: T.ENUM('LAK', 'THB'), allowNull: false, defaultValue: 'LAK' },
+  fx_retail: { type: T.DECIMAL(18, 2), allowNull: true },
+  fx_wholesale: { type: T.DECIMAL(18, 2), allowNull: true },
+  fx_dealer: { type: T.DECIMAL(18, 2), allowNull: true },
   min_stock: qty(),
   is_stocked: bool(), // false = ไม่เก็บ stock ต้องสั่งก่อน
   is_active: bool(),
@@ -236,6 +241,10 @@ const itemCols = () => ({
   description: str(255, false),
   qty: qty(1),
   unit_price_lak: lak('unit_price_lak'),
+  // ราคาตั้งต้นเป็นสกุลอื่น (ใช้ราคาตามรายการ): ราคาต่อหน่วยสกุลนั้น + เรตที่ใช้แปลง
+  fx_currency: { type: T.STRING(3), allowNull: true },
+  fx_unit_price: { type: T.DECIMAL(18, 2), allowNull: true },
+  fx_rate: { type: T.DECIMAL(18, 6), allowNull: true },
   discount_lak: lak('discount_lak'),
   line_total_lak: lak('line_total_lak'),
 });
@@ -287,6 +296,7 @@ const Payment = def('Payment', 'payments', {
   customer_id: fk(), order_id: fk(false),
   pay_date: { type: T.DATEONLY, allowNull: false },
   total_lak: lak('total_lak'), // ยอดที่ตัดบิล (refund เก็บเป็นค่าบวก)
+  rounding_lak: lak('rounding_lak'), // เศษที่ไม่ทอน (< 500 LAK, กฎ D14): รับจริง = total + เงินทอน + rounding
   status: { type: T.ENUM('posted', 'void'), allowNull: false, defaultValue: 'posted' },
   note: str(255), user_id: fk(), voided_by: fk(),
 }, { indexes: [{ fields: ['pay_date'] }] });

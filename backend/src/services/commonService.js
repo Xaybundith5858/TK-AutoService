@@ -67,11 +67,15 @@ function paging(q) {
   return { limit, offset: (page - 1) * limit, page };
 }
 
-const METHODS = ['cash', 'transfer', 'qr', 'card'];
+// ลาวจ่ายเงินได้ 2 ทาง: เงินสด / โอน (QR คือการโอน) — ค่า qr ของข้อมูลเก่าอ่านเป็น transfer (กฎ D13)
+const METHODS = ['cash', 'transfer'];
 const CURRENCIES = ['LAK', 'THB', 'USD'];
+// เงินทอนกีบปัดลงทีละ 500 (ไม่มีเหรียญ/แบงก์ย่อยกว่านี้) เศษที่เหลือไม่ทอน บันทึกเป็น rounding (กฎ D14)
+const CHANGE_STEP = 500;
 function oneOf(v, list, name) {
   if (!list.includes(v)) throw bad('INVALID_VALUE', `${name} must be one of ${list.join(', ')}`, { field: name });
   return v;
 }
+const method = (v, name = 'method') => oneOf(v === 'qr' ? 'transfer' : v, METHODS, name);
 
-module.exports = { docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, paging, oneOf, METHODS, CURRENCIES };
+module.exports = { docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, paging, oneOf, method, METHODS, CURRENCIES, CHANGE_STEP };

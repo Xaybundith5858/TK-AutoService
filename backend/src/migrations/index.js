@@ -3,4 +3,5 @@
 // เพิ่มไฟล์ใหม่ต่อท้ายรายการเท่านั้น ห้ามแก้ไฟล์ที่ถูกใช้กับฐานจริงไปแล้ว
 module.exports = [
   require('./001_po_shipping_and_specs'),
+  require('./002_thb_prices_and_change'),
 ];

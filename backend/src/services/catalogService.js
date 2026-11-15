@@ -5,8 +5,9 @@ const { bad, conflict, notFound } = require('../utils/errors');
 const money = require('../utils/money');
 const common = require('./commonService');
 const stock = require('./stockService');
+const pricing = require('./pricingService');
 
-const PRODUCT_ATTR = ['id', 'sku', 'name', 'unit', 'price_retail', 'price_wholesale', 'price_dealer', 'is_active', 'is_stocked'];
+const PRODUCT_ATTR = ['id', 'sku', 'name', 'unit', 'price_retail', 'price_wholesale', 'price_dealer', 'price_currency', 'fx_retail', 'fx_wholesale', 'fx_dealer', 'is_active', 'is_stocked'];
 
 // ---------- ชุดสินค้า ----------
 const setInclude = [
@@ -29,12 +30,14 @@ async function stockMap(productIds, t) {
 async function withStock(sets) {
   const ids = [...new Set(sets.flatMap((s) => s.items.map((i) => i.product_id)))];
   const qty = await stockMap(ids);
-  return sets.map((s) => {
+  const out = sets.map((s) => {
     const json = s.toJSON();
     json.items = json.items.map((i) => ({ ...i, product: { ...i.product, stock_qty: qty.get(i.product_id) || 0 } }));
     json.available = json.items.length ? Math.min(...json.items.map((i) => Math.floor((qty.get(i.product_id) || 0) / i.qty))) : 0;
     return json;
   });
+  await pricing.refresh(out.flatMap((s) => s.items.map((i) => i.product)));
+  return out;
 }
 
 async function listSets(query) {
@@ -146,6 +149,7 @@ function importProducts(data, user, { allowOpening }) {
       where: { product_id: { [Op.in]: [...existing.values()].map((p) => p.id) } }, attributes: ['product_id'], group: ['product_id'], raw: true, transaction: t,
     })).map((x) => x.product_id));
 
+    const thbRate = await pricing.rateOrNull('THB', money.today(), t);
     const errors = [];
     const parsed = [];
     const seenSku = new Set();
@@ -169,7 +173,21 @@ function importProducts(data, user, { allowOpening }) {
           if (!category) err('category', 'UNKNOWN_CATEGORY');
         }
         const num = (k, max) => { try { return intCell(r[k], k, max); } catch { err(k, 'INVALID_NUMBER'); return null; } };
-        const prices = { price_retail: num('price_retail', 1e10), price_wholesale: num('price_wholesale', 1e10), price_dealer: num('price_dealer', 1e10) };
+        const prev0 = sku ? existing.get(sku) : null;
+        const currency = blank(r.price_currency) ? (prev0?.price_currency || 'LAK') : String(r.price_currency).trim().toUpperCase();
+        let prices;
+        if (currency === 'THB') { // ราคาในไฟล์เป็นบาท (กฎ D12) → เก็บ fx_* และค่าแปลง LAK ด้วยเรตวันนี้
+          const amt = (k) => { if (blank(r[k])) return null; try { return money.amount(r[k], k, { allowZero: true }); } catch { err(k, 'INVALID_NUMBER'); return null; } };
+          const fx = { retail: amt('price_retail'), wholesale: amt('price_wholesale'), dealer: amt('price_dealer') };
+          if (!(Number(fx.retail) > 0) && !(Number(prev0?.fx_retail) > 0)) err('price_retail', 'REQUIRED');
+          if (!thbRate) err('price_currency', 'RATE_NOT_SET');
+          prices = { price_currency: 'THB' };
+          for (const [lv, v] of Object.entries(fx)) if (v !== null) { prices[`fx_${lv}`] = v; prices[`price_${lv}`] = thbRate ? money.toLak(v, thbRate) : 0; }
+        } else {
+          if (currency !== 'LAK') err('price_currency', 'INVALID_VALUE');
+          prices = { price_currency: 'LAK', price_retail: num('price_retail', 1e10), price_wholesale: num('price_wholesale', 1e10), price_dealer: num('price_dealer', 1e10) };
+          if (prev0?.price_currency === 'THB') Object.assign(prices, { fx_retail: null, fx_wholesale: null, fx_dealer: null });
+        }
         const min_stock = num('min_stock', 100000);
         const opening_qty = num('opening_qty', 100000);
         const opening_cost = num('opening_cost', 1e10);
@@ -188,7 +206,7 @@ function importProducts(data, user, { allowOpening }) {
           fields: {
             sku, name, barcode, category_id: category?.id ?? (prev ? prev.category_id : null),
             model: cleanText(r.model, 100), unit: cleanText(r.unit, 30), specs,
-            ...Object.fromEntries(Object.entries(prices).filter(([, v]) => v !== null)),
+            ...Object.fromEntries(Object.entries(prices).filter(([k, v]) => v !== null || k.startsWith('fx_'))),
             ...(min_stock !== null ? { min_stock } : {}),
           },
         });

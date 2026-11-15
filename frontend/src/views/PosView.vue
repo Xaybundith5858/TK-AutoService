@@ -8,7 +8,8 @@ import { useDisplay } from 'vuetify';
 import { VNavigationDrawer } from 'vuetify/components';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { lak, locName } from '../utils/format';
+import { lak, cur, locName } from '../utils/format';
+import Decimal from '../utils/decimal';
 import MoneyInput from '../components/MoneyInput.vue';
 import PaymentLines from '../components/PaymentLines.vue';
 
@@ -32,9 +33,12 @@ function searchCustomers(q) {
 }
 const level = computed(() => customer.value?.price_level || 'retail');
 const priceOf = (p) => p[`price_${level.value}`] || p.price_retail;
+// สินค้าตั้งราคาเป็นบาท (D12): แสดงราคาบาทเป็นหลัก ราคากีบคิดจากเรตวันนี้ (server คิดซ้ำตอนขาย)
+const fxOf = (p) => (p?.price_currency === 'THB' ? (Number(p[`fx_${level.value}`]) > 0 ? p[`fx_${level.value}`] : p.fx_retail) : null);
+const noRate = (p) => p?.price_currency === 'THB' && p.rate_missing;
 watch(customer, () => {
-  for (const it of cart.value) if (it.item_type === 'product' && !it.touched) it.unit_price_lak = priceOf(it.product);
-  if (!customer.value && term.value !== 'cash') term.value = 'cash';
+  for (const it of cart.value) if (it.item_type === 'product' && !it.touched) { it.unit_price_lak = priceOf(it.product); it.fx = fxOf(it.product); }
+  if (!customer.value) credit.value = false;
 });
 const custTitle = (c) => (c ? `${c.name}${c.phone ? ` · ${c.phone}` : ''}` : '');
 
@@ -107,13 +111,22 @@ const cart = ref([]);
 const flash = ref(null);
 function bump(key) { flash.value = key; setTimeout(() => { if (flash.value === key) flash.value = null; }, 600); }
 
+/** จำนวนในตะกร้าไม่เกินที่มีในคลัง (ขายหน้าร้าน = ส่งของทันที) */
 function addProduct(p, qty = 1) {
+  if (noRate(p)) { app.fail(new Error(t('pos.noRate'))); return false; }
+  const stock = p.stock_qty ?? 0;
   const ex = cart.value.find((i) => i.item_type === 'product' && i.product_id === p.id);
+  const have = ex ? ex.qty : 0;
+  if (have + qty > stock) { app.fail(new Error(t('pos.onlyLeft', { n: stock }))); return false; }
   if (ex) ex.qty += qty;
-  else cart.value.push({ key: `p${p.id}`, item_type: 'product', product_id: p.id, product: p, description: p.name, sku: p.sku, unit: p.unit, stock: p.stock_qty ?? 0, qty, unit_price_lak: priceOf(p), discount_lak: 0, touched: false });
+  else cart.value.push({ key: `p${p.id}`, item_type: 'product', product_id: p.id, product: p, description: p.name, sku: p.sku, unit: p.unit, stock, qty, unit_price_lak: priceOf(p), fx: fxOf(p), discount_lak: 0, touched: false });
   bump(`p${p.id}`);
+  return true;
 }
 function addSet(s) {
+  // ตรวจทั้งชุดก่อน: ขาดตัวใดตัวหนึ่งไม่ใส่สักตัว
+  const lack = s.items.find((i) => inCart(i.product_id) + i.qty > (i.product.stock_qty ?? 0) || noRate(i.product));
+  if (lack) { app.fail(new Error(noRate(lack.product) ? t('pos.noRate') : `${lack.product.name}: ${t('pos.onlyLeft', { n: lack.product.stock_qty ?? 0 })}`)); return; }
   for (const i of s.items) addProduct(i.product, i.qty);
   app.ok(t('pos.setAdded', { n: s.items.length, name: s.name }));
 }
@@ -122,7 +135,11 @@ function addService(s) {
   bump(cart.value.at(-1).key);
 }
 const inCart = (pid) => cart.value.filter((i) => i.product_id === pid).reduce((a, i) => a + i.qty, 0);
-const setQty = (line, n) => { line.qty = Math.max(1, Math.min(100000, n || 1)); };
+function setQty(line, n) {
+  const max = line.item_type === 'product' ? Math.max(1, line.stock) : 100000;
+  if ((n || 1) > max) app.fail(new Error(t('pos.onlyLeft', { n: line.stock })));
+  line.qty = Math.max(1, Math.min(max, n || 1));
+}
 const removeLine = (k) => cart.value.splice(k, 1);
 async function clearCart() {
   if (cart.value.length && !(await app.confirm(t('pos.clearTitle')))) return;
@@ -148,61 +165,114 @@ const problems = computed(() => {
 });
 
 // ---------- รับเงิน ----------
+// ลาวจ่ายได้ 2 ทาง: เงินสด / โอน (QR) · ลูกค้าจ่ายเป็น LAK, THB หรือ USD · ทอนเป็นสกุลที่เลือก (D13–D15)
+// ตัวเลขบนจอเป็นค่าตรวจสอบ ใช้สูตรเดียวกับ server (เรตร้าน, ปัดขึ้น 2 ตำแหน่ง, เงินทอนกีบปัดลงทีละ 500)
+const CHANGE_STEP = 500;
 const payDlg = ref(false);
-const term = ref('cash');
+const credit = ref(false);
 const method = ref('cash');
-const cashIn = ref(null);
+const payCur = ref('LAK');
+const amountIn = ref(null);
+const changeCur = ref('LAK');
 const multi = ref(false);
 const lines = ref([]);
 const busy = ref(false);
 const done = ref(null);
 const cartOpen = ref(false);
 
+const curs = computed(() => ['LAK', 'THB', 'USD'].filter((c) => c === 'LAK' || app.rates[c]));
+const rateOf = (c) => (c === 'LAK' ? 1 : app.rates[c]);
+const dueIn = (c) => (c === 'LAK' ? total.value : Decimal.fromLakUp(total.value, rateOf(c)));
+const toLakOf = (amt, c) => (amt ? Decimal.toLak(amt, rateOf(c) || 0) : 0);
+const fmtCur = (v, c) => (c === 'LAK' ? `${lak(v)} LAK` : cur(v, c));
+const totalFx = computed(() => curs.value.filter((c) => c !== 'LAK').map((c) => ({ c, v: dueIn(c) })));
+
 const roundUp = (v, step) => Math.ceil(v / step) * step;
-const quickCash = computed(() => {
-  const due = total.value;
-  const opts = [due, roundUp(due, 10000), roundUp(due, 50000), roundUp(due, 100000), roundUp(due, 500000), roundUp(due, 1000000)];
-  return [...new Set(opts)].filter((v) => v >= due).slice(0, 5);
+/** ปุ่มเงินด่วนตามสกุล: พอดี + ปัดขึ้นเป็นแบงก์ที่ใช้บ่อย */
+const quick = computed(() => {
+  const c = payCur.value;
+  if (c === 'LAK') {
+    const due = total.value;
+    return [...new Set([due, roundUp(due, 10000), roundUp(due, 50000), roundUp(due, 100000), roundUp(due, 500000), roundUp(due, 1000000)])].filter((v) => v >= due).slice(0, 5);
+  }
+  const due = Decimal.cents(dueIn(c));
+  const steps = c === 'THB' ? [10000, 50000, 100000, 500000, 1000000] : [100, 1000, 5000, 10000];
+  return [...new Set([due, ...steps.map((st) => roundUp(due, st))])].slice(0, 5).map((x) => Decimal.fromCents(x));
 });
+
 const payments = computed(() => {
-  if (term.value === 'credit' && !multi.value && !cashIn.value) return [];
   if (multi.value) return lines.value.filter((l) => l.amount);
-  if (method.value === 'cash') return cashIn.value ? [{ method: 'cash', currency: 'LAK', amount: cashIn.value }] : [];
-  return [{ method: method.value, currency: 'LAK', amount: term.value === 'credit' ? (cashIn.value || 0) : total.value }].filter((l) => l.amount);
+  return amountIn.value ? [{ method: method.value, currency: payCur.value, amount: amountIn.value }] : [];
 });
-const paidSimple = computed(() => (multi.value ? null : payments.value.reduce((a, l) => a + Number(l.amount), 0)));
-const change = computed(() => (paidSimple.value !== null && method.value === 'cash' ? Math.max(0, paidSimple.value - total.value) : 0));
+const receivedLak = computed(() => payments.value.reduce((a, l) => a + toLakOf(l.amount, l.currency), 0));
+const cashLak = computed(() => payments.value.filter((l) => l.method === 'cash').reduce((a, l) => a + toLakOf(l.amount, l.currency), 0));
+const over = computed(() => Math.max(0, receivedLak.value - total.value));
+
+/** แผนทอนเงิน (สูตรเดียวกับ server): สกุลที่เลือกเต็มหน่วย ส่วนที่เหลือเป็นกีบปัดลงทีละ 500 เศษไม่ทอน */
+function changePlan(overLak, c) {
+  let rest = Math.floor(overLak / CHANGE_STEP) * CHANGE_STEP;
+  let rounding = overLak - rest;
+  const outs = [];
+  if (rest > 0 && c !== 'LAK' && rateOf(c)) {
+    const u = Decimal.wholeUnits(rest, rateOf(c));
+    if (u > 0) { const ul = Decimal.toLak(String(u), rateOf(c)); outs.push({ c, v: u, lak: ul }); rest -= ul; }
+  }
+  const rl = Math.floor(rest / CHANGE_STEP) * CHANGE_STEP;
+  rounding += rest - rl;
+  if (rl > 0) outs.push({ c: 'LAK', v: rl, lak: rl });
+  return { outs, rounding, text: outs.map((o) => fmtCur(o.v, o.c)).join(' + ') };
+}
+const changeOptions = computed(() => (over.value < CHANGE_STEP ? [] : curs.value
+  .map((c) => ({ c, plan: changePlan(over.value, c) }))
+  .filter((o) => o.c === 'LAK' || o.plan.outs.some((x) => x.c === o.c))));
+const plan = computed(() => changePlan(over.value, changeCur.value));
+const shortLak = computed(() => Math.max(0, total.value - receivedLak.value));
+
 const payProblem = computed(() => {
-  if (term.value === 'credit') return null;
-  if (multi.value) return null; // PaymentLines แสดงยอดค้าง server ตรวจซ้ำ
-  if (method.value === 'cash' && (cashIn.value || 0) < total.value) return t('pos.cashShort', { a: lak(total.value - (cashIn.value || 0)) });
+  if (!credit.value && shortLak.value > 0) {
+    const c = multi.value ? 'LAK' : payCur.value;
+    return t('pos.shortIn', { a: c === 'LAK' ? `${lak(shortLak.value)} LAK` : `${fmtCur(Decimal.fromLakUp(shortLak.value, rateOf(c)), c)} (${lak(shortLak.value)} LAK)` });
+  }
+  if (over.value >= CHANGE_STEP && Math.floor(over.value / CHANGE_STEP) * CHANGE_STEP > cashLak.value) return t('pos.transferOver');
   return null;
 });
 const canCredit = computed(() => !!customer.value);
 
+function setCur(c) { payCur.value = c; amountIn.value = method.value === 'transfer' ? dueIn(c) : null; }
+function setMethod(m) { method.value = m; amountIn.value = m === 'transfer' ? dueIn(payCur.value) : null; }
 function openPay() {
   if (!cart.value.length || problems.value.length) return;
   editing.value = null;
-  term.value = 'cash'; method.value = 'cash'; cashIn.value = null; multi.value = false; lines.value = [];
+  credit.value = false; method.value = 'cash'; payCur.value = 'LAK'; amountIn.value = null; changeCur.value = 'LAK'; multi.value = false; lines.value = [];
   payDlg.value = true;
 }
-watch(method, () => { cashIn.value = method.value === 'cash' ? null : cashIn.value; });
+watch(credit, (v) => { if (v) amountIn.value = null; });
+watch(changeOptions, (opts) => { if (!opts.some((o) => o.c === changeCur.value)) changeCur.value = 'LAK'; });
+// ลูกค้าจ่ายเป็นบาทเงินสด → เริ่มต้นทอนเป็นบาท
+watch(payCur, (c) => { changeCur.value = c; });
 
 async function submit(approve = false) {
   if (busy.value || payProblem.value) return;
   busy.value = true;
   try {
     const body = {
-      customer_id: customer.value?.id || null, channel: 'store', payment_term: term.value, discount_lak: discount.value || 0, deliver_now: true,
+      customer_id: customer.value?.id || null, channel: 'store', payment_term: credit.value ? 'credit' : 'cash', discount_lak: discount.value || 0, deliver_now: true,
       items: cart.value.map((i) => ({
         item_type: i.item_type, product_id: i.product_id, service_id: i.service_id, description: i.description, qty: i.qty,
         ...(i.touched ? { unit_price_lak: i.unit_price_lak || 0 } : {}), discount_lak: i.discount_lak || 0,
       })),
-      payments: payments.value, approve_credit: approve,
+      payments: payments.value, change_currency: changeCur.value, approve_credit: approve,
     };
     const o = await api.post('/sales-orders', body);
     payDlg.value = false;
-    done.value = { id: o.id, number: o.number, total: o.total_lak, paid: o.paid_lak, balance: o.balance_lak, change: change.value };
+    // สรุปจากผลของ server: รับเงินแต่ละสกุล, เงินทอน, เศษไม่ทอน
+    const pay = (o.payments || []).at(-1);
+    const pl = pay?.lines || [];
+    done.value = {
+      id: o.id, number: o.number, total: o.total_lak, balance: o.balance_lak, rounding: pay?.rounding_lak || 0,
+      received: pl.filter((l) => Number(l.amount) > 0).map((l) => `${fmtCur(l.amount, l.currency)} · ${t(`method.${l.method}`)}`),
+      change: pl.filter((l) => Number(l.amount) < 0).map((l) => fmtCur(Math.abs(Number(l.amount)), l.currency)).join(' + '),
+    };
     cart.value = []; discount.value = 0; customer.value = null; cartOpen.value = false;
     loadAll(); // ยอดคงเหลือใหม่
   } catch (e) {
@@ -273,7 +343,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
             <div class="name">{{ s.name }}</div>
             <div class="meta">{{ s.items.map((i) => `${i.qty > 1 ? `${i.qty}× ` : ''}${i.product.name}`).join(' + ') }}</div>
             <div class="foot">
-              <span class="price">{{ lak(setPrice(s)) }}</span>
+              <span class="price">{{ lak(setPrice(s)) }}<small v-if="s.items.every((i) => fxOf(i.product))" class="fx">฿{{ lak(s.items.reduce((a, i) => a + Number(fxOf(i.product)) * i.qty, 0)) }}</small></span>
               <span class="stock" :class="{ out: s.available < 1 }">{{ s.available < 1 ? $t('pos.out') : $t('pos.setsLeft', { n: s.available }) }}</span>
             </div>
           </button>
@@ -281,8 +351,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
           <!-- สินค้า -->
           <template v-if="showProducts">
             <button
-              v-for="p in products" :key="p.id" type="button" class="tile" :class="{ flash: flash === `p${p.id}` }" :disabled="p.stock_qty < 1"
-              :aria-label="`${p.name} ${lak(priceOf(p))} LAK`" @click="addProduct(p)"
+              v-for="p in products" :key="p.id" type="button" class="tile" :class="{ flash: flash === `p${p.id}` }"
+              :aria-label="`${p.name} ${lak(priceOf(p))} LAK`" :disabled="p.stock_qty < 1 || noRate(p)" @click="addProduct(p)"
             >
               <div class="thumb">
                 <img v-if="p.images?.[0]" :src="p.images[0].path" alt="" loading="lazy">
@@ -292,7 +362,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
               <div class="name">{{ p.name }}</div>
               <div class="meta">{{ p.sku }}<template v-if="specLine(p)"> · {{ specLine(p) }}</template></div>
               <div class="foot">
-                <span class="price">{{ lak(priceOf(p)) }}</span>
+                <span v-if="fxOf(p)" class="price">฿{{ cur(fxOf(p), 'THB').replace(' THB', '').replace('.00', '') }}<small class="fx">{{ noRate(p) ? $t('pos.noRateShort') : lak(priceOf(p)) }}</small></span>
+                <span v-else class="price">{{ lak(priceOf(p)) }}</span>
                 <span class="stock" :class="{ out: p.stock_qty < 1, low: p.stock_qty > 0 && p.stock_qty <= (p.min_stock || 0) }">
                   {{ p.stock_qty < 1 ? $t('pos.out') : $t('pos.left', { n: p.stock_qty, u: p.unit || '' }) }}
                 </span>
@@ -343,7 +414,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
               <button type="button" class="line-name" :aria-expanded="editing === i.key" @click="editing = editing === i.key ? null : i.key">
                 <div class="ln">{{ i.description }}</div>
                 <div class="small muted">
-                  <template v-if="i.item_type === 'product'">{{ i.sku }} · {{ lak(i.unit_price_lak) }}<template v-if="i.discount_lak"> − {{ lak(i.discount_lak) }}</template></template>
+                  <template v-if="i.item_type === 'product'">{{ i.sku }} · <template v-if="i.fx && !i.touched">฿{{ lak(i.fx) }} = </template>{{ lak(i.unit_price_lak) }}<template v-if="i.discount_lak"> − {{ lak(i.discount_lak) }}</template></template>
                   <template v-else>{{ $t('c.service') }} · {{ lak(i.unit_price_lak) }}</template>
                 </div>
                 <div v-if="i.item_type === 'product' && i.qty > i.stock" class="small text-warning">{{ $t('pos.onlyLeft', { n: i.stock }) }}</div>
@@ -354,13 +425,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
               <div class="stepper">
                 <button type="button" :aria-label="$t('pos.less')" :disabled="i.qty <= 1" @click="setQty(i, i.qty - 1)"><v-icon icon="mdi-minus" size="18" /></button>
                 <input :value="i.qty" inputmode="numeric" :aria-label="$t('c.qty')" @change="setQty(i, parseInt($event.target.value.replace(/\D/g, ''), 10))">
-                <button type="button" :aria-label="$t('pos.more')" @click="setQty(i, i.qty + 1)"><v-icon icon="mdi-plus" size="18" /></button>
+                <button type="button" :aria-label="$t('pos.more')" :disabled="i.item_type === 'product' && i.qty >= i.stock" @click="setQty(i, i.qty + 1)"><v-icon icon="mdi-plus" size="18" /></button>
               </div>
               <v-spacer />
               <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="removeLine(k)" />
             </div>
             <div v-if="editing === i.key && (canOverride || i.item_type === 'service')" class="line-edit">
-              <MoneyInput v-model="i.unit_price_lak" :label="$t('c.unitPrice')" hide-details @update:model-value="i.touched = true" />
+              <MoneyInput v-model="i.unit_price_lak" :label="$t('c.unitPrice')" suffix="LAK" hide-details @update:model-value="i.touched = true" />
               <MoneyInput v-if="canOverride" v-model="i.discount_lak" :label="$t('c.discount')" hide-details />
             </div>
           </div>
@@ -373,6 +444,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
             <MoneyInput v-model="discount" hide-details density="compact" class="disc" :aria-label="$t('sale.billDiscount')" />
           </div>
           <div v-if="vat" class="row small muted"><span>{{ $t('sale.vatIncluded', { r: app.settings.vat_rate }) }}</span><span class="num">{{ lak(vat) }}</span></div>
+          <div v-if="cart.length && totalFx.length" class="row small muted"><span>{{ $t('pos.equals') }}</span><span class="num">{{ totalFx.map((x) => cur(x.v, x.c)).join(' · ') }}</span></div>
           <div v-for="p in problems" :key="p" class="problem">{{ p }}</div>
           <v-btn
             variant="flat" color="primary" size="x-large" block class="pay-btn" :disabled="!cart.length || !!problems.length || !canPay" @click="openPay"
@@ -402,33 +474,56 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
             <div class="due-amt num">{{ lak(total) }} <small>LAK</small></div>
           </div>
 
-          <v-btn-toggle v-if="canCredit" v-model="term" mandatory divided variant="outlined" class="w-100 mb-4 seg">
-            <v-btn value="cash" class="flex-grow-1">{{ $t('term.cash') }}</v-btn>
-            <v-btn value="credit" class="flex-grow-1">{{ $t('term.credit') }}</v-btn>
-          </v-btn-toggle>
-          <div v-if="term === 'credit'" class="small muted mb-3">{{ $t('pos.creditHint') }}</div>
+          <!-- ยอดเป็นสกุลอื่น: แตะเพื่อรับเป็นสกุลนั้น -->
+          <div v-if="totalFx.length" class="fx-due">
+            <button v-for="x in totalFx" :key="x.c" type="button" class="fx-chip" :class="{ on: !multi && payCur === x.c }" @click="multi = false; setCur(x.c)">
+              = <b class="num">{{ cur(x.v, x.c) }}</b> <span class="muted">· 1 {{ x.c }} = {{ lak(rateOf(x.c)) }}</span>
+            </button>
+          </div>
 
           <template v-if="!multi">
-            <div class="methods">
-              <button v-for="mth in ['cash', 'transfer', 'qr', 'card']" :key="mth" type="button" class="mth" :class="{ on: method === mth }" @click="method = mth">
-                <v-icon :icon="{ cash: 'mdi-cash', transfer: 'mdi-bank-transfer', qr: 'mdi-qrcode', card: 'mdi-credit-card-outline' }[mth]" size="22" />
-                <span>{{ $t(`method.${mth}`) }}</span>
+            <div class="label">{{ $t('pay.method') }}</div>
+            <div class="seg2">
+              <button v-for="mth in ['cash', 'transfer']" :key="mth" type="button" class="mth" :class="{ on: method === mth }" @click="setMethod(mth)">
+                <v-icon :icon="mth === 'cash' ? 'mdi-cash' : 'mdi-qrcode-scan'" size="22" /><span>{{ $t(`method.${mth}`) }}</span>
               </button>
             </div>
-            <template v-if="method === 'cash' || term === 'credit'">
-              <MoneyInput v-model="cashIn" :label="term === 'credit' ? $t('pos.payNow') : $t('pay.received')" suffix="LAK" class="cash-in mt-4" autofocus @keydown.enter="submit(false)" />
-              <div v-if="method === 'cash' && term === 'cash'" class="quick">
-                <button v-for="v in quickCash" :key="v" type="button" class="qbtn" @click="cashIn = v">{{ v === total ? $t('pos.exact') : lak(v) }}</button>
-              </div>
-            </template>
-            <div v-else class="small muted mt-3">{{ $t('pos.nonCashHint', { a: lak(total) }) }}</div>
-            <div v-if="change" class="change"><span>{{ $t('pay.change') }}</span><span class="num">{{ lak(change) }} LAK</span></div>
+            <div class="label">{{ $t('pos.payIn') }}</div>
+            <div class="seg3">
+              <button v-for="c in curs" :key="c" type="button" class="cur-btn" :class="{ on: payCur === c }" @click="setCur(c)">{{ c }}</button>
+            </div>
+            <MoneyInput
+              v-model="amountIn" :decimals="payCur === 'LAK' ? 0 : 2" :suffix="payCur" class="cash-in mt-3" autofocus
+              :label="credit ? $t('pos.payNow') : $t('pay.received')" :hint="payCur !== 'LAK' && amountIn ? `= ${lak(receivedLak)} LAK` : ''" persistent-hint
+              @keydown.enter="submit(false)"
+            />
+            <div v-if="!credit" class="quick">
+              <button v-for="v in quick" :key="v" type="button" class="qbtn" @click="amountIn = v">{{ String(v) === String(dueIn(payCur)) ? $t('pos.exact') : (payCur === 'LAK' ? lak(v) : cur(v, payCur).replace(' ' + payCur, '').replace('.00', '')) }}</button>
+            </div>
+            <div v-if="method === 'transfer'" class="small muted mt-2">{{ $t('pos.nonCashHint') }}</div>
           </template>
           <PaymentLines v-else v-model="lines" :due="total" />
 
-          <v-btn variant="text" size="small" color="primary" class="mt-3 px-0" :prepend-icon="multi ? 'mdi-arrow-left' : 'mdi-cash-multiple'" @click="multi = !multi; lines = multi ? [{ method: 'cash', currency: 'LAK', amount: null }] : []">
-            {{ multi ? $t('pos.simplePay') : $t('pos.multiPay') }}
-          </v-btn>
+          <!-- เงินทอน: เลือกทอนเป็นสกุลไหน -->
+          <div v-if="changeOptions.length" class="change-box">
+            <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+              <span class="font-weight-medium">{{ $t('pos.changeIn') }}</span>
+              <div class="seg3 small-seg">
+                <button v-for="o in changeOptions" :key="o.c" type="button" class="cur-btn" :class="{ on: changeCur === o.c }" @click="changeCur = o.c">{{ o.c }}</button>
+              </div>
+            </div>
+            <div class="change"><span>{{ $t('pay.change') }}</span><span class="num">{{ plan.text }}</span></div>
+          </div>
+          <div v-if="plan.rounding > 0 && receivedLak > total" class="small muted mt-2">{{ $t('pos.roundingNote', { a: lak(plan.rounding) }) }}</div>
+
+          <div class="d-flex align-center flex-wrap ga-2 mt-3">
+            <v-btn variant="text" size="small" color="primary" class="px-0" :prepend-icon="multi ? 'mdi-arrow-left' : 'mdi-cash-multiple'" @click="multi = !multi; lines = multi ? [{ method: 'cash', currency: payCur, amount: null }] : []">
+              {{ multi ? $t('pos.simplePay') : $t('pos.multiPay') }}
+            </v-btn>
+            <v-spacer />
+            <v-switch v-if="canCredit" v-model="credit" :label="$t('pos.creditSwitch')" color="warning" hide-details density="compact" inset />
+          </div>
+          <div v-if="credit" class="small text-warning">{{ $t('pos.creditHint') }}</div>
           <v-alert v-if="payProblem" type="warning" variant="tonal" density="compact" class="mt-3">{{ payProblem }}</v-alert>
         </v-card-text>
         <v-card-actions class="px-6 pb-5">
@@ -449,8 +544,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         <div class="muted">{{ done.number }}</div>
         <div class="done-grid">
           <span class="muted">{{ $t('c.grandTotal') }}</span><span class="num">{{ lak(done.total) }}</span>
-          <span class="muted">{{ $t('pay.received') }}</span><span class="num">{{ lak(done.paid + done.change) }}</span>
-          <template v-if="done.change"><span class="muted">{{ $t('pay.change') }}</span><span class="num big">{{ lak(done.change) }}</span></template>
+          <template v-for="(r, k) in done.received" :key="k"><span class="muted">{{ k === 0 ? $t('pay.received') : '' }}</span><span class="num">{{ r }}</span></template>
+          <template v-if="done.change"><span class="muted">{{ $t('pay.change') }}</span><span class="num big">{{ done.change }}</span></template>
+          <template v-if="done.rounding"><span class="muted">{{ $t('pay.rounding') }}</span><span class="num muted">{{ lak(done.rounding) }}</span></template>
           <template v-if="done.balance"><span class="muted">{{ $t('c.balance') }}</span><span class="num text-warning">{{ lak(done.balance) }}</span></template>
         </div>
         <div class="d-flex flex-column ga-2 mt-4">
@@ -515,7 +611,8 @@ aside.cart { display: flex; flex-direction: column; }
 .cart-inner { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .cart-head { padding: var(--sp-4) var(--sp-4) var(--sp-2); border-bottom: 1px solid var(--c-border); }
 .cust-meta { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); font-size: var(--fs-xs); min-height: 28px; }
-.level { padding: 1px 8px; border-radius: 999px; background: #f0f2f5; color: var(--c-text); font-weight: 600; }
+.level { padding: 1px 8px; border-radius: 999px; background: #f0f2f5; color: var(--c-text); font-weight: 600; white-space: nowrap; flex-shrink: 0; }
+.cust-meta > .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .level.wholesale { background: #e8f2ec; color: var(--c-success); }
 .level.dealer { background: #fdf0e7; color: #a4521d; }
 .lines { flex: 1; overflow-y: auto; padding: var(--sp-2) var(--sp-4); }
@@ -553,8 +650,22 @@ aside.cart { display: flex; flex-direction: column; }
 .due { text-align: center; padding: var(--sp-3) 0 var(--sp-4); }
 .due-amt { font-size: 34px; font-weight: 700; text-align: center; color: var(--c-primary); line-height: 1.3; }
 .due-amt small { font-size: var(--fs-sm); font-weight: 400; color: var(--c-muted); }
-.methods { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); }
-.mth { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--sp-3) var(--sp-1); border: 1px solid var(--c-border); border-radius: var(--r-sm); font-size: var(--fs-xs); }
+.label { font-size: var(--fs-xs); color: var(--c-muted); margin: var(--sp-3) 0 var(--sp-1); }
+.seg2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+.mth { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); height: 52px; border: 1px solid var(--c-border); border-radius: var(--r-sm); font-size: var(--fs-md); }
+.seg3 { display: inline-flex; border: 1px solid var(--c-border); border-radius: var(--r-sm); overflow: hidden; }
+.cur-btn { min-width: 72px; height: 40px; padding: 0 var(--sp-3); font-weight: 600; border-left: 1px solid var(--c-border); }
+.cur-btn:first-child { border-left: 0; }
+.cur-btn.on { background: var(--c-primary); color: #fff; }
+.small-seg .cur-btn { min-width: 56px; height: 32px; }
+.fx-due { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin: calc(-1 * var(--sp-2)) 0 var(--sp-2); }
+.fx-chip { border: 1px solid var(--c-border); border-radius: 999px; padding: 4px var(--sp-3); font-size: var(--fs-sm); }
+.fx-chip:hover { border-color: var(--c-primary); }
+.fx-chip.on { border-color: var(--c-primary); background: var(--c-primary-soft); }
+.change-box { margin-top: var(--sp-4); }
+.change-box .change { margin-top: var(--sp-2); }
+.price .fx { display: block; font-size: 12px; font-weight: 400; color: var(--c-muted); }
+.cur-btn:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
 .mth:hover { border-color: #c9ced6; }
 .mth.on { border-color: var(--c-primary); background: var(--c-primary-soft); color: var(--c-primary); font-weight: 600; }
 .cash-in :deep(input) { font-size: 22px; font-weight: 600; }

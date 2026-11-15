@@ -8,6 +8,7 @@ const { Op, tx } = m;
 const { bad, conflict, notFound, AppError } = require('../utils/errors');
 const money = require('../utils/money');
 const common = require('./commonService');
+const pricing = require('./pricingService');
 const stock = require('./stockService');
 
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
@@ -212,7 +213,7 @@ const financeCategories = crud(m.FinanceCategory, {
 
 // ---------- products ----------
 const PRODUCT_FIELDS = ['sku', 'barcode', 'name', 'category_id', 'brand_id', 'default_supplier_id', 'model', 'unit', 'specs', 'description',
-  'cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock', 'is_stocked', 'is_active'];
+  'cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'price_currency', 'fx_retail', 'fx_wholesale', 'fx_dealer', 'min_stock', 'is_stocked', 'is_active'];
 const productInclude = [
   { model: m.Category, as: 'category', attributes: ['id', 'name', 'name_th', 'name_en', 'spec_schema'] },
   { model: m.Brand, as: 'brand', attributes: ['id', 'name'] },
@@ -259,7 +260,7 @@ async function listProducts(query) {
     attributes: ['product_id', [m.sequelize.fn('SUM', m.sequelize.col('qty_remaining')), 'qty']], group: ['product_id'], raw: true,
   }) : [];
   const qtyById = new Map(sums.map((s) => [s.product_id, Number(s.qty)]));
-  return { rows: rows.map((r) => ({ ...r.toJSON(), stock_qty: qtyById.get(r.id) || 0 })), count, page, limit };
+  return { rows: await pricing.refresh(rows.map((r) => ({ ...r.toJSON(), stock_qty: qtyById.get(r.id) || 0 }))), count, page, limit };
 }
 
 async function getProduct(id) {
@@ -269,19 +270,20 @@ async function getProduct(id) {
     where: { product_id: p.id, qty_remaining: { [Op.gt]: 0 } },
     attributes: ['warehouse_id', [m.sequelize.fn('SUM', m.sequelize.col('qty_remaining')), 'qty']], group: ['warehouse_id'], raw: true,
   });
-  return { ...p.toJSON(), stock_qty: await stock.onHand(p.id), stock_by_warehouse: byWarehouse.map((x) => ({ warehouse_id: x.warehouse_id, qty: Number(x.qty) })) };
+  const [json] = await pricing.refresh([p.toJSON()]);
+  return { ...json, stock_qty: await stock.onHand(p.id), stock_by_warehouse: byWarehouse.map((x) => ({ warehouse_id: x.warehouse_id, qty: Number(x.qty) })) };
 }
 
 async function createProduct(data, actor) {
-  const p = await m.Product.create(prepProduct(data, true));
+  const p = await m.Product.create(await pricing.prepare(prepProduct(data, true), null));
   await common.audit(actor, 'create', 'products', p.id, { sku: p.sku });
   return getProduct(p.id);
 }
 async function updateProduct(id, data, actor) {
   const p = await m.Product.findByPk(id);
   if (!p) throw notFound('Product');
-  const patch = prepProduct(data, false);
-  const before = pick(p.toJSON(), ['price_retail', 'price_wholesale', 'price_dealer', 'cost_price']);
+  const patch = await pricing.prepare(prepProduct(data, false), p);
+  const before = pick(p.toJSON(), ['price_currency', 'fx_retail', 'fx_wholesale', 'fx_dealer', 'price_retail', 'price_wholesale', 'price_dealer', 'cost_price']);
   await p.update(patch);
   await common.audit(actor, 'update', 'products', p.id, { before, after: pick(patch, Object.keys(before)) });
   return getProduct(p.id);

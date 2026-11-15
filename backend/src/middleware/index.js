@@ -96,7 +96,7 @@ function omitDeep(value, keys) {
   return value;
 }
 const plain = (data) => JSON.parse(JSON.stringify(data));
-const PRICE_KEYS = ['unit_price_lak', 'line_total_lak', 'total_lak', 'paid_lak', 'returned_lak', 'payment_term'];
+const PRICE_KEYS = ['unit_price_lak', 'line_total_lak', 'total_lak', 'paid_lak', 'returned_lak', 'payment_term', 'fx_unit_price', 'fx_rate', 'rounding_lak'];
 /** ผู้ไม่มีสิทธิ์ sales.view (เช่น ช่าง) จะไม่ได้รับราคาและยอดเงินของบิล */
 const hidePrices = (req, data) => (req.can('sales.view') ? data : omitDeep(plain(data), PRICE_KEYS));
 /** ผู้ไม่มีสิทธิ์ cost.view จะไม่ได้รับ field ต้นทุน/กำไร */

@@ -34,4 +34,27 @@ function sub(a, b) {
   return `${neg ? '-' : ''}${x / 100n}.${String(x % 100n).padStart(2, '0')}`;
 }
 
-export default { toLak, mulQty, sub };
+/** LAK → สกุลอื่น ปัดขึ้น 2 ตำแหน่ง (ยอดที่ลูกค้าต้องจ่าย เช่น 3,420,000 ÷ 21,500 = 159.07) */
+function fromLakUp(lakInt, rate) {
+  const r = parse(rate);
+  if (r <= 0n) return null;
+  const n = BigInt(lakInt) * POW * 100n;
+  let c = n / r;
+  if (c * r < n) c += 1n;
+  return `${c / 100n}.${String(c % 100n).padStart(2, '0')}`;
+}
+
+/** จำนวนเต็มหน่วยสูงสุดของสกุลอื่นที่มูลค่า ≤ lakInt (ใช้ทอนเป็นบาท/ดอลลาร์) */
+function wholeUnits(lakInt, rate) {
+  const r = parse(rate);
+  if (r <= 0n) return 0;
+  let u = (BigInt(lakInt) * POW) / r;
+  while (u > 0n && toLak(String(u), rate) > lakInt) u -= 1n;
+  return Number(u);
+}
+
+/** "5700.5" → 570050 (เซนต์) */
+const cents = (v) => Number(parse(v) / (POW / 100n));
+const fromCents = (c) => `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+
+export default { toLak, mulQty, sub, fromLakUp, wholeUnits, cents, fromCents };

@@ -115,7 +115,7 @@ async function parseLanded(list, date, t) {
     const currency = common.oneOf(c.currency || 'LAK', common.CURRENCIES, 'currency');
     const amount = money.amount(c.amount, `landed_costs[${i}].amount`);
     const exchange_rate = await common.givenOrShopRate(currency, c.exchange_rate, date, t);
-    const method = common.oneOf(c.method || 'cash', common.METHODS, 'method');
+    const method = common.method(c.method || 'cash');
     out.push({ type, currency, amount, exchange_rate, method, note: c.note || null, amount_lak: money.toLak(amount, exchange_rate) });
   }
   return out;
@@ -251,7 +251,7 @@ function pay(poId, data, user) {
     }
     const pay_date = common.docDate(data.pay_date, user, 'pay_date');
     const exchange_rate = await common.givenOrShopRate(po.currency, data.exchange_rate, pay_date, t);
-    const method = common.oneOf(data.method || 'transfer', common.METHODS, 'method');
+    const method = common.method(data.method || 'transfer');
     const amount_lak = money.toLak(amount, exchange_rate);
     const number = await common.nextNumber('SP', t);
     const p = await SupplierPayment.create({
