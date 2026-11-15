@@ -620,6 +620,7 @@ export default {
   'm.financeCategories': ['ໝວດລາຍຮັບ-ລາຍຈ່າຍ', 'หมวดรายรับ-รายจ่าย', 'Income/expense categories'],
   'm.nameLo': ['ຊື່ (ລາວ)', 'ชื่อ (ลาว)', 'Name (Lao)'],
   'm.nameTh': ['ຊື່ (ໄທ)', 'ชื่อ (ไทย)', 'Name (Thai)'],
+  'm.addTranslation': ['ຊື່ພາສາໄທ / ອັງກິດ (ບໍ່ບັງຄັບ)', 'ชื่อภาษาไทย / อังกฤษ (ไม่บังคับ)', 'Thai / English name (optional)'],
   'm.nameEn': ['ຊື່ (ອັງກິດ)', 'ชื่อ (อังกฤษ)', 'Name (English)'],
   'm.specFields': ['ຊ່ອງສະເປັກ', 'ช่องสเปก', 'Spec fields'],
   'm.specHint': ['ຊ່ອງຂໍ້ມູນສະເພາະຂອງສິນຄ້າໃນໝວດນີ້', 'ช่องข้อมูลเฉพาะของสินค้าในหมวดนี้', 'Extra fields for products in this category'],

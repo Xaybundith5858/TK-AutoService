@@ -61,6 +61,12 @@ function autoName() {
   if (name) f.value.name = name;
 }
 // ราคาตั้งเป็นบาท (D12): กีบคิดจากเรตร้านของวันที่ขาย
+// ค่าที่เคยใช้จริง (หน่วย, ค่าสเปกต่อหมวด) ให้เลือกแทนการพิมพ์ใหม่ทุกครั้ง — พิมพ์ค่าใหม่ได้
+const valueOpts = ref({ units: [], specs: {} });
+async function loadValueOpts() {
+  try { valueOpts.value = await api.get('/products/value-options'); } catch (e) { app.fail(e); }
+}
+const specValues = (s) => valueOpts.value.specs[`${f.value.category_id}:${s.key}`] || [];
 const specLabel = (s) => (locale.value === 'th' && s.label_th) || (locale.value === 'en' && s.label_en) || s.label;
 
 async function open(row) {
@@ -68,6 +74,7 @@ async function open(row) {
     try { const p = await api.get(`/products/${row.id}`); f.value = { ...blank(), ...p, specs: { ...(p.specs || {}) } }; } catch (e) { app.fail(e); return; }
   } else f.value = blank();
   dlg.value = { show: true, busy: false, tried: false };
+  loadValueOpts();
 }
 
 async function save() {
@@ -151,7 +158,7 @@ async function removeImage(img) {
           <v-row dense>
             <v-col cols="12" sm="4"><v-text-field v-model="f.sku" :label="'SKU *'" :error-messages="dlg.tried && !f.sku ? [' '] : []" /></v-col>
             <v-col cols="12" sm="4"><v-text-field v-model="f.barcode" :label="$t('prod.barcode')" /></v-col>
-            <v-col cols="12" sm="4"><v-text-field v-model="f.unit" :label="$t('prod.unit')" /></v-col>
+            <v-col cols="12" sm="4"><v-combobox v-model="f.unit" :items="valueOpts.units" :label="$t('prod.unit')" :return-object="false" hide-no-data /></v-col>
             <v-col cols="12" sm="8">
               <v-text-field v-model="f.name" :label="$t('c.name') + ' *'" :error-messages="dlg.tried && !f.name ? [' '] : []">
                 <template #append-inner>
@@ -168,7 +175,7 @@ async function removeImage(img) {
           <template v-if="specFields.length">
             <div class="group">{{ $t('prod.gSpecs') }}</div>
             <v-row dense>
-              <v-col v-for="s in specFields" :key="s.key" cols="12" sm="4"><v-text-field v-model="f.specs[s.key]" :label="specLabel(s)" :suffix="s.unit" /></v-col>
+              <v-col v-for="s in specFields" :key="s.key" cols="12" sm="4"><v-combobox v-model="f.specs[s.key]" :items="specValues(s)" :label="specLabel(s)" :suffix="s.unit" :return-object="false" hide-no-data /></v-col>
             </v-row>
           </template>
 

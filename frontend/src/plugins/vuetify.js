@@ -26,6 +26,7 @@ export default () => createVuetify({
     VTextarea: { variant: 'outlined', density: 'compact', hideDetails: 'auto', color: 'primary', rows: 2, autoGrow: true },
     VSelect: { variant: 'outlined', density: 'compact', hideDetails: 'auto', color: 'primary' },
     VAutocomplete: { variant: 'outlined', density: 'compact', hideDetails: 'auto', color: 'primary' },
+    VCombobox: { variant: 'outlined', density: 'compact', hideDetails: 'auto', color: 'primary' },
     VSwitch: { color: 'primary', density: 'compact', hideDetails: true, inset: true },
     VCheckbox: { color: 'primary', density: 'compact', hideDetails: true },
     VChip: { size: 'small', variant: 'tonal', label: true },

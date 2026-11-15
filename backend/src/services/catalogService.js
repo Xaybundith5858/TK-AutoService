@@ -268,4 +268,29 @@ function importProducts(data, user, { allowOpening }) {
   });
 }
 
-module.exports = { listSets, getSet, createSet, updateSet, importProducts };
+/**
+ * ค่าที่เคยใช้จริง สำหรับช่องเลือก (ไม่ hardcode): หน่วยสินค้า, ค่าสเปกแต่ละช่อง (แยกหมวด), หน่วยของช่องสเปก
+ * เรียงตามจำนวนครั้งที่ใช้มาก → น้อย
+ */
+async function valueOptions() {
+  const { Product, Category } = require('../models');
+  const count = (map, v) => { const s = String(v ?? '').trim(); if (s) map.set(s, (map.get(s) || 0) + 1); };
+  const sorted = (map) => [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v]) => v);
+  const units = new Map(); const specs = new Map(); const specUnits = new Map();
+  for (const p of await Product.findAll({ attributes: ['unit', 'specs', 'category_id'], raw: true })) {
+    count(units, p.unit);
+    const sp = typeof p.specs === 'string' ? JSON.parse(p.specs || '{}') : (p.specs || {});
+    for (const [k, v] of Object.entries(sp)) {
+      const key = `${p.category_id}:${k}`;
+      if (!specs.has(key)) specs.set(key, new Map());
+      count(specs.get(key), v);
+    }
+  }
+  for (const c of await Category.findAll({ attributes: ['spec_schema'], raw: true })) {
+    const schema = typeof c.spec_schema === 'string' ? JSON.parse(c.spec_schema || '[]') : (c.spec_schema || []);
+    for (const s of schema) count(specUnits, s.unit);
+  }
+  return { units: sorted(units), spec_units: sorted(specUnits), specs: Object.fromEntries([...specs.entries()].map(([k, m]) => [k, sorted(m)])) };
+}
+
+module.exports = { listSets, getSet, createSet, updateSet, importProducts, valueOptions };

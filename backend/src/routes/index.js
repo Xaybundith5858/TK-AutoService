@@ -53,6 +53,7 @@ crudRoutes('/customers', 'customers', CUSTOMER_READ, ['customers.manage']);
 crudRoutes('/vehicles', 'vehicles', [...CUSTOMER_READ, 'jobs.work'], ['customers.manage']);
 
 r.get('/products', h(mc.listProducts));
+r.get('/products/value-options', need('products.manage'), h(mc.valueOptions));
 r.get('/products/:id', h(mc.getProduct));
 r.post('/products', need('products.manage'), h(mc.createProduct));
 r.put('/products/:id', need('products.manage'), h(mc.updateProduct));

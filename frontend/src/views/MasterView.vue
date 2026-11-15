@@ -1,6 +1,7 @@
 <script setup>
 // ข้อมูลหลัก: หมวดสินค้า (+ช่องสเปก), ยี่ห้อ, บริการ, supplier, คลัง, หมวดรายรับ-รายจ่าย
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
+import api from '../api';
 import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
 import { thb, locName } from '../utils/format';
@@ -10,8 +11,12 @@ import CrudTable from '../components/CrudTable.vue';
 const app = useApp();
 const { t, locale } = useI18n();
 
+// ป้อนชื่อช่องเดียว (ลาว) · ชื่อไทย/อังกฤษไม่บังคับ ซ่อนไว้จนกดเปิด — หน้าจอภาษาอื่นแสดงชื่อลาวแทนถ้าไม่ได้ใส่
+const hasTr = (f) => !!f._tr;
 const names = () => [
-  { key: 'name', label: t('m.nameLo'), required: true }, { key: 'name_th', label: t('m.nameTh') }, { key: 'name_en', label: t('m.nameEn') },
+  { key: 'name', label: t('c.name'), required: true, cols: 12 },
+  { key: '_tr', label: t('m.addTranslation'), type: 'switch', cols: 12 },
+  { key: 'name_th', label: t('m.nameTh'), showIf: hasTr }, { key: 'name_en', label: t('m.nameEn'), showIf: hasTr },
 ];
 const active = () => ({ key: 'is_active', label: t('c.active'), type: 'switch', default: true });
 const nameCol = () => ({ key: 'name', title: t('c.name') });
@@ -37,7 +42,7 @@ const defs = computed(() => [
     headers: [{ key: 'code', title: t('c.code') }, nameCol(), { key: 'contact_name', title: t('m.contact') }, { key: 'phone', title: t('c.phone') }, { key: 'country', title: t('m.country') }, { key: 'currency', title: t('c.currency') }, activeCol()],
     fields: [
       { key: 'name', label: t('c.name'), required: true }, { key: 'contact_name', label: t('m.contact') }, { key: 'phone', label: t('c.phone') }, { key: 'email', label: 'Email' },
-      { key: 'country', label: t('m.country') }, { key: 'currency', label: t('c.currency'), type: 'select', required: true, default: 'LAK', options: ['LAK', 'THB', 'USD'].map((c) => ({ value: c, title: c })) },
+      { key: 'country', label: t('m.country') }, { key: 'currency', label: t('c.currency'), type: 'select', required: true, default: 'LAK', options: app.currencies.map((c) => ({ value: c.code, title: c.code })) },
       { key: 'address', label: t('c.address'), type: 'textarea', cols: 12 }, { key: 'note', label: t('c.note'), type: 'textarea', cols: 12 }, active(),
     ],
   },
@@ -56,6 +61,12 @@ const tab = ref(defs.value[0]?.key);
 const def = computed(() => defs.value.find((d) => d.key === tab.value));
 
 const addSpec = (form) => { form.spec_schema = [...(form.spec_schema || []), { key: `spec_${Date.now().toString(36)}`, label: '', label_th: '', label_en: '', unit: '' }]; };
+// หน่วยที่เคยใช้จริงในช่องสเปกของทุกหมวด (เลือกได้ หรือพิมพ์ใหม่)
+const specUnits = ref([]);
+onMounted(async () => {
+  if (!app.can('products.manage')) return;
+  try { specUnits.value = (await api.get('/products/value-options')).spec_units; } catch (e) { app.fail(e); }
+});
 </script>
 
 <template>
@@ -81,9 +92,10 @@ const addSpec = (form) => { form.spec_schema = [...(form.spec_schema || []), { k
           <div><div class="font-weight-medium">{{ $t('m.specFields') }}</div><div class="text-caption muted">{{ $t('m.specHint') }}</div></div>
           <v-spacer /><v-btn variant="text" size="small" color="primary" prepend-icon="mdi-plus" @click="addSpec(form)">{{ $t('c.add') }}</v-btn>
         </div>
-        <div v-for="(s, k) in form.spec_schema" :key="s.key" class="spec">
-          <v-text-field v-model="s.label" :label="$t('m.nameLo')" /><v-text-field v-model="s.label_th" :label="$t('m.nameTh')" />
-          <v-text-field v-model="s.label_en" :label="$t('m.nameEn')" /><v-text-field v-model="s.unit" :label="$t('prod.unit')" />
+        <div v-for="(s, k) in form.spec_schema" :key="s.key" class="spec" :class="{ tr: hasTr(form) }">
+          <v-text-field v-model="s.label" :label="$t('c.name')" />
+          <template v-if="hasTr(form)"><v-text-field v-model="s.label_th" :label="$t('m.nameTh')" /><v-text-field v-model="s.label_en" :label="$t('m.nameEn')" /></template>
+          <v-combobox v-model="s.unit" :items="specUnits" :label="$t('prod.unit')" :return-object="false" hide-no-data />
           <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="form.spec_schema.splice(k, 1)" />
         </div>
       </template>
@@ -92,6 +104,7 @@ const addSpec = (form) => { form.spec_schema = [...(form.spec_schema || []), { k
 </template>
 
 <style scoped>
-.spec { display: grid; grid-template-columns: 1fr 1fr 1fr 110px 36px; gap: var(--sp-2); margin-bottom: var(--sp-2); }
-@media (max-width: 700px) { .spec { grid-template-columns: 1fr 1fr; } }
+.spec { display: grid; grid-template-columns: 1fr 160px 36px; gap: var(--sp-2); margin-bottom: var(--sp-2); align-items: start; }
+.spec.tr { grid-template-columns: 1fr 1fr 1fr 140px 36px; }
+@media (max-width: 700px) { .spec, .spec.tr { grid-template-columns: 1fr 1fr; } }
 </style>
