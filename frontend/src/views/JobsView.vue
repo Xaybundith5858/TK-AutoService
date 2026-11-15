@@ -6,7 +6,9 @@ import { useApp } from '../stores/app';
 import { dateTime, date } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
+import StatStrip from '../components/StatStrip.vue';
 import StatusChip from '../components/StatusChip.vue';
+import DateField from '../components/DateField.vue';
 
 const app = useApp();
 const router = useRouter();
@@ -28,6 +30,11 @@ const wHeaders = computed(() => [
 ]);
 const veh = (v) => (v ? [v.brand, v.model, v.plate].filter(Boolean).join(' ') : '–');
 const expired = (w) => w.end_date < new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+const stats = computed(() => ['scheduled', 'in_progress', 'completed', 'cancelled'].map((st, i) => ({
+  key: st, label: t(`st.${st}`), icon: ['mdi-calendar-clock', 'mdi-progress-wrench', 'mdi-check-circle-outline', 'mdi-close-circle-outline'][i],
+  tone: ['info', 'warning', 'success', 'neutral'][i], endpoint: '/jobs', params: { status: st }, filter: { status: st },
+})));
+function pick(i) { status.value = i?.filter.status || null; }
 </script>
 
 <template>
@@ -40,14 +47,15 @@ const expired = (w) => w.end_date < new Date(Date.now() + 7 * 3600e3).toISOStrin
       <v-tab value="warranties">{{ $t('job.warranties') }}</v-tab>
     </v-tabs>
 
+    <StatStrip v-if="tab === 'jobs'" :items="stats" :active="status || ''" @pick="pick" />
     <ListTable v-if="tab === 'jobs'" endpoint="/jobs" :headers="headers" :params="params" clickable @row="(r) => router.push(`/jobs/${r.id}`)">
       <template #filters>
         <v-select
           v-model="status" clearable :label="$t('c.status')" style="max-width: 180px"
           :items="['scheduled', 'in_progress', 'completed', 'cancelled'].map((v) => ({ value: v, title: $t(`st.${v}`) }))"
         />
-        <v-text-field v-model="from" type="date" :label="$t('c.from')" style="max-width: 160px" />
-        <v-text-field v-model="to" type="date" :label="$t('c.to')" style="max-width: 160px" />
+        <DateField v-model="from" :label="$t('c.from')" style="max-width: 160px" />
+        <DateField v-model="to" :label="$t('c.to')" style="max-width: 160px" />
       </template>
       <template #item.scheduled_at="{ item }">{{ dateTime(item.scheduled_at) }}</template>
       <template #item.customer="{ item }">{{ item.customer?.name || $t('c.walkIn') }}</template>

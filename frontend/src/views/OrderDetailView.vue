@@ -12,6 +12,7 @@ import MoneyInput from '../components/MoneyInput.vue';
 import PaymentLines from '../components/PaymentLines.vue';
 import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
+import DateField from '../components/DateField.vue';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const app = useApp();
@@ -246,6 +247,7 @@ const doPrint = () => window.print();
       <div class="layout">
         <div class="d-flex flex-column ga-4">
           <div class="card">
+            <div class="card-head"><v-icon icon="mdi-format-list-bulleted" size="18" class="muted" />{{ $t('c.items_title') }}<span class="muted small ml-1">({{ o.items.length }})</span></div>
             <v-table>
               <thead>
                 <tr>
@@ -269,7 +271,7 @@ const doPrint = () => window.print();
           </div>
 
           <div v-if="o.payments.length" class="card">
-            <div class="card-pad section-title mb-0">{{ $t('pay.history') }}</div>
+            <div class="card-head"><v-icon icon="mdi-cash-multiple" size="18" class="muted" />{{ $t('pay.history') }}</div>
             <v-table>
               <thead><tr><th>{{ $t('c.docNo') }}</th><th>{{ $t('c.date') }}</th><th>{{ $t('c.type') }}</th><th>{{ $t('pay.method') }}</th><th class="num">THB</th><th /></tr></thead>
               <tbody>
@@ -302,6 +304,10 @@ const doPrint = () => window.print();
 
         <div class="d-flex flex-column ga-4">
           <div class="card card-pad">
+            <div class="balance-box" :class="{ due: o.balance_thb > 0 && active, done: active && o.balance_thb <= 0 }">
+              <div class="small">{{ $t('c.balance') }}</div>
+              <div class="bal-num num">{{ active ? `฿${thb(o.balance_thb)}` : '–' }}</div>
+            </div>
             <div class="sum-row"><span class="muted">{{ $t('c.subtotal') }}</span><span class="num">{{ thb(o.subtotal_thb) }}</span></div>
             <div v-if="o.discount_thb" class="sum-row"><span class="muted">{{ $t('c.discount') }}</span><span class="num">−{{ thb(o.discount_thb) }}</span></div>
             <div class="sum-row total"><span>{{ $t('c.grandTotal') }}</span><span class="num">{{ thb(o.total_thb) }}</span></div>
@@ -423,7 +429,7 @@ const doPrint = () => window.print();
       <v-card>
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('job.create') }}</v-card-title>
         <v-card-text class="px-5 d-flex flex-column ga-3">
-          <v-text-field v-model="job.scheduled_at" type="datetime-local" :label="$t('job.scheduledAt')" />
+          <DateField v-model="job.scheduled_at" time :label="$t('job.scheduledAt')" />
           <v-select v-model="job.technician_ids" :items="job.technicians" item-title="full_name" item-value="id" multiple chips :label="$t('job.technicians')" />
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
@@ -454,6 +460,11 @@ const doPrint = () => window.print();
 .sum-row.total { font-size: var(--fs-md); font-weight: 700; border-top: 1px solid var(--c-border); margin-top: var(--sp-1); padding-top: var(--sp-2); }
 .sum-row.balance { font-weight: 700; border-top: 1px solid var(--c-border); margin-top: var(--sp-1); padding-top: var(--sp-2); }
 .sum-row.balance.due { color: var(--c-warning); }
+.card-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-4) var(--sp-4) var(--sp-2); font-size: 15px; font-weight: 700; }
+.balance-box { padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); border-radius: var(--r-sm); background: var(--c-surface-2); color: var(--c-muted); }
+.balance-box.due { background: var(--c-warning-soft); color: var(--c-warning); }
+.balance-box.done { background: var(--c-success-soft); color: var(--c-success); }
+.bal-num { font-size: 26px; font-weight: 700; line-height: 1.25; }
 .doc-row { display: flex; align-items: center; gap: var(--sp-2); padding: 2px 0; }
 .dlg-line { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border); }
 .dlg-line > div:first-child { flex: 1; }

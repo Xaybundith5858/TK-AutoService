@@ -10,6 +10,7 @@ import { thb, cur, date, today, monthStart, rateLabel, newRef } from '../utils/f
 import ListTable from './ListTable.vue';
 import FormDialog from './FormDialog.vue';
 import MoneyInput from './MoneyInput.vue';
+import DateField from './DateField.vue';
 
 const app = useApp();
 const { t } = useI18n();
@@ -179,8 +180,8 @@ defineExpose({ openTransfer, openAcc });
     <div class="d-flex align-center flex-wrap ga-3 mb-2">
       <div class="text-subtitle-2 font-weight-bold">{{ $t('acc.transfers') }}</div>
       <v-spacer />
-      <v-text-field v-model="tfFromTo.from" type="date" :label="$t('c.from')" style="max-width: 170px" hide-details />
-      <v-text-field v-model="tfFromTo.to" type="date" :label="$t('c.to')" style="max-width: 170px" hide-details />
+      <DateField v-model="tfFromTo.from" :label="$t('c.from')" style="max-width: 170px" hide-details />
+      <DateField v-model="tfFromTo.to" :label="$t('c.to')" style="max-width: 170px" hide-details />
     </div>
     <ListTable ref="tfTable" endpoint="/finance/transfers" :headers="tfHeaders" :params="tfFromTo" :searchable="false" :empty-text="$t('acc.noTransfers')">
       <template #item.number="{ item }"><span :class="{ 'muted text-decoration-line-through': item.status === 'void' }">{{ item.number }}</span><v-chip v-if="item.status === 'void'" size="x-small" class="ml-1">{{ $t('st.void') }}</v-chip></template>
@@ -226,7 +227,7 @@ defineExpose({ openTransfer, openAcc });
             <v-col v-if="crossCur" cols="12" sm="6">
               <MoneyInput v-model="tf.to_amount" :decimals="tfTo.currency === 'LAK' ? 0 : 2" :label="$t('acc.toAmount') + ' *'" :suffix="tfTo.currency" />
             </v-col>
-            <v-col cols="12" sm="6"><v-text-field v-model="tf.transfer_date" type="date" :label="$t('c.date')" /></v-col>
+            <v-col cols="12" sm="6"><DateField v-model="tf.transfer_date" :label="$t('c.date')" /></v-col>
             <v-col cols="12"><v-text-field v-model="tf.note" :label="$t('c.note')" /></v-col>
           </v-row>
           <div v-if="tfKind" class="preview">
@@ -253,8 +254,8 @@ defineExpose({ openTransfer, openAcc });
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('acc.statement') }} · {{ st.account.name }} ({{ st.account.currency }})</v-card-title>
         <v-card-text class="px-5">
           <div class="d-flex ga-3 mb-3 flex-wrap">
-            <v-text-field v-model="st.from" type="date" :label="$t('c.from')" style="max-width: 170px" hide-details @change="loadStatement" />
-            <v-text-field v-model="st.to" type="date" :label="$t('c.to')" style="max-width: 170px" hide-details @change="loadStatement" />
+            <DateField v-model="st.from" :label="$t('c.from')" style="max-width: 170px" hide-details @change="loadStatement" />
+            <DateField v-model="st.to" :label="$t('c.to')" style="max-width: 170px" hide-details @change="loadStatement" />
           </div>
           <div v-if="st.data" class="st-sum mb-3">
             <div><div class="kpi-label">{{ $t('acc.opening') }}</div><div class="num">{{ cur(st.data.opening, st.account.currency) }}</div></div>

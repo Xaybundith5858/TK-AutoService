@@ -7,6 +7,7 @@ import api from '../api';
 import { useApp } from '../stores/app';
 import { thb, cur, lak, num, date, dateTime, today, monthStart, locName } from '../utils/format';
 import StatusChip from '../components/StatusChip.vue';
+import DateField from '../components/DateField.vue';
 
 const app = useApp();
 const { t, locale } = useI18n();
@@ -62,17 +63,17 @@ const kpis = computed(() => {
   const list = [];
   if (x.sales) {
     const s = x.sales;
-    list.push({ k: 'sales', value: thb(s.revenue), unit: 'THB', sub: `≈ ${lak(s.lak.revenue)} LAK`, delta: delta(s.revenue, s.prev.revenue), to: '/reports' });
+    list.push({ k: 'sales', icon: 'mdi-trending-up', tone: 'primary', value: thb(s.revenue), unit: 'THB', sub: `≈ ${lak(s.lak.revenue)} LAK`, delta: delta(s.revenue, s.prev.revenue), to: '/reports' });
     if (s.gross_profit !== undefined) {
       const margin = s.revenue ? Math.round((s.gross_profit / s.revenue) * 1000) / 10 : 0;
-      list.push({ k: 'profit', value: thb(s.gross_profit), unit: 'THB', sub: `${t('dsh.margin')} ${margin}% · ≈ ${lak(s.lak.gross_profit)} LAK`, delta: delta(s.gross_profit, s.prev.gross_profit), to: '/reports' });
+      list.push({ k: 'profit', icon: 'mdi-finance', tone: 'success', value: thb(s.gross_profit), unit: 'THB', sub: `${t('dsh.margin')} ${margin}% · ≈ ${lak(s.lak.gross_profit)} LAK`, delta: delta(s.gross_profit, s.prev.gross_profit), to: '/reports' });
     }
   }
-  if (x.payments) list.push({ k: 'received', value: thb(x.payments.total_thb), unit: 'THB', sub: t('dsh.receipts', { n: x.payments.count }), delta: delta(x.payments.total_thb, x.payments.prev.total_thb), to: '/finance' });
-  if (x.receivables) list.push({ k: 'receivable', value: thb(x.receivables.total_thb), unit: 'THB', sub: x.receivables.overdue_thb ? t('dsh.overdue', { a: thb(x.receivables.overdue_thb) }) : t('dsh.bills', { n: x.receivables.orders }), warn: x.receivables.overdue_thb > 0, to: '/finance', snapshot: true });
+  if (x.payments) list.push({ k: 'received', icon: 'mdi-cash-check', tone: 'info', value: thb(x.payments.total_thb), unit: 'THB', sub: t('dsh.receipts', { n: x.payments.count }), delta: delta(x.payments.total_thb, x.payments.prev.total_thb), to: '/finance' });
+  if (x.receivables) list.push({ k: 'receivable', icon: 'mdi-account-clock-outline', tone: 'warning', value: thb(x.receivables.total_thb), unit: 'THB', sub: x.receivables.overdue_thb ? t('dsh.overdue', { a: thb(x.receivables.overdue_thb) }) : t('dsh.bills', { n: x.receivables.orders }), warn: x.receivables.overdue_thb > 0, to: '/finance', snapshot: true });
   if (x.sales) {
-    list.push({ k: 'orders', value: num(x.sales.orders), unit: t('dsh.billsUnit'), delta: delta(x.sales.orders, x.sales.prev.orders), to: '/orders' });
-    list.push({ k: 'avg', value: thb(x.sales.avg), unit: 'THB', delta: delta(x.sales.avg, x.sales.prev.avg), to: '/orders' });
+    list.push({ k: 'orders', icon: 'mdi-receipt-text-outline', tone: 'violet', value: num(x.sales.orders), unit: t('dsh.billsUnit'), delta: delta(x.sales.orders, x.sales.prev.orders), to: '/orders' });
+    list.push({ k: 'avg', icon: 'mdi-scale-balance', tone: 'navy', value: thb(x.sales.avg), unit: 'THB', delta: delta(x.sales.avg, x.sales.prev.avg), to: '/orders' });
   }
   return list;
 });
@@ -112,14 +113,21 @@ const label = (k, g) => {
   if (g === 'week') return k.slice(5);
   return `${k.slice(8)}/${k.slice(5, 7)}`;
 };
-const W = 640; const H = 200; const PAD = 28;
-const bar = (i, n) => { const slot = (W - PAD) / n; return { x: PAD + i * slot + slot * 0.18, w: Math.max(slot * 0.64, 1) }; };
+const W = 720; const H = 230; const PAD = 40;
 const yOf = (v, max) => H - 18 - (v / max) * (H - 30);
+const slotW = computed(() => (W - PAD - 8) / Math.max(1, chart.value?.cur.length || 1));
+const xAt = (i) => PAD + slotW.value * (i + 0.5);
+const pathOf = (vals, max) => vals.map((v, i) => `${i ? 'L' : 'M'}${xAt(i).toFixed(1)},${yOf(v, max).toFixed(1)}`).join(' ');
+const linePath = computed(() => (chart.value ? pathOf(chart.value.cur.map((c) => c.revenue), chart.value.max) : ''));
+const areaPath = computed(() => {
+  const c = chart.value;
+  if (!c || !c.cur.length) return '';
+  return `${linePath.value} L${xAt(c.cur.length - 1).toFixed(1)},${H - 18} L${xAt(0).toFixed(1)},${H - 18} Z`;
+});
 const prevPath = computed(() => {
   const c = chart.value;
   if (!c || !c.prev.some((v) => v)) return '';
-  const n = c.cur.length;
-  return c.prev.slice(0, n).map((v, i) => { const b = bar(i, n); return `${i ? 'L' : 'M'}${(b.x + b.w / 2).toFixed(1)},${yOf(v, c.max).toFixed(1)}`; }).join(' ');
+  return pathOf(c.prev.slice(0, c.cur.length), c.max);
 });
 const ticks = computed(() => (chart.value ? [0.5, 1].map((f) => ({ y: yOf(chart.value.max * f, chart.value.max), v: chart.value.max * f })) : []));
 const short = (satang) => {
@@ -140,18 +148,34 @@ const methodRows = computed(() => {
     .concat(p.by_method.filter((x) => !['cash', 'transfer', 'qr'].includes(x.method)).map((x) => ({ m: x.method, v: x.amount_thb })));
 });
 
+const METHOD_COLOR = { cash: 'var(--c-primary)', transfer: 'var(--c-navy)', qr: 'var(--c-success)' };
+const donut = computed(() => {
+  const p = d.value?.payments;
+  if (!p?.total_thb) return [];
+  let a = -90;
+  const r = (deg) => (deg * Math.PI) / 180;
+  const pt = (deg) => `${(60 + 48 * Math.cos(r(deg))).toFixed(2)},${(60 + 48 * Math.sin(r(deg))).toFixed(2)}`;
+  return methodRows.value.filter((x) => x.v > 0).map((x) => {
+    const sweep = (x.v / p.total_thb) * 360;
+    const gap = sweep >= 359.9 ? 0.05 : Math.min(2, sweep / 3);
+    const seg = { m: x.m, color: METHOD_COLOR[x.m] || 'var(--c-faint)', d: `M${pt(a)} A48,48 0 ${sweep - gap > 180 ? 1 : 0} 1 ${pt(a + sweep - gap)}` };
+    a += sweep;
+    return seg;
+  });
+});
+
 // ---------- สิ่งที่ต้องดู (ช่วยตัดสินใจ) ----------
 const actions = computed(() => {
   const x = d.value;
   if (!x) return [];
   const a = [];
-  if (x.receivables?.overdue_thb > 0) a.push({ icon: 'mdi-account-clock-outline', tone: 'warn', text: t('dsh.actOverdue', { a: thb(x.receivables.overdue_thb) }), to: '/finance' });
-  if (x.low_stock?.count) a.push({ icon: 'mdi-package-variant-remove', tone: 'warn', text: t('dsh.actLowStock', { n: x.low_stock.count }), to: '/stock' });
-  if (x.cash) for (const c of x.cash.by_currency) if (Number(c.total) < 0) a.push({ icon: 'mdi-bank-remove', tone: 'bad', text: t('dsh.actNegative', { a: cur(c.total, c.currency) }), to: '/finance' });
+  if (x.receivables?.overdue_thb > 0) a.push({ icon: 'mdi-account-clock-outline', tone: 'warning', text: t('dsh.actOverdue', { a: thb(x.receivables.overdue_thb) }), to: '/finance' });
+  if (x.low_stock?.count) a.push({ icon: 'mdi-package-variant-remove', tone: 'warning', text: t('dsh.actLowStock', { n: x.low_stock.count }), to: '/stock' });
+  if (x.cash) for (const c of x.cash.by_currency) if (Number(c.total) < 0) a.push({ icon: 'mdi-bank-remove', tone: 'error', text: t('dsh.actNegative', { a: cur(c.total, c.currency) }), to: '/finance' });
   const pay = Object.entries(x.payables || {}).filter(([, v]) => Number(v) > 0);
   if (pay.length) a.push({ icon: 'mdi-truck-delivery-outline', tone: 'info', text: t('dsh.actPayable', { a: pay.map(([c, v]) => cur(v, c)).join(' · ') }), to: '/purchases' });
   if (x.sales && x.sales.prev.revenue && x.sales.revenue < x.sales.prev.revenue) a.push({ icon: 'mdi-trending-down', tone: 'info', text: t('dsh.actSalesDown', { p: Math.abs(delta(x.sales.revenue, x.sales.prev.revenue)) }), to: '/reports' });
-  if (missingRate.value) a.push({ icon: 'mdi-alert-outline', tone: 'warn', text: t('dsh.actMissingRate', { n: missingRate.value }), to: '/settings' });
+  if (missingRate.value) a.push({ icon: 'mdi-alert-outline', tone: 'warning', text: t('dsh.actMissingRate', { n: missingRate.value }), to: '/settings' });
   return a;
 });
 
@@ -210,8 +234,8 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
               <button v-bind="mp" type="button" class="pill" :class="{ on: preset === 'custom' }"><v-icon icon="mdi-calendar-range" size="16" /> {{ preset === 'custom' ? rangeText : $t('dsh.p_custom') }}</button>
             </template>
             <v-card class="pa-4" min-width="300">
-              <v-text-field v-model="from" type="date" :label="$t('c.from')" class="mb-2" />
-              <v-text-field v-model="to" type="date" :label="$t('c.to')" />
+              <DateField v-model="from" :label="$t('c.from')" class="mb-2" />
+              <DateField v-model="to" :label="$t('c.to')" />
               <v-btn block color="primary" variant="flat" class="mt-3" :disabled="!from || !to || from > to" @click="applyCustom">{{ $t('dsh.apply') }}</v-btn>
             </v-card>
           </v-menu>
@@ -244,20 +268,23 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
         <router-link v-for="k in kpis" :key="k.k" :to="k.to" class="card kpi">
           <div class="kpi-top">
             <span class="kpi-name">{{ $t(`dsh.k_${k.k}`) }}</span>
-            <span v-if="k.delta !== null && k.delta !== undefined" class="delta" :class="k.delta > 0 ? 'up' : k.delta < 0 ? 'down' : ''">
-              <v-icon :icon="k.delta > 0 ? 'mdi-arrow-up' : k.delta < 0 ? 'mdi-arrow-down' : 'mdi-minus'" size="13" />{{ Math.abs(k.delta) }}%
-            </span>
-            <span v-else-if="k.snapshot" class="delta muted">{{ $t('dsh.now') }}</span>
+            <span class="ic-tile" :class="`tone-${k.tone}`"><v-icon :icon="k.icon" /></span>
           </div>
-          <div class="kpi-num" :class="{ warn: k.warn }"><span class="num">{{ k.value }}</span> <span class="unit">{{ k.unit }}</span></div>
-          <div class="kpi-sub" :class="{ 'text-warning': k.warn }">{{ k.sub || (k.delta === null && !k.snapshot ? $t('dsh.noPrev') : $t('dsh.vsPrev')) }}</div>
+          <div class="kpi-num" :class="{ warn: k.warn }"><span class="num">{{ k.value }}</span><span class="unit">{{ k.unit }}</span></div>
+          <div class="kpi-sub">
+            <span v-if="k.delta !== null && k.delta !== undefined" class="delta" :class="k.delta > 0 ? 'up' : k.delta < 0 ? 'down' : ''">
+              <v-icon :icon="k.delta > 0 ? 'mdi-arrow-up' : k.delta < 0 ? 'mdi-arrow-down' : 'mdi-minus'" size="12" />{{ Math.abs(k.delta) }}%
+            </span>
+            <span v-else-if="k.snapshot" class="delta">{{ $t('dsh.now') }}</span>
+            <span class="clamp1" :class="{ 'text-warning': k.warn }">{{ k.sub || (k.delta === null && !k.snapshot ? $t('dsh.noPrev') : $t('dsh.vsPrev')) }}</span>
+          </div>
         </router-link>
       </div>
 
       <!-- สิ่งที่ควรดู -->
       <div v-if="actions.length" class="actions">
-        <router-link v-for="(a, i) in actions" :key="i" :to="a.to" class="action" :class="a.tone">
-          <v-icon :icon="a.icon" size="18" /><span>{{ a.text }}</span><v-icon icon="mdi-chevron-right" size="16" class="ml-auto" />
+        <router-link v-for="(a, i) in actions" :key="i" :to="a.to" class="action">
+          <span class="ic-tile" :class="`tone-${a.tone}`"><v-icon :icon="a.icon" /></span><span class="clamp2">{{ a.text }}</span><v-icon icon="mdi-chevron-right" size="20" class="ml-auto muted" />
         </router-link>
       </div>
 
@@ -265,13 +292,16 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
       <div class="row2">
         <section v-if="chart" class="card pad">
           <div class="sec-head">
-            <div>
-              <div class="section-title mb-0">{{ $t('dsh.trend') }}</div>
-              <div class="small muted">THB · {{ $t('dsh.trendHint') }}</div>
-            </div>
+            <div class="section-title mb-0"><v-icon icon="mdi-chart-areaspline" size="18" class="muted" /> {{ $t('dsh.trend') }}</div>
             <div class="seg" role="radiogroup" :aria-label="$t('dsh.groupBy')">
               <button v-for="g in ['day', 'week', 'month']" :key="g" type="button" role="radio" :aria-checked="chart.g === g" class="seg-btn" :class="{ on: chart.g === g }" @click="setGroup(g)">{{ $t(`dsh.g_${g}`) }}</button>
             </div>
+          </div>
+          <div v-if="d.sales" class="trend-sum">
+            <div><div class="small muted">{{ $t('dsh.k_sales') }} THB</div><div class="trend-big num">{{ thb(d.sales.revenue) }}</div></div>
+            <div><div class="small muted">{{ $t('c.product') }}</div><div class="num trend-mid">{{ thb(d.sales.product_revenue) }}</div></div>
+            <div><div class="small muted">{{ $t('dsh.servicesRow') }}</div><div class="num trend-mid">{{ thb(d.sales.service_revenue) }}</div></div>
+            <div v-if="d.sales.returns"><div class="small muted">{{ $t('dsh.returnsLabel') }}</div><div class="num trend-mid text-error">−{{ thb(d.sales.returns) }}</div></div>
           </div>
           <div v-if="chart.any" class="chart-wrap">
             <svg :viewBox="`0 0 ${W} ${H}`" class="chart" role="img" :aria-label="$t('dsh.trend')" @mouseleave="hover = null">
@@ -280,12 +310,15 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
                 <text :x="PAD - 4" :y="tk.y + 3" class="axis" text-anchor="end">{{ short(tk.v) }}</text>
               </g>
               <line :x1="PAD" :x2="W" :y1="H - 18" :y2="H - 18" class="base" />
-              <g v-for="(c, i) in chart.cur" :key="c.k" @mouseenter="hover = i">
-                <rect :x="bar(i, chart.cur.length).x - 2" y="0" :width="bar(i, chart.cur.length).w + 4" :height="H - 18" fill="transparent" />
-                <rect :x="bar(i, chart.cur.length).x" :y="yOf(c.revenue, chart.max)" :width="bar(i, chart.cur.length).w" :height="Math.max(H - 18 - yOf(c.revenue, chart.max), c.revenue ? 1 : 0)" rx="2" class="bar" :class="{ hot: hover === i }" />
-                <text v-if="i % labelEvery === 0" :x="bar(i, chart.cur.length).x + bar(i, chart.cur.length).w / 2" :y="H - 4" class="axis" text-anchor="middle">{{ label(c.k, chart.g) }}</text>
-              </g>
+              <path :d="areaPath" class="area" />
               <path v-if="prevPath" :d="prevPath" class="prev" />
+              <path :d="linePath" class="line" />
+              <g v-for="(c, i) in chart.cur" :key="c.k" @mouseenter="hover = i">
+                <rect :x="xAt(i) - slotW / 2" y="0" :width="slotW" :height="H - 18" fill="transparent" />
+                <line v-if="hover === i" :x1="xAt(i)" :x2="xAt(i)" y1="6" :y2="H - 18" class="hover-line" />
+                <circle v-if="hover === i || (c.revenue && chart.cur.length <= 31)" :cx="xAt(i)" :cy="yOf(c.revenue, chart.max)" :r="hover === i ? 5 : 3" class="dot" />
+                <text v-if="i % labelEvery === 0" :x="xAt(i)" :y="H - 4" class="axis" text-anchor="middle">{{ label(c.k, chart.g) }}</text>
+              </g>
             </svg>
             <div v-if="hover !== null" class="tip">
               <b>{{ chart.cur[hover].k }}</b> · ฿{{ thb(chart.cur[hover].revenue) }} · {{ $t('dsh.bills', { n: chart.cur[hover].orders }) }}
@@ -294,19 +327,24 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
             <div class="legend small muted">
               <span><i class="sw bar-sw" /> {{ $t('dsh.thisPeriod') }}</span>
               <span v-if="prevPath"><i class="sw prev-sw" /> {{ $t('dsh.prevPeriod') }}</span>
-              <span v-if="d.sales" class="ml-auto">{{ $t('dsh.mix', { p: thb(d.sales.product_revenue), s: thb(d.sales.service_revenue) }) }}<template v-if="d.sales.returns"> · {{ $t('dsh.returnsAmt', { a: thb(d.sales.returns) }) }}</template></span>
             </div>
           </div>
           <div v-else class="empty"><v-icon icon="mdi-chart-bar" size="28" class="muted" /><div class="muted">{{ $t('dsh.noSales') }}</div></div>
         </section>
 
         <section v-if="d.payments" class="card pad">
-          <div class="section-title">{{ $t('dsh.payments') }}</div>
+          <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-credit-card-outline" size="18" class="muted" /> {{ $t('dsh.payments') }}</div><span class="small muted num">{{ thb(d.payments.total_thb) }} THB</span></div>
           <template v-if="d.payments.total_thb || d.payments.lines.length">
-            <div class="small muted mb-1">{{ $t('dsh.byMethod') }} · THB</div>
-            <div v-for="r in methodRows" :key="r.m" class="hbar">
-              <div class="hbar-top"><span>{{ $t(`method.${r.m}`) }}</span><span class="num">฿{{ thb(r.v) }} <span class="muted">· {{ pct(r.v, d.payments.total_thb) }}%</span></span></div>
-              <div class="track"><div class="fill" :style="{ width: `${pct(r.v, d.payments.total_thb)}%` }" /></div>
+            <div class="donut-wrap">
+              <svg viewBox="0 0 120 120" class="donut" role="img" :aria-label="$t('dsh.byMethod')">
+                <circle cx="60" cy="60" r="48" class="donut-bg" />
+                <path v-for="sg in donut" :key="sg.m" :d="sg.d" class="donut-seg" :style="{ stroke: sg.color }" />
+                <text x="60" y="56" text-anchor="middle" class="donut-l">THB</text>
+                <text x="60" y="74" text-anchor="middle" class="donut-v">{{ short(d.payments.total_thb) }}</text>
+              </svg>
+              <div class="legend-list">
+                <div v-for="r in methodRows" :key="r.m" class="lg"><i :style="{ background: METHOD_COLOR[r.m] || 'var(--c-faint)' }" /><span>{{ $t(`method.${r.m}`) }}</span><span class="num muted">{{ pct(r.v, d.payments.total_thb) }}%</span><span class="num lg-amt">฿{{ thb(r.v) }}</span></div>
+              </div>
             </div>
             <div class="small muted mt-4 mb-1">{{ $t('dsh.byCurrency') }}</div>
             <table class="mini">
@@ -329,15 +367,15 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
       <!-- ===== สินค้า ===== -->
       <div class="row3">
         <section v-if="d.top_products" class="card pad">
-          <div class="sec-head"><div class="section-title mb-0">{{ $t('dsh.topProducts') }}</div><v-btn variant="text" size="small" color="primary" to="/reports">{{ $t('c.viewAll') }}</v-btn></div>
+          <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-star-outline" size="18" class="muted" /> {{ $t('dsh.topProducts') }}</div><v-btn variant="text" size="small" color="primary" to="/reports">{{ $t('c.viewAll') }}</v-btn></div>
           <table v-if="d.top_products.length" class="mini">
             <thead><tr><th>{{ $t('c.product') }}</th><th class="text-right">{{ $t('c.qty') }}</th><th class="text-right">THB</th><th v-if="d.top_products[0].gross_profit !== undefined" class="text-right">{{ $t('dsh.gp') }}</th></tr></thead>
             <tbody>
               <tr v-for="p in d.top_products" :key="p.product_id">
-                <td class="name-cell"><div class="clamp">{{ p.name }}</div><div class="small muted">{{ p.sku }}</div></td>
+                <td class="name-cell"><div class="pc"><span class="thumb"><v-icon icon="mdi-package-variant-closed" size="16" /></span><div class="min-w-0"><div class="clamp1 fw">{{ p.name }}</div><div class="small faint">{{ p.sku }}</div></div></div></td>
                 <td class="num text-right">{{ num(p.qty) }}</td>
                 <td class="num text-right">{{ thb(p.revenue) }}</td>
-                <td v-if="p.gross_profit !== undefined" class="num text-right">{{ thb(p.gross_profit) }}</td>
+                <td v-if="p.gross_profit !== undefined" class="num text-right text-success">{{ thb(p.gross_profit) }}</td>
               </tr>
             </tbody>
           </table>
@@ -345,7 +383,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
         </section>
 
         <section v-if="d.top_categories" class="card pad">
-          <div class="section-title">{{ $t('dsh.topCategories') }}</div>
+          <div class="section-title"><v-icon icon="mdi-shape-outline" size="18" class="muted" /> {{ $t('dsh.topCategories') }}</div>
           <template v-if="d.top_categories.length || d.service_revenue">
             <div v-for="c in d.top_categories" :key="c.category_id || 0" class="hbar">
               <div class="hbar-top"><span class="clamp1">{{ c.category_id ? locName(c, locale) : $t('dsh.noCategory') }}</span><span class="num">฿{{ thb(c.revenue) }}</span></div>
@@ -361,19 +399,19 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
         </section>
 
         <section v-if="d.low_stock" class="card pad">
-          <div class="sec-head"><div class="section-title mb-0">{{ $t('dsh.lowStock') }} <span v-if="d.low_stock.count" class="count warn">{{ d.low_stock.count }}</span></div><v-btn variant="text" size="small" color="primary" to="/stock">{{ $t('c.viewAll') }}</v-btn></div>
+          <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-alert-outline" size="18" class="muted" /> {{ $t('dsh.lowStock') }} <span v-if="d.low_stock.count" class="count warn">{{ d.low_stock.count }}</span></div><v-btn variant="text" size="small" color="primary" to="/stock">{{ $t('c.viewAll') }}</v-btn></div>
           <div v-if="!d.low_stock.count" class="empty"><v-icon icon="mdi-check-circle-outline" size="28" color="success" /><div class="muted">{{ $t('dsh.stockOk') }}</div></div>
           <div v-for="s in d.low_stock.rows" :key="s.product_id" class="list-row">
-            <div class="min-w-0"><div class="clamp1">{{ s.name }}</div><div class="small muted">{{ s.sku }}</div></div>
-            <div class="text-right"><div class="num" :class="s.qty <= 0 ? 'text-error' : 'text-warning'">{{ num(s.qty) }} {{ s.unit }}</div><div class="small muted">{{ $t('dsh.min', { n: s.min_stock }) }}</div></div>
+            <div class="pc min-w-0"><span class="thumb"><v-icon icon="mdi-package-variant-closed" size="16" /></span><div class="min-w-0"><div class="clamp1 fw">{{ s.name }}</div><div class="small faint">{{ s.sku }} · {{ $t('dsh.min', { n: s.min_stock }) }}</div></div></div>
+            <span class="badge num" :class="s.qty <= 0 ? 'tone-error' : 'tone-warning'">{{ num(s.qty) }} {{ s.unit }}</span>
           </div>
         </section>
       </div>
 
       <!-- ===== การเงิน + กิจกรรม ===== -->
-      <div class="row2">
+      <div class="row2 even">
         <section v-if="d.receivables || d.cash" class="card pad">
-          <div class="section-title">{{ $t('dsh.finance') }}</div>
+          <div class="section-title"><v-icon icon="mdi-bank-outline" size="18" class="muted" /> {{ $t('dsh.finance') }}</div>
           <div class="fin-grid">
             <div v-if="d.receivables">
               <div class="small muted">{{ $t('dsh.k_receivable') }} · THB</div>
@@ -413,7 +451,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 
         <section v-if="actTabs.length" class="card pad">
           <div class="sec-head">
-            <div class="section-title mb-0">{{ $t('dsh.recent') }}</div>
+            <div class="section-title mb-0"><v-icon icon="mdi-history" size="18" class="muted" /> {{ $t('dsh.recent') }}</div>
             <div class="seg">
               <button v-for="k in actTabs" :key="k" type="button" class="seg-btn" :class="{ on: actTab === k || (!actTabs.includes(actTab) && k === actTabs[0]) }" @click="actTab = k">{{ $t(`dsh.r_${k}`) }}</button>
             </div>
@@ -422,27 +460,27 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
             <div v-if="actTab === k || (!actTabs.includes(actTab) && k === actTabs[0])">
               <div v-if="!d.recent[k].length" class="empty"><div class="muted">{{ $t('c.empty') }}</div></div>
               <template v-if="k === 'orders'">
-                <router-link v-for="o in d.recent.orders" :key="o.id" :to="`/orders/${o.id}`" class="list-row link-row">
-                  <div class="min-w-0"><div><b>{{ o.number }}</b> <span class="muted small">{{ date(o.order_date) }}</span></div><div class="small muted clamp1">{{ o.customer_name || $t('c.walkIn') }}</div></div>
-                  <div class="text-right"><div class="num">฿{{ thb(o.total_thb - o.returned_thb) }}</div>
+                <router-link v-for="o in d.recent.orders.slice(0, 6)" :key="o.id" :to="`/orders/${o.id}`" class="list-row link-row">
+                  <div class="pc min-w-0"><span class="ic-tile tone-navy sm"><v-icon icon="mdi-receipt-text-outline" /></span><div class="min-w-0"><div><b>{{ o.number }}</b></div><div class="small muted clamp1">{{ o.customer_name || $t('c.walkIn') }} · {{ date(o.order_date) }}</div></div></div>
+                  <div class="text-right"><div class="num fw">฿{{ thb(o.total_thb - o.returned_thb) }}</div>
                     <span v-if="o.status !== 'cancelled' && o.total_thb - o.returned_thb - o.paid_thb > 0" class="small text-warning">{{ $t('dsh.owes', { a: thb(o.total_thb - o.returned_thb - o.paid_thb) }) }}</span>
                     <StatusChip v-else :status="o.status" /></div>
                 </router-link>
               </template>
               <template v-if="k === 'payments'">
-                <router-link v-for="p in d.recent.payments" :key="p.id" :to="`/orders/${p.order_id}`" class="list-row link-row" :class="{ void: p.status === 'void' }">
-                  <div class="min-w-0"><div><b>{{ p.number }}</b> <span class="muted small">{{ date(p.pay_date) }} · {{ p.order_number }}</span></div><div class="small muted clamp1">{{ lineText(p.lines) || $t(`dsh.pt_${p.type}`) }}</div></div>
+                <router-link v-for="p in d.recent.payments.slice(0, 6)" :key="p.id" :to="`/orders/${p.order_id}`" class="list-row link-row" :class="{ void: p.status === 'void' }">
+                  <div class="pc min-w-0"><span class="ic-tile sm" :class="p.type === 'refund' ? 'tone-error' : 'tone-success'"><v-icon :icon="p.type === 'refund' ? 'mdi-cash-refund' : 'mdi-cash-check'" /></span><div class="min-w-0"><div><b>{{ p.number }}</b> <span class="muted small">{{ date(p.pay_date) }} · {{ p.order_number }}</span></div><div class="small muted clamp1">{{ lineText(p.lines) || $t(`dsh.pt_${p.type}`) }}</div></div></div>
                   <div class="text-right"><div class="num" :class="{ 'text-error': p.type === 'refund' }">{{ p.type === 'refund' ? '−' : '' }}฿{{ thb(p.total_thb) }}</div><div class="small muted">{{ $t(`dsh.pt_${p.type}`) }}</div></div>
                 </router-link>
               </template>
               <template v-if="k === 'returns'">
-                <router-link v-for="r in d.recent.returns" :key="r.id" :to="`/orders/${r.order_id}`" class="list-row link-row">
+                <router-link v-for="r in d.recent.returns.slice(0, 6)" :key="r.id" :to="`/orders/${r.order_id}`" class="list-row link-row">
                   <div class="min-w-0"><div><b>{{ r.number }}</b> <span class="muted small">{{ date(r.return_date) }} · {{ r.order_number }}</span></div></div>
                   <div class="text-right"><div class="num">฿{{ thb(r.total_thb) }}</div><div v-if="r.refund_thb" class="small muted">{{ $t('dsh.refunded', { a: thb(r.refund_thb) }) }}</div></div>
                 </router-link>
               </template>
               <template v-if="k === 'stock'">
-                <div v-for="m in d.recent.stock" :key="m.id" class="list-row">
+                <div v-for="m in d.recent.stock.slice(0, 6)" :key="m.id" class="list-row">
                   <div class="min-w-0"><div class="clamp1">{{ m.product_name }}</div><div class="small muted">{{ $t(`dsh.mv_${m.type}`) }}<template v-if="m.ref_no"> · {{ m.ref_no }}</template> · {{ dateTime(m.created_at) }}</div></div>
                   <div class="num" :class="m.qty > 0 ? 'text-success' : 'text-error'">{{ mvSign(m.qty) }} {{ m.unit }}</div>
                 </div>
@@ -453,7 +491,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
       </div>
 
       <section v-if="app.can('jobs.view', 'jobs.work')" class="card pad mt-4">
-        <div class="sec-head"><div class="section-title mb-0">{{ $t('dash.upcomingJobs') }}</div><v-btn variant="text" size="small" color="primary" to="/jobs">{{ $t('c.viewAll') }}</v-btn></div>
+        <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-calendar-clock" size="18" class="muted" /> {{ $t('dash.upcomingJobs') }}</div><v-btn variant="text" size="small" color="primary" to="/jobs">{{ $t('c.viewAll') }}</v-btn></div>
         <div v-if="!jobs.length" class="empty"><div class="muted">{{ $t('dash.noJobs') }}</div></div>
         <router-link v-for="j in jobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row link-row">
           <div class="min-w-0"><div><b>{{ j.customer?.name || $t('c.walkIn') }}</b> <span class="muted small">· {{ j.number }}</span></div><div class="small muted">{{ [j.vehicle?.brand, j.vehicle?.model, j.vehicle?.plate].filter(Boolean).join(' ') }}</div></div>
@@ -465,94 +503,119 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 </template>
 
 <style scoped>
+.dash { display: flex; flex-direction: column; gap: var(--sp-4); }
 .min-w-0 { min-width: 0; }
 .small { font-size: var(--fs-xs); }
-.head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-3); }
-.title { font-size: var(--fs-xl, 22px); font-weight: 700; line-height: 1.3; }
+.faint { color: var(--c-faint); }
+.fw { font-weight: 600; }
+.head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; }
+.title { font-size: 24px; font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; }
 .head-actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.presets { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 999px; }
-.pill { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 var(--sp-3); border-radius: 999px; font-size: var(--fs-sm); white-space: nowrap; color: var(--c-text); }
-.pill:hover:not(.on) { background: var(--c-bg); }
+.presets { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 10px; }
+.pill { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 var(--sp-3); border-radius: 7px; font-size: 13px; white-space: nowrap; color: var(--c-muted); }
+.pill:hover:not(.on) { background: var(--c-hover); color: var(--c-text); }
 .pill.on { background: var(--c-primary); color: #fff; font-weight: 600; }
-.pill:focus-visible, .seg-btn:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
-.range-line { margin-bottom: var(--sp-3); }
+.pill:focus-visible, .seg-btn:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
+.range-line { margin-top: calc(-1 * var(--sp-2)); }
 
-.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--sp-3); margin-bottom: var(--sp-3); transition: opacity 0.2s; }
+.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--sp-4); transition: opacity 0.2s; }
 .kpis.dim { opacity: 0.6; }
-.kpi { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-3) var(--sp-4); text-decoration: none; color: inherit; min-width: 0; transition: border-color 0.15s; }
-.kpi:hover, .kpi:focus-visible { border-color: var(--c-primary); }
+.kpi { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4) var(--sp-5); text-decoration: none; color: inherit; min-width: 0; transition: border-color 0.15s; }
+.kpi:hover, .kpi:focus-visible { border-color: var(--c-border-strong); }
 .kpi-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.kpi-name { font-size: var(--fs-xs); color: var(--c-muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kpi-num { font-size: 22px; font-weight: 700; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi-name { font-size: 13px; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi-num { font-size: 24px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
 .kpi-num.warn { color: var(--c-warning); }
-.unit { font-size: 11px; font-weight: 600; color: var(--c-muted); }
-.kpi-sub { font-size: 12px; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.delta { display: inline-flex; align-items: center; font-size: 12px; font-weight: 600; padding: 0 6px; border-radius: 999px; background: var(--c-bg); white-space: nowrap; }
-.delta.up { color: var(--c-success); background: #e8f2ec; }
-.delta.down { color: var(--c-error); background: #fbeaea; }
+.unit { font-size: 12px; font-weight: 600; color: var(--c-muted); margin-left: 4px; }
+.kpi-sub { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--c-muted); min-width: 0; }
+.delta { display: inline-flex; align-items: center; gap: 1px; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--c-surface-2); white-space: nowrap; flex-shrink: 0; }
+.delta.up { color: var(--c-success); background: var(--c-success-soft); }
+.delta.down { color: var(--c-error); background: var(--c-error-soft); }
 
-.actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--sp-2); margin-bottom: var(--sp-3); }
-.action { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); font-size: var(--fs-sm); text-decoration: none; border: 1px solid var(--c-border); background: var(--c-surface); color: var(--c-text); }
-.action.warn .v-icon:first-child { color: var(--c-warning); }
-.action.bad .v-icon:first-child { color: var(--c-error); }
-.action.info .v-icon:first-child { color: var(--c-primary); }
-.action:hover { border-color: var(--c-primary); }
+.actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--sp-4); }
+.action { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); font-size: 13px; font-weight: 600; text-decoration: none; border: 1px solid var(--c-border); background: var(--c-surface); color: var(--c-text); line-height: 1.45; }
+.action:hover { border-color: var(--c-border-strong); }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
-.row2 { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: var(--sp-3); margin-bottom: var(--sp-3); align-items: start; }
-.row3 { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-3); margin-bottom: var(--sp-3); align-items: start; }
-.pad { padding: var(--sp-4); min-width: 0; }
-.sec-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-3); flex-wrap: wrap; }
-.seg { display: inline-flex; border: 1px solid var(--c-border); border-radius: var(--r-sm); overflow: hidden; }
-.seg-btn { height: 28px; padding: 0 var(--sp-3); font-size: 12px; border-left: 1px solid var(--c-border); white-space: nowrap; }
-.seg-btn:first-child { border-left: 0; }
+.row2 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--sp-4); align-items: stretch; }
+.row3 { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-4); align-items: stretch; }
+.row2.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.pad { padding: var(--sp-5); min-width: 0; }
+.section-title { display: flex; align-items: center; gap: var(--sp-2); font-size: 15px; font-weight: 700; }
+.sec-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-4); flex-wrap: wrap; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--c-surface-2); border: 1px solid var(--c-border); border-radius: 9px; }
+.seg-btn { height: 26px; padding: 0 var(--sp-3); font-size: 12px; border-radius: 6px; white-space: nowrap; color: var(--c-muted); }
+.seg-btn:hover:not(.on) { color: var(--c-text); }
 .seg-btn.on { background: var(--c-primary); color: #fff; font-weight: 600; }
 .empty { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); padding: var(--sp-6) 0; text-align: center; }
 
+.trend-sum { display: flex; gap: var(--sp-6); flex-wrap: wrap; align-items: flex-end; margin-bottom: var(--sp-2); }
+.trend-big { font-size: 26px; font-weight: 700; line-height: 1.2; }
+.trend-mid { font-weight: 600; margin-top: 4px; }
 .chart-wrap { position: relative; }
 .chart { width: 100%; height: auto; display: block; }
-.chart .grid { stroke: var(--c-border); stroke-dasharray: 3 3; }
-.chart .base { stroke: #c9ced6; }
-.chart .axis { font-size: 10px; fill: var(--c-muted); font-family: var(--font); }
-.chart .bar { fill: var(--c-primary); opacity: 0.85; }
-.chart .bar.hot { fill: var(--c-accent); opacity: 1; }
-.chart .prev { fill: none; stroke: #98a2b3; stroke-width: 1.5; stroke-dasharray: 4 3; }
-.tip { position: absolute; top: 0; right: 0; font-size: 12px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-sm); padding: 2px var(--sp-2); font-variant-numeric: tabular-nums; }
-.legend { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; margin-top: var(--sp-1); }
-.legend span { display: inline-flex; align-items: center; gap: 4px; }
+.chart .grid { stroke: var(--c-border); }
+.chart .base { stroke: var(--c-border-strong); }
+.chart .axis { font-size: 11px; fill: var(--c-faint); font-family: var(--font); }
+.chart .area { fill: var(--c-primary); fill-opacity: 0.14; }
+.chart .line { fill: none; stroke: var(--c-primary); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.chart .prev { fill: none; stroke: var(--c-faint); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.chart .dot { fill: var(--c-surface); stroke: var(--c-primary); stroke-width: 2.5; }
+.chart .hover-line { stroke: var(--c-border-strong); stroke-dasharray: 3 3; }
+.tip { position: absolute; top: 0; right: 0; font-size: 12px; background: var(--c-surface-2); border: 1px solid var(--c-border-strong); border-radius: var(--r-sm); padding: 4px var(--sp-3); font-variant-numeric: tabular-nums; box-shadow: var(--shadow-overlay); }
+.legend { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; margin-top: var(--sp-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
 .sw { display: inline-block; width: 12px; height: 8px; border-radius: 2px; }
 .bar-sw { background: var(--c-primary); }
-.prev-sw { height: 0; border-top: 2px dashed #98a2b3; }
+.prev-sw { height: 0; border-top: 2px dashed var(--c-faint); }
 
-.hbar { margin-bottom: var(--sp-2); }
-.hbar-top { display: flex; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); }
-.track { height: 6px; border-radius: 3px; background: var(--c-bg); overflow: hidden; margin-top: 3px; }
-.fill { height: 100%; background: var(--c-primary); border-radius: 3px; }
-.fill.svc { background: var(--c-accent); }
+.donut-wrap { display: flex; align-items: center; gap: var(--sp-5); }
+.donut { width: 136px; height: 136px; flex-shrink: 0; }
+.donut-bg { fill: none; stroke: var(--c-surface-2); stroke-width: 14; }
+.donut-seg { fill: none; stroke-width: 14; }
+.donut-l { font-size: 10px; fill: var(--c-muted); }
+.donut-v { font-size: 15px; font-weight: 700; fill: var(--c-text); font-family: 'Segoe UI', system-ui, sans-serif; }
+.legend-list { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.lg { display: grid; grid-template-columns: 10px 1fr auto; column-gap: var(--sp-3); align-items: center; font-size: 13px; font-weight: 600; }
+.lg i { width: 10px; height: 10px; border-radius: 3px; }
+.lg-amt { grid-column: 2 / -1; font-size: 12px; font-weight: 400; color: var(--c-muted); }
+
+.hbar { padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border); }
+.hbar:last-child { border-bottom: 0; }
+.hbar-top { display: flex; justify-content: space-between; gap: var(--sp-2); font-size: 13px; font-weight: 600; }
+.track { height: 6px; border-radius: 99px; background: var(--c-surface-2); overflow: hidden; margin: 6px 0 4px; }
+.fill { height: 100%; background: var(--c-primary); border-radius: 99px; }
+.fill.svc { background: var(--c-navy); }
 .tbl-scroll { overflow-x: auto; }
 .mini td.num, .mini th.text-right { white-space: nowrap; }
-.mini { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
-.mini th { font-size: 11px; font-weight: 600; color: var(--c-muted); text-align: left; padding: 0 0 var(--sp-1); border-bottom: 1px solid var(--c-border); }
-.mini td { padding: var(--sp-1) 0; border-bottom: 1px solid var(--c-border); vertical-align: top; }
+.mini { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mini th { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: var(--c-faint); text-align: left; padding: 0 0 var(--sp-2); border-bottom: 1px solid var(--c-border); }
+.mini td { padding: 10px 0; border-bottom: 1px solid var(--c-border); vertical-align: middle; }
 .mini tr:last-child td { border-bottom: 0; }
-.mini td + td, .mini th + th { padding-left: var(--sp-2); }
+.mini td + td, .mini th + th { padding-left: var(--sp-3); }
 .name-cell { max-width: 0; width: 55%; }
-.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pc { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.thumb { width: 34px; height: 34px; border-radius: var(--r-sm); background: var(--c-surface-2); border: 1px solid var(--c-border); display: grid; place-items: center; color: var(--c-faint); flex-shrink: 0; }
 .clamp1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.cur-tag { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--c-bg); }
-.count { font-size: 12px; padding: 0 7px; border-radius: 999px; background: var(--c-bg); margin-left: 4px; }
-.count.warn { background: #fdf3e1; color: #9a6200; }
-.list-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); font-size: var(--fs-sm); }
-.list-row.tight { padding: 4px 0; }
+.cur-tag { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--c-surface-2); border: 1px solid var(--c-border); }
+.count { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 6px; background: var(--c-surface-2); }
+.count.warn { background: var(--c-warning-soft); color: var(--c-warning); }
+.badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
+.ic-tile.sm { width: 32px; height: 32px; }
+.ic-tile.sm .v-icon { font-size: 16px; }
+.list-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: 10px 0; border-bottom: 1px solid var(--c-border); font-size: 13px; }
+.list-row:last-child { border-bottom: 0; }
+.list-row.tight { padding: 6px 0; }
 .link-row { color: inherit; text-decoration: none; }
-.link-row:hover { color: var(--c-primary); }
+.link-row:hover b { color: var(--c-primary-text); }
 .list-row.void { opacity: 0.5; text-decoration: line-through; }
-.link { color: var(--c-primary); text-decoration: none; }
-.fin-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: var(--sp-4); }
+.link { color: var(--c-primary-text); text-decoration: none; }
+.fin-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: var(--sp-4); margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--c-border); }
 .fin-num { font-size: 20px; font-weight: 700; line-height: 1.3; text-align: left; }
-.fin-num.sm { font-size: 16px; }
+.fin-num.sm { font-size: 17px; }
 
-@media (max-width: 1500px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1600px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1200px) { .row3 { grid-template-columns: 1fr 1fr; } .row3 > :first-child { grid-column: 1 / -1; } }
-@media (max-width: 1000px) { .row2 { grid-template-columns: 1fr; } }
-@media (max-width: 700px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .row3 { grid-template-columns: 1fr; } .fin-grid { grid-template-columns: 1fr; } .kpi-num { font-size: 18px; } }
+@media (max-width: 1000px) { .row2, .row2.even { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .row3 { grid-template-columns: 1fr; } .fin-grid { grid-template-columns: 1fr; } .kpi-num { font-size: 19px; } .kpi { padding: var(--sp-3); } .donut-wrap { flex-direction: column; align-items: stretch; } .donut { margin: 0 auto; } }
 </style>

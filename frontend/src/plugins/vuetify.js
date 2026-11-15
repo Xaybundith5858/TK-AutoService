@@ -10,11 +10,17 @@ export default () => createVuetify({
     defaultTheme: 'tk',
     themes: {
       tk: {
-        dark: false,
+        dark: true,
         colors: {
           primary: css('--c-primary'), secondary: css('--c-muted'), accent: css('--c-accent'),
-          background: css('--c-bg'), surface: css('--c-surface'),
+          background: css('--c-bg'), surface: css('--c-surface'), 'surface-bright': css('--c-surface-2'),
+          'surface-variant': css('--c-surface-2'), 'on-surface-variant': css('--c-text'),
+          'on-primary': '#ffffff', 'on-surface': css('--c-text'), 'on-background': css('--c-text'),
           success: css('--c-success'), warning: css('--c-warning'), error: css('--c-error'), info: css('--c-info'),
+        },
+        variables: {
+          'border-color': '#ffffff', 'border-opacity': 0.09, 'high-emphasis-opacity': 0.95, 'medium-emphasis-opacity': 0.68,
+          'hover-opacity': 0.05, 'activated-opacity': 0.14,
         },
       },
     },
@@ -33,5 +39,7 @@ export default () => createVuetify({
     VTabs: { color: 'primary', density: 'comfortable' },
     VDialog: { scrollable: true },
     VTable: { density: 'comfortable' },
+    VMenu: { offset: 4 },
+    VTooltip: { location: 'top' },
   },
 });

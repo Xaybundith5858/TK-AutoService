@@ -9,6 +9,7 @@ import { thb, today, locName, fromLocalInput, newRef } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import PaymentLines from '../components/PaymentLines.vue';
+import DateField from '../components/DateField.vue';
 
 const props = defineProps({ mode: { type: String, default: 'order' } });
 const app = useApp();
@@ -268,15 +269,15 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
             :no-data-text="$t('sale.noVehicle')" prepend-inner-icon="mdi-car-outline"
           />
           <div class="two">
-            <v-text-field v-model="orderDate" type="date" :label="$t('c.date')" />
+            <DateField v-model="orderDate" :label="$t('c.date')" />
             <v-select
               v-if="mode !== 'quotation'" v-model="channel" :label="$t('sale.channel')"
               :items="['store', 'phone', 'online', 'wholesale'].map((v) => ({ value: v, title: $t(`channel.${v}`) }))"
             />
-            <v-text-field v-else v-model="validUntil" type="date" :label="$t('sale.validUntil')" />
+            <DateField v-else v-model="validUntil" :label="$t('sale.validUntil')" />
           </div>
           <template v-if="mode === 'job'">
-            <v-text-field v-model="scheduledAt" type="datetime-local" :label="$t('job.scheduledAt')" />
+            <DateField v-model="scheduledAt" time :label="$t('job.scheduledAt')" />
             <v-select v-model="technicianIds" :items="technicians" item-title="full_name" item-value="id" multiple chips closable-chips :label="$t('job.technicians')" />
           </template>
           <v-select
@@ -294,7 +295,7 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
             <MoneyInput v-model="instCount" :label="$t('sale.instCount')" style="max-width: 110px" @update:model-value="buildInstallments" />
           </div>
           <div v-for="(r, k) in installments" :key="k" class="two mb-2">
-            <v-text-field v-model="r.due_date" type="date" :label="`${$t('sale.instNo')} ${k + 1}`" />
+            <DateField v-model="r.due_date" :label="`${$t('sale.instNo')} ${k + 1}`" />
             <MoneyInput v-model="r.amount_thb" satang suffix="THB" />
           </div>
           <div class="small" :class="instSum === total ? 'muted' : 'text-error'">{{ $t('sale.instSum') }}: {{ thb(instSum) }} / {{ thb(total) }}</div>

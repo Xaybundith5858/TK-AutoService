@@ -7,6 +7,7 @@ import { useApp } from '../stores/app';
 import { thb, date } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
+import StatStrip from '../components/StatStrip.vue';
 import StatusChip from '../components/StatusChip.vue';
 import PrintDoc from '../components/PrintDoc.vue';
 
@@ -17,6 +18,12 @@ const { t } = useI18n();
 const table = ref(null);
 const view = ref({ show: false, q: null });
 const busy = ref(false);
+const status = ref(null);
+const params = computed(() => ({ status: status.value }));
+const stats = computed(() => ['open', 'converted', 'cancelled'].map((st, i) => ({
+  key: st, label: t(`st.${st}`), icon: ['mdi-file-document-edit-outline', 'mdi-file-check-outline', 'mdi-close-circle-outline'][i],
+  tone: ['info', 'success', 'neutral'][i], endpoint: '/quotations', params: { status: st }, filter: { status: st },
+})));
 
 const headers = computed(() => [
   { key: 'number', title: t('c.docNo') }, { key: 'quote_date', title: t('c.date') },
@@ -68,7 +75,8 @@ const doPrint = () => window.print();
     <PageHeader :title="$t('nav.quotations')">
       <v-btn variant="flat" v-if="app.can('sales.manage')" color="primary" prepend-icon="mdi-plus" to="/quotations/new">{{ $t('sale.newQuotation') }}</v-btn>
     </PageHeader>
-    <ListTable ref="table" endpoint="/quotations" :headers="headers" clickable @row="(r) => open(r.id)">
+    <StatStrip :items="stats" :active="status || ''" @pick="(i) => (status = i?.filter.status || null)" />
+    <ListTable ref="table" endpoint="/quotations" :headers="headers" :params="params" clickable @row="(r) => open(r.id)">
       <template #item.quote_date="{ item }">{{ date(item.quote_date) }}</template>
       <template #item.valid_until="{ item }">{{ date(item.valid_until) }}</template>
       <template #item.customer="{ item }">{{ item.customer?.name || $t('c.walkIn') }}</template>

@@ -67,6 +67,14 @@ export default {
   'auth.passwordChanged': ['ປ່ຽນລະຫັດຜ່ານສຳເລັດ', 'เปลี่ยนรหัสผ่านสำเร็จ', 'Password changed'],
 
   // ----- เมนู -----
+  'gs.placeholder': ['ຄົ້ນຫາສິນຄ້າ, ບິນ, ລູກຄ້າ, ໃບງານ', 'ค้นหาสินค้า, บิล, ลูกค้า, ใบงาน', 'Search products, bills, customers, jobs'],
+  'gs.hint': ['ພິມຢ່າງນ້ອຍ 2 ຕົວອັກສອນ · ↑↓ ເລືອກ · Enter ເປີດ', 'พิมพ์อย่างน้อย 2 ตัวอักษร · ↑↓ เลือก · Enter เปิด', 'Type at least 2 characters · ↑↓ to move · Enter to open'],
+  'gs.none': ['ບໍ່ພົບ "{q}"', 'ไม่พบ "{q}"', 'No results for "{q}"'],
+  'gs.failed': ['ຄົ້ນຫາສ່ວນນີ້ບໍ່ສຳເລັດ', 'ค้นหาส่วนนี้ไม่สำเร็จ', 'This section failed to load'],
+  'gs.products': ['ສິນຄ້າ', 'สินค้า', 'Products'],
+  'gs.orders': ['ບິນຂາຍ', 'บิลขาย', 'Sales bills'],
+  'gs.customers': ['ລູກຄ້າ', 'ลูกค้า', 'Customers'],
+  'gs.jobs': ['ໃບງານ', 'ใบงาน', 'Jobs'],
   'nav.menu': ['ເມນູ', 'เมนู', 'Menu'],
   'nav.dashboard': ['ໜ້າຫຼັກ', 'หน้าหลัก', 'Dashboard'],
   'nav.gSales': ['ການຂາຍ ແລະ ບໍລິການ', 'การขายและบริการ', 'Sales & service'],
@@ -94,6 +102,8 @@ export default {
   'role.accountant': ['ພະນັກງານບັນຊີ', 'พนักงานบัญชี', 'Accountant'],
 
   // ----- สถานะ -----
+  'c.items_title': ['ລາຍການ', 'รายการ', 'Items'],
+  'ls.billsToday': ['ບິນມື້ນີ້', 'บิลวันนี้', 'Bills today'],
   'st.open': ['ເປີດຢູ່', 'เปิดอยู่', 'Open'],
   'st.ordered': ['ສັ່ງແລ້ວ', 'สั่งแล้ว', 'Ordered'],
   'st.scheduled': ['ນັດໝາຍແລ້ວ', 'นัดหมายแล้ว', 'Scheduled'],
@@ -173,6 +183,7 @@ export default {
   'dsh.prevPeriod': ['ຊ່ວງກ່ອນ', 'ช่วงก่อน', 'Previous period'],
   'dsh.prevShort': ['ຊ່ວງກ່ອນ', 'ช่วงก่อน', 'prev'],
   'dsh.mix': ['ສິນຄ້າ ฿{p} · ບໍລິການ ฿{s}', 'สินค้า ฿{p} · บริการ ฿{s}', 'Products ฿{p} · Services ฿{s}'],
+  'dsh.returnsLabel': ['ຮັບຄືນ', 'รับคืน', 'Returns'],
   'dsh.returnsAmt': ['ຄືນ ฿{a}', 'คืน ฿{a}', 'Returns ฿{a}'],
   'dsh.noSales': ['ບໍ່ມີຍອດຂາຍໃນຊ່ວງນີ້', 'ไม่มียอดขายในช่วงนี้', 'No sales in this period'],
   'dsh.payments': ['ການຮັບເງິນ', 'การรับเงิน', 'Payments'],

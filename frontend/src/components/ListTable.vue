@@ -2,6 +2,7 @@
 // ตารางข้อมูลจาก API: ค้นหา แบ่งหน้า เรียง (ฝั่ง client ต่อหน้า) loading / empty / error
 // endpoint คืน { rows, count } (แบ่งหน้าฝั่ง server) หรือ array / { rows } (ทั้งหมด)
 import { ref, watch, computed, onMounted } from 'vue';
+import { useRoute } from 'vue-router';
 import api from '../api';
 import { useApp } from '../stores/app';
 
@@ -22,7 +23,8 @@ const total = ref(0);
 const serverPaged = ref(true);
 const loading = ref(false);
 const error = ref('');
-const q = ref('');
+const route = useRoute();
+const q = ref(typeof route.query.q === 'string' ? route.query.q : ''); // เปิดจากค้นหารวมพร้อมคำค้น
 const page = ref(1);
 const perPage = ref(props.pageSize);
 

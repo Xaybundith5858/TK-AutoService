@@ -163,5 +163,5 @@ const catNames = computed(() => props.categories.map((c) => locName(c, locale.va
 .small { font-size: var(--fs-xs); }
 .mono :deep(textarea) { font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre; }
 .preview { max-height: 280px; overflow: auto; border: 1px solid var(--c-border); border-radius: var(--r-sm); }
-tr.bad td { background: #fdecea; }
+tr.bad td { background: var(--c-error-soft); }
 </style>

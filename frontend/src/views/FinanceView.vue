@@ -11,6 +11,7 @@ import ListTable from '../components/ListTable.vue';
 import FormDialog from '../components/FormDialog.vue';
 import FinanceAccounts from '../components/FinanceAccounts.vue';
 import AccountSelect from '../components/AccountSelect.vue';
+import DateField from '../components/DateField.vue';
 
 const app = useApp();
 const router = useRouter();
@@ -112,8 +113,8 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
     </v-tabs>
 
     <div v-if="['entries', 'cash'].includes(tab)" class="d-flex ga-3 mb-4 flex-wrap">
-      <v-text-field v-model="from" type="date" :label="$t('c.from')" style="max-width: 170px" />
-      <v-text-field v-model="to" type="date" :label="$t('c.to')" style="max-width: 170px" />
+      <DateField v-model="from" :label="$t('c.from')" style="max-width: 170px" />
+      <DateField v-model="to" :label="$t('c.to')" style="max-width: 170px" />
     </div>
 
     <ListTable v-if="tab === 'entries'" ref="entryTable" endpoint="/finance/entries" :headers="entryHeaders" :params="entryParams" :searchable="false" :empty-text="$t('fin.noEntries')">

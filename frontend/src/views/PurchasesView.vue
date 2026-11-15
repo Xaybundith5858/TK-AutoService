@@ -7,10 +7,12 @@ import { useApp } from '../stores/app';
 import { cur, date, today, rateUnit } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
+import StatStrip from '../components/StatStrip.vue';
 import StatusChip from '../components/StatusChip.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import ProductPicker from '../components/ProductPicker.vue';
 import D from '../utils/decimal';
+import DateField from '../components/DateField.vue';
 
 const app = useApp();
 const router = useRouter();
@@ -66,6 +68,11 @@ async function save() {
     router.push(`/purchases/${po.id}`);
   } catch (e) { app.fail(e); } finally { dlg.value.busy = false; }
 }
+const stats = computed(() => ['ordered', 'partial', 'received', 'cancelled'].map((st, i) => ({
+  key: st, label: t(`st.${st}`), icon: ['mdi-file-clock-outline', 'mdi-truck-fast-outline', 'mdi-package-variant-closed-check', 'mdi-close-circle-outline'][i],
+  tone: ['info', 'warning', 'success', 'neutral'][i], endpoint: '/purchase-orders', params: { status: st }, filter: { status: st },
+})));
+function pick(i) { status.value = i?.filter.status || null; }
 </script>
 
 <template>
@@ -73,6 +80,7 @@ async function save() {
     <PageHeader :title="$t('nav.purchases')">
       <v-btn variant="flat" v-if="canManage" color="primary" prepend-icon="mdi-plus" @click="open">{{ $t('po.new') }}</v-btn>
     </PageHeader>
+    <StatStrip :items="stats" :active="status || ''" @pick="pick" />
     <ListTable endpoint="/purchase-orders" :headers="headers" :params="params" clickable @row="(r) => router.push(`/purchases/${r.id}`)">
       <template #filters>
         <v-select
@@ -95,8 +103,8 @@ async function save() {
         <v-card-text class="px-5">
           <v-row dense>
             <v-col cols="12" sm="6"><v-autocomplete v-model="f.supplier_id" :items="suppliers" item-title="name" item-value="id" :label="$t('po.supplier') + ' *'" /></v-col>
-            <v-col cols="6" sm="3"><v-text-field v-model="f.order_date" type="date" :label="$t('c.date')" /></v-col>
-            <v-col cols="6" sm="3"><v-text-field v-model="f.expected_date" type="date" :label="$t('po.expected')" /></v-col>
+            <v-col cols="6" sm="3"><DateField v-model="f.order_date" :label="$t('c.date')" /></v-col>
+            <v-col cols="6" sm="3"><DateField v-model="f.expected_date" :label="$t('po.expected')" /></v-col>
             <v-col cols="6" sm="3"><v-select v-model="f.currency" :items="app.currencies.map((c) => c.code)" :label="$t('c.currency')" /></v-col>
             <v-col v-if="f.currency !== 'THB'" cols="6" sm="3"><MoneyInput v-model="f.exchange_rate" :decimals="4" :label="$t('pay.rate') + ' *'" :suffix="rateUnit(f.currency)" /></v-col>
             <v-col cols="12" sm="3"><v-switch v-model="f.is_import" :label="$t('po.isImport')" /></v-col>

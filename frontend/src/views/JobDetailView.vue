@@ -6,6 +6,7 @@ import { useApp } from '../stores/app';
 import { thb, date, dateTime, toLocalInput, fromLocalInput } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import StatusChip from '../components/StatusChip.vue';
+import DateField from '../components/DateField.vue';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const app = useApp();
@@ -171,7 +172,7 @@ async function saveWarranty() {
       <v-card>
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('c.edit') }}</v-card-title>
         <v-card-text class="px-5 d-flex flex-column ga-3">
-          <v-text-field v-model="edit.scheduled_at" type="datetime-local" :label="$t('job.scheduledAt')" />
+          <DateField v-model="edit.scheduled_at" time :label="$t('job.scheduledAt')" />
           <v-select v-model="edit.technician_ids" :items="edit.technicians" item-title="full_name" item-value="id" multiple chips closable-chips :label="$t('job.technicians')" />
           <v-textarea v-model="edit.note" :label="$t('c.note')" />
         </v-card-text>
@@ -185,7 +186,7 @@ async function saveWarranty() {
     <v-dialog v-model="wEdit.show" max-width="360">
       <v-card>
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('job.warrantyEnd') }}</v-card-title>
-        <v-card-text class="px-5"><v-text-field v-model="wEdit.end_date" type="date" /></v-card-text>
+        <v-card-text class="px-5"><DateField v-model="wEdit.end_date" /></v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="wEdit.show = false">{{ $t('c.cancel') }}</v-btn>
           <v-btn variant="flat" color="primary" @click="saveWarranty">{{ $t('c.save') }}</v-btn>

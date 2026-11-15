@@ -58,12 +58,12 @@ async function submit() {
 </template>
 
 <style scoped>
-.wrap { min-height: 100vh; display: grid; place-items: center; padding: var(--sp-4); background: var(--c-bg); }
-.panel { width: 100%; max-width: 380px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-md); padding: var(--sp-8); }
+.wrap { min-height: 100vh; display: grid; place-items: center; padding: var(--sp-4); background: radial-gradient(1200px 600px at 50% -10%, rgba(240, 122, 51, 0.10), transparent 60%), var(--c-bg); }
+.panel { width: 100%; max-width: 400px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 16px; padding: var(--sp-8); box-shadow: var(--shadow-overlay); }
 .brand { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-6); }
 .mark {
   width: 44px; height: 44px; border-radius: var(--r-sm); background: var(--c-primary); color: #fff; display: grid; place-items: center;
-  font-weight: 700; font-size: var(--fs-md); border-bottom: 4px solid var(--c-accent);
+  font-weight: 700; font-size: var(--fs-md); border-radius: 12px;
 }
 .name { font-size: var(--fs-lg); font-weight: 700; line-height: 1.2; }
 .sub { font-size: var(--fs-xs); }

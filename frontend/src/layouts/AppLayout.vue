@@ -1,5 +1,5 @@
 <script setup>
-import { rateLabel } from '../utils/format';
+import { lak } from '../utils/format';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useDisplay } from 'vuetify';
@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
 import { setLocale, LOCALES } from '../i18n';
 import api from '../api';
+import GlobalSearch from '../components/GlobalSearch.vue';
 
 const app = useApp();
 const router = useRouter();
@@ -43,6 +44,8 @@ const visible = computed(() => groups
   .map((g) => ({ ...g, items: g.items.filter((i) => !i.perms || app.can(...i.perms)) }))
   .filter((g) => g.items.length));
 
+const initials = computed(() => (app.user?.full_name || app.user?.username || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase());
+
 function logout() {
   app.clear();
   router.push({ name: 'login' });
@@ -61,32 +64,34 @@ async function changePassword() {
 </script>
 
 <template>
-  <v-navigation-drawer v-model="drawer" :permanent="mdAndUp" width="232" color="surface" border="e">
+  <v-navigation-drawer v-model="drawer" :permanent="mdAndUp" width="244" class="side" border="0">
     <div class="brand">
       <div class="brand-mark">TK</div>
-      <div>
+      <div class="brand-txt">
         <div class="brand-name">TK Auto Service</div>
         <div class="brand-sub">{{ app.settings.shop_name }}</div>
       </div>
     </div>
-    <v-list density="compact" nav class="px-2">
+    <nav class="nav">
       <template v-for="(g, gi) in visible" :key="gi">
-        <v-list-subheader v-if="g.title" class="nav-group">{{ $t(g.title) }}</v-list-subheader>
-        <v-list-item
-          v-for="i in g.items" :key="i.to" :to="i.to" :exact="i.to === '/'" :prepend-icon="i.icon" :title="$t(i.label)"
-          rounded="md" color="primary" class="nav-item"
-        />
+        <div v-if="g.title" class="nav-group">{{ $t(g.title) }}</div>
+        <router-link v-for="i in g.items" :key="i.to" :to="i.to" class="nav-item" :class="{ on: i.to === '/' ? $route.path === '/' : $route.path.startsWith(i.to) }">
+          <v-icon :icon="i.icon" size="20" /><span>{{ $t(i.label) }}</span>
+        </router-link>
       </template>
-    </v-list>
+    </nav>
   </v-navigation-drawer>
 
-  <v-app-bar flat border="b" color="surface" height="56">
+  <v-app-bar flat height="60" class="topbar">
     <v-app-bar-nav-icon v-if="!mdAndUp" :aria-label="$t('nav.menu')" @click="drawer = !drawer" />
-    <v-chip v-if="isTest" color="warning" class="ml-4" prepend-icon="mdi-flask-outline">{{ $t('c.testMode') }}</v-chip>
+    <div class="ml-4 d-flex align-center ga-3">
+      <GlobalSearch />
+      <v-chip v-if="isTest" color="warning" prepend-icon="mdi-flask-outline">{{ $t('c.testMode') }}</v-chip>
+    </div>
     <v-spacer />
-    <div v-if="app.rates.LAK || app.rates.USD" class="rates muted d-none d-sm-flex">
-      <span v-if="app.rates.LAK">{{ rateLabel('LAK', app.rates.LAK) }}</span>
-      <span v-if="app.rates.USD">{{ rateLabel('USD', app.rates.USD) }}</span>
+    <div v-if="app.rates.LAK || app.rates.USD" class="rates d-none d-lg-flex">
+      <span v-if="app.rates.LAK">1 THB = <b>{{ lak(app.rates.LAK) }}</b> LAK</span>
+      <span v-if="app.rates.USD">1 USD = <b>{{ Number(app.rates.USD).toFixed(2) }}</b> THB</span>
     </div>
     <v-menu>
       <template #activator="{ props }">
@@ -98,13 +103,16 @@ async function changePassword() {
     </v-menu>
     <v-menu>
       <template #activator="{ props }">
-        <v-btn v-bind="props" variant="text" prepend-icon="mdi-account-circle-outline" class="mr-2">
-          <span class="d-none d-sm-inline">{{ app.user?.full_name }}</span>
-        </v-btn>
+        <button v-bind="props" type="button" class="user mr-4">
+          <span class="avatar">{{ initials }}</span>
+          <span class="d-none d-sm-flex flex-column text-left">
+            <b>{{ app.user?.full_name }}</b>
+            <small>{{ $t(`role.${app.user?.role}`) }}</small>
+          </span>
+          <v-icon icon="mdi-chevron-down" size="16" class="muted" />
+        </button>
       </template>
       <v-list density="compact" min-width="200">
-        <v-list-item :title="app.user?.full_name" :subtitle="$t(`role.${app.user?.role}`)" />
-        <v-divider />
         <v-list-item prepend-icon="mdi-key-outline" :title="$t('auth.changePassword')" @click="pw.show = true" />
         <v-list-item prepend-icon="mdi-logout" :title="$t('auth.logout')" @click="logout" />
       </v-list>
@@ -132,16 +140,24 @@ async function changePassword() {
 </template>
 
 <style scoped>
-.brand { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-4); height: 56px; border-bottom: 1px solid var(--c-border); }
-.brand-mark {
-  width: 32px; height: 32px; border-radius: var(--r-sm); background: var(--c-primary); color: #fff;
-  display: grid; place-items: center; font-weight: 700; font-size: var(--fs-sm); border-bottom: 3px solid var(--c-accent);
-}
-.brand-name { font-weight: 700; font-size: var(--fs-sm); line-height: 1.2; }
-.brand-sub { font-size: 11px; color: var(--c-muted); line-height: 1.3; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav-group { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--c-muted); min-height: 28px; margin-top: var(--sp-2); }
-.nav-item { margin-bottom: 2px; }
-.nav-item :deep(.v-list-item__prepend .v-icon) { opacity: 0.75; margin-inline-end: var(--sp-3); }
-.nav-item :deep(.v-list-item__spacer) { width: var(--sp-3) !important; }
-.rates { gap: var(--sp-4); font-size: var(--fs-xs); margin-right: var(--sp-3); font-variant-numeric: tabular-nums; }
+.side { background: var(--c-side) !important; border-right: 1px solid var(--c-border) !important; }
+.brand { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-5); height: 60px; }
+.brand-mark { width: 36px; height: 36px; border-radius: 10px; background: var(--c-primary); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: var(--fs-sm); flex-shrink: 0; }
+.brand-txt { min-width: 0; }
+.brand-name { font-weight: 700; font-size: 15px; line-height: 1.2; color: #fff; }
+.brand-sub { font-size: 11px; color: var(--c-faint); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-2) var(--sp-3) var(--sp-6); }
+.nav-group { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--c-faint); padding: var(--sp-4) var(--sp-3) var(--sp-1); }
+.nav-item { display: flex; align-items: center; gap: var(--sp-3); padding: 9px var(--sp-3); border-radius: var(--r-sm); color: var(--c-muted); text-decoration: none; font-size: var(--fs-sm); transition: background 0.15s, color 0.15s; }
+.nav-item:hover { background: var(--c-hover); color: var(--c-text); }
+.nav-item.on { background: var(--c-primary); color: #fff; font-weight: 600; }
+.nav-item:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
+.topbar { background: var(--c-bg) !important; border-bottom: 1px solid var(--c-border) !important; }
+.rates { gap: var(--sp-4); font-size: var(--fs-xs); color: var(--c-muted); margin-right: var(--sp-3); font-variant-numeric: tabular-nums; }
+.rates b { color: var(--c-text); font-weight: 600; }
+.user { display: flex; align-items: center; gap: var(--sp-2); padding: 4px 8px; border-radius: var(--r-sm); }
+.user:hover { background: var(--c-hover); }
+.user b { font-size: 13px; font-weight: 600; line-height: 1.2; }
+.user small { font-size: 11px; color: var(--c-muted); line-height: 1.2; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--c-navy-soft); color: var(--c-navy); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
 </style>

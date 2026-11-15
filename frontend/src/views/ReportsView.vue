@@ -5,6 +5,7 @@ import api from '../api';
 import { useApp } from '../stores/app';
 import { thb, cur, num, date, dateTime, today, monthStart, locName, minor, SYMBOL } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
+import DateField from '../components/DateField.vue';
 
 const app = useApp();
 const { t, locale } = useI18n();
@@ -73,8 +74,8 @@ const doPrint = () => window.print();
 
     <div class="d-flex ga-3 mb-4 flex-wrap no-print">
       <template v-if="current?.range">
-        <v-text-field v-model="from" type="date" :label="$t('c.from')" style="max-width: 170px" />
-        <v-text-field v-model="to" type="date" :label="$t('c.to')" style="max-width: 170px" />
+        <DateField v-model="from" :label="$t('c.from')" style="max-width: 170px" />
+        <DateField v-model="to" :label="$t('c.to')" style="max-width: 170px" />
       </template>
       <v-select v-if="tab === 'sales'" v-model="group" :items="['day', 'month', 'year'].map((v) => ({ value: v, title: $t(`rep.by_${v}`) }))" :label="$t('rep.groupBy')" style="max-width: 170px" />
       <v-btn-toggle v-if="multiCur" v-model="repCur" mandatory divided variant="outlined" density="comfortable" color="primary" class="cur-toggle" :aria-label="$t('rep.showIn')">
