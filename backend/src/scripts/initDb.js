@@ -14,6 +14,8 @@ async function initDb({ reset = false } = {}) {
   const m = require('../models');
   const seed = require('./seedData');
   await m.sequelize.sync({ force: reset });
+  // sync สร้างตารางใหม่ได้แต่ไม่เพิ่ม column ในตารางเดิม → migration ทำส่วนนั้น (รันซ้ำได้)
+  await require('./migrate').runMigrations(m);
 
   for (const [key, value] of Object.entries(seed.settings)) await m.Setting.findOrCreate({ where: { key }, defaults: { value } });
   for (const c of seed.categories) await m.Category.findOrCreate({ where: { name: c.name }, defaults: c });

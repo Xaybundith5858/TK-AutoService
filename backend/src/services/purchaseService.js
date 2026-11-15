@@ -29,6 +29,24 @@ async function parsePoItems(items, t) {
   return { items: out, total: total.toFixed(2) };
 }
 
+/** ค่าขนส่งที่ผู้ขายเก็บรวมในใบเดียวกัน (สกุลของ PO) */
+const parseShipping = (v) => (v === undefined || v === null || v === '' ? '0.00' : money.amount(v, 'shipping_amount', { allowZero: true }));
+
+/**
+ * ส่วนของค่าขนส่งที่ตกกับใบรับนี้ คิดแบบสะสม เพื่อให้ผลรวมทุกใบรับเท่ากับค่าขนส่งพอดี:
+ * ส่วนใบนี้ = round(ค่าขนส่ง × มูลค่าที่รับสะสมหลังใบนี้ / มูลค่าสินค้าทั้ง PO) − ที่กระจายไปแล้ว
+ * ใบที่รับครบ PO ได้ส่วนที่เหลือทั้งหมด
+ */
+function shippingShare(shipping, itemsTotal, receivedAfter, allocatedBefore, complete) {
+  const ship = money.dec(shipping);
+  if (ship.isZero()) return '0.00';
+  if (complete) return ship.minus(allocatedBefore).toFixed(2);
+  if (money.dec(itemsTotal).isZero()) return '0.00';
+  const target = ship.mul(receivedAfter).div(itemsTotal).toDecimalPlaces(2, 4 /* ROUND_HALF_UP */);
+  const share = target.minus(allocatedBefore);
+  return (share.isNegative() ? money.dec(0) : share).toFixed(2);
+}
+
 function createPO(data, user, t0) {
   return tx(t0, async (t) => {
     const supplier = await Supplier.findByPk(data.supplier_id, { transaction: t });
@@ -36,16 +54,18 @@ function createPO(data, user, t0) {
     const currency = common.oneOf(data.currency || supplier.currency, common.CURRENCIES, 'currency');
     const order_date = common.docDate(data.order_date, user, 'order_date');
     const exchange_rate = await common.givenOrShopRate(currency, data.exchange_rate, order_date, t);
-    const { items, total } = await parsePoItems(data.items, t);
+    const { items, total: itemsTotal } = await parsePoItems(data.items, t);
+    const shipping_amount = parseShipping(data.shipping_amount);
+    const total = money.dec(itemsTotal).add(shipping_amount).toFixed(2);
     const number = await common.nextNumber('PO', t);
     const po = await PurchaseOrder.create({
       number, supplier_id: supplier.id, order_date,
       expected_date: data.expected_date ? money.dateOnly(data.expected_date, 'expected_date') : null,
-      currency, exchange_rate, is_import: !!data.is_import, total_amount: total,
+      currency, exchange_rate, is_import: !!data.is_import, shipping_amount, total_amount: total,
       sales_order_id: data.sales_order_id || null, note: data.note || null, user_id: user.id,
     }, { transaction: t });
     await PurchaseOrderItem.bulkCreate(items.map((it) => ({ ...it, po_id: po.id })), { transaction: t });
-    await common.audit(user, 'create', 'purchase_order', po.id, { number, total, currency }, t);
+    await common.audit(user, 'create', 'purchase_order', po.id, { number, total, shipping_amount, currency }, t);
     return po.id;
   });
 }
@@ -61,16 +81,18 @@ function updatePO(id, data, user) {
   return tx(null, async (t) => {
     const po = await lockPO(id, t);
     if (po.status !== 'ordered' || Number(po.paid_amount) > 0) throw conflict('PO_LOCKED', 'PO already received or paid');
-    const { items, total } = await parsePoItems(data.items, t);
+    const { items, total: itemsTotal } = await parsePoItems(data.items, t);
+    const shipping_amount = data.shipping_amount === undefined ? po.shipping_amount : parseShipping(data.shipping_amount);
+    const total = money.dec(itemsTotal).add(shipping_amount).toFixed(2);
     await PurchaseOrderItem.destroy({ where: { po_id: po.id }, transaction: t });
     await PurchaseOrderItem.bulkCreate(items.map((it) => ({ ...it, po_id: po.id })), { transaction: t });
-    const patch = { total_amount: total };
+    const patch = { total_amount: total, shipping_amount };
     if (data.expected_date !== undefined) patch.expected_date = data.expected_date ? money.dateOnly(data.expected_date) : null;
     if (data.note !== undefined) patch.note = data.note;
     if (data.is_import !== undefined) patch.is_import = !!data.is_import;
     if (data.exchange_rate && po.currency !== 'LAK') patch.exchange_rate = money.rate(data.exchange_rate);
     await po.update(patch, { transaction: t });
-    await common.audit(user, 'update', 'purchase_order', po.id, { total }, t);
+    await common.audit(user, 'update', 'purchase_order', po.id, { total, shipping_amount }, t);
     return po.id;
   });
 }
@@ -139,13 +161,22 @@ function receive(poId, data, user, t0) {
       lines.push({ poItem, qty, foreign, goods_lak: money.toLak(foreign, exchange_rate) });
     }
 
+    // ค่าขนส่งใน PO: กระจายตามมูลค่าที่รับสะสม (ผู้ขายเก็บรวมในยอด PO จึงไม่ลงเงินสดที่นี่ จ่ายผ่านการจ่าย supplier)
+    const itemsTotal = poItems.reduce((a, x) => a.add(money.dec(x.unit_price).mul(x.qty)), money.dec(0));
+    const receivingQty = new Map(lines.map((l) => [l.poItem.id, l.qty]));
+    const receivedAfter = poItems.reduce((a, x) => a.add(money.dec(x.unit_price).mul(x.received_qty + (receivingQty.get(x.id) || 0))), money.dec(0));
+    const complete = poItems.every((x) => x.received_qty + (receivingQty.get(x.id) || 0) >= x.qty);
+    const allocatedBefore = (await GoodsReceipt.sum('shipping_amount', { where: { po_id: po.id }, transaction: t })) || 0;
+    const shipping_amount = shippingShare(po.shipping_amount, itemsTotal, receivedAfter, allocatedBefore, complete);
+    const shipping_lak = money.toLak(shipping_amount, exchange_rate);
+
     const costs = await parseLanded(data.landed_costs, receipt_date, t);
-    const landedTotal = costs.reduce((a, c) => a + c.amount_lak, 0);
+    const landedTotal = shipping_lak + costs.reduce((a, c) => a + c.amount_lak, 0);
     const shares = money.allocate(landedTotal, lines.map((l) => l.goods_lak));
 
     const number = await common.nextNumber('GR', t);
     const receipt = await GoodsReceipt.create({
-      number, po_id: po.id, warehouse_id: warehouse.id, receipt_date, exchange_rate,
+      number, po_id: po.id, warehouse_id: warehouse.id, receipt_date, exchange_rate, shipping_amount, shipping_lak,
       goods_lak: lines.reduce((a, l) => a + l.goods_lak, 0), landed_lak: landedTotal, note: data.note || null, user_id: user.id,
     }, { transaction: t });
     const ref = { type: 'goods_receipt', id: receipt.id, no: number };
@@ -169,7 +200,7 @@ function receive(poId, data, user, t0) {
 
     const allIn = poItems.every((x) => x.received_qty >= x.qty);
     await po.update({
-      received_amount: money.dec(po.received_amount).add(receivedForeign).toFixed(2),
+      received_amount: money.dec(po.received_amount).add(receivedForeign).add(shipping_amount).toFixed(2),
       status: allIn ? 'received' : 'partial',
     }, { transaction: t });
     await common.audit(user, 'create', 'goods_receipt', receipt.id, { number, po: po.number }, t);
@@ -328,4 +359,4 @@ async function listPO(query) {
   return { rows, count, page, limit };
 }
 
-module.exports = { createPO, updatePO, cancelPO, receive, addLandedCosts, pay, voidPayment, returnToSupplier, getPO, listPO, LANDED_TYPES };
+module.exports = { shippingShare, createPO, updatePO, cancelPO, receive, addLandedCosts, pay, voidPayment, returnToSupplier, getPO, listPO, LANDED_TYPES };

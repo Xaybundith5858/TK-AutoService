@@ -56,6 +56,11 @@ r.post('/products', need('products.manage'), h(mc.createProduct));
 r.put('/products/:id', need('products.manage'), h(mc.updateProduct));
 r.post('/products/:id/images', need('products.manage'), upload, h(mc.addProductImage));
 r.delete('/products/:id/images/:imageId', need('products.manage'), h(mc.removeProductImage));
+r.post('/products/import', need('products.manage'), h(mc.importProducts));
+r.get('/product-sets', h(mc.listSets));
+r.get('/product-sets/:id', h(mc.getSet));
+r.post('/product-sets', need('products.manage'), h(mc.createSet));
+r.put('/product-sets/:id', need('products.manage'), h(mc.updateSet));
 
 // ----- stock -----
 r.get('/stock/balances', need('stock.view'), h(oc.stockBalances));

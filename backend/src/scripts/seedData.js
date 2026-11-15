@@ -1,30 +1,33 @@
 // ข้อมูลตั้งต้นจากแบบสอบถาม (ข้อ 6 หมวดสินค้า, ข้อ 22 บริการ, ข้อ 15/27 ค่าใช้จ่าย)
-const spec = (key, lo, th, en, unit) => ({ key, label: lo, label_th: th, label_en: en, unit: unit || '' });
+// fmt = วิธีเขียนค่านี้ในชื่อสินค้าอัตโนมัติ ({v} = ค่า), glue = ต่อท้ายตัวก่อนหน้าโดยไม่เว้นวรรค, fmt: '' = ไม่ใส่ในชื่อ
+const spec = (key, lo, th, en, unit, name = {}) => ({ key, label: lo, label_th: th, label_en: en, unit: unit || '', ...name });
 
 const categories = [
   { name: 'ລໍ້ແມັກ', name_th: 'ล้อแม็ก', name_en: 'Alloy wheels', spec_schema: [
-    spec('diameter', 'ຂະໜາດຂອບ', 'ขนาดขอบ', 'Diameter', 'inch'), spec('width', 'ຄວາມກວ້າງ', 'ความกว้าง', 'Width', 'J'),
-    spec('pcd', 'PCD', 'PCD', 'PCD'), spec('offset', 'Offset (ET)', 'Offset (ET)', 'Offset (ET)'),
-    spec('color', 'ສີ', 'สี', 'Color')] },
+    spec('diameter', 'ຂະໜາດຂອບ', 'ขนาดขอบ', 'Diameter', 'inch', { fmt: '{v}' }),
+    spec('width', 'ຄວາມກວ້າງ', 'ความกว้าง', 'Width', 'J', { fmt: 'x{v}', glue: true }),
+    spec('pcd', 'PCD', 'PCD', 'PCD', '', { fmt: '{v}' }), spec('offset', 'Offset (ET)', 'Offset (ET)', 'Offset (ET)', '', { fmt: 'ET{v}' }),
+    spec('cb', 'ຮູກາງ (CB)', 'รูกลาง (CB)', 'Center bore (CB)', 'mm', { fmt: 'CB{v}' }),
+    spec('color', 'ສີ', 'สี', 'Color', '', { fmt: '{v}' })] },
   { name: 'ຢາງລົດ', name_th: 'ยางรถยนต์', name_en: 'Tires', spec_schema: [
     spec('size', 'ຂະໜາດຢາງ', 'ขนาดยาง', 'Tire size'), spec('load_index', 'ດັດຊະນີຮັບນ້ຳໜັກ', 'ดัชนีรับน้ำหนัก', 'Load index'),
-    spec('speed_rating', 'ດັດຊະນີຄວາມໄວ', 'ดัชนีความเร็ว', 'Speed rating'), spec('pattern', 'ລາຍດອກຢາງ', 'ลายดอกยาง', 'Pattern'),
-    spec('dot', 'ປີຜະລິດ (DOT)', 'ปีผลิต (DOT)', 'DOT')] },
+    spec('speed_rating', 'ດັດຊະນີຄວາມໄວ', 'ดัชนีความเร็ว', 'Speed rating', '', { fmt: '{v}', glue: true }), spec('pattern', 'ລາຍດອກຢາງ', 'ลายดอกยาง', 'Pattern'),
+    spec('dot', 'ປີຜະລິດ (DOT)', 'ปีผลิต (DOT)', 'DOT', '', { fmt: '' })] },
   { name: 'ຊຸດແຕ່ງພາຍນອກ', name_th: 'ชุดแต่งภายนอก', name_en: 'Body kits', spec_schema: [
     spec('fitment', 'ລຸ້ນລົດທີ່ໃສ່ໄດ້', 'รุ่นรถที่ใส่ได้', 'Fitment'), spec('material', 'ວັດສະດຸ', 'วัสดุ', 'Material'),
     spec('color', 'ສີ', 'สี', 'Color'), spec('position', 'ຕຳແໜ່ງ', 'ตำแหน่ง', 'Position')] },
   { name: 'ໄຟລົດ', name_th: 'ไฟรถยนต์', name_en: 'Lighting', spec_schema: [
     spec('type', 'ປະເພດໄຟ', 'ประเภทไฟ', 'Type'), spec('socket', 'ຂົ້ວ', 'ขั้ว', 'Socket'),
-    spec('watt', 'ກຳລັງໄຟ', 'กำลังไฟ', 'Power', 'W'), spec('color_temp', 'ອຸນຫະພູມສີ', 'อุณหภูมิสี', 'Color temp', 'K'),
+    spec('watt', 'ກຳລັງໄຟ', 'กำลังไฟ', 'Power', 'W', { fmt: '{v}W' }), spec('color_temp', 'ອຸນຫະພູມສີ', 'อุณหภูมิสี', 'Color temp', 'K', { fmt: '{v}K' }),
     spec('fitment', 'ລຸ້ນລົດທີ່ໃສ່ໄດ້', 'รุ่นรถที่ใส่ได้', 'Fitment')] },
   { name: 'ລະບົບຊ່ວງລຸ່ມ', name_th: 'ระบบช่วงล่าง', name_en: 'Suspension', spec_schema: [
     spec('type', 'ປະເພດ', 'ประเภท', 'Type'), spec('fitment', 'ລຸ້ນລົດທີ່ໃສ່ໄດ້', 'รุ่นรถที่ใส่ได้', 'Fitment'),
-    spec('lift', 'ຍົກສູງ/ໂຫຼດຕ່ຳ', 'ยกสูง/โหลดต่ำ', 'Lift / drop', 'inch'), spec('position', 'ຕຳແໜ່ງ', 'ตำแหน่ง', 'Position')] },
+    spec('lift', 'ຍົກສູງ/ໂຫຼດຕ່ຳ', 'ยกสูง/โหลดต่ำ', 'Lift / drop', 'inch', { fmt: '{v}"' }), spec('position', 'ຕຳແໜ່ງ', 'ตำแหน่ง', 'Position')] },
   { name: 'ອາໄຫຼ່ທົ່ວໄປ', name_th: 'อะไหล่ทั่วไป', name_en: 'General parts', spec_schema: [
-    spec('part_no', 'ເລກອາໄຫຼ່', 'เลขอะไหล่', 'Part no.'), spec('fitment', 'ລຸ້ນລົດທີ່ໃສ່ໄດ້', 'รุ่นรถที่ใส่ได้', 'Fitment')] },
+    spec('part_no', 'ເລກອາໄຫຼ່', 'เลขอะไหล่', 'Part no.', '', { fmt: '' }), spec('fitment', 'ລຸ້ນລົດທີ່ໃສ່ໄດ້', 'รุ่นรถที่ใส่ได้', 'Fitment')] },
   { name: 'ອຸປະກອນອອບໂຣດ', name_th: 'อุปกรณ์ออฟโรด', name_en: 'Off-road', spec_schema: [
     spec('fitment', 'ລຸ້ນລົດທີ່ໃສ່ໄດ້', 'รุ่นรถที่ใส่ได้', 'Fitment'), spec('material', 'ວັດສະດຸ', 'วัสดุ', 'Material'),
-    spec('capacity', 'ຄວາມສາມາດ/ນ້ຳໜັກ', 'ความสามารถ/น้ำหนัก', 'Capacity')] },
+    spec('capacity', 'ຄວາມສາມາດ/ນ້ຳໜັກ', 'ความสามารถ/น้ำหนัก', 'Capacity', '', { fmt: '' })] },
   { name: 'ອຸປະກອນແຕ່ງລົດກະບະ', name_th: 'อุปกรณ์แต่งรถกระบะ', name_en: 'Pickup accessories', spec_schema: [
     spec('fitment', 'ລຸ້ນລົດທີ່ໃສ່ໄດ້', 'รุ่นรถที่ใส่ได้', 'Fitment'), spec('material', 'ວັດສະດຸ', 'วัสดุ', 'Material'),
     spec('color', 'ສີ', 'สี', 'Color')] },

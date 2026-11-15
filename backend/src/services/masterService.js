@@ -234,8 +234,19 @@ async function listProducts(query) {
   const { limit, offset, page } = common.paging(query);
   const where = {};
   if (query.q) {
-    const like = { [Op.like]: `%${query.q}%` };
-    where[Op.or] = [{ name: like }, { sku: like }, { barcode: like }, { model: like }];
+    // ทุกคำที่พิมพ์ต้องเจอในช่องใดช่องหนึ่ง: ชื่อ, SKU, barcode, รุ่น, ยี่ห้อ, สเปก (เช่น "avirax 20 6x139.7")
+    const words = String(query.q).trim().split(/\s+/).filter(Boolean).slice(0, 6);
+    const and = [];
+    for (const w of words) {
+      const like = { [Op.like]: `%${w}%` };
+      const brandIds = (await m.Brand.findAll({ where: { name: like }, attributes: ['id'], raw: true })).map((b) => b.id);
+      and.push({ [Op.or]: [
+        { name: like }, { sku: like }, { barcode: like }, { model: like },
+        m.sequelize.where(m.sequelize.cast(m.sequelize.col('Product.specs'), 'CHAR'), { [Op.like]: `%${w}%` }),
+        ...(brandIds.length ? [{ brand_id: { [Op.in]: brandIds } }] : []),
+      ] });
+    }
+    where[Op.and] = and;
   }
   if (query.barcode) where.barcode = query.barcode;
   if (query.category_id) where.category_id = query.category_id;

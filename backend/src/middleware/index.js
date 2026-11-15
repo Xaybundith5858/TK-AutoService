@@ -84,7 +84,7 @@ function errorHandler(err, req, res, next) {
 
 // ---------- ซ่อนต้นทุน/ราคาซื้อ ----------
 const COST_KEYS = ['cost_price', 'unit_cost_lak', 'cost_lak', 'value_lak', 'total_value_lak', 'cost', 'gross_profit', 'product_profit', 'profit', 'profit_today', 'profit_month'];
-const PURCHASE_KEYS = [...COST_KEYS, 'unit_price', 'total_amount', 'received_amount', 'paid_amount', 'amount', 'amount_lak', 'goods_lak', 'landed_lak', 'exchange_rate', 'payments', 'landed_costs'];
+const PURCHASE_KEYS = [...COST_KEYS, 'unit_price', 'total_amount', 'received_amount', 'paid_amount', 'amount', 'amount_lak', 'goods_lak', 'landed_lak', 'shipping_amount', 'shipping_lak', 'exchange_rate', 'payments', 'landed_costs'];
 
 function omitDeep(value, keys) {
   if (Array.isArray(value)) return value.map((v) => omitDeep(v, keys));

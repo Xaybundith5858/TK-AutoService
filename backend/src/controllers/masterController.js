@@ -1,4 +1,5 @@
 const master = require('../services/masterService');
+const catalog = require('../services/catalogService');
 const common = require('../services/commonService');
 const { ROLES, ROLE_NAMES } = require('../config/permissions');
 const { AuditLog, User } = require('../models');
@@ -46,6 +47,13 @@ module.exports = {
     try { return await master.addProductImage(req.params.id, uploadUrl(req.file)); } catch (e) { removeUpload(req.file.path); throw e; }
   },
   removeProductImage: async (req) => { removeUpload(await master.removeProductImage(req.params.id, req.params.imageId)); },
+
+  listSets: (req) => catalog.listSets(req.query),
+  getSet: (req) => catalog.getSet(req.params.id),
+  createSet: (req) => catalog.createSet(req.body, req.user),
+  updateSet: (req) => catalog.updateSet(req.params.id, req.body, req.user),
+  // ยอดยกมามีต้นทุน → ต้องมีสิทธิ์ปรับคลังและเห็นต้นทุน (เจ้าของ/ผู้จัดการ)
+  importProducts: (req) => catalog.importProducts(req.body, req.user, { allowOpening: req.can('stock.manage') && req.can('cost.view') }),
 
   auditLogs: async (req) => {
     const { limit, offset, page } = common.paging(req.query);

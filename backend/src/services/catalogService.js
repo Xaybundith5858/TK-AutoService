@@ -1,0 +1,268 @@
+// แคตตาล็อกสำหรับหน้าขาย: ชุดสินค้า (product sets) และการนำเข้าสินค้า + ยอดยกมา
+const m = require('../models');
+const { Op, tx } = m;
+const { bad, conflict, notFound } = require('../utils/errors');
+const money = require('../utils/money');
+const common = require('./commonService');
+const stock = require('./stockService');
+
+const PRODUCT_ATTR = ['id', 'sku', 'name', 'unit', 'price_retail', 'price_wholesale', 'price_dealer', 'is_active', 'is_stocked'];
+
+// ---------- ชุดสินค้า ----------
+const setInclude = [
+  { model: m.ProductSetItem, as: 'items', include: [{ model: m.Product, as: 'product', attributes: PRODUCT_ATTR,
+    include: [{ model: m.ProductImage, as: 'images', attributes: ['id', 'path', 'sort'] }] }] },
+  { model: m.Category, as: 'category', attributes: ['id', 'name', 'name_th', 'name_en'] },
+  { model: m.Brand, as: 'brand', attributes: ['id', 'name'] },
+];
+
+async function stockMap(productIds, t) {
+  if (!productIds.length) return new Map();
+  const sums = await m.StockLot.findAll({
+    where: { product_id: { [Op.in]: productIds }, qty_remaining: { [Op.gt]: 0 } },
+    attributes: ['product_id', [m.sequelize.fn('SUM', m.sequelize.col('qty_remaining')), 'qty']], group: ['product_id'], raw: true, transaction: t,
+  });
+  return new Map(sums.map((s) => [s.product_id, Number(s.qty)]));
+}
+
+/** เติมยอดคงเหลือของแต่ละรายการ และจำนวนชุดที่ขายได้ = min(คงเหลือ ÷ จำนวนต่อชุด) */
+async function withStock(sets) {
+  const ids = [...new Set(sets.flatMap((s) => s.items.map((i) => i.product_id)))];
+  const qty = await stockMap(ids);
+  return sets.map((s) => {
+    const json = s.toJSON();
+    json.items = json.items.map((i) => ({ ...i, product: { ...i.product, stock_qty: qty.get(i.product_id) || 0 } }));
+    json.available = json.items.length ? Math.min(...json.items.map((i) => Math.floor((qty.get(i.product_id) || 0) / i.qty))) : 0;
+    return json;
+  });
+}
+
+async function listSets(query) {
+  const { limit, offset, page } = common.paging(query);
+  const where = {};
+  if (query.q) where[Op.or] = [{ name: { [Op.like]: `%${query.q}%` } }, { code: { [Op.like]: `%${query.q}%` } }];
+  if (query.active === '1') where.is_active = true;
+  if (query.category_id) where.category_id = query.category_id;
+  const { rows, count } = await m.ProductSet.findAndCountAll({ where, limit, offset, order: [['name', 'ASC']], include: setInclude, distinct: true });
+  return { rows: await withStock(rows), count, page, limit };
+}
+
+async function getSet(id) {
+  const s = await m.ProductSet.findByPk(id, { include: setInclude });
+  if (!s) throw notFound('Product set');
+  return (await withStock([s]))[0];
+}
+
+async function parseSet(data, isCreate, t) {
+  const row = {};
+  if (isCreate || data.name !== undefined) {
+    if (typeof data.name !== 'string' || !data.name.trim()) throw bad('REQUIRED', 'name is required', { field: 'name' });
+    row.name = data.name.trim().slice(0, 191);
+  }
+  for (const k of ['category_id', 'brand_id']) if (data[k] !== undefined) row[k] = data[k] ? money.int(data[k], k, 1) : null;
+  if (data.note !== undefined) row.note = data.note ? String(data.note).slice(0, 255) : null;
+  if (data.is_active !== undefined) row.is_active = !!data.is_active;
+  if (data.code) row.code = String(data.code).trim().slice(0, 30);
+  let items;
+  if (isCreate || data.items !== undefined) {
+    if (!Array.isArray(data.items) || data.items.length === 0) throw bad('NO_ITEMS', 'At least one item is required');
+    const seen = new Set();
+    items = [];
+    for (const [i, it] of data.items.entries()) {
+      const product_id = money.int(it.product_id, `items[${i}].product_id`, 1);
+      if (seen.has(product_id)) throw bad('DUPLICATE_ITEM', `Product ${product_id} appears twice`);
+      seen.add(product_id);
+      if (!(await m.Product.findByPk(product_id, { transaction: t }))) throw bad('INVALID_PRODUCT', `Product ${product_id} not found`);
+      items.push({ product_id, qty: money.int(it.qty, `items[${i}].qty`, 1, 100) });
+    }
+  }
+  return { row, items };
+}
+
+function createSet(data, user) {
+  return tx(null, async (t) => {
+    const { row, items } = await parseSet(data, true, t);
+    if (!row.code) row.code = await common.nextNumber('SET', t);
+    const s = await m.ProductSet.create(row, { transaction: t });
+    await m.ProductSetItem.bulkCreate(items.map((i) => ({ ...i, set_id: s.id })), { transaction: t });
+    await common.audit(user, 'create', 'product_sets', s.id, { code: s.code, items }, t);
+    return s.id;
+  }).then(getSet);
+}
+
+function updateSet(id, data, user) {
+  return tx(null, async (t) => {
+    const s = await m.ProductSet.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!s) throw notFound('Product set');
+    const { row, items } = await parseSet(data, false, t);
+    await s.update(row, { transaction: t });
+    if (items) {
+      await m.ProductSetItem.destroy({ where: { set_id: s.id }, transaction: t });
+      await m.ProductSetItem.bulkCreate(items.map((i) => ({ ...i, set_id: s.id })), { transaction: t });
+    }
+    await common.audit(user, 'update', 'product_sets', s.id, { fields: Object.keys(row), items }, t);
+    return s.id;
+  }).then(getSet);
+}
+
+// ---------- นำเข้าสินค้า + ยอดยกมา ----------
+const MAX_IMPORT = 2000;
+const blank = (v) => v === undefined || v === null || String(v).trim() === '';
+const cleanText = (v, max) => (blank(v) ? null : String(v).trim().slice(0, max));
+
+/** ตัวเลขจาก Excel: ตัดคอมมา/ช่องว่าง ต้องเป็นจำนวนเต็ม >= 0 */
+function intCell(v, field, max) {
+  if (blank(v)) return null;
+  const s = String(v).replace(/[,\s]/g, '');
+  if (!/^\d+$/.test(s)) throw bad('INVALID_NUMBER', field, { field });
+  const n = Number(s);
+  if (!Number.isSafeInteger(n) || n > max) throw bad('INVALID_NUMBER', field, { field });
+  return n;
+}
+
+/**
+ * rows: [{ sku, name, category, brand, model, unit, barcode, price_retail, price_wholesale, price_dealer, min_stock, specs, opening_qty, opening_cost }]
+ * - SKU ใหม่ → สร้างสินค้า; SKU ที่มีแล้ว → แก้ข้อมูลเมื่อ update_existing = true ไม่งั้นแจ้ง error
+ * - ยอดยกมา (opening_qty > 0) ต้องมีต้นทุนต่อหน่วย และสินค้านั้นต้องยังไม่เคยมีการเคลื่อนไหวของ stock
+ * - ตรวจทุกแถวก่อน ถ้ามี error แม้แถวเดียว จะไม่บันทึกอะไรเลย (คืนรายการ error ต่อแถว)
+ * - dry_run = true ตรวจอย่างเดียว
+ */
+function importProducts(data, user, { allowOpening }) {
+  return tx(null, async (t) => {
+    const rows = data.rows;
+    if (!Array.isArray(rows) || rows.length === 0) throw bad('NO_ITEMS', 'rows is required');
+    if (rows.length > MAX_IMPORT) throw bad('TOO_MANY_ROWS', `max ${MAX_IMPORT} rows per import`);
+    const updateExisting = !!data.update_existing;
+    const warehouse = await stock.mustWarehouse(data.warehouse_id || (await stock.defaultWarehouseId(t)), t);
+
+    const categories = await m.Category.findAll({ transaction: t });
+    const catByName = new Map();
+    for (const c of categories) for (const n of [c.name, c.name_th, c.name_en]) if (n) catByName.set(n.trim().toLowerCase(), c);
+    const brands = await m.Brand.findAll({ transaction: t });
+    const brandByName = new Map(brands.map((b) => [b.name.trim().toLowerCase(), b]));
+    const skus = rows.map((r) => String(r.sku ?? '').trim()).filter(Boolean);
+    const existing = new Map((await m.Product.findAll({ where: { sku: { [Op.in]: skus } }, transaction: t })).map((p) => [p.sku, p]));
+    const moved = new Set((await m.StockMovement.findAll({
+      where: { product_id: { [Op.in]: [...existing.values()].map((p) => p.id) } }, attributes: ['product_id'], group: ['product_id'], raw: true, transaction: t,
+    })).map((x) => x.product_id));
+
+    const errors = [];
+    const parsed = [];
+    const seenSku = new Set();
+    const seenBarcode = new Set();
+    rows.forEach((r, idx) => {
+      const line = idx + 1;
+      const err = (field, code) => errors.push({ row: line, field, code });
+      try {
+        const sku = cleanText(r.sku, 50);
+        const name = cleanText(r.name, 191);
+        if (!sku) err('sku', 'REQUIRED');
+        if (!name) err('name', 'REQUIRED');
+        if (sku && seenSku.has(sku)) err('sku', 'DUPLICATE_IN_FILE');
+        if (sku) seenSku.add(sku);
+        const barcode = cleanText(r.barcode, 50);
+        if (barcode && seenBarcode.has(barcode)) err('barcode', 'DUPLICATE_IN_FILE');
+        if (barcode) seenBarcode.add(barcode);
+        let category = null;
+        if (!blank(r.category)) {
+          category = catByName.get(String(r.category).trim().toLowerCase()) || null;
+          if (!category) err('category', 'UNKNOWN_CATEGORY');
+        }
+        const num = (k, max) => { try { return intCell(r[k], k, max); } catch { err(k, 'INVALID_NUMBER'); return null; } };
+        const prices = { price_retail: num('price_retail', 1e10), price_wholesale: num('price_wholesale', 1e10), price_dealer: num('price_dealer', 1e10) };
+        const min_stock = num('min_stock', 100000);
+        const opening_qty = num('opening_qty', 100000);
+        const opening_cost = num('opening_cost', 1e10);
+        const specs = r.specs && typeof r.specs === 'object' && !Array.isArray(r.specs)
+          ? Object.fromEntries(Object.entries(r.specs).filter(([, v]) => !blank(v)).map(([k, v]) => [String(k).slice(0, 50), String(v).trim().slice(0, 100)]))
+          : {};
+        const prev = sku ? existing.get(sku) : null;
+        if (prev && !updateExisting) err('sku', 'SKU_EXISTS');
+        if (opening_qty) {
+          if (!allowOpening) err('opening_qty', 'FORBIDDEN');
+          if (opening_cost === null || opening_cost === 0) err('opening_cost', 'REQUIRED');
+          if (prev && moved.has(prev.id)) err('opening_qty', 'HAS_STOCK_HISTORY');
+        }
+        parsed.push({
+          line, prev, brandName: cleanText(r.brand, 100), opening_qty: opening_qty || 0, opening_cost: opening_cost || 0,
+          fields: {
+            sku, name, barcode, category_id: category?.id ?? (prev ? prev.category_id : null),
+            model: cleanText(r.model, 100), unit: cleanText(r.unit, 30), specs,
+            ...Object.fromEntries(Object.entries(prices).filter(([, v]) => v !== null)),
+            ...(min_stock !== null ? { min_stock } : {}),
+          },
+        });
+      } catch (e) { err('row', e.code || 'INVALID'); }
+    });
+
+    // barcode ซ้ำกับสินค้าตัวอื่นในระบบ
+    const barcodes = parsed.map((p) => p.fields.barcode).filter(Boolean);
+    if (barcodes.length) {
+      const taken = await m.Product.findAll({ where: { barcode: { [Op.in]: barcodes } }, attributes: ['sku', 'barcode'], transaction: t });
+      for (const tk of taken) {
+        const p = parsed.find((x) => x.fields.barcode === tk.barcode);
+        if (p && p.fields.sku !== tk.sku) errors.push({ row: p.line, field: 'barcode', code: 'BARCODE_TAKEN' });
+      }
+    }
+
+    const summary = {
+      rows: rows.length,
+      create: parsed.filter((p) => !p.prev).length,
+      update: parsed.filter((p) => p.prev).length,
+      opening_qty: parsed.reduce((a, p) => a + p.opening_qty, 0),
+      opening_value_lak: parsed.reduce((a, p) => a + p.opening_qty * p.opening_cost, 0),
+      new_brands: [...new Map(parsed.map((p) => p.brandName).filter((b) => b && !brandByName.has(b.toLowerCase()))
+        .map((b) => [b.toLowerCase(), b])).values()],
+    };
+    if (errors.length) return { ok: false, errors, summary };
+    if (data.dry_run) return { ok: true, dry_run: true, summary };
+
+    const brandId = async (nameRaw) => {
+      if (!nameRaw) return null;
+      const key = nameRaw.toLowerCase();
+      if (!brandByName.has(key)) brandByName.set(key, await m.Brand.create({ name: nameRaw }, { transaction: t }));
+      return brandByName.get(key).id;
+    };
+
+    const opening = [];
+    for (const p of parsed) {
+      const f = { ...p.fields };
+      const bid = await brandId(p.brandName);
+      if (bid) f.brand_id = bid;
+      let product;
+      if (p.prev) {
+        for (const k of ['barcode', 'model', 'unit']) if (f[k] === null) delete f[k];
+        if (!Object.keys(f.specs).length) delete f.specs;
+        else f.specs = { ...(p.prev.specs || {}), ...f.specs };
+        await p.prev.update(f, { transaction: t });
+        product = p.prev;
+      } else {
+        product = await m.Product.create(f, { transaction: t });
+      }
+      if (p.opening_qty) opening.push({ product, qty: p.opening_qty, unit: p.opening_cost });
+    }
+
+    let adjustment = null;
+    if (opening.length) {
+      const number = await common.nextNumber('OPN', t);
+      adjustment = await m.StockAdjustment.create({
+        number, type: 'adjust', warehouse_id: warehouse.id, adjust_date: money.today(), note: 'ຍອດຍົກມາ / ยอดยกมา / Opening stock', user_id: user.id,
+      }, { transaction: t });
+      const ref = { type: 'stock_adjustment', id: adjustment.id, no: number };
+      for (const o of opening) {
+        await stock.addLot({
+          product_id: o.product.id, warehouse_id: warehouse.id, qty: o.qty, unit_cost_lak: o.unit,
+          source_type: 'adjust', type: 'adjust_in', ref, user, note: 'opening',
+        }, t);
+        await m.StockAdjustmentItem.create({
+          adjustment_id: adjustment.id, product_id: o.product.id, system_qty: 0, counted_qty: null, qty_change: o.qty, cost_lak: o.qty * o.unit, reason: 'opening',
+        }, { transaction: t });
+        if (!o.product.cost_price) await o.product.update({ cost_price: o.unit }, { transaction: t });
+      }
+    }
+    await common.audit(user, 'import', 'products', null, { ...summary, adjustment: adjustment?.number || null }, t);
+    return { ok: true, summary, adjustment: adjustment ? { id: adjustment.id, number: adjustment.number } : null };
+  });
+}
+
+module.exports = { listSets, getSet, createSet, updateSet, importProducts };

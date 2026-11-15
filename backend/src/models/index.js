@@ -94,6 +94,14 @@ const Product = def('Product', 'products', {
 
 const ProductImage = def('ProductImage', 'product_images', { product_id: fk(false), path: str(255, false), sort: qty() });
 
+// ชุดสินค้า: ปุ่มลัดขายหลายรายการพร้อมกัน (เช่น โช้คคู่หน้า + คู่หลัง, ล้อ 4 วง)
+// ไม่มีราคาของตัวเอง ราคาชุด = ผลรวมราคาสินค้าในชุดตามระดับลูกค้า stock ตัดที่สินค้าแต่ละตัว
+const ProductSet = def('ProductSet', 'product_sets', {
+  code: { type: T.STRING(30), allowNull: false, unique: true },
+  name: str(191, false), category_id: fk(), brand_id: fk(), note: str(255), is_active: bool(),
+});
+const ProductSetItem = def('ProductSetItem', 'product_set_items', { set_id: fk(false), product_id: fk(false), qty: qty(1) });
+
 const Service = def('Service', 'services', {
   code: { type: T.STRING(30), allowNull: false, unique: true },
   name: str(150, false), name_th: str(150), name_en: str(150),
@@ -178,6 +186,8 @@ const PurchaseOrder = def('PurchaseOrder', 'purchase_orders', {
   order_date: { type: T.DATEONLY, allowNull: false }, expected_date: { type: T.DATEONLY },
   currency: CUR(), exchange_rate: rate(), is_import: bool(false),
   status: { type: T.ENUM('ordered', 'partial', 'received', 'cancelled'), allowNull: false, defaultValue: 'ordered' },
+  // ค่าขนส่งที่ผู้ขายเก็บรวมในใบเดียวกัน (สกุลของ PO) รวมอยู่ใน total_amount แล้ว
+  shipping_amount: amt(),
   total_amount: amt(), received_amount: amt(), paid_amount: amt(),
   sales_order_id: fk(), note: { type: T.TEXT }, user_id: fk(),
 });
@@ -188,6 +198,8 @@ const PurchaseOrderItem = def('PurchaseOrderItem', 'purchase_order_items', {
 const GoodsReceipt = def('GoodsReceipt', 'goods_receipts', {
   number: docNo(), po_id: fk(false), warehouse_id: fk(false),
   receipt_date: { type: T.DATEONLY, allowNull: false }, exchange_rate: rate(),
+  // shipping_* = ส่วนของค่าขนส่งใน PO ที่ตกกับใบรับนี้ (จ่ายผ่าน supplier ไม่ลงเงินสด) รวมอยู่ใน landed_lak แล้ว
+  shipping_amount: amt(), shipping_lak: lak('shipping_lak'),
   goods_lak: lak('goods_lak'), landed_lak: lak('landed_lak'), note: str(255), user_id: fk(),
 });
 const GoodsReceiptItem = def('GoodsReceiptItem', 'goods_receipt_items', {
@@ -408,6 +420,10 @@ link(Warranty, Vehicle, 'vehicle_id', 'vehicle');
 link(FinanceEntry, FinanceCategory, 'category_id', 'category');
 link(FinanceEntry, User, 'user_id', 'user');
 link(AuditLog, User, 'user_id', 'user');
+link(ProductSetItem, ProductSet, 'set_id', 'set', 'items');
+link(ProductSetItem, Product, 'product_id', 'product');
+link(ProductSet, Category, 'category_id', 'category');
+link(ProductSet, Brand, 'brand_id', 'brand');
 
 /** ใช้ transaction ที่ส่งมา หรือเปิดใหม่ */
 const tx = (t, fn) => (t ? fn(t) : sequelize.transaction(fn));
@@ -415,7 +431,7 @@ const tx = (t, fn) => (t ? fn(t) : sequelize.transaction(fn));
 module.exports = {
   sequelize, Sequelize, Op, tx,
   User, Setting, ExchangeRate, DocSequence, AuditLog,
-  Category, Brand, Product, ProductImage, Service,
+  Category, Brand, Product, ProductImage, ProductSet, ProductSetItem, Service,
   Supplier, Customer, Vehicle,
   Warehouse, StockLot, StockMovement, StockAdjustment, StockAdjustmentItem, StockTransfer, StockTransferItem,
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,

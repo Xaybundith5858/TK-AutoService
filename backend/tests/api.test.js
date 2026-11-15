@@ -589,3 +589,186 @@ test('ขายพร้อมกัน 2 รายการ แย่ง stock 
   assert.deepEqual(codes, [200, 409], JSON.stringify([a.body, b.body]));
   assert.equal(await qtyOf(S.wheel.id), 0);
 });
+
+// ---------- 2026-11-15: ข้อมูลจริงของร้าน (PI Turnkeen, Profender, ล้อ AVIRAX) ----------
+
+test('PO มีค่าขนส่งจากผู้ขาย (PI Turnkeen $2,865 + $75): รับ 3 ครั้ง ค่าขนส่งกระจายครบพอดี ไม่ลงเงินสดซ้ำ', async () => {
+  const mk = (sku, name) => ok('owner', 'post', '/products', { sku, name, price_retail: 20000000 });
+  const rf = await mk('T-2277', 'Bahren Point Ford Ranger T9 Front Bumper');
+  const rr = await mk('T-2278', 'Bahren Point Ford Ranger T9 Rear Bumper');
+  const hf = await mk('T-2280', 'Bahren Point Hilux Rogue Front Bumper');
+  const hr = await mk('T-2281', 'Bahren Point Hilux Rogue Rear Bumper');
+  const po = await ok('manager', 'post', '/purchase-orders', {
+    supplier_id: S.supUsd.id, currency: 'USD', exchange_rate: 21500, is_import: true, shipping_amount: 75,
+    items: [{ product_id: rf.id, qty: 1, unit_price: 543 }, { product_id: rr.id, qty: 1, unit_price: 412 },
+      { product_id: hf.id, qty: 2, unit_price: 543 }, { product_id: hr.id, qty: 2, unit_price: 412 }],
+  });
+  assert.equal(po.total_amount, '2940.00', 'ยอด PO = สินค้า 2,865 + ค่าขนส่ง 75');
+  assert.equal(po.shipping_amount, '75.00');
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supUsd.id, shipping_amount: -1, items: [{ product_id: rf.id, qty: 1, unit_price: 1 }] }, 400, 'INVALID_NUMBER');
+  // พนักงานคลังไม่เห็นค่าขนส่ง (เป็นราคาซื้อ)
+  const whView = await ok('warehouse', 'get', `/purchase-orders/${po.id}`);
+  assert.equal(whView.shipping_amount, undefined);
+
+  const cashBefore = (await ok('owner', 'get', '/finance/cash-summary')).by_source.find((x) => x.source === 'landed_cost')?.amount_lak || 0;
+  // จ่ายเต็มก่อนรับของ (EXW): จ่ายได้ถึง 2,940 แต่ไม่เกิน
+  await fail('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 2940.01, exchange_rate: 21500 }, 409, 'OVER_PAYMENT');
+  await ok('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 2940, exchange_rate: 21500, method: 'transfer' });
+
+  const item = (p) => po.items.find((i) => i.product_id === p.id);
+  // รับครั้งที่ 1: Ranger หน้า+หลัง = 955 → ค่าขนส่ง 75 × 955 / 2865 = 25.00
+  let r = await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item(rf).id, qty: 1 }, { po_item_id: item(rr).id, qty: 1 }] });
+  let gr = r.receipts.at(-1);
+  assert.equal(gr.shipping_amount, '25.00');
+  assert.equal(gr.shipping_lak, 537500);
+  assert.equal(gr.landed_lak, 537500);
+  assert.equal(gr.items.reduce((a, i) => a + i.landed_lak, 0), 537500, 'ค่าขนส่งกระจายเข้าล็อตครบทุกกีบ');
+  for (const i of gr.items) assert.equal(i.unit_cost_lak, i.goods_lak + i.landed_lak);
+  assert.equal(r.received_amount, '980.00');
+  // รับครั้งที่ 2: Hilux หน้า 1 ชิ้น → สะสม 1,498 → round(75 × 1498 / 2865, 2) = 39.21 → ใบนี้ 14.21
+  r = await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item(hf).id, qty: 1 }] });
+  assert.equal(r.receipts.at(-1).shipping_amount, '14.21');
+  // รับครั้งที่ 3 (ครบ PO): ได้ส่วนที่เหลือ 75 − 39.21 = 35.79
+  r = await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item(hf).id, qty: 1 }, { po_item_id: item(hr).id, qty: 2 }] });
+  assert.equal(r.status, 'received');
+  assert.equal(r.receipts.at(-1).shipping_amount, '35.79');
+  const shipSum = r.receipts.reduce((a, g) => a + Math.round(Number(g.shipping_amount) * 100), 0);
+  assert.equal(shipSum, 7500, 'ผลรวมค่าขนส่งทุกใบรับ = 75.00 พอดี');
+  assert.equal(r.received_amount, '2940.00');
+  assert.equal(r.paid_amount, '2940.00');
+  const ap = await ok('accountant', 'get', '/finance/payables');
+  assert.ok(!ap.rows.some((x) => x.id === po.id), 'จ่ายครบ เจ้าหนี้ของ PO นี้ = 0');
+  const cashAfter = (await ok('owner', 'get', '/finance/cash-summary')).by_source.find((x) => x.source === 'landed_cost')?.amount_lak || 0;
+  assert.equal(cashAfter, cashBefore, 'ค่าขนส่งจ่ายผ่าน supplier แล้ว ต้องไม่ลงเงินสดซ้ำ');
+});
+
+test('นำเข้าสินค้าจาก Excel: ตรวจทุกแถวก่อน ผิดแถวเดียวไม่บันทึกเลย + ยอดยกมามีต้นทุน', async () => {
+  const cats = (await ok('owner', 'get', '/categories')).rows;
+  const wheelCat = cats.find((c) => c.name_en === 'Alloy wheels');
+  assert.ok(wheelCat.spec_schema.some((s) => s.key === 'cb'), 'หมวดล้อมีช่อง CB');
+  const rows = [
+    { sku: 'AVX-AX066-20-CB', name: 'AVIRAX AX066(YA061) 20x9.5 6x139.7 ET0 CB106 CANDY BLACK', category: 'Alloy wheels', brand: 'AVIRAX', model: 'AX066(YA061)',
+      unit: 'ວົງ', specs: { diameter: '20', width: '9.5', pcd: '6x139.7', offset: '0', cb: '106', color: 'CANDY BLACK' },
+      price_retail: '4,500,000', opening_qty: '8', opening_cost: '3,000,000' },
+    { sku: 'PF-MT20-REVO-F', name: 'PROFENDER MONOTUBE 2.0 Toyota Revo — คู่หน้า', category: 'ລະບົບຊ່ວງລຸ່ມ', brand: 'PROFENDER', model: 'MONOTUBE 2.0',
+      unit: 'ຄູ່', specs: { fitment: 'Toyota Revo', position: 'คู่หน้า' }, price_retail: 6000000, opening_qty: 2, opening_cost: 4000000 },
+    { sku: 'PF-MT20-REVO-R', name: 'PROFENDER MONOTUBE 2.0 Toyota Revo — คู่หลัง', category: 'ระบบช่วงล่าง', brand: 'Profender', model: 'MONOTUBE 2.0',
+      unit: 'ຄູ່', specs: { fitment: 'Toyota Revo', position: 'คู่หลัง' }, price_retail: 6000000, opening_qty: 3, opening_cost: 4000000 },
+  ];
+  const countBefore = (await ok('owner', 'get', `/products?${new URLSearchParams({ limit: 1 })}`)).count;
+
+  // แถวผิด: ไม่มีต้นทุนยอดยกมา, หมวดไม่รู้จัก, SKU ซ้ำในไฟล์, SKU มีในระบบแล้ว, ราคามีทศนิยม
+  const badRes = await ok('owner', 'post', '/products/import', { rows: [
+    ...rows,
+    { sku: 'X-NOCOST', name: 'no cost', opening_qty: 1 },
+    { sku: 'X-CAT', name: 'bad cat', category: 'ບໍ່ມີ' },
+    { sku: 'X-CAT', name: 'dup sku' },
+    { sku: 'WH-001', name: 'exists' },
+    { sku: 'X-PRICE', name: 'float', price_retail: '10.5' },
+  ] });
+  assert.equal(badRes.ok, false);
+  const codes = badRes.errors.map((e) => `${e.row}:${e.field}:${e.code}`);
+  for (const c of ['4:opening_cost:REQUIRED', '5:category:UNKNOWN_CATEGORY', '6:sku:DUPLICATE_IN_FILE', '7:sku:SKU_EXISTS', '8:price_retail:INVALID_NUMBER']) {
+    assert.ok(codes.includes(c), `missing error ${c} in ${codes}`);
+  }
+  assert.equal((await ok('owner', 'get', `/products?${new URLSearchParams({ limit: 1 })}`)).count, countBefore, 'มี error ต้องไม่บันทึกอะไรเลย');
+
+  // พนักงานคลังนำเข้าสินค้าได้ แต่ใส่ยอดยกมา (มีต้นทุน) ไม่ได้
+  const wh = await ok('warehouse', 'post', '/products/import', { rows: [rows[0]] });
+  assert.equal(wh.ok, false);
+  assert.ok(wh.errors.some((e) => e.code === 'FORBIDDEN'));
+  await fail('sales', 'post', '/products/import', { rows }, 403);
+
+  // ตรวจอย่างเดียว
+  const dry = await ok('owner', 'post', '/products/import', { rows, dry_run: true });
+  assert.equal(dry.ok, true);
+  assert.deepEqual([dry.summary.create, dry.summary.opening_qty, dry.summary.opening_value_lak], [3, 13, 8 * 3000000 + 5 * 4000000]);
+  assert.deepEqual(dry.summary.new_brands.map((b) => b.toLowerCase()).sort(), ['avirax', 'profender']);
+  assert.equal((await ok('owner', 'get', `/products?${new URLSearchParams({ limit: 1 })}`)).count, countBefore);
+
+  const res = await ok('owner', 'post', '/products/import', { rows });
+  assert.equal(res.ok, true);
+  assert.match(res.adjustment.number, /^OPN-/);
+  const find = async (sku) => (await ok('owner', 'get', `/products?${new URLSearchParams({ q: sku })}`)).rows.find((p) => p.sku === sku);
+  S.avx = await find('AVX-AX066-20-CB');
+  S.pfF = await find('PF-MT20-REVO-F');
+  S.pfR = await find('PF-MT20-REVO-R');
+  assert.equal(S.avx.stock_qty, 8);
+  assert.equal(S.avx.price_retail, 4500000);
+  assert.equal(S.avx.cost_price, 3000000);
+  assert.equal(S.avx.specs.cb, '106');
+  assert.equal(S.pfF.brand.id, S.pfR.brand.id, 'ยี่ห้อพิมพ์ต่างตัวพิมพ์ ใช้ยี่ห้อเดียวกัน');
+  const lots = await m.StockLot.findAll({ where: { product_id: S.avx.id } });
+  assert.deepEqual(lots.map((l) => [l.qty_in, l.unit_cost_lak]), [[8, 3000000]]);
+
+  // นำเข้าซ้ำพร้อมยอดยกมา สินค้าที่มี stock แล้วไม่ได้ (กันยอดซ้ำ)
+  const again = await ok('owner', 'post', '/products/import', { rows: [rows[0]], update_existing: true });
+  assert.equal(again.ok, false);
+  assert.ok(again.errors.some((e) => e.code === 'HAS_STOCK_HISTORY'));
+  // แก้ราคาโดยไม่ใส่ยอดยกมาได้
+  const upd = await ok('owner', 'post', '/products/import', { rows: [{ sku: 'AVX-AX066-20-CB', name: rows[0].name, price_retail: 4600000 }], update_existing: true });
+  assert.equal(upd.summary.update, 1);
+  assert.equal((await find('AVX-AX066-20-CB')).price_retail, 4600000);
+  assert.equal((await find('AVX-AX066-20-CB')).specs.cb, '106', 'แก้ราคาแล้วสเปกเดิมไม่หาย');
+});
+
+test('ค้นสินค้าด้วยหลายคำ + สเปก + ยี่ห้อ', async () => {
+  const names = async (q) => (await ok('sales', 'get', `/products?${new URLSearchParams({ q })}`)).rows.map((p) => p.sku);
+  assert.deepEqual(await names('avirax 6x139.7'), ['AVX-AX066-20-CB']);
+  assert.deepEqual(await names('CB106'), ['AVX-AX066-20-CB']);
+  assert.ok((await names('106 candy')).includes('AVX-AX066-20-CB'));
+  assert.deepEqual((await names('profender revo')).sort(), ['PF-MT20-REVO-F', 'PF-MT20-REVO-R']);
+  assert.deepEqual(await names('revo คู่หลัง'), ['PF-MT20-REVO-R']);
+});
+
+test('ชุดสินค้า: ขายโช้คทั้งชุด / ล้อ 4 วง ราคาชุด = ผลรวมราคาสินค้า stock ตัดรายตัว', async () => {
+  await fail('sales', 'post', '/product-sets', { name: 'x', items: [{ product_id: S.pfF.id, qty: 1 }] }, 403);
+  await fail('owner', 'post', '/product-sets', { name: 'dup', items: [{ product_id: S.pfF.id, qty: 1 }, { product_id: S.pfF.id, qty: 1 }] }, 400, 'DUPLICATE_ITEM');
+  await fail('owner', 'post', '/product-sets', { name: 'empty', items: [] }, 400, 'NO_ITEMS');
+  const shock = await ok('owner', 'post', '/product-sets', {
+    name: 'PROFENDER MONOTUBE 2.0 Toyota Revo — ทั้งชุด', items: [{ product_id: S.pfF.id, qty: 1 }, { product_id: S.pfR.id, qty: 1 }],
+  });
+  assert.match(shock.code, /^SET-/);
+  assert.equal(shock.available, 2, 'คู่หน้า 2 คู่หลัง 3 → ได้ 2 ชุด');
+  const wheels = await ok('owner', 'post', '/product-sets', { name: 'AVIRAX AX066 20" ชุด 4 วง', items: [{ product_id: S.avx.id, qty: 4 }] });
+  assert.equal(wheels.available, 2);
+  const list = await ok('sales', 'get', `/product-sets?${new URLSearchParams({ active: 1, q: 'revo' })}`);
+  assert.equal(list.rows[0].items[0].product.cost_price, undefined, 'ไม่ส่งต้นทุน');
+
+  // หน้าขายส่งรายการของชุดเป็นรายการปกติ → server คิดราคาเองตามระดับลูกค้า
+  const o = await ok('sales', 'post', '/sales-orders', {
+    items: shock.items.map((i) => ({ item_type: 'product', product_id: i.product_id, qty: i.qty })), payments: cashLak(12000000), deliver_now: true,
+  });
+  assert.equal(o.total_lak, 12000000);
+  assert.equal(o.status, 'delivered');
+  assert.equal((await ok('sales', 'get', `/product-sets/${shock.id}`)).available, 1);
+  const full = await ok('owner', 'get', `/sales-orders/${o.id}`);
+  assert.equal(full.items.reduce((a, i) => a + i.cost_lak, 0), 8000000, 'ต้นทุนจากล็อตยอดยกมา 4,000,000 × 2');
+
+  await ok('owner', 'put', `/product-sets/${wheels.id}`, { is_active: false });
+  assert.equal((await ok('sales', 'get', `/product-sets?${new URLSearchParams({ active: 1, q: 'AVIRAX' })}`)).count, 0);
+});
+
+test('ความถูกต้องรวมหลังนำเข้าและขายชุด: stock = movement', async () => {
+  const q = (sql) => m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT });
+  const bad = await q(`
+    SELECT l.product_id FROM
+      (SELECT product_id, SUM(qty_remaining) AS lots FROM stock_lots GROUP BY product_id) l
+      JOIN (SELECT product_id, SUM(qty) AS moves FROM stock_movements GROUP BY product_id) mv ON mv.product_id = l.product_id
+    WHERE l.lots <> mv.moves`);
+  assert.deepEqual(bad, []);
+  // ใบรับทุกใบ: landed_lak = ค่าขนส่ง + ค่าใช้จ่ายนำเข้า และกระจายเข้ารายการครบ
+  const gr = await q(`
+    SELECT g.id FROM goods_receipts g
+      LEFT JOIN (SELECT receipt_id, SUM(amount_lak) s FROM landed_costs GROUP BY receipt_id) lc ON lc.receipt_id = g.id
+      JOIN (SELECT receipt_id, SUM(landed_lak) s FROM goods_receipt_items GROUP BY receipt_id) gi ON gi.receipt_id = g.id
+    WHERE g.landed_lak <> g.shipping_lak + COALESCE(lc.s, 0) OR gi.s <> g.landed_lak`);
+  assert.deepEqual(gr, []);
+  // เจ้าหนี้: received_amount ของ PO = มูลค่าสินค้าที่รับ − คืน + ค่าขนส่งที่กระจายแล้ว
+  const po = await q(`
+    SELECT p.id FROM purchase_orders p
+      JOIN (SELECT po_id, SUM(unit_price * (received_qty - returned_qty)) s FROM purchase_order_items GROUP BY po_id) i ON i.po_id = p.id
+      LEFT JOIN (SELECT po_id, SUM(shipping_amount) s FROM goods_receipts GROUP BY po_id) g ON g.po_id = p.id
+    WHERE p.received_amount <> i.s + COALESCE(g.s, 0)`);
+  assert.deepEqual(po, []);
+});
