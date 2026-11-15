@@ -286,11 +286,17 @@ async function valueOptions() {
       count(specs.get(key), v);
     }
   }
-  for (const c of await Category.findAll({ attributes: ['spec_schema'], raw: true })) {
+  const options = {}; // ตัวเลือกที่ตั้งไว้ในหมวด (เช่น สี) มาก่อนค่าที่เคยใช้
+  for (const c of await Category.findAll({ attributes: ['id', 'spec_schema'], raw: true })) {
     const schema = typeof c.spec_schema === 'string' ? JSON.parse(c.spec_schema || '[]') : (c.spec_schema || []);
-    for (const s of schema) count(specUnits, s.unit);
+    for (const s of schema) { count(specUnits, s.unit); if (s.options?.length) options[`${c.id}:${s.key}`] = s.options; }
   }
-  return { units: sorted(units), spec_units: sorted(specUnits), specs: Object.fromEntries([...specs.entries()].map(([k, m]) => [k, sorted(m)])) };
+  // หน่วยที่จัดการไว้ (เปิดใช้) + ที่เคยใช้ ไม่ซ้ำ
+  const managed = (await require('../models').Unit.findAll({ where: { is_active: true }, order: [['name', 'ASC']], raw: true })).map((u) => u.name);
+  const merge = (...lists) => [...new Set(lists.flat())];
+  const specOut = {};
+  for (const k of new Set([...Object.keys(options), ...specs.keys()])) specOut[k] = merge(options[k] || [], specs.has(k) ? sorted(specs.get(k)) : []);
+  return { units: merge(sorted(units).filter((u) => managed.includes(u)), managed), spec_units: merge(managed, sorted(specUnits)), specs: specOut };
 }
 
 module.exports = { listSets, getSet, createSet, updateSet, importProducts, valueOptions };

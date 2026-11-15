@@ -154,6 +154,8 @@ const Customer = def('Customer', 'customers', {
   note: { type: T.TEXT }, is_active: bool(),
 });
 
+// หน่วยนับ (ชิ้น, ຄູ່, ວົງ, inch, mm …) จัดการที่ ຂໍ້ມູນຫຼັກ › ໜ່ວຍ · ค่าที่พิมพ์ใหม่ในสินค้า/ช่องสเปก ถูกเพิ่มเข้ามาอัตโนมัติ
+const Unit = def('Unit', 'units', { name: { type: T.STRING(30), allowNull: false, unique: true }, is_active: bool() });
 const Vehicle = def('Vehicle', 'vehicles', {
   customer_id: fk(false),
   brand: str(60), model: str(60), year: { type: T.INTEGER }, plate: str(30), vin: str(40), color: str(30),
@@ -487,12 +489,21 @@ link(AccountTransfer, FinancialAccount, 'from_account_id', 'from_account');
 link(AccountTransfer, FinancialAccount, 'to_account_id', 'to_account');
 link(AccountTransfer, User, 'user_id', 'user');
 
+// หน่วยที่ใช้ในสินค้า/ช่องสเปก → เพิ่มเข้าตารางหน่วยถ้ายังไม่มี
+const ensureUnits = async (names, options) => {
+  for (const n of new Set(names.map((x) => String(x || '').trim()).filter(Boolean))) {
+    await Unit.findOrCreate({ where: { name: n.slice(0, 30) }, transaction: options?.transaction });
+  }
+};
+Product.addHook('afterSave', (p, o) => ensureUnits([p.unit], o));
+Category.addHook('afterSave', (c, o) => ensureUnits((c.spec_schema || []).map((s) => s.unit), o));
+
 /** ใช้ transaction ที่ส่งมา หรือเปิดใหม่ */
 const tx = (t, fn) => (t ? fn(t) : sequelize.transaction(fn));
 
 module.exports = {
   sequelize, Sequelize, Op, tx,
-  User, Setting, Currency, ExchangeRate, DocSequence, AuditLog,
+  User, Setting, Currency, ExchangeRate, DocSequence, AuditLog, Unit,
   Category, Brand, Product, ProductImage, ProductSet, ProductSetItem, Service,
   Supplier, Customer, Vehicle,
   Warehouse, StockLot, StockMovement, StockAdjustment, StockAdjustmentItem, StockTransfer, StockTransferItem,

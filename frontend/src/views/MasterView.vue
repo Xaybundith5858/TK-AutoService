@@ -29,6 +29,10 @@ const defs = computed(() => [
     fields: [...names(), active(), { key: 'spec_schema', label: t('m.specFields'), cols: 12, default: [] }],
   },
   {
+    key: 'units', perm: app.can('products.manage'), endpoint: '/units', write: app.can('products.manage'),
+    headers: [nameCol(), activeCol()], fields: [{ key: 'name', label: t('c.name'), required: true, cols: 12, hint: t('m.unitHint') }, active()],
+  },
+  {
     key: 'brands', perm: app.can('products.manage'), endpoint: '/brands', write: app.can('products.manage'),
     headers: [nameCol(), activeCol()], fields: [{ key: 'name', label: t('c.name'), required: true }, active()],
   },
@@ -60,7 +64,7 @@ const defs = computed(() => [
 const tab = ref(defs.value[0]?.key);
 const def = computed(() => defs.value.find((d) => d.key === tab.value));
 
-const addSpec = (form) => { form.spec_schema = [...(form.spec_schema || []), { key: `spec_${Date.now().toString(36)}`, label: '', label_th: '', label_en: '', unit: '' }]; };
+const addSpec = (form) => { form.spec_schema = [...(form.spec_schema || []), { key: `spec_${Date.now().toString(36)}`, label: '', label_th: '', label_en: '', unit: '', options: [] }]; };
 // หน่วยที่เคยใช้จริงในช่องสเปกของทุกหมวด (เลือกได้ หรือพิมพ์ใหม่)
 const specUnits = ref([]);
 onMounted(async () => {
@@ -89,14 +93,17 @@ onMounted(async () => {
       <!-- ช่องสเปกของหมวดสินค้า -->
       <template #field-spec_schema="{ form }">
         <div class="d-flex align-center mb-2">
-          <div><div class="font-weight-medium">{{ $t('m.specFields') }}</div><div class="text-caption muted">{{ $t('m.specHint') }}</div></div>
+          <div><div class="font-weight-medium">{{ $t('m.specFields') }}</div><div class="text-caption muted">{{ $t('m.specHint') }}</div><div class="text-caption muted">{{ $t('m.specOptionsHint') }}</div></div>
           <v-spacer /><v-btn variant="text" size="small" color="primary" prepend-icon="mdi-plus" @click="addSpec(form)">{{ $t('c.add') }}</v-btn>
         </div>
-        <div v-for="(s, k) in form.spec_schema" :key="s.key" class="spec" :class="{ tr: hasTr(form) }">
-          <v-text-field v-model="s.label" :label="$t('c.name')" />
-          <template v-if="hasTr(form)"><v-text-field v-model="s.label_th" :label="$t('m.nameTh')" /><v-text-field v-model="s.label_en" :label="$t('m.nameEn')" /></template>
-          <v-combobox v-model="s.unit" :items="specUnits" :label="$t('prod.unit')" :return-object="false" hide-no-data />
-          <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="form.spec_schema.splice(k, 1)" />
+        <div v-for="(s, k) in form.spec_schema" :key="s.key" class="spec-box">
+          <div class="spec" :class="{ tr: hasTr(form) }">
+            <v-text-field v-model="s.label" :label="$t('m.specName')" />
+            <template v-if="hasTr(form)"><v-text-field v-model="s.label_th" :label="$t('m.nameTh')" /><v-text-field v-model="s.label_en" :label="$t('m.nameEn')" /></template>
+            <v-combobox v-model="s.unit" :items="specUnits" :label="$t('m.specUnit')" :return-object="false" hide-no-data clearable />
+            <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="form.spec_schema.splice(k, 1)" />
+          </div>
+          <v-combobox v-model="s.options" :label="$t('m.specOptions')" multiple chips closable-chips hide-no-data :items="[]" />
         </div>
       </template>
     </CrudTable>
@@ -104,6 +111,7 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.spec-box { border: 1px solid var(--c-border); border-radius: var(--r-sm, 6px); padding: var(--sp-3); margin-bottom: var(--sp-3); }
 .spec { display: grid; grid-template-columns: 1fr 160px 36px; gap: var(--sp-2); margin-bottom: var(--sp-2); align-items: start; }
 .spec.tr { grid-template-columns: 1fr 1fr 1fr 140px 36px; }
 @media (max-width: 700px) { .spec, .spec.tr { grid-template-columns: 1fr 1fr; } }

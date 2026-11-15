@@ -35,6 +35,8 @@ module.exports = {
     update: (req) => master[name].update(req.params.id, req.body, req.user),
   }),
   getCustomer: (req) => master.getCustomer(req.params.id),
+  customerHistory: (req) => master.customerHistory(req.params.id, req.query),
+  vehicleValueOptions: () => master.vehicleValueOptions(),
 
   listProducts: async (req) => hideCost(req, await master.listProducts(req.query)),
   getProduct: async (req) => hideCost(req, await master.getProduct(req.params.id)),

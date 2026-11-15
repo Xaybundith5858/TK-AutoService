@@ -1,16 +1,16 @@
 <script setup>
 import { ref, computed } from 'vue';
+import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import api from '../api';
 import { useApp } from '../stores/app';
-import { thb, dateTime } from '../utils/format';
+import { thb } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import CrudTable from '../components/CrudTable.vue';
 import ListTable from '../components/ListTable.vue';
-import FormDialog from '../components/FormDialog.vue';
-import StatusChip from '../components/StatusChip.vue';
+import VehicleDialog from '../components/VehicleDialog.vue';
 
 const app = useApp();
+const router = useRouter();
 const { t } = useI18n();
 const canWrite = app.can('customers.manage');
 const tab = ref('customers');
@@ -32,35 +32,11 @@ const fields = computed(() => [
 
 const vHeaders = computed(() => [
   { key: 'plate', title: t('veh.plate') }, { key: 'brand', title: t('veh.brand') }, { key: 'model', title: t('veh.model') },
-  { key: 'year', title: t('veh.year') }, { key: 'vin', title: 'VIN' }, { key: 'customer', title: t('c.customer'), sortable: false },
+  { key: 'year', title: t('veh.year') }, { key: 'color', title: t('veh.color') }, { key: 'customer', title: t('c.customer'), sortable: false },
 ]);
-const vFields = computed(() => [
-  { key: 'plate', label: t('veh.plate'), required: true }, { key: 'vin', label: 'VIN' },
-  { key: 'brand', label: t('veh.brand') }, { key: 'model', label: t('veh.model') },
-  { key: 'year', label: t('veh.year'), type: 'int' }, { key: 'color', label: t('veh.color') },
-  { key: 'note', label: t('c.note'), type: 'textarea', cols: 12 },
-]);
-
-// ----- รายละเอียดลูกค้า: รถ + ประวัติ -----
-const detail = ref({ show: false, c: null, jobs: [] });
-const vDlg = ref({ show: false, row: null, busy: false });
-async function openDetail(c) {
-  try {
-    const full = await api.get(`/customers/${c.id}`);
-    const jobs = app.can('jobs.view') ? (await api.get('/jobs', { customer_id: c.id, limit: 20 })).rows : [];
-    detail.value = { show: true, c: full, jobs };
-  } catch (e) { app.fail(e); }
-}
-async function saveVehicle(form) {
-  vDlg.value.busy = true;
-  try {
-    if (vDlg.value.row) await api.put(`/vehicles/${vDlg.value.row.id}`, form);
-    else await api.post('/vehicles', { ...form, customer_id: detail.value.c.id });
-    vDlg.value.show = false; app.ok();
-    await openDetail(detail.value.c);
-  } catch (e) { app.fail(e); } finally { vDlg.value.busy = false; }
-}
-const veh = (v) => [v.brand, v.model, v.year].filter(Boolean).join(' ');
+const vDlg = ref(false);
+const vTable = ref(null);
+const openCustomer = (id, vehicleId) => router.push({ path: `/customers/${id}`, query: vehicleId ? { vehicle: vehicleId } : {} });
 </script>
 
 <template>
@@ -72,61 +48,28 @@ const veh = (v) => [v.brand, v.model, v.year].filter(Boolean).join(' ');
     </v-tabs>
 
     <CrudTable v-if="tab === 'customers'" endpoint="/customers" :headers="headers" :fields="fields" :can-write="canWrite" :add-text="$t('cust.add')">
+      <template #item.name="{ item }"><router-link :to="`/customers/${item.id}`" class="link font-weight-medium" @click.stop>{{ item.name }}</router-link></template>
       <template #item.type="{ item }">{{ $t(`custType.${item.type}`) }}</template>
       <template #item.price_level="{ item }">{{ $t(`level.${item.price_level}`) }}</template>
       <template #item.credit_limit="{ item }"><span class="num">{{ item.credit_limit ? thb(item.credit_limit) : '–' }}</span></template>
       <template #item.view="{ item }">
-        <v-btn variant="text" size="small" color="primary" @click.stop="openDetail(item)">{{ $t('cust.vehiclesHistory') }}</v-btn>
+        <v-btn variant="text" size="small" color="primary" append-icon="mdi-chevron-right" @click.stop="openCustomer(item.id)">{{ $t('cust.vehiclesHistory') }}</v-btn>
       </template>
     </CrudTable>
 
-    <ListTable v-else endpoint="/vehicles" :headers="vHeaders">
-      <template #item.customer="{ item }">{{ item.customer?.name }}</template>
+    <ListTable v-else ref="vTable" endpoint="/vehicles" :headers="vHeaders" clickable @row="(v) => openCustomer(v.customer_id, v.id)">
+      <template #filters>
+        <v-btn v-if="canWrite" variant="flat" color="primary" prepend-icon="mdi-plus" class="ml-auto" @click="vDlg = true">{{ $t('veh.add') }}</v-btn>
+      </template>
+      <template #item.plate="{ item }"><span class="font-weight-medium">{{ item.plate || '–' }}</span></template>
+      <template #item.customer="{ item }">{{ item.customer?.name }}<span v-if="item.customer?.phone" class="muted text-caption"> · {{ item.customer.phone }}</span></template>
     </ListTable>
 
-    <v-dialog v-model="detail.show" max-width="760">
-      <v-card v-if="detail.c">
-        <v-card-title class="pt-4 px-5">
-          <div class="text-subtitle-1 font-weight-bold">{{ detail.c.name }}</div>
-          <div class="text-caption muted">{{ detail.c.code }} · {{ detail.c.phone || '–' }}</div>
-        </v-card-title>
-        <v-card-text class="px-5">
-          <div class="stats">
-            <div><div class="kpi-label">{{ $t('cust.outstanding') }}</div><div class="kpi-value" :class="{ 'text-warning': detail.c.outstanding_thb > 0 }">{{ thb(detail.c.outstanding_thb) }}</div></div>
-            <div><div class="kpi-label">{{ $t('cust.creditLimit') }}</div><div class="kpi-value">{{ thb(detail.c.credit_limit) }}</div></div>
-            <div><div class="kpi-label">{{ $t('cust.creditDays') }}</div><div class="kpi-value">{{ detail.c.credit_days }}</div></div>
-          </div>
-
-          <div class="d-flex align-center mt-5 mb-2">
-            <div class="section-title mb-0">{{ $t('veh.title') }}</div><v-spacer />
-            <v-btn v-if="canWrite" variant="text" size="small" color="primary" prepend-icon="mdi-plus" @click="vDlg = { show: true, row: null, busy: false }">{{ $t('veh.add') }}</v-btn>
-          </div>
-          <div v-if="!detail.c.vehicles.length" class="muted">{{ $t('c.empty') }}</div>
-          <div v-for="v in detail.c.vehicles" :key="v.id" class="row-line">
-            <v-icon icon="mdi-car-outline" size="18" class="muted" />
-            <span class="font-weight-medium">{{ v.plate || '–' }}</span><span>{{ veh(v) }}</span><span v-if="v.vin" class="muted">VIN {{ v.vin }}</span>
-            <v-spacer /><v-btn v-if="canWrite" icon="mdi-pencil-outline" variant="text" size="small" :aria-label="$t('c.edit')" @click="vDlg = { show: true, row: v, busy: false }" />
-          </div>
-
-          <template v-if="app.can('jobs.view')">
-            <div class="section-title mt-5">{{ $t('cust.serviceHistory') }}</div>
-            <div v-if="!detail.jobs.length" class="muted">{{ $t('c.empty') }}</div>
-            <router-link v-for="j in detail.jobs" :key="j.id" :to="`/jobs/${j.id}`" class="row-line link">
-              <span class="font-weight-medium">{{ j.number }}</span><span class="muted">{{ dateTime(j.scheduled_at) }}</span>
-              <span>{{ j.vehicle ? [j.vehicle.plate, j.vehicle.model].filter(Boolean).join(' ') : '' }}</span><v-spacer /><StatusChip :status="j.status" />
-            </router-link>
-          </template>
-        </v-card-text>
-        <v-card-actions class="px-5 pb-4"><v-spacer /><v-btn variant="text" @click="detail.show = false">{{ $t('c.close') }}</v-btn></v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <FormDialog v-model="vDlg.show" :title="vDlg.row ? $t('c.edit') : $t('veh.add')" :fields="vFields" :initial="vDlg.row || {}" :busy="vDlg.busy" @save="saveVehicle" />
+    <VehicleDialog v-model="vDlg" @saved="vTable?.reload()" />
   </div>
 </template>
 
 <style scoped>
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--c-bg); border-radius: var(--r-sm); }
-.row-line { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); color: inherit; text-decoration: none; }
-.row-line.link:hover { color: var(--c-primary); }
+.link { color: var(--c-primary); text-decoration: none; }
+.link:hover { text-decoration: underline; }
 </style>

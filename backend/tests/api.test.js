@@ -1091,3 +1091,35 @@ test('โอน/ฝาก/ถอน/แลกเงินข้ามสกุ�
   const logs = await m.AuditLog.findAll({ where: { entity: 'account_transfer', entity_id: ex.id } });
   assert.deepEqual(logs.map((l) => l.action).sort(), ['create', 'void']);
 });
+
+test('หน่วยนับจัดการได้ + เพิ่มอัตโนมัติ, ตัวเลือกช่องสเปก, ประวัติลูกค้าตามรถ', async () => {
+  // หน่วยจากหมวดตั้งต้น (inch, mm …) และสินค้า (ຄູ່) อยู่ในตารางหน่วย
+  const units = (await ok('owner', 'get', '/units?limit=200')).rows.map((u) => u.name);
+  assert.ok(units.includes('inch') && units.includes('mm'), JSON.stringify(units));
+  await ok('warehouse', 'post', '/units', { name: 'ຊຸດ' });
+  await fail('sales', 'post', '/units', { name: 'x' }, 403);
+  // หมวดใหม่: ช่องสเปกหน่วยใหม่ → เพิ่มหน่วยให้เอง · ตัวเลือกสีเก็บไว้ (ตัดซ้ำ/ว่าง)
+  const cat = await ok('warehouse', 'post', '/categories', { name: 'ໄຟ LED', spec_schema: [
+    { key: 'watt', label: 'ກຳລັງໄຟ', unit: 'W' }, { key: 'color', label: 'ສີ', options: ['ຂາວ', 'ເຫຼືອງ', 'ຂາວ', ' '] },
+  ] });
+  const saved = await ok('warehouse', 'get', `/categories/${cat.id}`);
+  assert.deepEqual(saved.spec_schema[1].options, ['ຂາວ', 'ເຫຼືອງ']);
+  const p = await ok('warehouse', 'post', '/products', { sku: 'LED-H4', name: 'LED H4', category_id: cat.id, unit: 'ແພັກ', specs: { color: 'ຂາວ' } });
+  assert.ok(p.id);
+  const after = (await ok('owner', 'get', '/units?limit=200')).rows.map((u) => u.name);
+  assert.ok(after.includes('W') && after.includes('ແພັກ') && after.includes('ຊຸດ'));
+  const vo = await ok('warehouse', 'get', '/products/value-options');
+  assert.deepEqual(vo.specs[`${cat.id}:color`], ['ຂາວ', 'ເຫຼືອງ']);
+  assert.ok(vo.units.includes('ແພັກ'));
+
+  // ประวัติลูกค้า: บิลพร้อมรายการ + ใบงาน + กรองตามรถ
+  const h = await ok('sales', 'get', `/customers/${S.cust.id}/history`);
+  assert.ok(h.orders.length > 0 && h.orders[0].items.length > 0);
+  assert.ok(h.jobs.some((j) => j.vehicle?.id === S.vehicle.id));
+  assert.equal(h.summary.orders, h.orders.filter((o) => o.status !== 'cancelled').length);
+  const hv = await ok('sales', 'get', `/customers/${S.cust.id}/history?vehicle_id=${S.vehicle.id}`);
+  assert.ok(hv.jobs.every((j) => j.vehicle_id === S.vehicle.id) && hv.orders.every((o) => o.vehicle_id === S.vehicle.id));
+  await fail('technician', 'get', `/customers/${S.cust.id}/history`, null, 403);
+  const vv = await ok('sales', 'get', '/vehicles/value-options');
+  assert.ok(vv.brands.includes('Toyota') && vv.models.Toyota.includes('Hilux'));
+});

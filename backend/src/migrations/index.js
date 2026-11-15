@@ -6,4 +6,5 @@ module.exports = [
   require('./002_thb_prices_and_change'),
   require('./003_thb_base'),
   require('./004_financial_accounts'),
+  require('./005_units'),
 ];

@@ -36,7 +36,7 @@
 
 ## คำสั่ง
 - สร้างฐาน: `cd backend && npm run db:init` (จริง) / `npm run db:init:test` (ทดสอบ ล้างแล้วสร้างใหม่)
-- เทสต์ backend: `cd backend && npm test` (รันบนฐาน `_test` เท่านั้น 34 เทสต์ ล้างฐานทดสอบทุกครั้ง)
+- เทสต์ backend: `cd backend && npm test` (รันบนฐาน `_test` เท่านั้น 35 เทสต์ ล้างฐานทดสอบทุกครั้ง)
 - สำรองฐาน: `npm run db:backup` (จริง) → `backups/` · migration: `npm run db:migrate` (สำรองก่อนเสมอ) ไฟล์ใน `backend/src/migrations/` ต้องรันซ้ำได้
 - ชุดตรวจแยกเมื่อ 4101/5181 ถูกใช้: `backend-test` จะได้ 4102 อัตโนมัติ + `frontend-verify` (5182 อ่าน `frontend/.env.verify` → `API_PORT=4102`)
 - รัน: ดู `.claude/launch.json` (backend, frontend, backend-test, frontend-test)
@@ -55,4 +55,6 @@
 - รอเจ้าของตัดสิน: รายการข้อ 10 ใน MULTI_CURRENCY_CHECKLIST.md (ภาษีกีบ, บัญชีเงินแยกสกุล, FX realized/บัญชีคู่, ต้นทุนงาน, ค่าปัด E5 ฯลฯ)
 - 2026-11-15 (5): บัญชีเงินสด/ธนาคารแยกสกุล + โอน/ฝาก/ถอน/แลกเงิน (กฎ F1–F8, migration 004, เทสต์ 34) · แก้ MoneyInput ช่องกีบพิมพ์จุดแล้วยอดเพี้ยน · branch `cash-accounts` · ผลตรวจ QA_REPORT ข้อ 9
 - ฐานจริงยังไม่ได้รัน migration 001–004 · ก่อนใช้จริงต้องใส่ยอดยกมาของแต่ละบัญชี (การเงิน › บัญชีเงิน)
+- 2026-11-15 (6): หน่วยนับจัดการได้ (ຂໍ້ມູນຫຼັກ › ໜ່ວຍນັບ, migration 005), ตัวเลือกสเปกต่อช่อง (สี ฯลฯ), หน้าลูกค้า `/customers/:id` รถ+ประวัติติดตั้ง/ซื้อ กรองตามรถ · เทสต์ 35 · branch `customer-vehicles` · QA_REPORT ข้อ 10
+- ฐานจริงยังไม่ได้รัน migration 001–005
 - ขั้นถัดไป: ให้เจ้าของลองใช้ชุดทดสอบ (4101/5181) แล้วเก็บข้อแก้ไข จากนั้นทำ Phase 8

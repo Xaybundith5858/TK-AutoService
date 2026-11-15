@@ -220,11 +220,16 @@ const categories = crud(m.Category, {
       if (!Array.isArray(row.spec_schema)) throw bad('INVALID_VALUE', 'spec_schema must be an array');
       row.spec_schema = row.spec_schema
         .filter((s) => s && typeof s.key === 'string' && s.key.trim())
-        .map((s) => ({ key: s.key.trim(), label: String(s.label || s.key), label_th: String(s.label_th || ''), label_en: String(s.label_en || ''), unit: String(s.unit || '') }));
+        .map((s) => ({
+          key: s.key.trim(), label: String(s.label || s.key), label_th: String(s.label_th || ''), label_en: String(s.label_en || ''), unit: String(s.unit || '').trim(),
+          // ตัวเลือกของช่องนี้ (เช่น สี) ให้เลือกตอนเพิ่มสินค้า
+          options: [...new Set((Array.isArray(s.options) ? s.options : []).map((o) => String(o).trim()).filter(Boolean))].slice(0, 200),
+        }));
     }
     return row;
   },
 });
+const units = crud(m.Unit, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const brands = crud(m.Brand, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const services = crud(m.Service, {
   fields: ['code', 'name', 'name_th', 'name_en', 'price', 'warranty_days', 'is_active'], search: ['name', 'code'], codePrefix: 'SV', order: [['id', 'ASC']],
@@ -350,6 +355,56 @@ async function removeProductImage(id, imageId) {
 }
 
 /** ข้อมูลลูกค้า + รถ + ยอดค้าง */
+/**
+ * ประวัติลูกค้า: บิลขาย (สินค้า/บริการแต่ละรายการ, รถคันไหน) + ใบงานติดตั้ง (ช่าง, สถานะ) + ประกัน
+ * vehicle_id → เฉพาะรถคันนั้น
+ */
+async function customerHistory(id, query = {}) {
+  const c = await m.Customer.findByPk(id, { attributes: ['id'] });
+  if (!c) throw notFound('Customer');
+  const where = { customer_id: c.id };
+  if (query.vehicle_id) where.vehicle_id = query.vehicle_id;
+  const orders = await m.SalesOrder.findAll({
+    where, order: [['order_date', 'DESC'], ['id', 'DESC']], limit: 200,
+    attributes: ['id', 'number', 'order_date', 'status', 'vehicle_id', 'total_thb', 'paid_thb', 'returned_thb'],
+    include: [
+      { model: m.SalesOrderItem, as: 'items', attributes: ['id', 'item_type', 'description', 'qty', 'line_total_thb', 'returned_qty'] },
+      { model: m.Vehicle, as: 'vehicle', attributes: ['id', 'plate', 'brand', 'model'] },
+    ],
+  });
+  const jobs = await m.JobOrder.findAll({
+    where, order: [['id', 'DESC']], limit: 200,
+    attributes: ['id', 'number', 'order_id', 'status', 'scheduled_at', 'completed_at', 'vehicle_id', 'note'],
+    include: [
+      { model: m.Vehicle, as: 'vehicle', attributes: ['id', 'plate', 'brand', 'model'] },
+      { model: m.JobTechnician, as: 'technicians', include: [{ model: m.User, as: 'user', attributes: ['id', 'full_name'] }] },
+      { model: m.Warranty, as: 'warranties', attributes: ['id', 'description', 'start_date', 'end_date'] },
+    ],
+  });
+  const done = orders.filter((o) => o.status !== 'cancelled');
+  return {
+    orders, jobs,
+    summary: {
+      orders: done.length, jobs: jobs.filter((j) => j.status === 'completed').length,
+      spent_thb: done.reduce((a, o) => a + o.total_thb - o.returned_thb, 0),
+      last_visit: done[0]?.order_date || null,
+    },
+  };
+}
+
+/** ค่าที่เคยใช้ของรถ (ยี่ห้อ, รุ่น, สี) ให้เลือกแทนพิมพ์ใหม่ */
+async function vehicleValueOptions() {
+  const rows = await m.Vehicle.findAll({ attributes: ['brand', 'model', 'color'], raw: true });
+  const top = (k) => {
+    const n = new Map();
+    for (const r of rows) { const v = String(r[k] || '').trim(); if (v) n.set(v, (n.get(v) || 0) + 1); }
+    return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v]) => v);
+  };
+  const models = {};
+  for (const r of rows) if (r.brand && r.model) (models[r.brand.trim()] ||= new Set()).add(r.model.trim());
+  return { brands: top('brand'), models: Object.fromEntries(Object.entries(models).map(([b, s]) => [b, [...s].sort()])), colors: top('color') };
+}
+
 async function getCustomer(id) {
   const c = await m.Customer.findByPk(id, { include: [{ model: m.Vehicle, as: 'vehicles' }] });
   if (!c) throw notFound('Customer');
@@ -360,6 +415,6 @@ async function getCustomer(id) {
 module.exports = {
   login, publicUser, createUser, updateUser, changeOwnPassword, listUsers, staffOptions,
   updateSettings, setRate, listRates, currentRates, listCurrencies, updateCurrency,
-  categories, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
-  listProducts, getProduct, createProduct, updateProduct, addProductImage, removeProductImage, getCustomer,
+  categories, units, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
+  listProducts, getProduct, createProduct, updateProduct, addProductImage, removeProductImage, getCustomer, customerHistory, vehicleValueOptions,
 };

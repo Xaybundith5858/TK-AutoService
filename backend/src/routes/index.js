@@ -49,6 +49,9 @@ crudRoutes('/warehouses', 'warehouses', null, ['stock.manage']);
 crudRoutes('/finance-categories', 'financeCategories', ['finance.view'], ['finance.manage']);
 crudRoutes('/suppliers', 'suppliers', ['purchase.view', 'suppliers.manage'], ['suppliers.manage']);
 r.get('/customers/:id', need(...CUSTOMER_READ), h(mc.getCustomer));
+r.get('/customers/:id/history', need(...CUSTOMER_READ), h(mc.customerHistory));
+r.get('/vehicles/value-options', need('customers.manage'), h(mc.vehicleValueOptions));
+crudRoutes('/units', 'units', ['products.manage', 'purchase.view', 'stock.view'], ['products.manage']);
 crudRoutes('/customers', 'customers', CUSTOMER_READ, ['customers.manage']);
 crudRoutes('/vehicles', 'vehicles', [...CUSTOMER_READ, 'jobs.work'], ['customers.manage']);
 

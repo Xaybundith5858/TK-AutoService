@@ -23,6 +23,7 @@ const routes = [
       page('jobs/new', 'job-new', () => import('./views/SaleFormView.vue'), ['jobs.manage'], { mode: 'job' }),
       page('jobs/:id', 'job', () => import('./views/JobDetailView.vue'), ['jobs.view', 'jobs.work'], true),
       page('customers', 'customers', () => import('./views/CustomersView.vue'), CUSTOMER_READ),
+      page('customers/:id', 'customer', () => import('./views/CustomerDetailView.vue'), CUSTOMER_READ, true),
       page('products', 'products', () => import('./views/ProductsView.vue')),
       page('stock', 'stock', () => import('./views/StockView.vue'), ['stock.view']),
       page('purchases', 'purchases', () => import('./views/PurchasesView.vue'), ['purchase.view']),
