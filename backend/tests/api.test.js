@@ -1458,3 +1458,38 @@ test('ชุด C: ค้นตามตำแหน่ง, กำไรต่�
   assert.equal(jp.by_product.reduce((a, r) => a + r.revenue, 0), jp.total.revenue);
   await fail('technician', 'get', '/reports/job-parts', null, 403);
 });
+
+test('ปิดยอด: บันทึกยอดที่นับได้จริง — ส่วนต่าง, นับซ้ำใช้ล่าสุด, ไม่เปลี่ยนยอดบัญชี, ยอดเปลี่ยนหลังนับ, สิทธิ์', async () => {
+  const dc0 = await ok('accountant', 'get', `/reports/daily-close?date=${today}`);
+  const lak = dc0.rows.find((r) => r.currency === 'LAK' && r.type === 'cash');
+  const thbAcc = dc0.rows.find((r) => r.currency === 'THB' && r.type === 'cash');
+  const sys = Number(lak.closing);
+  // ขาด 3,000 กีบ
+  await ok('accountant', 'post', '/finance/cash-counts', { date: today, account_id: lak.id, counted: String(sys - 3000), note: 'ນັບຕອນແລງ' });
+  let dc = await ok('accountant', 'get', `/reports/daily-close?date=${today}`);
+  let r = dc.rows.find((x) => x.id === lak.id);
+  assert.deepEqual([Number(r.count.counted), Number(r.count.system), Number(r.count.difference), r.count.changed_after, r.count.times], [sys - 3000, sys, -3000, false, 1]);
+  assert.equal(r.closing, lak.closing, 'ยอดบัญชีไม่เปลี่ยน');
+  // นับซ้ำ → ใช้แถวล่าสุด (ตรง)
+  await ok('accountant', 'post', '/finance/cash-counts', { date: today, account_id: lak.id, counted: String(sys) });
+  r = (await ok('accountant', 'get', `/reports/daily-close?date=${today}`)).rows.find((x) => x.id === lak.id);
+  assert.deepEqual([Number(r.count.difference), r.count.times], [0, 2]);
+  // บาท ทศนิยม 2 ตำแหน่ง เกิน 0.50
+  await ok('accountant', 'post', '/finance/cash-counts', { date: today, account_id: thbAcc.id, counted: (Number(thbAcc.closing) + 0.5).toFixed(2) });
+  r = (await ok('accountant', 'get', `/reports/daily-close?date=${today}`)).rows.find((x) => x.id === thbAcc.id);
+  assert.equal(r.count.difference, '0.50');
+  // ขายเงินสดบาทหลังนับ → ยอดระบบเปลี่ยน แจ้งให้นับใหม่
+  await ok('manager', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.fitShock.id, qty: 1, unit_price_thb: 100000 }], payments: cashThb(100000), deliver_now: true });
+  r = (await ok('accountant', 'get', `/reports/daily-close?date=${today}`)).rows.find((x) => x.id === thbAcc.id);
+  assert.equal(r.count.changed_after, true);
+  // ค่าผิด / วันอนาคต / กีบมีทศนิยม / สิทธิ์
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  await fail('accountant', 'post', '/finance/cash-counts', { date: tomorrow, account_id: lak.id, counted: '1' }, 400, 'INVALID_DATE');
+  await fail('accountant', 'post', '/finance/cash-counts', { account_id: lak.id, counted: '10.5' }, 400, 'INVALID_NUMBER');
+  await fail('accountant', 'post', '/finance/cash-counts', { account_id: thbAcc.id, counted: '-1' }, 400, 'INVALID_NUMBER');
+  await fail('accountant', 'post', '/finance/cash-counts', { account_id: 999999, counted: '1' }, 400, 'INVALID_ACCOUNT');
+  await fail('sales', 'post', '/finance/cash-counts', { account_id: lak.id, counted: '1' }, 403);
+  // บันทึกการใช้งาน
+  const log = (await ok('owner', 'get', '/audit-logs?entity=cash_count')).rows[0];
+  assert.equal(log.detail.currency, 'THB');
+});

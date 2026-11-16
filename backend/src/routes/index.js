@@ -157,6 +157,7 @@ r.get('/reports/slow-moving', need('stock.view'), h(oc.reportSlowMoving));
 r.get('/reports/stock-aging', need('stock.view'), h(oc.reportStockAging));
 r.get('/reports/purchase-prices', needAll('reports.finance', 'cost.view'), h(oc.reportPurchasePrices));
 r.get('/reports/daily-close', need('finance.view'), h(oc.reportDailyClose));
+r.post('/finance/cash-counts', need('finance.manage'), h(oc.createCashCount));
 r.get('/reports/discounts', need('reports.sales'), h(oc.reportDiscounts));
 r.get('/reports/bill-profit', needAll('reports.finance', 'cost.view'), h(oc.reportBillProfit));
 r.get('/reports/job-parts', need('reports.sales'), h(oc.reportJobParts));

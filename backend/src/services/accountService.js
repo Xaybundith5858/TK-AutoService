@@ -1,7 +1,7 @@
 // บัญชีเงินสด/ธนาคารแยกสกุล: ยอดคงเหลือ, รายการเดินบัญชี, โอน/ฝาก/ถอน/แลกเงินข้ามสกุล
 // ยอดคงเหลือไม่เก็บตรง ๆ: ยอดยกมา (ณ ต้นวัน opening_date) + Σ เข้า − Σ ออก ของ cash_transactions ที่ไม่ถูกยกเลิก
 // ห้ามรวมยอดต่างสกุลเป็นตัวเลขเดียว: รวมแยกสกุล ส่วนมูลค่าเทียบบาทแสดงพร้อมเรตที่ใช้
-const { sequelize, Op, tx, FinancialAccount, AccountTransfer, CashTransaction, User } = require('../models');
+const { sequelize, Op, tx, FinancialAccount, AccountTransfer, CashTransaction, CashCount, User } = require('../models');
 const { bad, conflict, notFound } = require('../utils/errors');
 const money = require('../utils/money');
 const common = require('./commonService');
@@ -198,7 +198,44 @@ async function dailyClose(query = {}) {
     const s = (k, type) => list.filter((r) => !type || r.type === type).reduce((x, r) => x.add(r[k]), money.dec(0)).toFixed(2);
     by_currency.push({ currency: c, opening: s('opening'), in_amount: s('in_amount'), out_amount: s('out_amount'), closing: s('closing'), cash_closing: s('closing', 'cash'), bank_closing: s('closing', 'bank') });
   }
+  // ยอดที่นับได้จริง (แถวล่าสุดของวันนั้นต่อบัญชี) · changed_after = ยอดระบบตอนนี้ไม่เท่ากับตอนนับ (มีรายการเพิ่ม/ยกเลิกหลังนับ)
+  const counts = await CashCount.findAll({
+    where: { count_date: date }, order: [['id', 'DESC']], include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }],
+  });
+  for (const r of out) {
+    const c = counts.find((x) => x.account_id === r.id);
+    r.count = c ? {
+      id: c.id, counted: c.counted_amount, system: c.system_amount, difference: c.difference, note: c.note,
+      by: c.user?.full_name || null, at: c.createdAt || c.get('created_at'), changed_after: money.dec(c.system_amount).cmp(r.closing) !== 0, times: counts.filter((x) => x.account_id === r.id).length,
+    } : null;
+  }
   return { date, rows: out, by_currency, voided_count: Number(voided.c), unassigned_count: Number(noAccount.c) };
+}
+
+/**
+ * บันทึกยอดที่นับได้จริงของบัญชีในวันนั้น (กฎ C21): เก็บยอดระบบ ณ ตอนนับ + ส่วนต่าง ไม่ลง ledger
+ * เช่น ลิ้นชักกีบ ระบบ 16,593,000 นับได้ 16,590,000 → ส่วนต่าง −3,000 (ขาด)
+ */
+async function createCount(data, user) {
+  const account = await FinancialAccount.findByPk(money.int(data.account_id, 'account_id', 1));
+  if (!account) throw bad('INVALID_ACCOUNT', 'Account not found', { field: 'account_id' });
+  const date = data.date ? money.dateOnly(data.date) : money.today();
+  if (date > money.today()) throw bad('INVALID_DATE', 'Cannot count a future date', { field: 'date' });
+  if (account.opening_date && date < account.opening_date) throw bad('INVALID_DATE', 'Account was not started on that date', { field: 'date' });
+  const counted = account.currency === 'LAK' ? `${money.int(data.counted, 'counted', 0)}.00` : money.amount(data.counted, 'counted', { allowZero: true });
+  const note = data.note == null ? null : String(data.note).trim().slice(0, 255) || null;
+  return tx(null, async (t) => {
+    const dc = await dailyClose({ date });
+    const row = dc.rows.find((r) => r.id === account.id);
+    const system = money.dec(row ? row.closing : account.opening_balance);
+    const difference = money.dec(counted).minus(system);
+    const c = await CashCount.create({
+      count_date: date, account_id: account.id, currency: account.currency,
+      system_amount: system.toFixed(2), counted_amount: counted, difference: difference.toFixed(2), note, user_id: user.id,
+    }, { transaction: t });
+    await common.audit(user, 'create', 'cash_count', c.id, { code: account.code, date, counted, system: system.toFixed(2), difference: difference.toFixed(2), currency: account.currency, note }, t);
+    return c;
+  });
 }
 
 /**
@@ -290,4 +327,4 @@ async function listTransfers(query = {}) {
   return { rows, count, page, limit };
 }
 
-module.exports = { options, list, create, update, statement, dailyClose, createTransfer, voidTransfer, listTransfers, balanceOf };
+module.exports = { options, list, create, update, statement, dailyClose, createCount, createTransfer, voidTransfer, listTransfers, balanceOf };

@@ -111,6 +111,7 @@ module.exports = {
   reportStockAging: async (req) => hideCost(req, await reports.stockAging(req.query)),
   reportPurchasePrices: (req) => reports.purchasePrices(req.query),
   reportDailyClose: (req) => accounts.dailyClose(req.query),
+  createCashCount: (req) => accounts.createCount(req.body, req.user),
   reportDiscounts: (req) => reports.discounts(req.query),
   reportBillProfit: (req) => reports.billProfit(req.query),
   reportJobParts: async (req) => hideCost(req, await reports.jobParts(req.query)),

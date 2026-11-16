@@ -83,7 +83,8 @@ export function buildXlsx(sheets) {
 /** ข้อความในตาราง → ตัวเลข ถ้าเป็นตัวเลขล้วน (ตัดสัญลักษณ์เงิน/คอมมา) · "12.3%" → { pct: 0.123 } · ไม่งั้นคืนข้อความเดิม */
 export function cellValue(text) {
   const s = String(text ?? '').replace(/\s+/g, ' ').trim();
-  const m = s.replace(/[฿₭$,\s]/g, '').replace(/^[−–]/, '-').replace(/^\((.*)\)$/, '-$1');
+  // ยอดที่มีรหัสสกุลต่อท้าย ("16,593,000 LAK", "+0.50 THB") เป็นตัวเลข — สกุลอยู่ในหัวคอลัมน์/คอลัมน์สกุล
+  const m = s.replace(/ (LAK|THB|USD)$/, '').replace(/[฿₭$,\s]/g, '').replace(/^[−–]/, '-').replace(/^\+(?=\d)/, '').replace(/^\((.*)\)$/, '-$1');
   // รหัสที่เป็นตัวเลขยาว (บาร์โค้ด) หรือขึ้นต้นด้วย 0 เก็บเป็นข้อความ ไม่ให้ Excel ตัดเลข
   if (/^-?\d+(\.\d+)?%?$/.test(m) && !/^0\d/.test(m.replace('-', '')) && !(/^\d{12,}$/.test(m) && !/[,฿₭$]/.test(s))) {
     const n = Number(m.replace('%', ''));
@@ -123,7 +124,10 @@ export function rowsFromElement(el) {
       const out = [];
       cells.forEach((c, i) => {
         const extra = c.querySelector('.lak');
-        const main = extra ? [...c.childNodes].filter((x) => x !== extra).map((x) => x.textContent).join('') : c.innerText;
+        // .x-skip = บรรทัดประกอบบนจอ (เช่น ผู้นับ · เวลา) ไม่ส่งออก เพื่อให้ช่องเงินเป็นตัวเลข
+        const skip = c.querySelector('.x-skip');
+        const main = extra ? [...c.childNodes].filter((x) => x !== extra).map((x) => x.textContent).join('')
+          : skip ? [...c.childNodes].filter((x) => !(x.nodeType === 1 && x.matches('.x-skip'))).map((x) => x.textContent).join('') : c.innerText;
         out.push(head ? main.trim() : cellValue(main));
         if (lakCols.has(i)) out.push(head ? `${main.trim()} (LAK)` : (extra ? cellValue(extra.innerText) : ''));
       });

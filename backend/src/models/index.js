@@ -406,6 +406,13 @@ const FinancialAccount = def('FinancialAccount', 'financial_accounts', {
   opening_balance: amt(), opening_date: { type: T.DATEONLY, allowNull: true }, // ยอดนับได้ ณ ต้นวัน opening_date (สกุลของบัญชี)
   bank_name: str(100), account_no: str(50), note: str(255), user_id: fk(),
 });
+// ยอดเงินที่นับได้จริงตอนปิดยอด (กฎ C21): system_amount = ยอดในระบบตอนนับ, difference = นับได้ − ระบบ (+ เกิน / − ขาด)
+// เพิ่มอย่างเดียว นับซ้ำ = แถวใหม่ · ไม่ลง ledger (ปรับยอดต้องบันทึกรายรับ/รายจ่ายแยก)
+const CashCount = def('CashCount', 'cash_counts', {
+  count_date: { type: T.DATEONLY, allowNull: false }, account_id: fk(false), currency: CUR(),
+  system_amount: amt(), counted_amount: amt(), difference: { type: T.DECIMAL(18, 2), allowNull: false, defaultValue: 0 },
+  note: str(255), user_id: fk(),
+}, { updatedAt: false, indexes: [{ fields: ['count_date', 'account_id'] }] });
 // โอนระหว่างบัญชี / ฝาก / ถอน / แลกเงินข้ามสกุล: ลง ledger 2 แถว (ออกจากต้นทาง เข้าปลายทาง) source = 'transfer'
 // ยอดบาทของแต่ละขาใช้เรตร้าน ณ วันนั้น · fx_diff_thb = to_amount_thb − from_amount_thb (กำไร/ขาดทุนจากการแลกเทียบเรตร้าน)
 const AccountTransfer = def('AccountTransfer', 'account_transfers', {
@@ -504,6 +511,8 @@ link(FinancialAccount, User, 'user_id', 'user');
 link(AccountTransfer, FinancialAccount, 'from_account_id', 'from_account');
 link(AccountTransfer, FinancialAccount, 'to_account_id', 'to_account');
 link(AccountTransfer, User, 'user_id', 'user');
+link(CashCount, FinancialAccount, 'account_id', 'account');
+link(CashCount, User, 'user_id', 'user');
 
 // หน่วยที่ใช้ในสินค้า/ช่องสเปก → เพิ่มเข้าตารางหน่วยถ้ายังไม่มี
 const ensureUnits = async (names, options) => {
@@ -518,7 +527,7 @@ Category.addHook('afterSave', (c, o) => ensureUnits((c.spec_schema || []).map((s
 const tx = (t, fn) => (t ? fn(t) : sequelize.transaction(fn));
 
 module.exports = {
-  sequelize, Sequelize, Op, tx,
+  sequelize, Sequelize, Op, tx, CashCount,
   User, Setting, Currency, ExchangeRate, DocSequence, AuditLog, Unit,
   Category, Brand, Product, ProductImage, ProductFitment, ProductSet, ProductSetItem, Service,
   Supplier, Customer, Vehicle,

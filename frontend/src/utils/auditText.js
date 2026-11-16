@@ -45,6 +45,7 @@ export function auditDetail(item, t, te) {
   // รถที่สินค้าใส่ได้: เก็บเป็นข้อความอยู่แล้ว (เช่น "Toyota Hilux 2015–2024")
   const fits = d.fitments_after || d.fitments;
   if (Array.isArray(fits)) out.push(`${t('au.f.fitments')}: ${fits.length ? fits.join(', ') : '–'}`);
+  if (item.entity === 'cash_count' && d.counted !== undefined) out.push(t('au.countLine', { d: d.date, c: d.counted, s: d.system, x: d.difference, cur: d.currency }));
   if (d.reason) out.push(`${t('c.reason')}: ${d.reason}`);
   if (d.note) out.push(d.note);
   return out.join(' · ');

@@ -9,4 +9,5 @@ module.exports = [
   require('./005_units'),
   require('./006_fitment_mpn_warranty'),
   require('./007_lot_code'),
+  require('./008_cash_counts'),
 ];

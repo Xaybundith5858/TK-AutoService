@@ -6,6 +6,7 @@ import { useApp } from '../stores/app';
 import { thb, cur, num, date, dateTime, today, monthStart, locName, minor, SYMBOL } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import DateField from '../components/DateField.vue';
+import MoneyInput from '../components/MoneyInput.vue';
 import { buildXlsx, rowsFromElement, downloadBlob } from '../utils/xlsx';
 
 const app = useApp();
@@ -105,7 +106,26 @@ const ageCell = (o, b) => {
   const v = ageMode.value === 'value' ? o.value_thb?.[b] : o.qty?.[b];
   return v ? (ageMode.value === 'value' ? thb(v) : num(v)) : '';
 };
-// ----- ปิดยอดประจำวัน -----
+// ----- ปิดยอดประจำวัน: บันทึกยอดที่นับได้จริง (กฎ C21) — เก็บส่วนต่างไว้ตรวจ ไม่ปรับยอดบัญชี -----
+const canCount = app.can('finance.manage');
+const cc = ref({ show: false, row: null, counted: null, note: '', busy: false });
+const openCount = (r) => { cc.value = { show: true, row: r, counted: r.count ? (r.currency === 'LAK' ? Number(r.count.counted) : String(Number(r.count.counted))) : null, note: '', busy: false }; };
+const ccDiff = computed(() => {
+  const r = cc.value.row;
+  if (!r || cc.value.counted === null || cc.value.counted === '') return null;
+  return Math.round(Number(cc.value.counted) * 100) - Math.round(Number(r.closing) * 100); // หน่วยย่อย ใช้แสดงผลเท่านั้น ยอดจริงคำนวณที่ server
+});
+const diffTxt = (minorUnits, c) => `${minorUnits > 0 ? '+' : minorUnits < 0 ? '−' : ''}${cur(Math.abs(minorUnits) / 100, c)}`;
+async function saveCount() {
+  const r = cc.value.row;
+  cc.value.busy = true;
+  try {
+    await api.post('/finance/cash-counts', { date: dcDate.value, account_id: r.id, counted: String(cc.value.counted), note: cc.value.note || undefined });
+    cc.value.show = false;
+    app.ok(t('rep.countSaved'));
+    load();
+  } catch (e) { app.fail(e); } finally { cc.value.busy = false; }
+}
 const signed = (l, c) => `${t(`src.${l.source}`)} ${l.direction === 'in' ? '+' : '−'}${cur(l.amount, c)}`;
 // ----- รายการยกเลิก: ลิงก์ไปเอกสาร -----
 const VOID_LINK = { sales_order: '/orders/', purchase_order: '/purchases/', job_order: '/jobs/' };
@@ -573,18 +593,19 @@ function exportExcel() {
             <thead>
               <tr>
                 <th>{{ $t('c.item') }}</th><th>{{ $t('c.date') }}</th><th>{{ $t('po.receipt') }}</th><th>{{ $t('po.supplier') }}</th>
-                <th class="num">{{ $t('c.qty') }}</th><th class="num">{{ $t('c.unitPrice') }}</th><th class="num">{{ $t('po.unitCost') }} (THB)</th><th class="num">{{ $t('rep.prevCost') }}</th>
+                <th class="num">{{ $t('c.qty') }}</th><th>{{ $t('c.currency') }}</th><th class="num">{{ $t('c.unitPrice') }}</th><th class="num">{{ $t('po.unitCost') }} (THB)</th><th class="num">{{ $t('rep.prevCost') }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-if="!data.rows.length"><td colspan="8" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
+              <tr v-if="!data.rows.length"><td colspan="9" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
               <tr v-for="r in data.rows" :key="r.id">
                 <td>{{ r.name }}<div class="small muted">{{ [r.sku, r.lot_code && `${$t('po.lotCode')} ${r.lot_code}`].filter(Boolean).join(' · ') }}</div></td>
                 <td>{{ date(r.receipt_date) }}</td>
                 <td><router-link :to="`/purchases/${r.po_id}`" class="link">{{ r.receipt_no }}</router-link><div class="small muted">{{ r.po_no }}</div></td>
                 <td>{{ r.supplier_name }}</td>
                 <td class="num">{{ num(r.qty) }}</td>
-                <td class="num">{{ cur(r.unit_price, r.currency) }}</td>
+                <td>{{ r.currency }}</td>
+                <td class="num">{{ cur(r.unit_price, r.currency).replace(` ${r.currency}`, '') }}</td>
                 <td class="num font-weight-medium">{{ thb(r.unit_cost_thb) }}</td>
                 <td class="num" :class="{ 'text-error': r.change_bp > 0, 'text-success': r.change_bp < 0 }">{{ changeTxt(r.change_bp) }}</td>
               </tr>
@@ -610,11 +631,12 @@ function exportExcel() {
             <thead>
               <tr>
                 <th>{{ $t('acc.tab') }}</th><th>{{ $t('c.currency') }}</th><th class="num">{{ $t('acc.opening') }}</th><th class="num">{{ $t('acc.in') }}</th>
-                <th class="num">{{ $t('acc.out') }}</th><th class="num">{{ $t('acc.closing') }}</th><th>{{ $t('rep.detail') }}</th>
+                <th class="num">{{ $t('acc.out') }}</th><th class="num">{{ $t('acc.closing') }}</th>
+                <th class="num">{{ $t('rep.counted') }}</th><th class="num">{{ $t('rep.countDiff') }}</th><th>{{ $t('rep.detail') }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-if="!data.rows.length"><td colspan="7" class="text-center muted py-8">{{ $t('rep.noAccounts') }}</td></tr>
+              <tr v-if="!data.rows.length"><td colspan="9" class="text-center muted py-8">{{ $t('rep.noAccounts') }}</td></tr>
               <tr v-for="r in data.rows" :key="r.id">
                 <td class="acc-cell">{{ r.name }}<div class="small muted">{{ r.code }} · {{ $t(`acc.${r.type}`) }}</div></td>
                 <td>{{ r.currency }}</td>
@@ -622,6 +644,19 @@ function exportExcel() {
                 <td class="num">{{ Number(r.in_amount) ? cur(r.in_amount, r.currency) : '' }}</td>
                 <td class="num">{{ Number(r.out_amount) ? cur(r.out_amount, r.currency) : '' }}</td>
                 <td class="num font-weight-medium" :class="{ 'text-error': Number(r.closing) < 0 }">{{ r.not_started ? $t('rep.notStarted') : cur(r.closing, r.currency) }}</td>
+                <td class="num">
+                  <span v-if="r.count">{{ cur(r.count.counted, r.currency) }}</span>
+                  <v-btn v-if="canCount && !r.not_started" class="no-print ml-1" size="x-small" variant="text" color="primary" :icon="r.count ? 'mdi-pencil-outline' : 'mdi-counter'" :aria-label="$t('rep.countBtn')" :title="$t('rep.countBtn')" @click="openCount(r)" />
+                  <div v-if="r.count" class="small muted x-skip">{{ r.count.by }} · {{ dateTime(r.count.at) }}</div>
+                </td>
+                <td class="num">
+                  <template v-if="r.count">
+                    <span class="font-weight-medium" :class="{ 'text-error': Number(r.count.difference) < 0, 'text-success': Number(r.count.difference) > 0 }">
+                      {{ Number(r.count.difference) === 0 ? $t('rep.countOk') : diffTxt(Math.round(Number(r.count.difference) * 100), r.currency) }}
+                    </span>
+                    <div v-if="r.count.changed_after" class="small text-warning">{{ $t('rep.changedAfter') }}</div>
+                  </template>
+                </td>
                 <td class="small">{{ r.lines.map((l) => signed(l, r.currency)).join(' · ') }}</td>
               </tr>
             </tbody>
@@ -649,6 +684,28 @@ function exportExcel() {
         </div>
       </template>
     </div>
+
+    <v-dialog v-model="cc.show" max-width="440">
+      <v-card v-if="cc.row">
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('rep.countBtn') }}</v-card-title>
+        <v-card-text class="px-5">
+          <div class="mb-1 font-weight-medium">{{ cc.row.name }} <span class="muted small">· {{ cc.row.code }} · {{ date(dcDate) }}</span></div>
+          <div class="d-flex justify-space-between mb-3"><span class="muted">{{ $t('rep.systemAmount') }}</span><span class="num font-weight-medium">{{ cur(cc.row.closing, cc.row.currency) }}</span></div>
+          <MoneyInput v-model="cc.counted" :decimals="cc.row.currency === 'LAK' ? 0 : 2" :label="$t('rep.counted')" :suffix="cc.row.currency" autofocus />
+          <div v-if="ccDiff !== null" class="d-flex justify-space-between mb-3">
+            <span class="muted">{{ $t('rep.countDiff') }}</span>
+            <span class="num font-weight-bold" :class="{ 'text-error': ccDiff < 0, 'text-success': ccDiff > 0 }">{{ ccDiff === 0 ? $t('rep.countOk') : `${diffTxt(ccDiff, cc.row.currency)} · ${$t(ccDiff < 0 ? 'rep.short' : 'rep.over')}` }}</span>
+          </div>
+          <v-text-field v-model="cc.note" :label="$t('c.note')" maxlength="255" />
+          <div class="small muted">{{ $t('rep.countHint') }}</div>
+        </v-card-text>
+        <v-card-actions class="px-5 pb-4">
+          <v-spacer />
+          <v-btn variant="text" @click="cc.show = false">{{ $t('c.cancel') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="cc.busy" :disabled="cc.counted === null || cc.counted === ''" @click="saveCount">{{ $t('c.save') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </div>
 </template>
 
