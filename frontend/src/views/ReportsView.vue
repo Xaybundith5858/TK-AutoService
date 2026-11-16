@@ -690,7 +690,7 @@ function exportExcel() {
       </template>
     </div>
 
-    <v-dialog v-model="cc.show" max-width="440">
+    <v-dialog v-model="cc.show" max-width="460">
       <v-card v-if="cc.row">
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('rep.countBtn') }}</v-card-title>
         <v-card-text class="px-5">

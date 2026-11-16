@@ -201,7 +201,7 @@ const doPrint = () => window.print();
     </template>
 
     <!-- รับสินค้า -->
-    <v-dialog v-model="rc.show" max-width="760">
+    <v-dialog v-model="rc.show" max-width="900">
       <v-card v-if="po">
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('po.receive') }}</v-card-title>
         <v-card-text class="px-5">
@@ -240,7 +240,7 @@ const doPrint = () => window.print();
     </v-dialog>
 
     <!-- ค่าใช้จ่ายนำเข้าเพิ่ม -->
-    <v-dialog v-model="lc.show" max-width="720">
+    <v-dialog v-model="lc.show" max-width="900">
       <v-card>
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('po.addLanded') }} · {{ lc.receipt?.number }}</v-card-title>
         <v-card-text class="px-5">
@@ -282,7 +282,7 @@ const doPrint = () => window.print();
     </v-dialog>
 
     <!-- คืน supplier -->
-    <v-dialog v-model="rt.show" max-width="560">
+    <v-dialog v-model="rt.show" max-width="640">
       <v-card>
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('po.returnToSupplier') }}</v-card-title>
         <v-card-text class="px-5">
@@ -300,7 +300,7 @@ const doPrint = () => window.print();
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="print" max-width="900">
+    <v-dialog v-model="print" max-width="900" :persistent="false" class="dlg-view">
       <v-card>
         <v-card-text class="pa-4"><PrintDoc v-if="doc" v-bind="doc" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">

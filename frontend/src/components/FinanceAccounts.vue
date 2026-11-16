@@ -220,7 +220,7 @@ defineExpose({ openTransfer, openAcc });
     </FormDialog>
 
     <!-- โอน / ฝาก / ถอน / แลกเงิน -->
-    <v-dialog v-model="tf.show" max-width="560">
+    <v-dialog v-model="tf.show" max-width="640">
       <v-card v-if="tf.show">
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('acc.transfer') }}</v-card-title>
         <v-card-text class="px-5">
@@ -261,7 +261,7 @@ defineExpose({ openTransfer, openAcc });
     </v-dialog>
 
     <!-- รายการเดินบัญชี -->
-    <v-dialog v-model="st.show" max-width="920" scrollable>
+    <v-dialog v-model="st.show" max-width="900" scrollable :persistent="false" class="dlg-view">
       <v-card v-if="st.show">
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('acc.statement') }} · {{ st.account.name }} ({{ st.account.currency }})</v-card-title>
         <v-card-text class="px-5">

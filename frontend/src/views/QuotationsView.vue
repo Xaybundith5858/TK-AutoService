@@ -86,7 +86,7 @@ const doPrint = () => window.print();
       <template #item.total_thb="{ item }"><span class="num">{{ thb(item.total_thb) }}</span></template>
     </ListTable>
 
-    <v-dialog v-model="view.show" max-width="900">
+    <v-dialog v-model="view.show" max-width="900" :persistent="false" class="dlg-view">
       <v-card v-if="view.q">
         <v-card-text class="pa-4"><PrintDoc v-bind="doc" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">

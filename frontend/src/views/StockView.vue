@@ -141,7 +141,7 @@ async function openAdjustment(row) {
       <template #item.user="{ item }">{{ item.user?.full_name }}</template>
     </ListTable>
 
-    <v-dialog v-model="dlg.show" max-width="760">
+    <v-dialog v-model="dlg.show" max-width="900">
       <v-card>
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t(`stock.${dlg.kind}`) }}</v-card-title>
         <v-card-text class="px-5">
@@ -181,7 +181,7 @@ async function openAdjustment(row) {
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="view.show" max-width="640">
+    <v-dialog v-model="view.show" max-width="640" :persistent="false" class="dlg-view">
       <v-card v-if="view.doc">
         <v-card-title class="pt-4 px-5">
           <div class="text-subtitle-1 font-weight-bold">{{ view.doc.number }} · {{ $t(`stock.${view.doc.type}`) }}</div>

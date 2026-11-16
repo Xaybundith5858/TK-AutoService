@@ -423,7 +423,7 @@ const doPrint = () => window.print();
     </v-dialog>
 
     <!-- รับชำระ -->
-    <v-dialog v-model="pay.show" max-width="560">
+    <v-dialog v-model="pay.show" max-width="640">
       <v-card v-if="o">
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ o.status === 'open' ? $t('pay.deposit') : $t('pay.title') }}</v-card-title>
         <v-card-text class="px-5"><PaymentLines v-model="pay.lines" :due="o.balance_thb" /></v-card-text>
@@ -464,7 +464,7 @@ const doPrint = () => window.print();
     </v-dialog>
 
     <!-- บันทึกการโทรแจ้งลูกค้า -->
-    <v-dialog v-model="call.show" max-width="420">
+    <v-dialog v-model="call.show" max-width="460">
       <v-card v-if="o">
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('sale.logCall') }} · {{ o.number }}</v-card-title>
         <v-card-text class="px-5">
@@ -524,7 +524,7 @@ const doPrint = () => window.print();
     </v-dialog>
 
     <!-- พิมพ์ -->
-    <v-dialog v-model="print.show" max-width="900">
+    <v-dialog v-model="print.show" max-width="900" :persistent="false" class="dlg-view">
       <v-card>
         <v-card-text class="pa-4"><PrintDoc v-if="print.doc" v-bind="print.doc" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">

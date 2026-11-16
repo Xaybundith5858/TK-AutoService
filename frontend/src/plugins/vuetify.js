@@ -51,7 +51,7 @@ export default () => {
       VCheckbox: { color: 'primary', density: 'compact', hideDetails: true },
       VChip: { size: 'small', variant: 'tonal', label: true },
       VTabs: { color: 'primary', density: 'comfortable' },
-      VDialog: { scrollable: true },
+      VDialog: { scrollable: true, persistent: true }, // คลิกนอกกรอบไม่ปิด ข้อมูลที่กรอกไม่หาย · dialog ดูอย่างเดียวใส่ class dlg-view + :persistent="false"
       VTable: { density: 'comfortable' },
       VMenu: { offset: 4 },
       VTooltip: { location: 'top' },

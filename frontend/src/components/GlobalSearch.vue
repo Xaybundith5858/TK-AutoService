@@ -80,7 +80,7 @@ defineExpose({ show });
     <kbd class="kbd">Ctrl K</kbd>
   </button>
 
-  <v-dialog v-model="open" max-width="620" :scrollable="false" location="top" class="gs-dialog">
+  <v-dialog v-model="open" max-width="620" :scrollable="false" location="top" :persistent="false" class="gs-dialog dlg-view">
     <div class="gs-panel">
       <div class="gs-input">
         <v-icon icon="mdi-magnify" size="20" class="muted" />

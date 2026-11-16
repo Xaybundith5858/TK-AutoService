@@ -99,7 +99,7 @@ function pick(i) { status.value = i?.filter.status || null; }
       </template>
     </ListTable>
 
-    <v-dialog v-model="dlg.show" max-width="860">
+    <v-dialog v-model="dlg.show" max-width="900">
       <v-card>
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('po.new') }}</v-card-title>
         <v-card-text class="px-5">

@@ -69,7 +69,7 @@ defineExpose({ add: () => open(null) });
       <template #item.available="{ item }"><span class="num" :class="{ 'text-warning': item.available < 1 }">{{ item.available }}</span></template>
     </ListTable>
 
-    <v-dialog v-model="dlg.show" max-width="720">
+    <v-dialog v-model="dlg.show" max-width="900">
       <v-card>
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ f.id ? $t('set.edit') : $t('set.add') }}</v-card-title>
         <v-card-text class="px-5">

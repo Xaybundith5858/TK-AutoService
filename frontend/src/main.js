@@ -7,6 +7,7 @@ import router from './router';
 import App from './App.vue';
 import { useApp } from './stores/app';
 import { setUnauthorizedHandler } from './api';
+import { installDialogKeys } from './utils/dialogKeys';
 
 const app = createApp(App);
 app.use(createPinia());
@@ -22,4 +23,5 @@ setUnauthorizedHandler(() => {
 store.init().then(() => {
   app.use(router);
   app.mount('#app');
+  installDialogKeys(); // ฟอร์มใน dialog: คลิกนอกกรอบไม่ปิด, Enter บันทึก, Esc ถามก่อนทิ้ง, โฟกัสช่องแรก
 });

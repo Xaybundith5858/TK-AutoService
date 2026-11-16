@@ -22,7 +22,7 @@ const app = useApp();
       </template>
     </v-snackbar>
 
-    <v-dialog :model-value="app.confirmState.show" max-width="420" persistent @keydown.esc="app.answer(false)">
+    <v-dialog :model-value="app.confirmState.show" max-width="460" persistent class="dlg-view" @keydown.esc="app.answer(false)">
       <v-card>
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4">{{ app.confirmState.title }}</v-card-title>
         <v-card-text v-if="app.confirmState.text" class="muted">{{ app.confirmState.text }}</v-card-text>

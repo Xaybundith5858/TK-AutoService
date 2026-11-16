@@ -183,7 +183,7 @@ async function saveWarranty() {
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="wEdit.show" max-width="360">
+    <v-dialog v-model="wEdit.show" max-width="460">
       <v-card>
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('job.warrantyEnd') }}</v-card-title>
         <v-card-text class="px-5"><DateField v-model="wEdit.end_date" /></v-card-text>

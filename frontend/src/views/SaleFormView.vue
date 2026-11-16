@@ -8,6 +8,7 @@ import { useApp } from '../stores/app';
 import { thb, today, locName, fromLocalInput, newRef } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import MoneyInput from '../components/MoneyInput.vue';
+import CustomerQuickAdd from '../components/CustomerQuickAdd.vue';
 import PaymentLines from '../components/PaymentLines.vue';
 import DateField from '../components/DateField.vue';
 
@@ -21,6 +22,10 @@ const canPay = app.can('sales.pay');
 // ----- ลูกค้า / รถ -----
 const customers = ref([]);
 const customer = ref(null);
+const custQ = ref(''); // คำที่พิมพ์ค้นลูกค้าล่าสุด (ใช้เติมในฟอร์มลูกค้าใหม่)
+const quickCust = ref(false);
+const canAddCust = app.can('customers.manage');
+function onCustCreated(c) { customers.value = [c, ...customers.value]; customer.value = c; }
 const vehicles = ref([]);
 const vehicleId = ref(null);
 let custTimer;
@@ -268,8 +273,21 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
         <div class="card card-pad d-flex flex-column ga-3">
           <v-autocomplete
             v-model="customer" :items="customers" :item-title="custTitle" return-object clearable no-filter :label="$t('c.customer')"
-            :placeholder="$t('c.walkIn')" persistent-placeholder prepend-inner-icon="mdi-account-outline" @update:search="searchCustomers"
-          />
+            :placeholder="$t('c.walkIn')" persistent-placeholder prepend-inner-icon="mdi-account-outline" @update:search="(v) => { custQ = v || ''; searchCustomers(v); }"
+            >
+              <template v-if="canAddCust" #append-item>
+                <v-divider />
+                <v-list-item prepend-icon="mdi-account-plus-outline" class="text-primary" @click="quickCust = true">
+                  <v-list-item-title>{{ custQ ? $t('cust.addNamed', { q: custQ }) : $t('cust.quickAdd') }}</v-list-item-title>
+                </v-list-item>
+              </template>
+              <template v-if="canAddCust" #no-data>
+                <v-list-item prepend-icon="mdi-account-plus-outline" class="text-primary" @click="quickCust = true">
+                  <v-list-item-title>{{ custQ ? $t('cust.addNamed', { q: custQ }) : $t('cust.quickAdd') }}</v-list-item-title>
+                </v-list-item>
+              </template>
+            </v-autocomplete>
+            <CustomerQuickAdd v-model="quickCust" :seed="custQ" @created="onCustCreated" />
           <v-select
             v-if="customer" v-model="vehicleId" :items="vehicles" :item-title="vehicleTitle" item-value="id" clearable :label="$t('c.vehicle')"
             :no-data-text="$t('sale.noVehicle')" prepend-inner-icon="mdi-car-outline"

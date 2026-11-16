@@ -88,7 +88,7 @@ async function open(row) {
 
 const fitInvalid = () => f.value.fitments.some((x) => !String(x.make || '').trim()
   || [x.year_from, x.year_to].some((y) => y && !/^\d{4}$/.test(String(y))) || (x.year_from && x.year_to && Number(x.year_from) > Number(x.year_to)));
-async function save() {
+async function save(next = false) {
   dlg.value.tried = true;
   if (!f.value.sku || !f.value.name || fitInvalid()) return;
   dlg.value.busy = true;
@@ -111,7 +111,13 @@ async function save() {
     }
     if (failed) app.fail(new Error(t('prod.imgFailed', { n: failed })));
     else app.ok();
-    dlg.value.show = false;
+    if (next && isNew) {
+      // บันทึกและเพิ่มอีก (FORM_FLOW_AUDIT M3): ล้างฟอร์ม คงหมวด/ยี่ห้อ/supplier/หน่วย/ประกันเดิม → กรอกรุ่นถัดไปต่อได้เลย
+      const keep = ['category_id', 'brand_id', 'default_supplier_id', 'unit', 'warranty_months', 'warranty_km', 'warranty_terms', 'is_stocked'];
+      f.value = { ...blank(), ...Object.fromEntries(keep.map((k) => [k, f.value[k]])) };
+      dlg.value.tried = false;
+      setTimeout(() => document.querySelector('.v-overlay--active .v-overlay__content input:not([readonly]):not([disabled])')?.focus(), 50);
+    } else dlg.value.show = false;
     table.value.reload();
     useFitmentOptions({ reload: true });
   } catch (e) { app.fail(e); } finally { dlg.value.busy = false; }
@@ -188,7 +194,7 @@ async function removeImage(img) {
       <template #item.price_dealer="{ item }"><span class="num">{{ item.price_dealer ? thb(item.price_dealer) : '–' }}</span></template>
     </ListTable>
 
-    <v-dialog v-model="dlg.show" max-width="860">
+    <v-dialog v-model="dlg.show" max-width="900">
       <v-card>
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ f.id ? $t('prod.edit') : $t('prod.add') }}</v-card-title>
         <v-card-text class="px-5">
@@ -264,7 +270,8 @@ async function removeImage(img) {
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="dlg.show = false">{{ $t('c.close') }}</v-btn>
-          <v-btn variant="flat" color="primary" :loading="dlg.busy" @click="save">{{ $t('c.save') }}</v-btn>
+          <v-btn v-if="!f.id" variant="tonal" color="primary" :disabled="dlg.busy" @click="save(true)">{{ $t('prod.saveNext') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="dlg.busy" @click="save()">{{ $t('c.save') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

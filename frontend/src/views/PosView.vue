@@ -14,6 +14,7 @@ import MoneyInput from '../components/MoneyInput.vue';
 import PaymentLines from '../components/PaymentLines.vue';
 import AccountSelect from '../components/AccountSelect.vue';
 import VehicleFilter from '../components/VehicleFilter.vue';
+import CustomerQuickAdd from '../components/CustomerQuickAdd.vue';
 import { fitParams, vehicleText } from '../utils/fitment';
 
 const app = useApp();
@@ -29,6 +30,10 @@ const baht = (v) => thb(v).replace(/\.00$/, '');
 // ---------- ลูกค้า ----------
 const customers = ref([]);
 const customer = ref(null);
+const custQ = ref(''); // คำที่พิมพ์ค้นลูกค้าล่าสุด (ใช้เติมในฟอร์มลูกค้าใหม่)
+const quickCust = ref(false);
+const canAddCust = app.can('customers.manage');
+function onCustCreated(c) { customers.value = [c, ...customers.value]; customer.value = c; }
 let custTimer;
 function searchCustomers(q) {
   clearTimeout(custTimer);
@@ -431,6 +436,29 @@ onMounted(() => {
   rateTimer = setInterval(() => { if (!busy.value) app.loadMeta().catch(() => {}); }, 5 * 60 * 1000);
 });
 onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInterval(rateTimer); chipObs?.disconnect(); });
+
+// ---------- ร่างตะกร้า (FORM_FLOW_AUDIT H3) ----------
+// ออกจากหน้า/รีเฟรช/ไฟดับ แล้วกลับมา → ตะกร้าเดิมคืนมา (เก็บในเครื่องนี้ แยกตามผู้ใช้ ไม่เกิน 12 ชั่วโมง)
+// ราคา/สต็อกตรวจซ้ำที่ server ตอนรับเงินเหมือนเดิม · ขายเสร็จหรือกดล้าง = ลบร่าง
+const DRAFT_KEY = `tk_pos_draft_${app.user?.id || 0}`;
+const DRAFT_TTL = 12 * 3600e3;
+function saveDraft() {
+  try {
+    if (!cart.value.length) { localStorage.removeItem(DRAFT_KEY); return; }
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), cart: cart.value, customer: customer.value, discount: discount.value }));
+  } catch { /* เครื่องไม่ให้เก็บ → ไม่มีร่าง */ }
+}
+watch([cart, customer, discount], saveDraft, { deep: true });
+onMounted(() => {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    if (!d || !Array.isArray(d.cart) || !d.cart.length || Date.now() - d.at > DRAFT_TTL) { localStorage.removeItem(DRAFT_KEY); return; }
+    if (cart.value.length) return;
+    cart.value = d.cart; discount.value = d.discount || 0; showDisc.value = !!d.discount;
+    if (d.customer) { customer.value = d.customer; customers.value = [d.customer, ...customers.value.filter((c) => c.id !== d.customer.id)]; }
+    app.ok(t('pos.draftRestored', { n: d.cart.length }));
+  } catch { /* ร่างเสีย → ข้าม */ }
+});
 onMounted(() => {
   nextTick(fitChips);
   if (window.ResizeObserver && chipsEl.value) { chipObs = new ResizeObserver(() => fitChips()); chipObs.observe(chipsEl.value); }
@@ -589,8 +617,21 @@ onMounted(() => {
           <div class="cart-head">
             <v-autocomplete
               v-model="customer" :items="customers" :item-title="custTitle" return-object clearable no-filter hide-details :label="$t('c.customer')" density="compact"
-              :placeholder="$t('c.walkIn')" persistent-placeholder prepend-inner-icon="mdi-account-outline" @update:search="searchCustomers"
-            />
+              :placeholder="$t('c.walkIn')" persistent-placeholder prepend-inner-icon="mdi-account-outline" @update:search="(v) => { custQ = v || ''; searchCustomers(v); }"
+            >
+              <template v-if="canAddCust" #append-item>
+                <v-divider />
+                <v-list-item prepend-icon="mdi-account-plus-outline" class="text-primary" @click="quickCust = true">
+                  <v-list-item-title>{{ custQ ? $t('cust.addNamed', { q: custQ }) : $t('cust.quickAdd') }}</v-list-item-title>
+                </v-list-item>
+              </template>
+              <template v-if="canAddCust" #no-data>
+                <v-list-item prepend-icon="mdi-account-plus-outline" class="text-primary" @click="quickCust = true">
+                  <v-list-item-title>{{ custQ ? $t('cust.addNamed', { q: custQ }) : $t('cust.quickAdd') }}</v-list-item-title>
+                </v-list-item>
+              </template>
+            </v-autocomplete>
+            <CustomerQuickAdd v-model="quickCust" :seed="custQ" @created="onCustCreated" />
             <div class="cust-meta">
               <span class="level" :class="level">{{ $t(`level.${level}`) }}</span>
               <span v-if="app.settings.credit_enabled && customer?.credit_limit" class="muted">{{ $t('sale.creditInfo', { a: thb(customer.credit_limit), d: customer.credit_days }) }}</span>
@@ -763,7 +804,7 @@ onMounted(() => {
     </v-dialog>
 
     <!-- ===== QR: ยอดและบัญชีปลายทาง ===== -->
-    <v-dialog v-model="qrDlg" max-width="440">
+    <v-dialog v-model="qrDlg" max-width="460">
       <v-card class="text-center">
         <v-card-title class="pt-5 px-6">{{ $t('pos.qrTitle') }}</v-card-title>
         <v-card-text class="px-6">
