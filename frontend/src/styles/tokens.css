@@ -1,4 +1,15 @@
 /* Design tokens — แก้ค่าที่นี่ที่เดียว (ดู docs/DESIGN_SYSTEM.md) */
+
+/* ฟอนต์ลาว Phetsarath OT ฝังในระบบ (ไฟล์จากเจ้าของ 2026-11-16) — ทุกเครื่องได้ฟอนต์เดียวกัน ไม่ต้องติดตั้ง
+   ใช้เฉพาะอักษรลาว (unicode-range) ตัวเลข/อังกฤษ/ไทย ใช้ฟอนต์ถัดไปใน --font · มีแค่ Regular ตัวหนาเบราว์เซอร์สร้างเอง */
+@font-face {
+  font-family: 'Phetsarath OT';
+  src: url('../assets/fonts/PhetsarathOT.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0E80-0EFF, U+200B-200D, U+25CC;
+}
 :root {
   /* ธีมมืด (เจ้าของเลือกแบบ B 2026-11-16): กราไฟต์ + สีเน้นส้มสีเดียว — ดู docs/mockups/dashboard-direction.html */
   --c-bg: #0f1115;

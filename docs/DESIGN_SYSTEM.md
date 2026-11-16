@@ -17,7 +17,7 @@
 | สีเน้น | primary = accent ส้ม `#f07a33` (ปุ่มหลัก, เมนูที่เลือก) · navy `#7ea6d8` · violet `#a98bff` |
 | สีสถานะ | success `#3ccb8f` · warning `#f5b14c` · error `#ff7a59` · info `#6aa3ff` · ทุกสีมี `-soft` (rgba) สำหรับพื้นป้าย/ไอคอน |
 | อักษร 5 ระดับ | 13 / 14 / 16 / 20 / 26 px (`--fs-xs` … `--fs-xl`) ฐาน html 15px · หัวหน้า 24px · ตัวเลข KPI 24px |
-| ฟอนต์ | Phetsarath OT → Noto Sans Lao → Leelawadee UI → Noto Sans Thai → Segoe UI (ใช้ฟอนต์ในเครื่อง ไม่ฝังไฟล์) |
+| ฟอนต์ | Phetsarath OT **ฝังในระบบ** (`frontend/src/assets/fonts/PhetsarathOT.ttf`, @font-face ใน tokens.css, ใช้เฉพาะอักษรลาว) → Noto Sans Lao → Leelawadee UI → Noto Sans Thai → Segoe UI · ทุกเครื่องได้ฟอนต์ลาวเดียวกันโดยไม่ต้องติดตั้ง |
 | ระยะห่าง (ฐาน 4) | 4 / 8 / 12 / 16 / 24 / 32 |
 | รัศมี | 8 (ช่องกรอก ปุ่ม) · 12 (การ์ด) |
 | Breakpoint | 600 / 700 / 960 (sidebar ยุบ) / 1100 (หน้ารายละเอียดเหลือคอลัมน์เดียว) |
