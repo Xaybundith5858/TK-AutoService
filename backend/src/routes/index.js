@@ -106,6 +106,8 @@ r.post('/sales-orders/:id/deliver', need('sales.manage'), h(oc.deliverOrder));
 r.post('/sales-orders/:id/pay', need('sales.pay'), h(oc.payOrder));
 r.post('/sales-orders/:id/return', need('sales.manage'), h(oc.returnOrder));
 r.post('/sales-orders/:id/cancel', need('sales.manage'), h(oc.cancelOrder));
+r.post('/sales-orders/:id/contacts', need('sales.manage'), h(oc.addOrderContact));
+r.put('/sales-orders/:id/pickup-deadline', need('sales.manage'), h(oc.setPickupDeadline));
 r.get('/payments/:id', need('sales.view'), h(oc.getPayment));
 r.post('/payments/:id/void', need('finance.manage'), h(oc.voidPayment));
 

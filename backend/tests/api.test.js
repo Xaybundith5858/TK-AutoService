@@ -1523,3 +1523,56 @@ test('ปิดขายติดหนี้ (D16) + ของพร้อม �
   assert.ok(!(await ready()).includes(o.id), 'ส่งแล้ว');
   await ok('owner', 'put', '/settings', { credit_enabled: true });
 });
+
+test('สั่งจอง: บันทึกการโทร + วันกำหนดรับ (D18), ยกเลิกแล้วริบมัดจำเป็นรายได้ (D17)', async () => {
+  const p = await ok('owner', 'post', '/products', { sku: 'PRE-001', name: 'Preorder rim', price_retail: 7000000 });
+  // สั่งจอง 70,000 มัดจำ 30% = 21,000
+  const o = await ok('sales', 'post', '/sales-orders', { customer_id: S.cust.id, items: [{ item_type: 'product', product_id: p.id, qty: 1 }], deliver_now: false, payments: cashThb(2100000) });
+  assert.equal(o.paid_thb, 2100000);
+  const depBefore = (await ok('owner', 'get', '/finance/deposits')).total_thb;
+  const prBefore = await ok('owner', 'get', `/reports/profit?from=${today}&to=${today}`);
+
+  // โทรแจ้ง 2 ครั้ง → จำนวนครั้งในรายการบิล · ช่างไม่มีสิทธิ์
+  await fail('technician', 'post', `/sales-orders/${o.id}/contacts`, { note: 'x' }, 403);
+  await ok('sales', 'post', `/sales-orders/${o.id}/contacts`, { note: 'ໂທຄັ້ງທີ 1 ບໍ່ຮັບສາຍ' });
+  let d = await ok('sales', 'post', `/sales-orders/${o.id}/contacts`, { note: 'ໂທຄັ້ງທີ 2 ຈະມາອາທິດໜ້າ' });
+  assert.equal(d.contacts.length, 2);
+  assert.equal(d.contacts[0].note, 'ໂທຄັ້ງທີ 2 ຈະມາອາທິດໜ້າ', 'ล่าสุดอยู่บน');
+  const row = (await ok('sales', 'get', '/sales-orders?status=open&limit=200')).rows.find((x) => x.id === o.id);
+  assert.equal(Number(row.contact_count), 2);
+
+  // วันกำหนดรับ: ก่อนวันสั่งไม่ได้ · ตั้งวันนี้ → ยังไม่เกิน · ย้อนวันสั่ง+กำหนด (ฐานทดสอบ) → เกินกำหนด
+  const past = (days) => new Date(Date.parse(`${today}T00:00:00Z`) - days * 86400000).toISOString().slice(0, 10);
+  await fail('sales', 'put', `/sales-orders/${o.id}/pickup-deadline`, { date: past(1) }, 400, 'INVALID_DATE');
+  d = await ok('sales', 'put', `/sales-orders/${o.id}/pickup-deadline`, { date: today });
+  assert.equal(d.pickup_deadline, today);
+  const overdue = async () => (await ok('sales', 'get', '/sales-orders?pickup_overdue=1&limit=200')).rows.map((x) => x.id);
+  assert.ok(!(await overdue()).includes(o.id), 'วันนี้ยังไม่เกิน');
+  await m.sequelize.query('UPDATE sales_orders SET order_date = ?, pickup_deadline = ? WHERE id = ?', { replacements: [past(10), past(2), o.id] });
+  assert.ok((await overdue()).includes(o.id), 'เกินกำหนด');
+
+  // ยกเลิก: ไม่เลือกทาง → ต้องคืนหรือริบ · ริบต้องมีเหตุผล · ริบแล้ว: เงินในบัญชีไม่เปลี่ยน, มัดจำค้างลดลง, กำไรเพิ่ม 21,000
+  const cashBefore = (await ok('owner', 'get', '/finance/accounts')).rows.map((a) => [a.id, a.balance]);
+  await fail('sales', 'post', `/sales-orders/${o.id}/cancel`, {}, 400, 'REFUND_METHOD_REQUIRED');
+  await fail('sales', 'post', `/sales-orders/${o.id}/cancel`, { deposit_action: 'forfeit' }, 400, 'REASON_REQUIRED');
+  const c = await ok('sales', 'post', `/sales-orders/${o.id}/cancel`, { deposit_action: 'forfeit', reason: 'ໂທແຈ້ງ 5 ຄັ້ງ ບໍ່ມາຮັບຕາມກຳນົດ' });
+  assert.equal(c.status, 'cancelled');
+  assert.equal(c.forfeit.amount_thb, 2100000);
+  assert.equal((await ok('owner', 'get', '/finance/accounts')).rows.map((a) => [a.id, a.balance]).toString(), cashBefore.toString(), 'ไม่มีเงินเข้า/ออก');
+  assert.equal((await ok('owner', 'get', '/finance/deposits')).total_thb, depBefore - 2100000);
+  const pr = await ok('owner', 'get', `/reports/profit?from=${today}&to=${today}`);
+  assert.equal(pr.forfeited_deposits - (prBefore.forfeited_deposits || 0), 2100000);
+  assert.equal(pr.net_profit - prBefore.net_profit, 2100000);
+  const prLak = await ok('owner', 'get', `/reports/profit?from=${today}&to=${today}&currency=LAK`);
+  assert.ok(prLak.forfeited_deposits > 0, 'รายงานกีบใช้เรตวันที่ริบ');
+  // หลังยกเลิก: ยกเลิกรับเงิน/โทร/ตั้งกำหนดไม่ได้
+  await fail('accountant', 'post', `/payments/${c.payments[0].id}/void`, null, 409, 'ORDER_CLOSED');
+  await fail('sales', 'post', `/sales-orders/${o.id}/contacts`, {}, 409, 'ORDER_CLOSED');
+  await fail('sales', 'put', `/sales-orders/${o.id}/pickup-deadline`, { date: null }, 409, 'ORDER_CLOSED');
+
+  // ทางเลือกเดิม: ยกเลิกแล้วคืนเงิน ยังใช้ได้ (กรณีเจ้าของอยากคืนให้)
+  const o2 = await ok('sales', 'post', '/sales-orders', { customer_id: S.cust.id, items: [{ item_type: 'product', product_id: p.id, qty: 1 }], deliver_now: false, payments: cashThb(100000) });
+  const c2 = await ok('sales', 'post', `/sales-orders/${o2.id}/cancel`, { refund_method: 'cash', reason: 'owner ok' });
+  assert.equal(c2.forfeit, null);
+});
+

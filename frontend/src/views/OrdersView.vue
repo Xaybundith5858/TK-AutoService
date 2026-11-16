@@ -16,9 +16,10 @@ const { t } = useI18n();
 const status = ref(null);
 const unpaid = ref(false);
 const ready = ref(false); // ของพร้อม รอลูกค้ามารับ (C25)
+const late = ref(false); // เกินกำหนดรับ (D18)
 const from = ref('');
 const to = ref('');
-const params = computed(() => ({ status: status.value, unpaid: unpaid.value ? 1 : null, ready: ready.value ? 1 : null, from: from.value, to: to.value }));
+const params = computed(() => ({ status: status.value, unpaid: unpaid.value ? 1 : null, ready: ready.value ? 1 : null, pickup_overdue: late.value ? 1 : null, from: from.value, to: to.value }));
 const headers = computed(() => [
   { key: 'number', title: t('c.docNo') },
   { key: 'order_date', title: t('c.date') },
@@ -31,6 +32,7 @@ const day = today();
 const stats = computed(() => [
   { key: 'today', label: t('ls.billsToday'), icon: 'mdi-calendar-today', tone: 'primary', endpoint: '/sales-orders', params: { from: day, to: day }, filter: { from: day, to: day } },
   { key: 'ready', label: t('sale.readyPickup'), icon: 'mdi-package-variant-closed-check', tone: 'success', endpoint: '/sales-orders', params: { ready: 1 }, filter: { ready: true } },
+  { key: 'late', label: t('sale.pickupOverdue'), icon: 'mdi-calendar-alert', tone: 'error', endpoint: '/sales-orders', params: { pickup_overdue: 1 }, filter: { late: true } },
   { key: 'open', label: t('st.open'), icon: 'mdi-progress-clock', tone: 'info', endpoint: '/sales-orders', params: { status: 'open' }, filter: { status: 'open' } },
   { key: 'partial', label: t('st.partial'), icon: 'mdi-truck-outline', tone: 'warning', endpoint: '/sales-orders', params: { status: 'partial' }, filter: { status: 'partial' } },
   { key: 'unpaid', label: t('sale.unpaidOnly'), icon: 'mdi-cash-clock', tone: 'error', endpoint: '/sales-orders', params: { unpaid: 1 }, filter: { unpaid: true } },
@@ -39,7 +41,7 @@ const picked = ref('');
 function pick(i) {
   picked.value = i?.key || '';
   const f = i?.filter || {};
-  status.value = f.status || null; unpaid.value = !!f.unpaid; ready.value = !!f.ready; from.value = f.from || ''; to.value = f.to || '';
+  status.value = f.status || null; unpaid.value = !!f.unpaid; ready.value = !!f.ready; late.value = !!f.late; from.value = f.from || ''; to.value = f.to || '';
 }
 </script>
 
@@ -60,7 +62,13 @@ function pick(i) {
         <v-checkbox v-model="unpaid" :label="$t('sale.unpaidOnly')" />
       </template>
       <template #item.order_date="{ item }">{{ date(item.order_date) }}</template>
-      <template #item.customer="{ item }">{{ item.customer?.name || $t('c.walkIn') }}</template>
+      <template #item.customer="{ item }">
+        {{ item.customer?.name || $t('c.walkIn') }}
+        <div v-if="Number(item.contact_count) || item.pickup_deadline" class="small muted">
+          <template v-if="Number(item.contact_count)"><v-icon icon="mdi-phone-outline" size="12" /> {{ item.contact_count }}</template>
+          <span v-if="item.pickup_deadline" :class="{ 'text-error': ['open', 'partial'].includes(item.status) && item.pickup_deadline < day }"> · {{ $t('sale.pickupDeadline') }} {{ date(item.pickup_deadline) }}</span>
+        </div>
+      </template>
       <template #item.status="{ item }"><StatusChip :status="item.status" /></template>
       <template #item.total_thb="{ item }"><span class="num">{{ thb(item.total_thb) }}</span></template>
       <template #item.balance_thb="{ item }">

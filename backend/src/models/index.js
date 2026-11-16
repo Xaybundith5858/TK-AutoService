@@ -305,7 +305,16 @@ const SalesOrder = def('SalesOrder', 'sales_orders', {
   due_date: { type: T.DATEONLY }, credit_approved_by: fk(),
   tax_invoice_no: { type: T.STRING(30), unique: true },
   salesperson_id: fk(), note: { type: T.TEXT }, user_id: fk(),
+  pickup_deadline: { type: T.DATEONLY }, // วันสุดท้ายที่ให้ลูกค้ามารับของ (D18) ไม่บังคับ
 }, { indexes: [{ fields: ['order_date'] }, { fields: ['customer_id'] }] });
+// ริบมัดจำ (D17): ลูกค้ายกเลิกสั่งจอง ร้านไม่คืนเงิน → เงินที่รับไว้ทั้งหมดเป็นรายได้ของร้าน ณ วันที่ยกเลิก (ไม่มีเงินเข้า/ออกเพิ่ม)
+const DepositForfeit = def('DepositForfeit', 'deposit_forfeits', {
+  order_id: fk(false), forfeit_date: { type: T.DATEONLY, allowNull: false }, amount_thb: thb('amount_thb'),
+  rate_lak: { type: T.DECIMAL(18, 6), allowNull: true }, rate_usd: { type: T.DECIMAL(18, 6), allowNull: true },
+  reason: str(255, false), user_id: fk(),
+}, { updatedAt: false, indexes: [{ fields: ['forfeit_date'] }, { fields: ['order_id'], unique: true }] });
+// บันทึกการโทร/แจ้งลูกค้าให้มารับของ (D18) เพิ่มอย่างเดียว
+const OrderContact = def('OrderContact', 'order_contacts', { order_id: fk(false), note: str(255), user_id: fk() }, { updatedAt: false, indexes: [{ fields: ['order_id'] }] });
 const SalesOrderItem = def('SalesOrderItem', 'sales_order_items', {
   order_id: fk(false), ...itemCols(),
   net_total_thb: thb('net_total_thb'), // หลังกระจายส่วนลดท้ายบิล
@@ -472,6 +481,11 @@ link(SalesOrder, Customer, 'customer_id', 'customer', 'orders');
 link(SalesOrder, Vehicle, 'vehicle_id', 'vehicle');
 link(SalesOrder, User, 'salesperson_id', 'salesperson');
 link(SalesOrder, Warehouse, 'warehouse_id', 'warehouse');
+link(DepositForfeit, SalesOrder, 'order_id', 'order');
+SalesOrder.hasOne(DepositForfeit, { foreignKey: 'order_id', as: 'forfeit' });
+link(DepositForfeit, User, 'user_id', 'user');
+link(OrderContact, SalesOrder, 'order_id', 'order', 'contacts');
+link(OrderContact, User, 'user_id', 'user');
 link(SalesOrderItem, SalesOrder, 'order_id', 'order', 'items');
 link(SalesOrderItem, Product, 'product_id', 'product');
 link(SalesOrderItem, Service, 'service_id', 'service');
@@ -527,7 +541,7 @@ Category.addHook('afterSave', (c, o) => ensureUnits((c.spec_schema || []).map((s
 const tx = (t, fn) => (t ? fn(t) : sequelize.transaction(fn));
 
 module.exports = {
-  sequelize, Sequelize, Op, tx, CashCount,
+  sequelize, Sequelize, Op, tx, CashCount, DepositForfeit, OrderContact,
   User, Setting, Currency, ExchangeRate, DocSequence, AuditLog, Unit,
   Category, Brand, Product, ProductImage, ProductFitment, ProductSet, ProductSetItem, Service,
   Supplier, Customer, Vehicle,

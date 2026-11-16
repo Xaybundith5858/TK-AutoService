@@ -2,7 +2,7 @@
 const {
   sequelize, Op, tx, Product, Service, Customer, Vehicle, User, Warehouse,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem,
-  Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem, JobOrder,
+  Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem, JobOrder, DepositForfeit, OrderContact,
 } = require('../models');
 const { bad, conflict, notFound, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
@@ -414,6 +414,7 @@ function voidPayment(paymentId, user) {
     if (p.status === 'void') throw conflict('ALREADY_VOID', 'Payment already void');
     if (p.type === 'refund') throw conflict('CANNOT_VOID_REFUND', 'Refunds cannot be voided');
     const order = await lockOrder(p.order_id, t);
+    if (order.status === 'cancelled') throw conflict('ORDER_CLOSED', 'Order is cancelled; its payments are settled (refunded or kept)');
     if (order.paid_thb < p.total_thb) throw conflict('PAYMENT_ALREADY_REFUNDED', 'Part of this payment was refunded');
     await order.update({ paid_thb: order.paid_thb - p.total_thb }, { transaction: t });
     await p.update({ status: 'void', voided_by: user.id }, { transaction: t });
@@ -516,18 +517,58 @@ function returnItems(orderId, data, user) {
   });
 }
 
-/** ยกเลิกได้เฉพาะบิลที่ยังไม่ส่งสินค้า ถ้ารับเงินแล้วต้องคืนเงิน */
+/**
+ * ยกเลิกได้เฉพาะบิลที่ยังไม่ส่งสินค้า · รับเงินแล้วเลือกได้ 2 ทาง:
+ *  - deposit_action = 'forfeit' (D17): ริบมัดจำ ไม่คืนเงิน → ยอดที่รับไว้ทั้งหมดเป็นรายได้ ณ วันยกเลิก ต้องมีเหตุผล
+ *    เช่น สั่งจองล้อ 70,000 มัดจำ 21,000 ลูกค้าไม่มารับ → ยกเลิก ริบ 21,000 (เงินอยู่ในบัญชีแล้ว ไม่มีเงินเข้า/ออกเพิ่ม)
+ *  - คืนเงิน (refund_method) ตามสกุลที่รับ (กฎเดิม)
+ */
 function cancelOrder(orderId, data, user) {
   return tx(null, async (t) => {
     const order = await lockOrder(orderId, t);
     if (order.status !== 'open') throw conflict('ORDER_CLOSED', `Order is ${order.status}; use return instead`);
+    const reason = data.reason == null ? '' : String(data.reason).trim().slice(0, 255);
+    let forfeited = 0;
     if (order.paid_thb > 0) {
-      if (!data.refund_method) throw bad('REFUND_METHOD_REQUIRED', `Deposit ${order.paid_thb} must be refunded`, { refund_thb: order.paid_thb });
-      await refundInner(order, order.paid_thb, data.refund_method, money.today(), user, t, 'cancel', data.refund_currency, data.refund_account_id);
+      if (data.deposit_action === 'forfeit') {
+        if (!reason) throw bad('REASON_REQUIRED', 'A reason is required to keep the deposit', { field: 'reason' });
+        const date = money.today();
+        forfeited = order.paid_thb;
+        await DepositForfeit.create({ order_id: order.id, forfeit_date: date, amount_thb: forfeited, reason, user_id: user.id, ...(await common.rateSnapshot(date, t)) }, { transaction: t });
+      } else {
+        if (!data.refund_method) throw bad('REFUND_METHOD_REQUIRED', `Deposit ${order.paid_thb} must be refunded or kept`, { refund_thb: order.paid_thb });
+        await refundInner(order, order.paid_thb, data.refund_method, money.today(), user, t, 'cancel', data.refund_currency, data.refund_account_id);
+      }
     }
     await order.update({ status: 'cancelled' }, { transaction: t });
     await JobOrder.update({ status: 'cancelled' }, { where: { order_id: order.id, status: { [Op.in]: ['scheduled', 'in_progress'] } }, transaction: t });
-    await common.audit(user, 'cancel', 'sales_order', order.id, { number: order.number, reason: data.reason }, t);
+    await common.audit(user, 'cancel', 'sales_order', order.id, { number: order.number, reason: reason || undefined, ...(forfeited ? { forfeited_thb: forfeited } : {}) }, t);
+    return order.id;
+  });
+}
+
+/** บันทึกว่าโทร/แจ้งลูกค้าให้มารับของแล้ว (D18) — บิลที่ยังส่งไม่ครบเท่านั้น */
+function addContact(orderId, data, user) {
+  return tx(null, async (t) => {
+    const order = await lockOrder(orderId, t);
+    if (!['open', 'partial'].includes(order.status)) throw conflict('ORDER_CLOSED', `Order is ${order.status}`);
+    const note = data.note == null ? null : String(data.note).trim().slice(0, 255) || null;
+    const c = await OrderContact.create({ order_id: order.id, note, user_id: user.id }, { transaction: t });
+    await common.audit(user, 'create', 'order_contact', c.id, { number: order.number, note }, t);
+    return order.id;
+  });
+}
+
+/** ตั้ง/ล้างวันกำหนดรับของ (D18) · เกินกำหนดแล้วระบบไม่ยกเลิกเอง — ผู้ใช้กดยกเลิก + ริบมัดจำเอง */
+function setPickupDeadline(orderId, data, user) {
+  return tx(null, async (t) => {
+    const order = await lockOrder(orderId, t);
+    if (!['open', 'partial'].includes(order.status)) throw conflict('ORDER_CLOSED', `Order is ${order.status}`);
+    const deadline = data.date ? money.dateOnly(data.date, 'date') : null;
+    if (deadline && deadline < order.order_date) throw bad('INVALID_DATE', 'Deadline is before the order date', { field: 'date' });
+    const before = order.pickup_deadline;
+    await order.update({ pickup_deadline: deadline }, { transaction: t });
+    await common.audit(user, 'update', 'pickup_deadline', order.id, { number: order.number, from: before || null, to: deadline }, t);
     return order.id;
   });
 }
@@ -545,8 +586,10 @@ async function getOrder(id) {
       { model: Installment, as: 'installments' },
       { model: SalesReturn, as: 'returns', include: [{ model: SalesReturnItem, as: 'items' }] },
       { model: JobOrder, as: 'jobs', attributes: ['id', 'number', 'status', 'scheduled_at'] },
+      { model: DepositForfeit, as: 'forfeit', include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] },
+      { model: OrderContact, as: 'contacts', include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] },
     ],
-    order: [[{ model: SalesOrderItem, as: 'items' }, 'id', 'ASC'], [{ model: Installment, as: 'installments' }, 'seq', 'ASC']],
+    order: [[{ model: SalesOrderItem, as: 'items' }, 'id', 'ASC'], [{ model: Installment, as: 'installments' }, 'seq', 'ASC'], [{ model: OrderContact, as: 'contacts' }, 'id', 'DESC']],
   });
   if (!o) throw notFound('Sales order');
   const json = o.toJSON();
@@ -578,10 +621,21 @@ async function listOrders(query) {
       AND NOT EXISTS (SELECT 1 FROM sales_order_items i WHERE i.order_id = \`SalesOrder\`.\`id\` AND i.item_type = 'product' AND i.qty - i.delivered_qty >
         COALESCE((SELECT SUM(l.qty_remaining) FROM stock_lots l WHERE l.product_id = i.product_id AND l.warehouse_id = \`SalesOrder\`.\`warehouse_id\`), 0))`));
   }
+  // เกินกำหนดรับ (D18): ยังส่งไม่ครบ และวันกำหนดรับผ่านไปแล้ว
+  if (query.pickup_overdue === '1' || query.pickup_overdue === 'true') {
+    where.status = { [Op.in]: ['open', 'partial'] };
+    and.push({ pickup_deadline: { [Op.lt]: money.today() } });
+  }
   if (and.length) where[Op.and] = and;
   const { rows, count } = await SalesOrder.findAndCountAll({
     where, limit, offset, order: [['id', 'DESC']],
-    attributes: { exclude: ['note'] },
+    attributes: {
+      exclude: ['note'],
+      include: [
+        [sequelize.literal('(SELECT COUNT(*) FROM order_contacts c WHERE c.order_id = `SalesOrder`.`id`)'), 'contact_count'],
+        [sequelize.literal('(SELECT MAX(c.created_at) FROM order_contacts c WHERE c.order_id = `SalesOrder`.`id`)'), 'last_contact_at'],
+      ],
+    },
     include: [
       { model: Customer, as: 'customer', attributes: ['id', 'code', 'name', 'phone'] },
       { model: User, as: 'salesperson', attributes: ['id', 'full_name'] },
@@ -604,6 +658,6 @@ async function getPayment(id) {
 
 module.exports = {
   createQuotation, getQuotation, listQuotations, cancelQuotation, convertQuotation,
-  createOrder, deliver, deliverInner, lockOrder, pay, voidPayment, returnItems, cancelOrder,
+  createOrder, deliver, deliverInner, lockOrder, pay, voidPayment, returnItems, cancelOrder, addContact, setPickupDeadline,
   getOrder, listOrders, getPayment, customerExposure, balanceOf, CHANNELS, TERMS,
 };

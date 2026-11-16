@@ -103,11 +103,17 @@ async function profit(query) {
     SELECT e.kind, e.currency, SUM(e.amount) AS amount, ROUND(SUM(e.amount_thb) * 100) AS amount_thb
     FROM finance_entries e WHERE e.status = 'posted' AND e.entry_date BETWEEN :from AND :to GROUP BY e.kind, e.currency ORDER BY e.kind, e.currency`,
   { replacements: rep, ...SELECT });
+  // มัดจำที่ริบ (D17) = รายได้อื่น ณ วันที่ยกเลิก (เงินเข้าบัญชีตั้งแต่วันรับมัดจำแล้ว)
+  const [fx] = await sequelize.query(`
+    SELECT COALESCE(${sum(cur, 'f.amount_thb', 'f')}, 0) AS amount, COUNT(*) AS bills, ${missingCol(cur, 'f')} AS missing
+    FROM deposit_forfeits f WHERE f.forfeit_date BETWEEN :from AND :to`, { replacements: rep, ...SELECT });
+  const forfeited = n(fx.amount);
   const t = s.total;
   return {
-    ...rep, currency: cur, missing_rate: s.missing_rate + entries.reduce((a, e) => a + n(e.missing), 0),
+    ...rep, currency: cur, missing_rate: s.missing_rate + entries.reduce((a, e) => a + n(e.missing), 0) + n(fx.missing || 0),
     revenue: n(t.revenue), cost: n(t.cost), gross_profit: n(t.gross_profit), product_profit: n(t.product_profit),
-    service_profit: n(t.service_profit), other_income, expenses, net_profit: n(t.gross_profit) + other_income - expenses, entries: list,
+    service_profit: n(t.service_profit), other_income, forfeited_deposits: forfeited, forfeited_bills: n(fx.bills),
+    expenses, net_profit: n(t.gross_profit) + other_income + forfeited - expenses, entries: list,
     by_currency: paidIn.map((r) => ({ ...r, amount: money.dec(r.amount || 0).toFixed(2), amount_thb: n(r.amount_thb) })),
   };
 }

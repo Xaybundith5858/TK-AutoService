@@ -5,7 +5,7 @@ import { useRouter, useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { thb, cur, date, fromLocalInput, rateLabel, newRef } from '../utils/format';
+import { thb, cur, date, dateTime, today, fromLocalInput, rateLabel, newRef } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import StatusChip from '../components/StatusChip.vue';
 import MoneyInput from '../components/MoneyInput.vue';
@@ -115,8 +115,26 @@ const doReturn = () => run(() => api.post(`/sales-orders/${props.id}/return`, {
 }), () => { ret.value.show = false; });
 
 // ----- ยกเลิก -----
-const cancel = ref({ show: false, refund_method: 'cash', refund_currency: null, refund_account_id: null, reason: '' });
-const doCancel = () => run(() => api.post(`/sales-orders/${props.id}/cancel`, { refund_method: o.value.paid_thb > 0 ? cancel.value.refund_method : undefined, refund_currency: (o.value.paid_thb > 0 && cancel.value.refund_currency) || undefined, refund_account_id: (o.value.paid_thb > 0 && cancel.value.refund_account_id) || undefined, reason: cancel.value.reason }), () => { cancel.value.show = false; });
+// ยกเลิก: รับเงินแล้วเลือก ริบมัดจำ (ค่าเริ่มต้น กฎ D17 — ลูกค้ายกเลิกเอง ร้านไม่คืน) หรือ คืนเงิน
+const cancel = ref({ show: false, deposit_action: 'forfeit', refund_method: 'cash', refund_currency: null, refund_account_id: null, reason: '' });
+const openCancel = () => { cancel.value = { show: true, deposit_action: 'forfeit', refund_method: 'cash', refund_currency: null, refund_account_id: null, reason: '' }; };
+const forfeiting = computed(() => o.value?.paid_thb > 0 && cancel.value.deposit_action === 'forfeit');
+const refunding = computed(() => o.value?.paid_thb > 0 && cancel.value.deposit_action === 'refund');
+const doCancel = () => run(() => api.post(`/sales-orders/${props.id}/cancel`, {
+  deposit_action: forfeiting.value ? 'forfeit' : undefined,
+  refund_method: refunding.value ? cancel.value.refund_method : undefined,
+  refund_currency: (refunding.value && cancel.value.refund_currency) || undefined,
+  refund_account_id: (refunding.value && cancel.value.refund_account_id) || undefined,
+  reason: cancel.value.reason,
+}), () => { cancel.value.show = false; });
+
+// ----- แจ้งลูกค้ามารับ (D18): บันทึกการโทร + วันกำหนดรับ -----
+const canFollow = computed(() => app.can('sales.manage') && ['open', 'partial'].includes(o.value?.status) && o.value?.items?.some((i) => i.item_type === 'product' && i.qty > i.delivered_qty));
+const pickupLate = computed(() => !!o.value?.pickup_deadline && ['open', 'partial'].includes(o.value.status) && o.value.pickup_deadline < today());
+const call = ref({ show: false, note: '' });
+const saveCall = () => run(() => api.post(`/sales-orders/${props.id}/contacts`, { note: call.value.note || null }), () => { call.value.show = false; });
+const dl = ref({ edit: false, date: '' });
+const saveDeadline = (v) => run(() => api.put(`/sales-orders/${props.id}/pickup-deadline`, { date: v || null }), () => { dl.value.edit = false; });
 
 async function voidPayment(p) {
   if (!(await app.confirm(t('pay.voidTitle', { n: p.number }), t('pay.voidText'), true))) return;
@@ -243,7 +261,7 @@ const doPrint = () => window.print();
         </v-menu>
         <v-btn v-if="canJob" variant="outlined" prepend-icon="mdi-wrench-outline" @click="openJob">{{ $t('job.create') }}</v-btn>
         <v-btn v-if="canReturn" variant="outlined" @click="openReturn">{{ $t('sale.return') }}</v-btn>
-        <v-btn v-if="canCancel" variant="outlined" color="error" @click="cancel.show = true">{{ $t('sale.cancelOrder') }}</v-btn>
+        <v-btn v-if="canCancel" variant="outlined" color="error" @click="openCancel">{{ $t('sale.cancelOrder') }}</v-btn>
         <v-btn v-if="canPay" :variant="canDeliver ? 'outlined' : 'flat'" color="primary" prepend-icon="mdi-cash" @click="openPay">{{ $t('pay.title') }}</v-btn>
         <v-btn variant="flat" v-if="canDeliver" color="primary" prepend-icon="mdi-truck-check-outline" @click="openDeliver">{{ $t('sale.deliver') }}</v-btn>
       </PageHeader>
@@ -286,7 +304,7 @@ const doPrint = () => window.print();
                   <td class="num font-weight-medium">{{ p.type === 'refund' ? '−' : '' }}{{ thb(p.total_thb) }}</td>
                   <td class="text-right" style="white-space: nowrap">
                     <v-btn icon="mdi-printer-outline" variant="text" size="small" :aria-label="$t('c.print')" @click="printDoc('payment', p)" />
-                    <v-btn v-if="p.status === 'posted' && p.type !== 'refund' && app.can('finance.manage')" icon="mdi-cancel" variant="text" size="small" :aria-label="$t('pay.void')" :title="$t('pay.void')" @click="voidPayment(p)" />
+                    <v-btn v-if="p.status === 'posted' && o.status !== 'cancelled' && p.type !== 'refund' && app.can('finance.manage')" icon="mdi-cancel" variant="text" size="small" :aria-label="$t('pay.void')" :title="$t('pay.void')" @click="voidPayment(p)" />
                   </td>
                 </tr>
               </tbody>
@@ -340,6 +358,43 @@ const doPrint = () => window.print();
             <div v-for="r in o.installments" :key="r.id" class="sum-row">
               <span>{{ r.seq }}. {{ date(r.due_date) }}</span>
               <span class="num"><span :class="r.paid_thb >= r.amount_thb ? 'text-success' : 'muted'">{{ thb(r.paid_thb) }}</span> / {{ thb(r.amount_thb) }}</span>
+            </div>
+          </div>
+
+          <div v-if="o.forfeit" class="card card-pad">
+            <div class="section-title">{{ $t('sale.forfeited') }}</div>
+            <div class="sum-row"><span class="muted">{{ $t('c.amount') }}</span><span class="num font-weight-bold">฿{{ thb(o.forfeit.amount_thb) }}</span></div>
+            <div class="small muted">{{ date(o.forfeit.forfeit_date) }} · {{ o.forfeit.user?.full_name }}</div>
+            <div class="small mt-1">{{ $t('c.reason') }}: {{ o.forfeit.reason }}</div>
+          </div>
+
+          <div v-if="canFollow || o.contacts.length || o.pickup_deadline" class="card card-pad">
+            <div class="d-flex align-center mb-2">
+              <div class="section-title mb-0">{{ $t('sale.pickup') }}</div>
+              <v-spacer />
+              <v-btn v-if="canFollow" size="small" variant="tonal" color="primary" prepend-icon="mdi-phone-outline" @click="call = { show: true, note: '' }">{{ $t('sale.logCall') }}</v-btn>
+            </div>
+            <div v-if="canFollow || o.pickup_deadline" class="sum-row align-center">
+              <span class="muted">{{ $t('sale.pickupDeadline') }}</span>
+              <span v-if="!dl.edit" class="d-flex align-center ga-1">
+                <span :class="{ 'text-error font-weight-bold': pickupLate }">{{ o.pickup_deadline ? date(o.pickup_deadline) : $t('sale.noDeadline') }}</span>
+                <v-btn v-if="canFollow" size="x-small" variant="text" icon="mdi-pencil-outline" :aria-label="$t('sale.pickupDeadline')" @click="dl = { edit: true, date: o.pickup_deadline || '' }" />
+              </span>
+            </div>
+            <div v-if="dl.edit" class="d-flex flex-column ga-2 mt-1">
+              <DateField v-model="dl.date" :label="$t('sale.pickupDeadline')" />
+              <div class="small muted">{{ $t('sale.deadlineHint') }}</div>
+              <div class="d-flex ga-2 justify-end">
+                <v-btn v-if="o.pickup_deadline" size="small" variant="text" :disabled="busy" @click="saveDeadline(null)">{{ $t('c.clear') }}</v-btn>
+                <v-btn size="small" variant="text" @click="dl.edit = false">{{ $t('c.cancel') }}</v-btn>
+                <v-btn size="small" variant="flat" color="primary" :loading="busy" :disabled="!dl.date" @click="saveDeadline(dl.date)">{{ $t('c.save') }}</v-btn>
+              </div>
+            </div>
+            <v-alert v-if="pickupLate" type="error" variant="tonal" density="compact" class="mt-2">{{ $t('sale.pickupOverdueHint') }}</v-alert>
+            <div class="small mt-3 mb-1 font-weight-medium">{{ o.contacts.length ? $t('sale.calls', { n: o.contacts.length }) : $t('sale.noCalls') }}</div>
+            <div v-for="c in o.contacts" :key="c.id" class="call-row">
+              <v-icon icon="mdi-phone-outline" size="14" class="muted" />
+              <div><div class="small">{{ c.note || '–' }}</div><div class="small muted">{{ dateTime(c.created_at || c.createdAt) }} · {{ c.user?.full_name }}</div></div>
             </div>
           </div>
         </div>
@@ -408,22 +463,47 @@ const doPrint = () => window.print();
       </v-card>
     </v-dialog>
 
+    <!-- บันทึกการโทรแจ้งลูกค้า -->
+    <v-dialog v-model="call.show" max-width="420">
+      <v-card v-if="o">
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('sale.logCall') }} · {{ o.number }}</v-card-title>
+        <v-card-text class="px-5">
+          <div class="small muted mb-3">{{ o.customer?.name || $t('c.walkIn') }}<span v-if="o.customer?.phone"> · {{ o.customer.phone }}</span></div>
+          <v-text-field v-model="call.note" :label="$t('c.note')" :placeholder="$t('sale.callNote')" persistent-placeholder maxlength="255" autofocus @keydown.enter="saveCall" />
+        </v-card-text>
+        <v-card-actions class="px-5 pb-4">
+          <v-spacer /><v-btn variant="text" @click="call.show = false">{{ $t('c.cancel') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" @click="saveCall">{{ $t('c.save') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
     <!-- ยกเลิก -->
     <v-dialog v-model="cancel.show" max-width="460">
       <v-card v-if="o">
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('sale.cancelOrder') }} {{ o.number }}</v-card-title>
         <v-card-text class="px-5 d-flex flex-column ga-3">
-          <v-alert v-if="o.paid_thb > 0" type="warning" variant="tonal" density="compact">{{ $t('sale.cancelRefund', { a: thb(o.paid_thb) }) }}<div class="small mt-1">{{ $t('sale.refundAs') }}: {{ refundPreview(o.paid_thb, cancel.refund_currency) }}</div></v-alert>
-          <div v-if="o.paid_thb > 0" class="d-flex ga-3">
-            <v-select v-model="cancel.refund_method" :items="methods" :label="$t('sale.refundMethod')" />
-            <v-select v-model="cancel.refund_currency" :items="refundCurrencies" :label="$t('sale.refundCurrency')" />
-          </div>
-          <AccountSelect v-if="o.paid_thb > 0" v-model="cancel.refund_account_id" :method="cancel.refund_method" :currency="cancel.refund_currency || lastPaidCur" />
-          <v-textarea v-model="cancel.reason" :label="$t('c.reason')" />
+          <template v-if="o.paid_thb > 0">
+            <div class="font-weight-medium">{{ $t('sale.depositAction', { a: thb(o.paid_thb) }) }}</div>
+            <v-radio-group v-model="cancel.deposit_action" hide-details density="compact" class="mt-n2">
+              <v-radio value="forfeit" :label="$t('sale.forfeitOpt')" color="primary" />
+              <v-radio value="refund" :label="$t('sale.refundOpt')" color="primary" />
+            </v-radio-group>
+            <v-alert v-if="forfeiting" type="info" variant="tonal" density="compact">{{ $t('sale.forfeitHint') }}</v-alert>
+            <template v-else>
+              <v-alert type="warning" variant="tonal" density="compact">{{ $t('sale.cancelRefund', { a: thb(o.paid_thb) }) }}<div class="small mt-1">{{ $t('sale.refundAs') }}: {{ refundPreview(o.paid_thb, cancel.refund_currency) }}</div></v-alert>
+              <div class="d-flex ga-3">
+                <v-select v-model="cancel.refund_method" :items="methods" :label="$t('sale.refundMethod')" />
+                <v-select v-model="cancel.refund_currency" :items="refundCurrencies" :label="$t('sale.refundCurrency')" />
+              </div>
+              <AccountSelect v-model="cancel.refund_account_id" :method="cancel.refund_method" :currency="cancel.refund_currency || lastPaidCur" />
+            </template>
+          </template>
+          <v-textarea v-model="cancel.reason" :label="forfeiting ? `${$t('c.reason')} *` : $t('c.reason')" :error-messages="forfeiting && !cancel.reason.trim() ? [' '] : []" />
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="cancel.show = false">{{ $t('c.back') }}</v-btn>
-          <v-btn variant="flat" color="error" :loading="busy" @click="doCancel">{{ $t('sale.cancelOrder') }}</v-btn>
+          <v-btn variant="flat" color="error" :loading="busy" :disabled="forfeiting && !cancel.reason.trim()" @click="doCancel">{{ $t('sale.cancelOrder') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -465,6 +545,8 @@ const doPrint = () => window.print();
 .sum-row.total { font-size: var(--fs-md); font-weight: 700; border-top: 1px solid var(--c-border); margin-top: var(--sp-1); padding-top: var(--sp-2); }
 .sum-row.balance { font-weight: 700; border-top: 1px solid var(--c-border); margin-top: var(--sp-1); padding-top: var(--sp-2); }
 .sum-row.balance.due { color: var(--c-warning); }
+.call-row { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); }
+.call-row .v-icon { margin-top: 3px; }
 .card-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-4) var(--sp-4) var(--sp-2); font-size: 15px; font-weight: 700; }
 .balance-box { padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); border-radius: var(--r-sm); background: var(--c-surface-2); color: var(--c-muted); }
 .balance-box.due { background: var(--c-warning-soft); color: var(--c-warning); }
