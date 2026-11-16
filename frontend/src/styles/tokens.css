@@ -190,6 +190,38 @@ small { font-size: 12px !important; }
   .print-area { position: absolute; left: 0; top: 0; width: 100%; padding: 0 !important; border: 0 !important; }
   .no-print { display: none !important; }
   @page { size: A4; margin: 14mm; }
+  /* เอกสารใน dialog (ใบสั่งขาย, ใบเสนอราคา, ใบรับเงิน, PO): dialog ตรึงกลางจอ + ตัดส่วนเกิน ทำให้พิมพ์ได้แค่หัว
+     → ซ่อนหน้าหลัก แล้วปลด dialog ให้ไหลตามหน้ากระดาษตั้งแต่บนสุด (หลายหน้าได้) */
+  body:has(.v-overlay--active .print-area) .v-application { display: none !important; }
+  .v-overlay--active:has(.print-area) .v-overlay__scrim { display: none !important; }
+  .v-overlay--active:has(.print-area),
+  .v-overlay--active:has(.print-area) :is(.v-overlay__content, .v-card, .v-card-text) {
+    position: static !important; inset: auto !important; transform: none !important; display: block !important;
+    width: 100% !important; max-width: none !important; height: auto !important; max-height: none !important;
+    margin: 0 !important; padding: 0 !important; overflow: visible !important; box-shadow: none !important; border: 0 !important; background: #fff !important;
+  }
+  .v-overlay--active .print-area { position: static !important; }
+  /* กระดาษเป็นสีขาวเสมอ: ใช้สีโทนสว่างแม้หน้าจอเป็นธีมมืด (เดิมตัวอักษรในตารางรายงานจางจนอ่านไม่ออก) */
+  .print-area {
+    --c-text: #111; --c-muted: #555; --c-faint: #777; --c-border: #d0d4da; --c-border-strong: #9aa1ab;
+    --c-surface: #fff; --c-surface-2: #f4f5f7; --c-hover: transparent;
+    --c-success: #1c7a52; --c-error: #c03d20; --c-warning: #9a5c00; --c-primary-text: #b54a0d; --c-info: #2f6fb0;
+    --v-theme-surface: 255, 255, 255; --v-theme-background: 255, 255, 255; --v-theme-on-surface: 17, 17, 17; --v-theme-on-background: 17, 17, 17;
+    --v-border-color: 0, 0, 0; --v-high-emphasis-opacity: 1; --v-medium-emphasis-opacity: 0.75;
+    color: #111 !important; background: #fff !important;
+  }
+  /* ตารางรายงาน (เอกสาร .doc จัดเองใน PrintDoc): ไม่มีแถบเลื่อน ไม่ตัดขวา กรอบบาง ตัวเล็กลงให้พอดี A4 แถวไม่ขาดกลางหน้า */
+  .print-area:not(.doc) :is(.v-table__wrapper, .table-wrap, .scroll-x) { overflow: visible !important; }
+  .print-area :is(.v-table, [class*='v-theme--']) { /* Vuetify ใส่ตัวแปรธีมมืดซ้ำที่ตัวตารางเอง */
+    --v-theme-surface: 255, 255, 255; --v-theme-on-surface: 17, 17, 17; --v-border-color: 0, 0, 0; --v-high-emphasis-opacity: 1; --v-medium-emphasis-opacity: 0.75;
+    color: #111 !important;
+  }
+  .print-area:not(.doc) :is(.card, .v-table) { border: 1px solid #d0d4da !important; border-radius: 4px !important; box-shadow: none !important; background: #fff !important; }
+  .print-area:not(.doc) table { font-size: 10.5px !important; width: 100% !important; }
+  .print-area:not(.doc) :is(th, td) { padding: 4px 6px !important; height: auto !important; min-width: 0 !important; color: inherit; }
+  .print-area:not(.doc) tr { break-inside: avoid; }
+  .print-area:not(.doc) thead { display: table-header-group; }
+  html, body { height: auto !important; overflow: visible !important; }
 }
 
 /* ปุ่มที่กดไม่ได้: เทาเข้ม ไม่ใช่ส้มจาง */

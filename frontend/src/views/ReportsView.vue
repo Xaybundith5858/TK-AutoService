@@ -657,7 +657,7 @@ function exportExcel() {
                     <div v-if="r.count.changed_after" class="small text-warning">{{ $t('rep.changedAfter') }}</div>
                   </template>
                 </td>
-                <td class="small">{{ r.lines.map((l) => signed(l, r.currency)).join(' · ') }}</td>
+                <td class="small dc-detail">{{ r.lines.map((l) => signed(l, r.currency)).join(' · ') }}</td>
               </tr>
             </tbody>
           </v-table>
@@ -718,7 +718,7 @@ function exportExcel() {
 .pl .row.strong { font-weight: 600; }
 .pl .row.total { font-weight: 700; font-size: var(--fs-md); border-bottom: 0; border-top: 2px solid var(--c-text); margin-top: var(--sp-2); }
 .print-title { display: none; margin-bottom: 12px; }
-@media print { .print-title { display: block; } }
+@media print { .print-title { display: block; } .dc-detail { min-width: 210px !important; } }
 .cur-toggle { height: 40px; }
 .lak { font-size: 12px; color: var(--c-muted); font-weight: 400; }
 .kpi-sub { font-size: var(--fs-sm); color: var(--c-muted); margin-top: 2px; text-align: left; }
