@@ -1,0 +1,48 @@
+// แปลงบันทึกการใช้งาน (audit_logs) เป็นประโยคที่พนักงาน/เจ้าของร้านอ่านเข้าใจ — ไม่แสดง JSON หรือคำเทคนิค
+// ข้อความอยู่ใน i18n: au.a.* (การกระทำ), au.e.* (เอกสาร/ข้อมูล), au.f.* (ชื่อช่อง)
+import { thb } from './format';
+
+const MONEY_SATANG = ['total_thb', 'amount_thb', 'applied', 'fx_diff_thb', 'opening_value_thb'];
+
+export function auditAction(item, t, te) {
+  const a = te(`au.a.${item.action}`) ? t(`au.a.${item.action}`) : item.action;
+  const e = te(`au.e.${item.entity}`) ? t(`au.e.${item.entity}`) : item.entity;
+  return `${a} ${e}`;
+}
+
+function val(v, t) {
+  if (v === true) return t('au.yes');
+  if (v === false) return t('au.no');
+  if (v === null || v === undefined || v === '') return '–';
+  if (typeof v === 'object') return Array.isArray(v) ? String(v.length) : '…';
+  return String(v);
+}
+const field = (k, t, te) => (te(`au.f.${k}`) ? t(`au.f.${k}`) : null);
+
+export function auditDetail(item, t, te) {
+  const d = item.detail;
+  if (!d || typeof d !== 'object') return '';
+  const out = [];
+  const ref = d.number || d.sku || d.code || d.username;
+  if (ref) out.push(ref);
+  if (d.currency && item.action === 'set_rate') out.push(`${d.currency}: ${d.old ?? '–'} → ${d.new}`);
+  if (d.order || d.po) out.push(`${t('au.ref')} ${d.order || d.po}`);
+  if (d.from && d.to) out.push(`${d.from} → ${d.to}`);
+  for (const k of MONEY_SATANG) if (typeof d[k] === 'number' && d[k] !== 0) out.push(`${field(k, t, te) || t('au.amount')} ฿${thb(d[k])}`);
+  if (d.amount !== undefined && d.currency && item.action !== 'set_rate') out.push(`${t('au.amount')} ${d.amount} ${d.currency}`);
+  if (item.action === 'import') out.push(t('au.import', { c: d.create ?? 0, u: d.update ?? 0 }));
+  if (d.password_changed) out.push(t('au.pwChanged'));
+  if (d.before && d.after) {
+    for (const k of Object.keys(d.after)) {
+      const name = field(k, t, te);
+      if (!name || JSON.stringify(d.before[k]) === JSON.stringify(d.after[k])) continue;
+      out.push(`${name}: ${val(d.before[k], t)} → ${val(d.after[k], t)}`);
+    }
+  } else if (Array.isArray(d.fields)) {
+    const names = d.fields.map((k) => field(k, t, te)).filter(Boolean);
+    if (names.length) out.push(`${t('au.changed')}: ${names.join(', ')}${d.fields.length > names.length ? ` +${d.fields.length - names.length}` : ''}`);
+  }
+  if (d.reason) out.push(`${t('c.reason')}: ${d.reason}`);
+  if (d.note) out.push(d.note);
+  return out.join(' · ');
+}

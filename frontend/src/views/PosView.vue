@@ -116,16 +116,17 @@ function addProduct(p, qty = 1) {
   const stock = p.stock_qty ?? 0;
   const ex = cart.value.find((i) => i.item_type === 'product' && i.product_id === p.id);
   const have = ex ? ex.qty : 0;
-  if (have + qty > stock) { app.fail(new Error(t('pos.onlyLeft', { n: stock }))); return false; }
+  if (have + qty > stock) { app.warn(t('pos.onlyLeft', { name: p.name, n: stock })); return false; }
   if (ex) ex.qty += qty;
-  else cart.value.push({ key: `p${p.id}`, item_type: 'product', product_id: p.id, product: p, description: p.name, sku: p.sku, unit: p.unit, stock, qty, unit_price_thb: priceOf(p), discount_thb: 0, touched: false });
+  else if (!(Number(priceOf(p)) > 0)) app.warn(t('pos.zeroPrice', { name: p.name }));
+  if (!ex) cart.value.push({ key: `p${p.id}`, item_type: 'product', product_id: p.id, product: p, description: p.name, sku: p.sku, unit: p.unit, stock, qty, unit_price_thb: priceOf(p), discount_thb: 0, touched: false });
   bump(`p${p.id}`);
   return true;
 }
 function addSet(s) {
   // ตรวจทั้งชุดก่อน: ขาดตัวใดตัวหนึ่งไม่ใส่สักตัว
   const lack = s.items.find((i) => inCart(i.product_id) + i.qty > (i.product.stock_qty ?? 0));
-  if (lack) { app.fail(new Error(`${lack.product.name}: ${t('pos.onlyLeft', { n: lack.product.stock_qty ?? 0 })}`)); return; }
+  if (lack) { app.warn(t('pos.onlyLeft', { name: lack.product.name, n: lack.product.stock_qty ?? 0 })); return; }
   for (const i of s.items) addProduct(i.product, i.qty);
   app.ok(t('pos.setAdded', { n: s.items.length, name: s.name }));
 }
@@ -136,7 +137,7 @@ function addService(s) {
 const inCart = (pid) => cart.value.filter((i) => i.product_id === pid).reduce((a, i) => a + i.qty, 0);
 function setQty(line, n) {
   const max = line.item_type === 'product' ? Math.max(1, line.stock) : 100000;
-  if ((n || 1) > max) app.fail(new Error(t('pos.onlyLeft', { n: line.stock })));
+  if ((n || 1) > max) app.warn(t('pos.onlyLeft', { name: line.description, n: line.stock }));
   line.qty = Math.max(1, Math.min(max, n || 1));
 }
 const removeLine = (k) => cart.value.splice(k, 1);
@@ -169,7 +170,7 @@ const problems = computed(() => {
 // ยอดบนจอเป็นตัวอย่างที่คิดด้วยสูตรเดียวกับ server (utils/decimal) — ยอดจริง เรตจริง เงินทอนจริง คิดที่ server (salesService.payInner)
 // เงินทอน: สกุลที่เลือก ปัดลงตาม change_step ส่วนที่เหลือทอนเป็นกีบ เศษที่ทอนไม่ได้ = rounding
 const METHODS = [
-  { v: 'cash', icon: 'mdi-cash' }, { v: 'transfer', icon: 'mdi-bank-transfer' }, { v: 'qr', icon: 'mdi-qrcode-scan' },
+  { v: 'cash', icon: 'mdi-cash' }, { v: 'transfer', icon: 'mdi-qrcode-scan' }, // กฎ E15: QR คือการโอน
 ];
 const credit = ref(false);
 const method = ref('cash');
@@ -278,8 +279,7 @@ function focusAmount() { nextTick(() => amountEl.value?.$el?.querySelector('inpu
 function setCur(c) { payCur.value = c; amountIn.value = needsAmount(method.value) && !credit.value ? dueIn(c) : null; focusAmount(); }
 function setMethod(m) {
   method.value = m; amountIn.value = needsAmount(m) && !credit.value ? dueIn(payCur.value) : null;
-  if (m === 'qr' && cart.value.length) qrDlg.value = true;
-  else focusAmount();
+  focusAmount();
 }
 // ยอดเปลี่ยน (เพิ่มสินค้า/ส่วนลด) → ยอดโอน/QR ที่ใส่อัตโนมัติต้องตามยอดใหม่
 watch(total, () => { if (!isSplit.value && needsAmount(method.value) && !credit.value) amountIn.value = cart.value.length ? dueIn(payCur.value) : null; });
@@ -304,6 +304,9 @@ const qrAccount = computed(() => {
 
 async function submit(approve = false) {
   if (busy.value || (!approve && !canSubmit.value)) return;
+  // รายการราคา 0 มักเกิดจากยังไม่ได้ตั้งราคาสินค้า: ถามก่อนปิดบิล
+  const free = cart.value.filter((i) => !(Number(i.unit_price_thb) > 0));
+  if (free.length && !(await app.confirm(t('pos.zeroPriceTitle'), free.map((i) => i.description).join(', ')))) return;
   busy.value = true;
   try {
     const body = {
@@ -379,7 +382,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInter
         >
           <template #append-inner><kbd class="kbd">F2</kbd></template>
         </v-text-field>
-        <v-btn variant="outlined" prepend-icon="mdi-file-document-edit-outline" :to="{ name: 'sell-order' }" class="more">{{ $t('pos.fullForm') }}</v-btn>
+        <v-btn variant="outlined" prepend-icon="mdi-calendar-clock" :to="{ name: 'sell-order' }" class="more" :title="$t('sale.orderWhen')">{{ $t('pos.fullForm') }}</v-btn>
       </div>
 
       <div class="chips" role="tablist">
@@ -592,7 +595,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInter
               <AccountSelect v-model="accountId" :method="method" :currency="payCur" class="mt-2" />
               <div v-if="method !== 'cash'" class="small muted mt-1">
                 {{ $t('pos.nonCashHint') }}
-                <a v-if="method === 'qr'" href="#" class="link" @click.prevent="qrDlg = true">{{ $t('pos.qrDetails') }}</a>
+                <a v-if="method === 'transfer'" href="#" class="link" @click.prevent="qrDlg = true">{{ $t('pos.qrDetails') }}</a>
               </div>
             </template>
 
@@ -818,7 +821,7 @@ aside.cart { display: flex; flex-direction: column; }
 .pay-btn { margin-top: var(--sp-2); height: 56px !important; font-size: var(--fs-md); font-weight: 600; }
 .pay-btn :deep(.v-btn__content), .mobile-bar :deep(.v-btn__content) { width: 100%; }
 .pay-row { display: flex; width: 100%; justify-content: space-between; align-items: baseline; gap: var(--sp-3); }
-.hint { font-size: 11px; text-align: center; margin-top: var(--sp-1); }
+.hint { font-size: 12px; text-align: center; margin-top: var(--sp-1); }
 .kbd.on-dark { color: #fff; border-color: rgba(255, 255, 255, 0.5); }
 .link { color: var(--c-primary); }
 

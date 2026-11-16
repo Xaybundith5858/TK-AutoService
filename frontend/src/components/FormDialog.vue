@@ -3,6 +3,7 @@
 // type: text | textarea | int | money | select | switch | date | password
 import { ref, watch, computed } from 'vue';
 import MoneyInput from './MoneyInput.vue';
+import DateField from './DateField.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -57,9 +58,10 @@ const errs = (f) => (tried.value && missing(f) ? [' '] : []);
                   item-title="title" item-value="value" :clearable="!f.required" :error-messages="errs(f)"
                 />
                 <v-switch v-else-if="f.type === 'switch'" v-model="form[f.key]" :label="f.label" />
+                <DateField v-else-if="f.type === 'date'" v-model="form[f.key]" :label="f.label + (f.required ? ' *' : '')" />
                 <v-text-field
                   v-else v-model="form[f.key]" :label="f.label + (f.required ? ' *' : '')"
-                  :type="f.type === 'date' ? 'date' : f.type === 'password' ? 'password' : 'text'"
+                  :type="f.type === 'password' ? 'password' : 'text'"
                   :autocomplete="f.type === 'password' ? 'new-password' : 'off'" :error-messages="errs(f)" :hint="f.hint" :persistent-hint="!!f.hint"
                 />
               </slot>

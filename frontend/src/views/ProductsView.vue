@@ -73,6 +73,7 @@ async function open(row) {
   if (row) {
     try { const p = await api.get(`/products/${row.id}`); f.value = { ...blank(), ...p, specs: { ...(p.specs || {}) } }; } catch (e) { app.fail(e); return; }
   } else f.value = blank();
+  clearPending();
   dlg.value = { show: true, busy: false, tried: false };
   loadValueOpts();
 }
@@ -87,20 +88,41 @@ async function save() {
     // เก็บเฉพาะสเปกของหมวดปัจจุบันที่มีค่า
     body.specs = Object.fromEntries(specFields.value.map((s) => [s.key, f.value.specs[s.key]]).filter(([, v]) => v !== undefined && v !== null && v !== ''));
     if (!showCost) delete body.cost_price;
-    const saved = f.value.id ? await api.put(`/products/${f.value.id}`, body) : await api.post('/products', body);
-    app.ok();
-    if (!f.value.id) { f.value = { ...blank(), ...saved, specs: { ...(saved.specs || {}) } }; } else dlg.value.show = false;
+    const isNew = !f.value.id;
+    const saved = isNew ? await api.post('/products', body) : await api.put(`/products/${f.value.id}`, body);
+    // สินค้าใหม่: อัปโหลดรูปที่เลือกไว้ต่อทันที (ไฟล์รูปผูกกับรหัสสินค้า จึงต้องได้รหัสก่อน)
+    let failed = 0;
+    if (isNew) {
+      for (const p of pending.value) {
+        try { await api.upload(`/products/${saved.id}/images`, p.file); } catch { failed += 1; }
+      }
+      clearPending();
+    }
+    if (failed) app.fail(new Error(t('prod.imgFailed', { n: failed })));
+    else app.ok();
+    dlg.value.show = false;
     table.value.reload();
   } catch (e) { app.fail(e); } finally { dlg.value.busy = false; }
 }
 
 const uploading = ref(false);
+// รูปของสินค้าใหม่ที่ยังไม่บันทึก: เก็บไฟล์ไว้ก่อน แสดงตัวอย่าง แล้วอัปโหลดหลังบันทึก
+const pending = ref([]);
+function clearPending() { pending.value.forEach((p) => URL.revokeObjectURL(p.url)); pending.value = []; }
+function removePending(k) { URL.revokeObjectURL(pending.value[k].url); pending.value.splice(k, 1); }
+const IMG_MAX = 5 * 1024 * 1024;
 async function upload(e) {
-  const file = e.target.files?.[0];
+  const files = [...(e.target.files || [])];
   e.target.value = '';
-  if (!file) return;
+  const ok = files.filter((x) => x.size <= IMG_MAX);
+  if (ok.length < files.length) app.warn(t('prod.imgTooBig'));
+  if (!ok.length) return;
+  if (!f.value.id) { pending.value.push(...ok.map((file) => ({ file, url: URL.createObjectURL(file) }))); return; }
   uploading.value = true;
-  try { const img = await api.upload(`/products/${f.value.id}/images`, file); f.value.images.push(img); table.value.reload(); } catch (err) { app.fail(err); } finally { uploading.value = false; }
+  try {
+    for (const file of ok) f.value.images.push(await api.upload(`/products/${f.value.id}/images`, file));
+    table.value.reload();
+  } catch (err) { app.fail(err); } finally { uploading.value = false; }
 }
 async function removeImage(img) {
   try { await api.del(`/products/${f.value.id}/images/${img.id}`); f.value.images = f.value.images.filter((x) => x.id !== img.id); table.value.reload(); } catch (e) { app.fail(e); }
@@ -194,17 +216,21 @@ async function removeImage(img) {
           </v-row>
 
           <div class="group">{{ $t('prod.gImages') }}</div>
-          <div v-if="!f.id" class="muted small">{{ $t('prod.saveFirst') }}</div>
-          <div v-else class="imgs">
+          <div class="imgs">
             <div v-for="img in f.images" :key="img.id" class="img">
               <img :src="img.path" alt="">
               <v-btn icon="mdi-close" size="x-small" class="del" :aria-label="$t('c.remove')" @click="removeImage(img)" />
             </div>
+            <div v-for="(p, k) in pending" :key="p.url" class="img">
+              <img :src="p.url" alt="">
+              <v-btn icon="mdi-close" size="x-small" class="del" :aria-label="$t('c.remove')" @click="removePending(k)" />
+            </div>
             <v-btn tag="label" variant="outlined" class="img add" :loading="uploading">
-              <v-icon icon="mdi-plus" />
-              <input type="file" accept="image/jpeg,image/png,image/webp" hidden @change="upload">
+              <span class="d-flex flex-column align-center ga-1"><v-icon icon="mdi-image-plus-outline" /><small>{{ $t('prod.addImage') }}</small></span>
+              <input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden @change="upload">
             </v-btn>
           </div>
+          <div v-if="pending.length" class="small muted mt-1">{{ $t('prod.imgPending', { n: pending.length }) }}</div>
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="dlg.show = false">{{ $t('c.close') }}</v-btn>

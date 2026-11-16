@@ -116,13 +116,14 @@ function paging(q) {
   return { limit, offset: (page - 1) * limit, page };
 }
 
-// ลาวจ่ายเงินได้ 2 ทาง: เงินสด / โอน (QR คือการโอน) — ค่า qr ของข้อมูลเก่าอ่านเป็น transfer (กฎ E11)
-const METHODS = ['cash', 'transfer', 'qr']; // กฎ E14: QR แยกจากโอน (ข้อมูลเดิมที่เป็น transfer คงเดิม)
+// กฎ E15 (เจ้าของ 2026-11-16 แทน E14): ธนาคารลาวมี 2 ทาง เงินสด / โอนเงิน (QR คือการโอน)
+// รับค่า qr ที่ส่งมาแล้วบันทึกเป็น transfer · ข้อมูลเก่าที่เป็น qr รายงานรวมกับ transfer
+const METHODS = ['cash', 'transfer'];
 const CURRENCIES = ['THB', 'LAK', 'USD'];
 function oneOf(v, list, name) {
   if (!list.includes(v)) throw bad('INVALID_VALUE', `${name} must be one of ${list.join(', ')}`, { field: name });
   return v;
 }
-const method = (v, name = 'method') => oneOf(v, METHODS, name);
+const method = (v, name = 'method') => oneOf(v === 'qr' ? 'transfer' : v, METHODS, name);
 
 module.exports = { resolveAccount, accountType, docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, paging, oneOf, method, METHODS, CURRENCIES, shopRateRow, rateSnapshot, currencySteps, rateCutoff };

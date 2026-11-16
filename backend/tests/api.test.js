@@ -806,7 +806,7 @@ test('THB เป็นฐาน: ราคาบาทเก็บเป็น D
   const meta = await ok('sales', 'get', '/meta');
   assert.deepEqual([meta.rates.THB, meta.rates.LAK, meta.rates.USD], ['1', '600', '33.5']);
   assert.deepEqual(meta.currencies.map((c) => c.code), ['THB', 'LAK', 'USD']);
-  assert.deepEqual(meta.methods, ['cash', 'transfer', 'qr']);
+  assert.deepEqual(meta.methods, ['cash', 'transfer']);
   // ขั้นปัด: พนักงานขายแก้ไม่ได้, ปิด THB ไม่ได้, กีบต้องเป็นจำนวนเต็ม
   await fail('sales', 'put', '/currencies/LAK', { change_step: 500 }, 403);
   await fail('owner', 'put', '/currencies/THB', { is_active: false }, 400, 'INVALID_VALUE');
@@ -850,9 +850,9 @@ test('รับเงินหลายสกุล + ทอน (บิล 5,700
   assert.equal(o.payments[0].rounding_thb, 8);
   assert.equal(o.paid_thb, 570000);
 
-  // QR แยกจากโอน (E14) เข้าบัญชีธนาคาร · บัตรไม่รับ · โอนเกินโดยไม่มีเงินสดให้ทอนไม่ได้ · กีบมีทศนิยมไม่ได้ · จ่ายไม่พอส่งของไม่ได้
+  // QR = โอน (E15): ส่ง qr มาบันทึกเป็น transfer เข้าบัญชีธนาคาร · บัตรไม่รับ · โอนเกินโดยไม่มีเงินสดให้ทอนไม่ได้ · กีบมีทศนิยมไม่ได้ · จ่ายไม่พอส่งของไม่ได้
   o = await sale([{ method: 'qr', currency: 'LAK', amount: 3420000 }]);
-  assert.equal(o.payments[0].lines[0].method, 'qr');
+  assert.equal(o.payments[0].lines[0].method, 'transfer');
   assert.equal((await m.CashTransaction.findOne({ where: { ref_type: 'payment', ref_id: o.payments[0].id } })).account_id, (await m.FinancialAccount.findOne({ where: { type: 'bank', currency: 'LAK', is_default: true } })).id);
   const body = (payments) => ({ items: [{ item_type: 'product', product_id: S.thb.id, qty: 1 }], deliver_now: true, payments });
   await fail('sales', 'post', '/sales-orders', body([{ method: 'card', currency: 'LAK', amount: 3420000 }]), 400, 'INVALID_VALUE');

@@ -16,7 +16,7 @@ defineProps({ title: { type: String, required: true }, subtitle: { type: String,
 
 <style scoped>
 .page-header { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-5); flex-wrap: wrap; min-height: 44px; }
-h1 { font-size: 24px; font-weight: 700; line-height: 1.3; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: 24px; font-weight: 700; line-height: 1.3; margin: 0; }
 .sub { font-size: var(--fs-xs); display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 </style>

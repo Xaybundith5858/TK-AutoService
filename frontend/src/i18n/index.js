@@ -7,13 +7,15 @@ export const LOCALES = [
   { code: 'en', name: 'English', short: 'EN' },
 ];
 
-// แปลง 'a.b': [lo, th, en] → { lo: { a: { b } }, th: ..., en: ... }
+// แปลง 'a.b.c': [lo, th, en] → { lo: { a: { b: { c } } }, th: ..., en: ... } — ซ้อนทุกระดับ (เดิมตัดแค่จุดแรก ทำให้คีย์ 3 ระดับเช่น imp.err.* ทับกัน)
 const messages = { lo: {}, th: {}, en: {} };
 for (const [key, values] of Object.entries(dict)) {
-  const [ns, name] = key.split('.');
+  const path = key.split('.');
+  const last = path.pop();
   LOCALES.forEach((l, i) => {
-    messages[l.code][ns] = messages[l.code][ns] || {};
-    messages[l.code][ns][name] = values[i].replace(/[@|]/g, (c) => `{'${c}'}`);
+    let node = messages[l.code];
+    for (const p of path) node = node[p] = node[p] || {};
+    node[last] = values[i].replace(/[@|]/g, (c) => `{'${c}'}`);
   });
 }
 

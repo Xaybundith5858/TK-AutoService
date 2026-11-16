@@ -30,11 +30,11 @@ function period(query) {
 /** เงินที่รับ/คืน ตามช่องทางและสกุล (ยอดจริง + ยอดเทียบบาทที่บันทึกตอนรับ) — เงินทอนเป็นบรรทัดติดลบ ยอดจึงเป็นเงินที่เข้าลิ้นชัก/บัญชีจริง */
 async function paymentsBy(from, to) {
   const rows = await sequelize.query(`
-    SELECT CASE WHEN p.type = 'refund' THEN 'refund' ELSE 'received' END AS kind, l.method, l.currency,
+    SELECT CASE WHEN p.type = 'refund' THEN 'refund' ELSE 'received' END AS kind, IF(l.method = 'qr', 'transfer', l.method) AS method, l.currency,
            SUM(l.amount) AS amount, ROUND(SUM(l.amount_thb) * 100) AS amount_thb, COUNT(DISTINCT p.id) AS docs
     FROM payment_lines l JOIN payments p ON p.id = l.payment_id
     WHERE p.status = 'posted' AND p.pay_date BETWEEN :from AND :to
-    GROUP BY kind, l.method, l.currency ORDER BY kind, l.method, l.currency`, { replacements: { from, to }, ...SELECT });
+    GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`, { replacements: { from, to }, ...SELECT });
   const list = rows.map((r) => ({ kind: r.kind, method: r.method, currency: r.currency, amount: money.dec(r.amount || 0).toFixed(2), amount_thb: n(r.amount_thb) }));
   const received = list.filter((r) => r.kind === 'received');
   const refunds = list.filter((r) => r.kind === 'refund');
@@ -169,8 +169,10 @@ async function summary(query, user, canOne) {
     const low = await stock.balances({ low_only: true });
     out.low_stock = {
       count: low.length,
-      rows: low.sort((a, b) => (a.qty - a.min_stock) - (b.qty - b.min_stock)).slice(0, 8)
-        .map((x) => ({ product_id: x.product_id, sku: x.sku, name: x.name, unit: x.unit, qty: x.qty, min_stock: x.min_stock })),
+      out: low.filter((x) => x.stock_status === 'out').length,
+      // หมดก่อน แล้วใกล้หมดเรียงตามส่วนที่ขาดจากจุดแจ้งเตือน
+      rows: low.sort((a, b) => (a.stock_status === 'out' ? 0 : 1) - (b.stock_status === 'out' ? 0 : 1) || (a.qty - a.min_stock) - (b.qty - b.min_stock)).slice(0, 8)
+        .map((x) => ({ product_id: x.product_id, sku: x.sku, name: x.name, unit: x.unit, qty: x.qty, min_stock: x.min_stock, stock_status: x.stock_status })),
     };
   }
 

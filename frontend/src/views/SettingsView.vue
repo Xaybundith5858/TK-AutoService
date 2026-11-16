@@ -4,13 +4,14 @@ import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
 import { dateTime, rateLabel, rateUnit } from '../utils/format';
+import { auditAction, auditDetail } from '../utils/auditText';
 import PageHeader from '../components/PageHeader.vue';
 import CrudTable from '../components/CrudTable.vue';
 import ListTable from '../components/ListTable.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 
 const app = useApp();
-const { t } = useI18n();
+const { t, te } = useI18n();
 const tabs = [
   { key: 'rates', perm: app.can('rates.manage') }, { key: 'shop', perm: app.can('settings.manage') },
   { key: 'users', perm: app.can('users.manage') }, { key: 'audit', perm: app.can('users.manage') },
@@ -74,8 +75,8 @@ const userFields = computed(() => [
 const cleanUser = (body, row) => { const b = { ...body }; if (!b.password) delete b.password; if (row) delete b.username; return b; };
 
 const auditHeaders = computed(() => [
-  { key: 'created_at', title: t('c.date') }, { key: 'user', title: t('c.by'), sortable: false }, { key: 'action', title: t('set.action') },
-  { key: 'entity', title: t('set.entity') }, { key: 'detail', title: t('set.detail'), sortable: false },
+  { key: 'created_at', title: t('c.date') }, { key: 'user', title: t('c.by'), sortable: false },
+  { key: 'action', title: t('set.action'), sortable: false }, { key: 'detail', title: t('set.detail'), sortable: false },
 ]);
 </script>
 
@@ -170,7 +171,8 @@ const auditHeaders = computed(() => [
     <ListTable v-else-if="tab === 'audit'" endpoint="/audit-logs" :headers="auditHeaders" :searchable="false">
       <template #item.created_at="{ item }">{{ dateTime(item.createdAt) }}</template>
       <template #item.user="{ item }">{{ item.user?.full_name || '–' }}</template>
-      <template #item.detail="{ item }"><span class="text-caption muted detail">{{ item.detail ? JSON.stringify(item.detail) : '' }}</span></template>
+      <template #item.action="{ item }"><span class="font-weight-medium">{{ auditAction(item, t, te) }}</span></template>
+      <template #item.detail="{ item }"><span class="muted detail" :title="auditDetail(item, t, te)">{{ auditDetail(item, t, te) }}</span></template>
     </ListTable>
   </div>
 </template>
@@ -179,5 +181,5 @@ const auditHeaders = computed(() => [
 .narrow { max-width: 760px; }
 .rate-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--sp-4); }
 .now { font-size: var(--fs-lg); font-weight: 600; margin-top: var(--sp-2); }
-.detail { display: inline-block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.detail { display: inline-block; max-width: 560px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 </style>

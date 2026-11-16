@@ -119,7 +119,7 @@ defineExpose({ show });
 .gs-input input { flex: 1; outline: none; font-size: var(--fs-md); color: var(--c-text); background: transparent; }
 .gs-body { max-height: 60vh; overflow-y: auto; padding: var(--sp-2); }
 .gs-empty { padding: var(--sp-6) var(--sp-4); text-align: center; color: var(--c-muted); font-size: var(--fs-sm); }
-.gs-gtitle { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-faint); padding: var(--sp-2) var(--sp-3) var(--sp-1); }
+.gs-gtitle { font-size: 12.5px; font-weight: 600; color: var(--c-faint); padding: var(--sp-2) var(--sp-3) var(--sp-1); }
 .gs-item { display: flex; align-items: center; gap: var(--sp-3); width: 100%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); text-align: left; }
 .gs-item.on { background: var(--c-hover); box-shadow: inset 0 0 0 1px var(--c-border-strong); }
 .gs-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }

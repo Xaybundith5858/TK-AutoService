@@ -184,7 +184,7 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
 
 <template>
   <div class="page">
-    <PageHeader :title="title" :back="backTo" />
+    <PageHeader :title="title" :subtitle="mode === 'order' ? $t('sale.orderWhen') : ''" :back="backTo" />
 
     <div class="layout">
       <!-- ซ้าย: รายการ -->

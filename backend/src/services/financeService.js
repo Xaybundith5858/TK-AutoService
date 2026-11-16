@@ -87,8 +87,8 @@ async function cashSummary(query) {
   const bySource = num(await sequelize.query(`SELECT direction, source, ROUND(SUM(amount_thb)*100) AS amount_thb ${ext} GROUP BY direction, source ORDER BY direction, source`, { replacements: rep, ...SELECT }), ['amount_thb']);
   const [fx] = await sequelize.query(`SELECT ROUND(SUM(CASE WHEN direction='in' THEN amount_thb ELSE -amount_thb END)*100) AS fx ${base} AND source = 'transfer'`, { replacements: rep, ...SELECT });
   const byMethod = await sequelize.query(
-    `SELECT method, currency, SUM(CASE WHEN direction='in' THEN amount ELSE -amount END) AS net_amount,
-            ROUND(SUM(CASE WHEN direction='in' THEN amount_thb ELSE -amount_thb END)*100) AS net_thb ${base} GROUP BY method, currency ORDER BY method, currency`,
+    `SELECT IF(method = 'qr', 'transfer', method) AS method, currency, SUM(CASE WHEN direction='in' THEN amount ELSE -amount END) AS net_amount,
+            ROUND(SUM(CASE WHEN direction='in' THEN amount_thb ELSE -amount_thb END)*100) AS net_thb ${base} GROUP BY 1, currency ORDER BY 1, currency`,
     { replacements: rep, ...SELECT });
   const byDay = num(await sequelize.query(
     `SELECT txn_date AS date, ROUND(SUM(CASE WHEN direction='in' THEN amount_thb ELSE 0 END)*100) AS in_thb,

@@ -97,7 +97,12 @@ async function balances({ warehouse_id, q, category_id, low_only, in_stock_only 
     GROUP BY p.id
     ORDER BY p.name`, { replacements: rep, type: sequelize.QueryTypes.SELECT });
   return rows
-    .map((r) => ({ ...r, qty: Number(r.qty), value_thb: Number(r.value_thb), is_low: !!r.is_stocked && Number(r.qty) <= r.min_stock }))
+    // สถานะ (เจ้าของกำหนด 2026-11-16): คงเหลือ 0 = หมด (out) · มากกว่า 0 แต่ ≤ จุดแจ้งเตือน = ใกล้หมด (low) · is_low รวมทั้งสองแบบ
+    .map((r) => {
+      const qty = Number(r.qty);
+      const stock_status = !r.is_stocked ? 'ok' : qty <= 0 ? 'out' : qty <= r.min_stock ? 'low' : 'ok';
+      return { ...r, qty, value_thb: Number(r.value_thb), stock_status, is_low: stock_status !== 'ok' };
+    })
     .filter((r) => (!low_only || r.is_low) && (!in_stock_only || r.qty > 0));
 }
 

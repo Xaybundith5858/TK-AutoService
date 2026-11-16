@@ -8,8 +8,15 @@ const app = useApp();
   <v-app>
     <router-view />
 
-    <v-snackbar v-model="app.snack.show" :color="app.snack.color" :timeout="app.snack.color === 'error' ? 7000 : 2500" location="bottom right">
-      {{ app.snack.text }}
+    <!-- แจ้งเตือนกลางบน ตัวใหญ่ มีไอคอน: พนักงานต้องเห็นทันที (ข้อผิดพลาดค้างนานกว่า) -->
+    <v-snackbar
+      v-model="app.snack.show" :color="app.snack.color" :timeout="app.snack.color === 'success' ? 3000 : 8000"
+      location="top" class="tk-snack" min-width="360" max-width="640"
+    >
+      <div class="d-flex align-center ga-3">
+        <v-icon :icon="{ success: 'mdi-check-circle', warning: 'mdi-alert', error: 'mdi-alert-octagon' }[app.snack.color] || 'mdi-information'" size="24" />
+        <span>{{ app.snack.text }}</span>
+      </div>
       <template #actions>
         <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.close')" @click="app.snack.show = false" />
       </template>

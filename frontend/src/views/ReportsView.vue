@@ -196,7 +196,7 @@ const doPrint = () => window.print();
             <tbody>
               <tr v-if="!data.rows.length"><td colspan="5" class="text-center muted py-8">{{ $t(tab === 'low' ? 'rep.noLow' : 'rep.noData') }}</td></tr>
               <tr v-for="r in data.rows" :key="r.product_id">
-                <td>{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium" :class="{ 'text-warning': r.is_low }">{{ num(r.qty) }}</td>
+                <td>{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium" :class="{ 'text-error': r.stock_status === 'out', 'text-warning': r.stock_status === 'low' }">{{ num(r.qty) }}<span v-if="r.stock_status === 'out'" class="small"> · {{ $t('stock.out') }}</span></td>
                 <td v-if="tab !== 'slow'" class="num muted">{{ r.min_stock }}</td>
                 <td v-if="tab === 'slow'">{{ r.last_sold_at ? dateTime(r.last_sold_at) : $t('rep.neverSold') }}</td>
                 <td v-if="showCost" class="num">{{ thb(r.value_thb) }}</td>

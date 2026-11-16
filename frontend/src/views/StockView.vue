@@ -110,8 +110,9 @@ async function openAdjustment(row) {
       </template>
       <template #item.name="{ item }"><span class="font-weight-medium">{{ item.name }}</span><span v-if="!item.is_stocked" class="muted small"> · {{ $t('prod.onDemand') }}</span></template>
       <template #item.qty="{ item }">
-        <span class="num" :class="{ 'text-warning font-weight-medium': item.is_low }">{{ item.qty }}</span>
-        <v-chip v-if="item.is_low" color="warning" class="ml-2">{{ $t('stock.low') }}</v-chip>
+        <span class="num" :class="{ 'text-error font-weight-bold': item.stock_status === 'out', 'text-warning font-weight-medium': item.stock_status === 'low' }">{{ item.qty }}</span>
+        <v-chip v-if="item.stock_status === 'out'" color="error" class="ml-2">{{ $t('stock.out') }}</v-chip>
+        <v-chip v-else-if="item.stock_status === 'low'" color="warning" class="ml-2">{{ $t('stock.low') }}</v-chip>
       </template>
       <template #item.min_stock="{ item }"><span class="num muted">{{ item.min_stock }}</span></template>
       <template #item.value_thb="{ item }"><span class="num">{{ thb(item.value_thb) }}</span></template>

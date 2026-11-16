@@ -52,10 +52,52 @@
 
   --shadow-overlay: 0 12px 36px rgba(0, 0, 0, 0.55);
   --font: 'Phetsarath OT', 'Noto Sans Lao', 'Leelawadee UI', 'Noto Sans Thai', 'Segoe UI', system-ui, sans-serif;
+  --scroll-thumb: #2a303a;
+  color-scheme: dark;
+}
+
+/* ธีมสว่าง (สลับที่ปุ่มแถบบน เก็บต่อเครื่องใน localStorage tk_theme) — ชื่อ token เดียวกัน ค่าต่างกัน */
+:root[data-theme='light'] {
+  --c-bg: #f4f5f7;
+  --c-surface: #ffffff;
+  --c-surface-2: #f6f7f9;
+  --c-side: #ffffff;
+  --c-border: #e3e6eb;
+  --c-border-strong: #cfd4dc;
+  --c-hover: rgba(16, 24, 40, 0.035);
+  --c-text: #1b2430;
+  --c-muted: #5b6577;
+  --c-faint: #8a93a3;
+
+  --c-primary: #e8691f;
+  --c-primary-soft: rgba(232, 105, 31, 0.11);
+  --c-primary-text: #c4520f;
+  --c-accent: #e8691f;
+  --c-navy: #2f5d8f;
+  --c-navy-soft: rgba(47, 93, 143, 0.1);
+  --c-violet: #6e56cf;
+  --c-violet-soft: rgba(110, 86, 207, 0.1);
+
+  --c-success: #1c8f60;
+  --c-success-soft: rgba(28, 143, 96, 0.1);
+  --c-warning: #b26b00;
+  --c-warning-soft: rgba(214, 140, 20, 0.13);
+  --c-error: #cf4527;
+  --c-error-soft: rgba(207, 69, 39, 0.1);
+  --c-info: #2f6fb0;
+  --c-info-soft: rgba(47, 111, 176, 0.1);
+
+  --shadow-overlay: 0 12px 32px rgba(16, 24, 40, 0.16);
+  --scroll-thumb: #cfd4dc;
+  color-scheme: light;
 }
 
 html { font-size: 15px; }
 body, .v-application { font-family: var(--font) !important; color: var(--c-text); line-height: 1.6; }
+/* อักษรลาว: Vuetify ตั้ง Roboto + letter-spacing ให้หัวข้อ (text-subtitle-1, v-card-title ฯลฯ) ทำให้สระ/วรรณยุกต์ลาวแยกและฟอนต์ปนกัน
+   บังคับฟอนต์เดียวทุกชิ้น (ยกเว้นไอคอน) และไม่เว้นระยะตัวอักษร */
+.v-application *:not(.mdi):not(.v-icon) { font-family: var(--font) !important; letter-spacing: 0 !important; }
+.v-card-title { font-weight: 700; line-height: 1.5; }
 .v-application { background: var(--c-bg) !important; }
 
 /* ตัวเลขเงิน: ชิดขวา ความกว้างตัวเลขเท่ากัน */
@@ -85,11 +127,11 @@ body, .v-application { font-family: var(--font) !important; color: var(--c-text)
 .v-overlay__content > .v-card { box-shadow: var(--shadow-overlay) !important; }
 .v-label, .v-field__input, .v-list-item-title { line-height: 1.6 !important; }
 
-/* ===== ธีมมืด: ชิ้นส่วนกลาง ===== */
+/* ===== ชิ้นส่วนกลาง (ใช้ token จึงได้ทั้งมืดและสว่าง) ===== */
 .v-application { color: var(--c-text); }
 .v-card { background: var(--c-surface) !important; border-color: var(--c-border) !important; }
 .v-table { background: transparent !important; }
-.v-table > .v-table__wrapper > table > thead > tr > th { border-bottom: 1px solid var(--c-border) !important; text-transform: uppercase; letter-spacing: 0.03em; font-size: 11px !important; color: var(--c-faint) !important; }
+.v-table > .v-table__wrapper > table > thead > tr > th { border-bottom: 1px solid var(--c-border) !important; font-size: 12.5px !important; color: var(--c-muted) !important; }
 .v-table > .v-table__wrapper > table > tbody > tr > td { border-bottom: 1px solid var(--c-border) !important; }
 .v-field--variant-outlined .v-field__outline { --v-field-border-opacity: 0.14; }
 .v-field { background: var(--c-surface-2); }
@@ -100,9 +142,8 @@ body, .v-application { font-family: var(--font) !important; color: var(--c-text)
 .v-chip.v-chip--label { border-radius: 6px; font-weight: 600; }
 .v-snackbar__wrapper { box-shadow: var(--shadow-overlay) !important; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #2a303a; border-radius: 10px; border: 2px solid var(--c-bg); }
+::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 10px; border: 2px solid var(--c-bg); }
 ::-webkit-scrollbar-track { background: transparent; }
-input[type='date'], input[type='datetime-local'], input[type='time'] { color-scheme: dark; }
 
 /* กรอบไอคอนสี (KPI, กิจกรรม) */
 .ic-tile { width: 36px; height: 36px; border-radius: 10px; display: inline-grid; place-items: center; flex-shrink: 0; }
@@ -139,3 +180,18 @@ input[type='date'], input[type='datetime-local'], input[type='time'] { color-sch
 /* ปุ่มที่กดไม่ได้: เทาเข้ม ไม่ใช่ส้มจาง */
 .v-btn.v-btn--disabled.v-btn--variant-flat, .v-btn.v-btn--disabled.v-btn--variant-elevated { background: var(--c-surface-2) !important; color: var(--c-faint) !important; opacity: 1 !important; }
 .v-btn.v-btn--disabled .v-btn__overlay { opacity: 0 !important; }
+
+/* แจ้งเตือน: กลางบน ตัวใหญ่ อ่านง่าย */
+.tk-snack .v-snackbar__wrapper { margin-top: 72px; border-radius: var(--r-md) !important; }
+.tk-snack .v-snackbar__content { font-size: var(--fs-md); font-weight: 600; padding: 14px 16px; line-height: 1.5; }
+
+/* สวิตช์: ปิดต้องเห็นราง (เดิมรางสีเดียวกับพื้น มองไม่เห็น) · ปุ่มกลมสีขาวทั้งเปิด/ปิด */
+.v-switch .v-switch__track { opacity: 1 !important; }
+.v-switch .v-selection-control:not(.v-selection-control--dirty) .v-switch__track { background-color: var(--c-border-strong) !important; }
+.v-switch .v-selection-control--dirty .v-switch__track { background-color: var(--c-primary) !important; }
+.v-switch .v-switch__thumb { background-color: #ffffff !important; color: #ffffff !important; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+.v-switch.v-input--disabled { opacity: 0.55; }
+
+/* ฟอร์มใน dialog: ช่องที่ต่อกันมีระยะ 12px เสมอ (เดิมบางช่องชิดกันจนป้ายชื่อทับ) — กล่องที่เป็น flex + ga-* จัดระยะเองอยู่แล้ว */
+.v-card-text:not(.d-flex) > :is(.v-input, .d-flex, .v-row, .v-alert, .date-field):not(:first-child) { margin-top: var(--sp-3); }
+.v-card-text .d-flex > .v-input { flex: 1 1 0; min-width: 0; }

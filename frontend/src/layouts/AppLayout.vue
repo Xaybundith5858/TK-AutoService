@@ -2,7 +2,8 @@
 import { lak } from '../utils/format';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { useDisplay } from 'vuetify';
+import { useDisplay, useTheme } from 'vuetify';
+import { THEME_KEY, applyThemeAttr } from '../plugins/vuetify';
 import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
 import { setLocale, LOCALES } from '../i18n';
@@ -14,6 +15,15 @@ const router = useRouter();
 const { mdAndUp } = useDisplay();
 const { locale, t } = useI18n();
 const drawer = ref(null);
+// สลับธีม มืด/สว่าง เก็บต่อเครื่อง
+const theme = useTheme();
+const isDark = computed(() => theme.global.name.value === 'dark');
+function toggleTheme() {
+  const next = isDark.value ? 'light' : 'dark';
+  theme.global.name.value = next;
+  applyThemeAttr(next);
+  try { localStorage.setItem(THEME_KEY, next); } catch { /* โหมดส่วนตัว: ใช้ได้เฉพาะรอบนี้ */ }
+}
 const isTest = __APP_MODE__ === 'test';
 
 const CUSTOMER_READ = ['customers.manage', 'sales.view', 'jobs.view', 'finance.view'];
@@ -93,6 +103,10 @@ async function changePassword() {
       <span v-if="app.rates.LAK">1 THB = <b>{{ lak(app.rates.LAK) }}</b> LAK</span>
       <span v-if="app.rates.USD">1 USD = <b>{{ Number(app.rates.USD).toFixed(2) }}</b> THB</span>
     </div>
+    <v-btn
+      :icon="isDark ? 'mdi-weather-sunny' : 'mdi-weather-night'" variant="text" size="small"
+      :aria-label="$t(isDark ? 'c.themeLight' : 'c.themeDark')" :title="$t(isDark ? 'c.themeLight' : 'c.themeDark')" @click="toggleTheme"
+    />
     <v-menu>
       <template #activator="{ props }">
         <v-btn v-bind="props" variant="text" prepend-icon="mdi-translate" class="mx-1">{{ LOCALES.find((l) => l.code === locale)?.short }}</v-btn>
@@ -144,10 +158,10 @@ async function changePassword() {
 .brand { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-5); height: 60px; }
 .brand-mark { width: 36px; height: 36px; border-radius: 10px; background: var(--c-primary); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: var(--fs-sm); flex-shrink: 0; }
 .brand-txt { min-width: 0; }
-.brand-name { font-weight: 700; font-size: 15px; line-height: 1.2; color: #fff; }
-.brand-sub { font-size: 11px; color: var(--c-faint); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand-name { font-weight: 700; font-size: 15px; line-height: 1.2; color: var(--c-text); }
+.brand-sub { font-size: 12px; color: var(--c-faint); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-2) var(--sp-3) var(--sp-6); }
-.nav-group { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--c-faint); padding: var(--sp-4) var(--sp-3) var(--sp-1); }
+.nav-group { font-size: 12.5px; font-weight: 600; color: var(--c-faint); padding: var(--sp-4) var(--sp-3) var(--sp-1); }
 .nav-item { display: flex; align-items: center; gap: var(--sp-3); padding: 9px var(--sp-3); border-radius: var(--r-sm); color: var(--c-muted); text-decoration: none; font-size: var(--fs-sm); transition: background 0.15s, color 0.15s; }
 .nav-item:hover { background: var(--c-hover); color: var(--c-text); }
 .nav-item.on { background: var(--c-primary); color: #fff; font-weight: 600; }
@@ -158,6 +172,6 @@ async function changePassword() {
 .user { display: flex; align-items: center; gap: var(--sp-2); padding: 4px 8px; border-radius: var(--r-sm); }
 .user:hover { background: var(--c-hover); }
 .user b { font-size: 13px; font-weight: 600; line-height: 1.2; }
-.user small { font-size: 11px; color: var(--c-muted); line-height: 1.2; }
+.user small { font-size: 12px; color: var(--c-muted); line-height: 1.2; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--c-navy-soft); color: var(--c-navy); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
 </style>

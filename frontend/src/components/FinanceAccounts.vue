@@ -132,19 +132,31 @@ defineExpose({ openTransfer, openAcc });
   <div>
     <!-- รวมแยกสกุล: เงินสด + ธนาคาร ของแต่ละสกุล ไม่บวกข้ามสกุล -->
     <div class="kpis mb-4">
-      <div v-for="x in currencies" :key="x.currency" class="card card-pad">
-        <div class="d-flex align-center"><div class="kpi-label">{{ x.currency }}</div><v-spacer /><span v-if="x.currency !== 'THB'" class="text-caption muted">{{ x.rate ? rateLabel(x.currency, x.rate) : $t('pos.noRateShort') }}</span></div>
-        <div class="kpi-value num">{{ cur(x.total, x.currency) }}</div>
-        <div class="split text-caption">
-          <span><v-icon icon="mdi-cash" size="14" /> {{ cur(x.cash, x.currency) }}</span>
-          <span><v-icon icon="mdi-bank-outline" size="14" /> {{ cur(x.bank, x.currency) }}</span>
+      <div v-for="x in currencies" :key="x.currency" class="card card-pad acc-kpi">
+        <div class="acc-head">
+          <span class="ic-tile" :class="x.currency === 'THB' ? 'tone-primary' : x.currency === 'LAK' ? 'tone-info' : 'tone-success'"><v-icon icon="mdi-wallet-outline" /></span>
+          <b>{{ x.currency }}</b>
+          <v-spacer />
+          <span v-if="x.currency !== 'THB'" class="small muted">{{ x.rate ? rateLabel(x.currency, x.rate) : $t('pos.noRateShort') }}</span>
         </div>
-        <div v-if="x.currency !== 'THB'" class="text-caption muted num mt-1">≈ ฿{{ x.value_thb === null ? '–' : thb(x.value_thb) }}</div>
+        <div class="acc-num" :class="{ 'text-error': Number(x.total) < 0 }">{{ cur(x.total, x.currency) }}</div>
+        <div class="split small">
+          <span :class="{ 'text-error': Number(x.cash) < 0 }"><v-icon icon="mdi-cash" size="15" /> {{ cur(x.cash, x.currency) }}</span>
+          <span :class="{ 'text-error': Number(x.bank) < 0 }"><v-icon icon="mdi-bank-outline" size="15" /> {{ cur(x.bank, x.currency) }}</span>
+        </div>
+        <div class="acc-foot small muted">
+          <template v-if="x.currency !== 'THB'">≈ ฿{{ x.value_thb === null ? '–' : thb(x.value_thb) }}</template>
+          <template v-else>{{ $t('acc.baseCur') }}</template>
+        </div>
       </div>
-      <div v-if="data" class="card card-pad">
-        <div class="kpi-label">{{ $t('acc.totalValue') }}</div>
-        <div class="kpi-value num">฿{{ thb(data.value_thb) }}</div>
-        <div v-if="data.missing_rate" class="text-caption text-error">{{ $t('rep.missingRate') }}</div>
+      <div v-if="data" class="card card-pad acc-kpi">
+        <div class="acc-head">
+          <span class="ic-tile tone-navy"><v-icon icon="mdi-scale-balance" /></span>
+          <b>{{ $t('acc.totalShort') }}</b>
+        </div>
+        <div class="acc-num" :class="{ 'text-error': data.value_thb < 0 }">฿{{ thb(data.value_thb) }}</div>
+        <div v-if="data.missing_rate" class="small text-error">{{ $t('rep.missingRate') }}</div>
+        <div class="acc-foot small muted">{{ $t('acc.totalHint') }}</div>
       </div>
     </div>
 
@@ -286,7 +298,11 @@ defineExpose({ openTransfer, openAcc });
 </template>
 
 <style scoped>
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--sp-3); align-items: start; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--sp-4); align-items: stretch; }
+.acc-kpi { display: flex; flex-direction: column; gap: var(--sp-2); }
+.acc-head { display: flex; align-items: center; gap: var(--sp-3); min-height: 36px; }
+.acc-num { font-size: 22px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acc-foot { margin-top: auto; padding-top: var(--sp-2); border-top: 1px solid var(--c-border); }
 .split { display: flex; flex-wrap: wrap; column-gap: var(--sp-3); color: var(--c-text-2, inherit); margin-top: 2px; }
 .split span { white-space: nowrap; }
 .acc-table tr.off td { opacity: 0.55; }

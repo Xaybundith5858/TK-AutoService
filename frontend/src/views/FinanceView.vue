@@ -42,9 +42,9 @@ const dlg = ref({ show: false, busy: false, kind: 'expense' });
 const entryFields = computed(() => [
   { key: 'category_id', label: t('fin.category'), type: 'select', required: true, options: categories.value.filter((c) => c.kind === dlg.value.kind && c.is_active).map((c) => ({ value: c.id, title: locName(c, locale.value) })) },
   { key: 'entry_date', label: t('c.date'), type: 'date', required: true, default: today() },
-  { key: 'currency', label: t('c.currency'), type: 'select', required: true, default: 'LAK', options: app.payable.map((c) => ({ value: c, title: c })), hint: t('fin.currencyHint') },
-  { key: 'amount', label: t('c.amount'), type: 'int', required: true, decimals: 2 },
-  { key: 'method', label: t('pay.method'), type: 'select', required: true, default: 'cash', options: (app.meta?.methods || []).map((m) => ({ value: m, title: t(`method.${m}`) })) },
+  { key: 'currency', label: t('c.currency'), type: 'select', required: true, default: 'LAK', options: app.payable.map((c) => ({ value: c, title: c })), hint: t('fin.currencyHint'), cols: 4 },
+  { key: 'amount', label: t('c.amount'), type: 'int', required: true, decimals: 2, cols: 4 },
+  { key: 'method', label: t('pay.method'), type: 'select', required: true, default: 'cash', options: (app.meta?.methods || []).map((m) => ({ value: m, title: t(`method.${m}`) })), cols: 4 },
   { key: 'note', label: t('c.note'), type: 'textarea', cols: 12 },
 ]);
 async function saveEntry(form) {

@@ -49,6 +49,7 @@ export const useApp = defineStore('app', {
     },
     clear() { setToken(null); this.user = null; this.meta = null; },
     ok(text) { this.snack = { show: true, text: text || i18n.global.t('c.saved'), color: 'success' }; },
+    warn(text) { this.snack = { show: true, text, color: 'warning' }; },
     /** แสดงข้อผิดพลาดจาก ApiError: แปลตาม code ถ้ามี ไม่มีก็แสดงข้อความจาก server */
     fail(e) {
       const { t, te } = i18n.global;

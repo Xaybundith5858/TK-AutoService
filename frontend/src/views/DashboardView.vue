@@ -144,11 +144,19 @@ const pct = (v, total) => (total ? Math.round((v / total) * 100) : 0);
 const methodRows = computed(() => {
   const p = d.value?.payments;
   if (!p) return [];
-  return ['cash', 'transfer', 'qr'].map((m) => ({ m, v: p.by_method.find((x) => x.method === m)?.amount_thb || 0 }))
-    .concat(p.by_method.filter((x) => !['cash', 'transfer', 'qr'].includes(x.method)).map((x) => ({ m: x.method, v: x.amount_thb })));
+  return ['cash', 'transfer'].map((m) => ({ m, v: p.by_method.find((x) => x.method === m)?.amount_thb || 0 }))
+    .concat(p.by_method.filter((x) => !['cash', 'transfer'].includes(x.method)).map((x) => ({ m: x.method, v: x.amount_thb })));
 });
 
-const METHOD_COLOR = { cash: 'var(--c-primary)', transfer: 'var(--c-navy)', qr: 'var(--c-success)' };
+// ข้อความเตือนสินค้า: แสดงเฉพาะส่วนที่มี (ไม่ขึ้น "ใกล้หมด 0")
+const stockAlert = (out, low) => t(out && low ? 'dsh.actLowStock' : out ? 'dsh.actOut' : 'dsh.actLow', { out, low });
+// เงินคืนรวมตามสกุล (เดิมแยกตามช่องทาง ทำให้ THB ขึ้นซ้ำ 2 ครั้ง) — บวกเป็นสตางค์ ไม่ใช้ float
+const refundByCur = computed(() => {
+  const m = new Map();
+  for (const r of d.value?.payments?.refunds || []) m.set(r.currency, (m.get(r.currency) || 0n) + BigInt(Math.round(Number(r.amount) * 100)));
+  return [...m].map(([c, v]) => cur((Number(v) / 100).toFixed(2), c));
+});
+const METHOD_COLOR = { cash: 'var(--c-primary)', transfer: 'var(--c-navy)' };
 const donut = computed(() => {
   const p = d.value?.payments;
   if (!p?.total_thb) return [];
@@ -170,7 +178,7 @@ const actions = computed(() => {
   if (!x) return [];
   const a = [];
   if (x.receivables?.overdue_thb > 0) a.push({ icon: 'mdi-account-clock-outline', tone: 'warning', text: t('dsh.actOverdue', { a: thb(x.receivables.overdue_thb) }), to: '/finance' });
-  if (x.low_stock?.count) a.push({ icon: 'mdi-package-variant-remove', tone: 'warning', text: t('dsh.actLowStock', { n: x.low_stock.count }), to: '/stock' });
+  if (x.low_stock?.count) a.push({ icon: 'mdi-package-variant-remove', tone: x.low_stock.out ? 'error' : 'warning', text: stockAlert(x.low_stock.out || 0, x.low_stock.count - (x.low_stock.out || 0)), to: '/stock' });
   if (x.cash) for (const c of x.cash.by_currency) if (Number(c.total) < 0) a.push({ icon: 'mdi-bank-remove', tone: 'error', text: t('dsh.actNegative', { a: cur(c.total, c.currency) }), to: '/finance' });
   const pay = Object.entries(x.payables || {}).filter(([, v]) => Number(v) > 0);
   if (pay.length) a.push({ icon: 'mdi-truck-delivery-outline', tone: 'info', text: t('dsh.actPayable', { a: pay.map(([c, v]) => cur(v, c)).join(' · ') }), to: '/purchases' });
@@ -358,7 +366,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
             </table>
             <div class="small muted mt-2">{{ $t('dsh.paymentsNote') }}</div>
             <div v-if="d.payments.refunds_thb" class="small mt-2">{{ $t('dsh.refunds') }}: <span class="num">฿{{ thb(d.payments.refunds_thb) }}</span>
-              <span class="muted"> ({{ d.payments.refunds.map((r) => cur(r.amount, r.currency)).join(' · ') }})</span></div>
+              <span class="muted"> ({{ refundByCur.join(' · ') }})</span></div>
           </template>
           <div v-else class="empty"><v-icon icon="mdi-cash-remove" size="28" class="muted" /><div class="muted">{{ $t('dsh.noPayments') }}</div></div>
         </section>
@@ -403,7 +411,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
           <div v-if="!d.low_stock.count" class="empty"><v-icon icon="mdi-check-circle-outline" size="28" color="success" /><div class="muted">{{ $t('dsh.stockOk') }}</div></div>
           <div v-for="s in d.low_stock.rows" :key="s.product_id" class="list-row">
             <div class="pc min-w-0"><span class="thumb"><v-icon icon="mdi-package-variant-closed" size="16" /></span><div class="min-w-0"><div class="clamp1 fw">{{ s.name }}</div><div class="small faint">{{ s.sku }} · {{ $t('dsh.min', { n: s.min_stock }) }}</div></div></div>
-            <span class="badge num" :class="s.qty <= 0 ? 'tone-error' : 'tone-warning'">{{ num(s.qty) }} {{ s.unit }}</span>
+            <span class="badge num" :class="s.stock_status === 'out' ? 'tone-error' : 'tone-warning'">{{ s.stock_status === 'out' ? $t('stock.out') : `${$t('stock.low')} · ${num(s.qty)} ${s.unit || ''}` }}</span>
           </div>
         </section>
       </div>
@@ -509,7 +517,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 .faint { color: var(--c-faint); }
 .fw { font-weight: 600; }
 .head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; }
-.title { font-size: 24px; font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; }
+.title { font-size: 24px; font-weight: 700; line-height: 1.3; }
 .head-actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .presets { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 10px; }
 .pill { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 var(--sp-3); border-radius: 7px; font-size: 13px; white-space: nowrap; color: var(--c-muted); }
@@ -524,7 +532,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 .kpi:hover, .kpi:focus-visible { border-color: var(--c-border-strong); }
 .kpi-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .kpi-name { font-size: 13px; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kpi-num { font-size: 24px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
+.kpi-num { font-size: 24px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kpi-num.warn { color: var(--c-warning); }
 .unit { font-size: 12px; font-weight: 600; color: var(--c-muted); margin-left: 4px; }
 .kpi-sub { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--c-muted); min-width: 0; }
@@ -573,7 +581,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 .donut { width: 136px; height: 136px; flex-shrink: 0; }
 .donut-bg { fill: none; stroke: var(--c-surface-2); stroke-width: 14; }
 .donut-seg { fill: none; stroke-width: 14; }
-.donut-l { font-size: 10px; fill: var(--c-muted); }
+.donut-l { font-size: 12px; fill: var(--c-muted); }
 .donut-v { font-size: 15px; font-weight: 700; fill: var(--c-text); font-family: 'Segoe UI', system-ui, sans-serif; }
 .legend-list { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
 .lg { display: grid; grid-template-columns: 10px 1fr auto; column-gap: var(--sp-3); align-items: center; font-size: 13px; font-weight: 600; }
@@ -589,7 +597,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 .tbl-scroll { overflow-x: auto; }
 .mini td.num, .mini th.text-right { white-space: nowrap; }
 .mini { width: 100%; border-collapse: collapse; font-size: 13px; }
-.mini th { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: var(--c-faint); text-align: left; padding: 0 0 var(--sp-2); border-bottom: 1px solid var(--c-border); }
+.mini th { font-size: 12.5px; font-weight: 600; color: var(--c-muted); text-align: left; padding: 0 0 var(--sp-2); border-bottom: 1px solid var(--c-border); }
 .mini td { padding: 10px 0; border-bottom: 1px solid var(--c-border); vertical-align: middle; }
 .mini tr:last-child td { border-bottom: 0; }
 .mini td + td, .mini th + th { padding-left: var(--sp-3); }
@@ -600,7 +608,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 .cur-tag { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--c-surface-2); border: 1px solid var(--c-border); }
 .count { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 6px; background: var(--c-surface-2); }
 .count.warn { background: var(--c-warning-soft); color: var(--c-warning); }
-.badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
+.badge { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
 .ic-tile.sm { width: 32px; height: 32px; }
 .ic-tile.sm .v-icon { font-size: 16px; }
 .list-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: 10px 0; border-bottom: 1px solid var(--c-border); font-size: 13px; }
