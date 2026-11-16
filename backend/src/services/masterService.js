@@ -75,12 +75,12 @@ const staffOptions = (query) => m.User.findAll({
 });
 
 // ---------- settings & rates ----------
-const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_tax_id', 'vat_enabled', 'vat_rate'];
+const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled'];
 async function updateSettings(data, actor) {
   for (const k of SETTING_KEYS) {
     if (data[k] === undefined) continue;
     let value = String(data[k]);
-    if (k === 'vat_enabled') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
+    if (k === 'vat_enabled' || k === 'credit_enabled') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
     if (k === 'vat_rate') {
       const n = Number(data[k]);
       if (!(n >= 0 && n <= 100)) throw bad('INVALID_NUMBER', 'vat_rate must be 0-100');

@@ -19,13 +19,13 @@ const opt = (prefix, list) => list.map((v) => ({ value: v, title: t(`${prefix}.$
 const headers = computed(() => [
   { key: 'code', title: t('c.code') }, { key: 'name', title: t('c.name') }, { key: 'phone', title: t('c.phone') },
   { key: 'type', title: t('c.type') }, { key: 'price_level', title: t('cust.priceLevel') },
-  { key: 'credit_limit', title: t('cust.creditLimit'), align: 'end' }, { key: 'view', title: '', sortable: false, align: 'end' },
+  ...(app.settings.credit_enabled ? [{ key: 'credit_limit', title: t('cust.creditLimit'), align: 'end' }] : []), { key: 'view', title: '', sortable: false, align: 'end' },
 ]);
 const fields = computed(() => [
   { key: 'name', label: t('c.name'), required: true }, { key: 'phone', label: t('c.phone') },
   { key: 'type', label: t('c.type'), type: 'select', required: true, default: 'general', options: opt('custType', ['general', 'regular', 'dealer', 'garage', 'wholesale']) },
   { key: 'price_level', label: t('cust.priceLevel'), type: 'select', required: true, default: 'retail', options: opt('level', ['retail', 'wholesale', 'dealer']) },
-  { key: 'credit_limit', label: t('cust.creditLimit'), type: 'money', default: 0 }, { key: 'credit_days', label: t('cust.creditDays'), type: 'int', default: 0 },
+  ...(app.settings.credit_enabled ? [{ key: 'credit_limit', label: t('cust.creditLimit'), type: 'money', default: 0 }, { key: 'credit_days', label: t('cust.creditDays'), type: 'int', default: 0 }] : []),
   { key: 'tax_id', label: t('doc.taxId') }, { key: 'is_active', label: t('c.active'), type: 'switch', default: true },
   { key: 'address', label: t('c.address'), type: 'textarea', cols: 12 }, { key: 'note', label: t('c.note'), type: 'textarea', cols: 12 },
 ]);

@@ -15,9 +15,10 @@ const router = useRouter();
 const { t } = useI18n();
 const status = ref(null);
 const unpaid = ref(false);
+const ready = ref(false); // ของพร้อม รอลูกค้ามารับ (C25)
 const from = ref('');
 const to = ref('');
-const params = computed(() => ({ status: status.value, unpaid: unpaid.value ? 1 : null, from: from.value, to: to.value }));
+const params = computed(() => ({ status: status.value, unpaid: unpaid.value ? 1 : null, ready: ready.value ? 1 : null, from: from.value, to: to.value }));
 const headers = computed(() => [
   { key: 'number', title: t('c.docNo') },
   { key: 'order_date', title: t('c.date') },
@@ -29,6 +30,7 @@ const headers = computed(() => [
 const day = today();
 const stats = computed(() => [
   { key: 'today', label: t('ls.billsToday'), icon: 'mdi-calendar-today', tone: 'primary', endpoint: '/sales-orders', params: { from: day, to: day }, filter: { from: day, to: day } },
+  { key: 'ready', label: t('sale.readyPickup'), icon: 'mdi-package-variant-closed-check', tone: 'success', endpoint: '/sales-orders', params: { ready: 1 }, filter: { ready: true } },
   { key: 'open', label: t('st.open'), icon: 'mdi-progress-clock', tone: 'info', endpoint: '/sales-orders', params: { status: 'open' }, filter: { status: 'open' } },
   { key: 'partial', label: t('st.partial'), icon: 'mdi-truck-outline', tone: 'warning', endpoint: '/sales-orders', params: { status: 'partial' }, filter: { status: 'partial' } },
   { key: 'unpaid', label: t('sale.unpaidOnly'), icon: 'mdi-cash-clock', tone: 'error', endpoint: '/sales-orders', params: { unpaid: 1 }, filter: { unpaid: true } },
@@ -37,14 +39,14 @@ const picked = ref('');
 function pick(i) {
   picked.value = i?.key || '';
   const f = i?.filter || {};
-  status.value = f.status || null; unpaid.value = !!f.unpaid; from.value = f.from || ''; to.value = f.to || '';
+  status.value = f.status || null; unpaid.value = !!f.unpaid; ready.value = !!f.ready; from.value = f.from || ''; to.value = f.to || '';
 }
 </script>
 
 <template>
   <div class="page">
     <PageHeader :title="$t('nav.orders')">
-      <v-btn variant="flat" v-if="app.can('sales.manage')" color="primary" prepend-icon="mdi-plus" to="/sell">{{ $t('sale.newOrder') }}</v-btn>
+      <v-btn variant="flat" v-if="app.can('sales.manage')" color="primary" prepend-icon="mdi-plus" to="/sell">{{ $t(app.settings.credit_enabled ? 'sale.newOrder' : 'sale.newPreorder') }}</v-btn>
     </PageHeader>
     <StatStrip :items="stats" :active="picked" @pick="pick" />
     <ListTable endpoint="/sales-orders" :headers="headers" :params="params" clickable @row="(r) => router.push(`/orders/${r.id}`)">

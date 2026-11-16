@@ -176,7 +176,13 @@ async function save(approve = false) {
   } finally { busy.value = false; }
 }
 
-const title = computed(() => t({ order: 'sale.newOrder', quotation: 'sale.newQuotation', job: 'sale.newJob' }[props.mode]));
+// กฎ D16: ร้านปิดขายติดหนี้ → หน้านี้เป็น "สั่งจอง / มัดจำ" อย่างเดียว
+const credit = computed(() => !!app.settings.credit_enabled);
+const title = computed(() => t({ order: credit.value ? 'sale.newOrder' : 'sale.newPreorder', quotation: 'sale.newQuotation', job: 'sale.newJob' }[props.mode]));
+// มัดจำตอนสั่งจอง: ปุ่มลัด % ของยอดบิล (ปัดขึ้นเป็นบาทเต็ม) — ใช้เป็นยอดที่ต้องรับในช่องรับเงิน
+const DEPOSIT_PCTS = [20, 30, 50, 100];
+const depositPct = ref(30);
+const depositDue = computed(() => (depositPct.value >= 100 ? total.value : Math.min(total.value, Math.ceil((total.value * depositPct.value) / 100 / 100) * 100)));
 const backTo = computed(() => ({ order: '/orders', quotation: '/quotations', job: '/jobs' }[props.mode]));
 const custTitle = (c) => (c ? `${c.name}${c.phone ? ` · ${c.phone}` : ''}` : '');
 const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' ');
@@ -184,7 +190,7 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
 
 <template>
   <div class="page">
-    <PageHeader :title="title" :subtitle="mode === 'order' ? $t('sale.orderWhen') : ''" :back="backTo" />
+    <PageHeader :title="title" :subtitle="mode === 'order' ? $t(credit ? 'sale.orderWhen' : 'sale.preorderWhen') : ''" :back="backTo" />
 
     <div class="layout">
       <!-- ซ้าย: รายการ -->
@@ -281,7 +287,7 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
             <v-select v-model="technicianIds" :items="technicians" item-title="full_name" item-value="id" multiple chips closable-chips :label="$t('job.technicians')" />
           </template>
           <v-select
-            v-if="mode !== 'quotation'" v-model="term" :label="$t('sale.term')" :disabled="!customer"
+            v-if="mode !== 'quotation' && app.settings.credit_enabled" v-model="term" :label="$t('sale.term')" :disabled="!customer"
             :items="['cash', 'credit', 'installment'].map((v) => ({ value: v, title: $t(`term.${v}`) }))"
             :hint="!customer ? $t('sale.termNeedsCustomer') : customer && term === 'credit' ? $t('sale.creditInfo', { a: thb(customer.credit_limit), d: customer.credit_days }) : ''" persistent-hint
           />
@@ -316,7 +322,12 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
           <div class="small muted mb-3">{{ deliverNow ? $t('sale.deliverNowHint') : $t('sale.preorderHint') }}</div>
           <template v-if="canPay">
             <div class="section-title">{{ deliverNow ? $t('pay.title') : $t('pay.deposit') }}</div>
-            <PaymentLines v-model="payments" :due="total" />
+            <div v-if="!deliverNow && total > 0" class="d-flex flex-wrap align-center ga-2 mb-3">
+              <span class="small muted">{{ $t('pay.depositPct') }}</span>
+              <v-chip v-for="p in DEPOSIT_PCTS" :key="p" :variant="depositPct === p ? 'flat' : 'outlined'" :color="depositPct === p ? 'primary' : undefined" @click="depositPct = p">{{ p }}%</v-chip>
+              <span class="small muted ml-1">= ฿{{ thb(depositDue) }} · {{ $t('pay.remainOnPickup') }} ฿{{ thb(total - depositDue) }}</span>
+            </div>
+            <PaymentLines v-model="payments" :due="deliverNow ? total : depositDue" />
           </template>
         </div>
 

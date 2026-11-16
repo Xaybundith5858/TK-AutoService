@@ -284,7 +284,7 @@ const payProblem = computed(() => {
   if (plan.value.change > cashIn.value) return t('pos.transferOver');
   return null;
 });
-const canCredit = computed(() => !!customer.value);
+const canCredit = computed(() => !!customer.value && !!app.settings.credit_enabled); // กฎ D16: ปิดขายติดหนี้ = ไม่มีสวิตช์ติดหนี้
 const canSubmit = computed(() => cart.value.length > 0 && !payProblem.value && !busy.value);
 const confirmLabel = computed(() => {
   if (credit.value) return received.value > 0 ? t('pos.confirmPartial') : t('pos.confirmCredit');
@@ -404,7 +404,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInter
           <template #append-inner><kbd class="kbd">F2</kbd></template>
         </v-text-field>
         <VehicleFilter v-model="vehicle" :quick="custCars" />
-        <v-btn variant="outlined" prepend-icon="mdi-calendar-clock" :to="{ name: 'sell-order' }" class="more" :title="$t('sale.orderWhen')">{{ $t('pos.fullForm') }}</v-btn>
+        <v-btn variant="outlined" prepend-icon="mdi-calendar-clock" :to="{ name: 'sell-order' }" class="more" :title="$t(app.settings.credit_enabled ? 'sale.orderWhen' : 'sale.preorderWhen')">{{ $t(app.settings.credit_enabled ? 'pos.fullForm' : 'pos.preorder') }}</v-btn>
       </div>
 
       <div class="chips" role="tablist">
@@ -525,7 +525,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInter
             />
             <div class="cust-meta">
               <span class="level" :class="level">{{ $t(`level.${level}`) }}</span>
-              <span v-if="customer?.credit_limit" class="muted">{{ $t('sale.creditInfo', { a: thb(customer.credit_limit), d: customer.credit_days }) }}</span>
+              <span v-if="app.settings.credit_enabled && customer?.credit_limit" class="muted">{{ $t('sale.creditInfo', { a: thb(customer.credit_limit), d: customer.credit_days }) }}</span>
               <v-spacer />
               <v-btn v-if="cart.length" variant="text" size="small" prepend-icon="mdi-delete-outline" @click="clearCart">{{ $t('pos.clear') }}</v-btn>
               <v-btn v-if="!wide" icon="mdi-close" variant="text" size="small" :aria-label="$t('c.close')" @click="cartOpen = false" />
@@ -730,8 +730,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInter
 .kbd { font: 600 11px/1 var(--font); color: var(--c-muted); border: 1px solid var(--c-border); border-radius: 4px; padding: 3px 5px; }
 @media (max-width: 700px) { .more { display: none; } }
 
-.chips { display: flex; gap: var(--sp-2); overflow-x: auto; padding: var(--sp-3) 0; scrollbar-width: none; }
-.chips::-webkit-scrollbar { display: none; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-3) 0; } /* ขึ้นบรรทัดใหม่ เห็นครบทุกหมวด (เดิมเลื่อนข้างแต่ไม่มีแถบเลื่อน หมวดท้ายถูกตัด) */
 .chip {
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; height: 34px; padding: 0 var(--sp-3); border-radius: 999px;
   border: 1px solid var(--c-border); background: var(--c-surface); color: var(--c-text); font-size: var(--fs-sm);

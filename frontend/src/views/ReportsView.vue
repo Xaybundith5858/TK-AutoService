@@ -127,6 +127,8 @@ async function saveCount() {
   } catch (e) { app.fail(e); } finally { cc.value.busy = false; }
 }
 const signed = (l, c) => `${t(`src.${l.source}`)} ${l.direction === 'in' ? '+' : '−'}${cur(l.amount, c)}`;
+// ร้านไม่ขายติดหนี้ (D16): อายุลูกหนี้ = ยอดค้างรับของบิลสั่งจอง/มัดจำ
+const tabName = (k) => t(k === 'aging' && !app.settings.credit_enabled ? 'rep.agingOutstanding' : `rep.${k}`);
 // ----- รายการยกเลิก: ลิงก์ไปเอกสาร -----
 const VOID_LINK = { sales_order: '/orders/', purchase_order: '/purchases/', job_order: '/jobs/' };
 const voidType = (e) => (te(`au.e.${e}`) ? t(`au.e.${e}`) : e);
@@ -160,7 +162,7 @@ function exportExcel() {
     </PageHeader>
 
     <v-tabs v-model="tab" class="mb-4 no-print" show-arrows>
-      <v-tab v-for="x in tabs" :key="x.key" :value="x.key">{{ $t(`rep.${x.key}`) }}</v-tab>
+      <v-tab v-for="x in tabs" :key="x.key" :value="x.key">{{ tabName(x.key) }}</v-tab>
     </v-tabs>
 
     <div class="d-flex ga-3 mb-4 flex-wrap no-print">
@@ -187,7 +189,7 @@ function exportExcel() {
 
     <div v-if="data" ref="area" class="print-area">
       <div class="print-title">
-        <div class="font-weight-bold">{{ app.settings.shop_name }} — {{ $t(`rep.${tab}`) }}</div>
+        <div class="font-weight-bold">{{ app.settings.shop_name }} — {{ tabName(tab) }}</div>
         <div v-if="current.range" class="text-caption">{{ date(from) }} – {{ date(to) }}</div>
         <div v-else-if="tab === 'dailyClose'" class="text-caption">{{ date(dcDate) }}</div>
       </div>

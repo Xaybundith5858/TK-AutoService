@@ -177,6 +177,10 @@ function createOrder(data, user, t0, opts = {}) {
   return tx(t0, async (t) => {
     const { customer, vehicle } = await loadParty(data, t);
     const payment_term = common.oneOf(data.payment_term || 'cash', TERMS, 'payment_term');
+    if (payment_term !== 'cash' && !(await common.getSettings(t)).credit_enabled) {
+      // กฎ D16: ร้านไม่ขายติดหนี้ — ปิดไว้เป็นค่าเริ่มต้น เปิดได้ที่ตั้งค่า › ร้าน (บิลติดหนี้/ผ่อนเดิมยังรับชำระ/ส่งของได้ตามปกติ)
+      throw bad('CREDIT_DISABLED', 'Credit and installment sales are turned off in shop settings', { field: 'payment_term' });
+    }
     if (payment_term !== 'cash' && !customer) throw bad('CUSTOMER_REQUIRED', 'Credit or installment sale needs a customer');
     // ราคาจากใบเสนอราคาผ่านการตรวจสิทธิ์มาแล้วตอนสร้าง จึงไม่ตรวจซ้ำ
     const pricingUser = opts.trustedPrices ? { ...user, role: 'owner' } : user;
@@ -561,10 +565,20 @@ async function listOrders(query) {
     if (query.from) where.order_date[Op.gte] = money.dateOnly(query.from);
     if (query.to) where.order_date[Op.lte] = money.dateOnly(query.to);
   }
+  const and = [];
   if (query.unpaid === '1' || query.unpaid === 'true') {
     where.status = where.status || { [Op.ne]: 'cancelled' };
-    where[Op.and] = sequelize.literal('`SalesOrder`.`total_thb` - `SalesOrder`.`returned_thb` - `SalesOrder`.`paid_thb` > 0');
+    and.push(sequelize.literal('`SalesOrder`.`total_thb` - `SalesOrder`.`returned_thb` - `SalesOrder`.`paid_thb` > 0'));
   }
+  // ของพร้อม รอลูกค้ามารับ (C25): บิลที่ยังส่งไม่ครบ และสินค้าที่ค้างส่งทุกรายการมีในคลังของบิลพอ
+  // นับแยกต่อบิล (ถ้าหลายบิลรอสินค้าตัวเดียวกัน อาจขึ้นพร้อมทุกบิล — ดูยอดคงเหลือก่อนโทรเรียก)
+  if (query.ready === '1' || query.ready === 'true') {
+    where.status = { [Op.in]: ['open', 'partial'] };
+    and.push(sequelize.literal(`EXISTS (SELECT 1 FROM sales_order_items i WHERE i.order_id = \`SalesOrder\`.\`id\` AND i.item_type = 'product' AND i.qty > i.delivered_qty)
+      AND NOT EXISTS (SELECT 1 FROM sales_order_items i WHERE i.order_id = \`SalesOrder\`.\`id\` AND i.item_type = 'product' AND i.qty - i.delivered_qty >
+        COALESCE((SELECT SUM(l.qty_remaining) FROM stock_lots l WHERE l.product_id = i.product_id AND l.warehouse_id = \`SalesOrder\`.\`warehouse_id\`), 0))`));
+  }
+  if (and.length) where[Op.and] = and;
   const { rows, count } = await SalesOrder.findAndCountAll({
     where, limit, offset, order: [['id', 'DESC']],
     attributes: { exclude: ['note'] },

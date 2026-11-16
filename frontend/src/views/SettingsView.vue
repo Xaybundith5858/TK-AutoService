@@ -55,8 +55,8 @@ const shop = ref({ ...app.settings, busy: false });
 async function saveShop() {
   shop.value.busy = true;
   try {
-    const { shop_name, shop_address, shop_phone, shop_tax_id, vat_enabled, vat_rate } = shop.value;
-    await api.put('/settings', { shop_name, shop_address, shop_phone, shop_tax_id, vat_enabled, vat_rate });
+    const { shop_name, shop_address, shop_phone, shop_tax_id, vat_enabled, vat_rate, credit_enabled } = shop.value;
+    await api.put('/settings', { shop_name, shop_address, shop_phone, shop_tax_id, vat_enabled, vat_rate, credit_enabled: !!credit_enabled });
     await app.loadMeta(); app.ok();
   } catch (e) { app.fail(e); } finally { shop.value.busy = false; }
 }
@@ -161,6 +161,9 @@ const auditHeaders = computed(() => [
         <v-text-field v-model.number="shop.vat_rate" type="number" :label="$t('set.vatRate')" suffix="%" style="max-width: 140px" :disabled="!shop.vat_enabled" />
       </div>
       <div class="text-caption muted mt-1">{{ $t('set.vatHint') }}</div>
+      <div class="section-title mt-6">{{ $t('set.salesRules') }}</div>
+      <v-switch v-model="shop.credit_enabled" :label="$t('set.creditEnabled')" />
+      <div class="text-caption muted mt-1">{{ $t('set.creditHint') }}</div>
       <div class="d-flex justify-end mt-4"><v-btn variant="flat" color="primary" :loading="shop.busy" @click="saveShop">{{ $t('c.save') }}</v-btn></div>
     </div>
 

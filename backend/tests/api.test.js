@@ -39,6 +39,8 @@ before(async () => {
   for (const [currency, amount] of [['THB', '1000000.00'], ['LAK', '1000000000.00'], ['USD', '100000.00']]) {
     await m.FinancialAccount.update({ opening_balance: amount }, { where: { currency } });
   }
+  // กฎ D16: ขายติดหนี้/ผ่อนปิดเป็นค่าเริ่มต้น — เทสต์เดิมเรื่องขายเชื่อ/ผ่อนเปิดไว้ก่อน (เทสต์ท้ายไฟล์ตรวจตอนปิด)
+  await m.Setting.upsert({ key: 'credit_enabled', value: 'true' });
   app = require('../src/app');
   const logins = { owner: [env.ADMIN_USERNAME, env.ADMIN_PASSWORD] };
   for (const r of ['manager', 'sales', 'warehouse', 'technician', 'technician2', 'accountant']) logins[r] = [r, env.TEST_PASSWORD];
@@ -1492,4 +1494,32 @@ test('ปิดยอด: บันทึกยอดที่นับได้
   // บันทึกการใช้งาน
   const log = (await ok('owner', 'get', '/audit-logs?entity=cash_count')).rows[0];
   assert.equal(log.detail.currency, 'THB');
+});
+
+test('ปิดขายติดหนี้ (D16) + ของพร้อม รอลูกค้ามารับ (C25)', async () => {
+  // ปิดสวิตช์ → ขายเชื่อ/ผ่อนไม่ได้ทั้งหน้าขายและแปลงใบเสนอราคา · ขายสด/สั่งจองยังได้
+  await fail('accountant', 'put', '/settings', { credit_enabled: false }, 403);
+  await ok('owner', 'put', '/settings', { credit_enabled: false });
+  assert.equal((await ok('sales', 'get', '/meta')).settings.credit_enabled, false);
+  const w1 = (await ok('owner', 'get', '/warehouses')).rows[0];
+  const p = await ok('owner', 'post', '/products', { sku: 'RDY-001', name: 'Ready test', price_retail: 100000 });
+  await fail('manager', 'post', '/sales-orders', { customer_id: S.cust.id, payment_term: 'credit', items: [{ item_type: 'product', product_id: p.id, qty: 1 }] }, 400, 'CREDIT_DISABLED');
+  await fail('manager', 'post', '/sales-orders', { customer_id: S.cust.id, payment_term: 'installment', items: [{ item_type: 'product', product_id: p.id, qty: 1 }], installments: [{ due_date: today, amount_thb: 100000 }] }, 400, 'CREDIT_DISABLED');
+
+  // สั่งจอง 2 ชิ้น มัดจำ 30% (ยังไม่มีของ) → ไม่อยู่ในรายการพร้อมรับ
+  const o = await ok('sales', 'post', '/sales-orders', { customer_id: S.cust.id, items: [{ item_type: 'product', product_id: p.id, qty: 2 }], deliver_now: false, payments: cashThb(60000) });
+  assert.deepEqual([o.payment_term, o.total_thb, o.paid_thb], ['cash', 200000, 60000]);
+  const ready = async () => (await ok('sales', 'get', '/sales-orders?ready=1&limit=100')).rows.map((x) => x.id);
+  assert.ok(!(await ready()).includes(o.id), 'ยังไม่มีของ');
+  // ของเข้า 1 ชิ้น → ยังไม่พอ · ครบ 2 ชิ้น → พร้อมรับ
+  await ok('warehouse', 'post', '/stock/adjustments', { type: 'count', warehouse_id: w1.id, items: [{ product_id: p.id, counted_qty: 1 }] });
+  assert.ok(!(await ready()).includes(o.id), 'ของไม่พอ');
+  await ok('warehouse', 'post', '/stock/adjustments', { type: 'count', warehouse_id: w1.id, items: [{ product_id: p.id, counted_qty: 2 }] });
+  assert.ok((await ready()).includes(o.id), 'ของครบ → พร้อมรับ');
+  // ส่งของก่อนจ่ายครบไม่ได้ (บิลเงินสด) → จ่ายส่วนที่เหลือ 1,400 → ส่ง → หายจากรายการ
+  await fail('sales', 'post', `/sales-orders/${o.id}/deliver`, {}, 409, 'PAYMENT_REQUIRED');
+  await ok('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: cashThb(140000) });
+  await ok('sales', 'post', `/sales-orders/${o.id}/deliver`, {});
+  assert.ok(!(await ready()).includes(o.id), 'ส่งแล้ว');
+  await ok('owner', 'put', '/settings', { credit_enabled: true });
 });
