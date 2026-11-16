@@ -78,7 +78,7 @@ const app = useApp();
 .meta td:first-child { padding-left: 0; }
 .items { width: 100%; border-collapse: collapse; }
 .items th { border-bottom: 1px solid #111; border-top: 1px solid #111; padding: 6px 8px; font-size: 12px; text-align: left; }
-.items td { padding: 6px 8px; border-bottom: 1px solid #ddd; vertical-align: top; }
+.items td { padding: 6px 8px; border-bottom: 1px solid #ddd; vertical-align: top; white-space: pre-line; }
 .r, .items .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .c { text-align: center; }
 .foot { display: flex; justify-content: space-between; gap: 24px; margin-top: 12px; }

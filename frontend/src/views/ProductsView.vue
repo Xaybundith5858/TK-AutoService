@@ -10,6 +10,9 @@ import MoneyInput from '../components/MoneyInput.vue';
 import ProductImport from '../components/ProductImport.vue';
 import ProductSets from '../components/ProductSets.vue';
 import { buildProductName } from '../utils/productName';
+import FitmentEditor from '../components/FitmentEditor.vue';
+import VehicleFilter from '../components/VehicleFilter.vue';
+import { useFitmentOptions, fitParams, fitText } from '../utils/fitment';
 
 const app = useApp();
 const { t, locale } = useI18n();
@@ -20,7 +23,8 @@ const categories = ref([]);
 const brands = ref([]);
 const suppliers = ref([]);
 const categoryId = ref(null);
-const params = computed(() => ({ category_id: categoryId.value }));
+const vehicle = ref(null); // ค้นตามรถ
+const params = computed(() => ({ category_id: categoryId.value, ...fitParams(vehicle.value) }));
 const view = ref('products'); // products | sets
 const importOpen = ref(false);
 const setsRef = ref(null);
@@ -47,8 +51,9 @@ const headers = computed(() => [
 
 // ----- ฟอร์ม -----
 const blank = () => ({
-  id: null, sku: '', barcode: '', name: '', category_id: null, brand_id: null, default_supplier_id: null, model: '', unit: '', specs: {}, description: '',
-  cost_price: 0, price_retail: 0, price_wholesale: 0, price_dealer: 0, min_stock: 0, is_stocked: true, is_active: true, images: [],
+  id: null, sku: '', barcode: '', name: '', category_id: null, brand_id: null, default_supplier_id: null, model: '', mpn: '', supplier_sku: '', unit: '', specs: {}, description: '',
+  cost_price: 0, price_retail: 0, price_wholesale: 0, price_dealer: 0, min_stock: 0, warranty_months: 0, warranty_km: 0, warranty_terms: '',
+  is_stocked: true, is_active: true, images: [], fitments: [],
 });
 const dlg = ref({ show: false, busy: false, tried: false });
 const f = ref(blank());
@@ -71,16 +76,21 @@ const specLabel = (s) => (locale.value === 'th' && s.label_th) || (locale.value 
 
 async function open(row) {
   if (row) {
-    try { const p = await api.get(`/products/${row.id}`); f.value = { ...blank(), ...p, specs: { ...(p.specs || {}) } }; } catch (e) { app.fail(e); return; }
+    try {
+      const p = await api.get(`/products/${row.id}`);
+      f.value = { ...blank(), ...p, specs: { ...(p.specs || {}) }, fitments: (p.fitments || []).map(({ id, ...x }) => ({ ...x })) }; // eslint-disable-line no-unused-vars
+    } catch (e) { app.fail(e); return; }
   } else f.value = blank();
   clearPending();
   dlg.value = { show: true, busy: false, tried: false };
   loadValueOpts();
 }
 
+const fitInvalid = () => f.value.fitments.some((x) => !String(x.make || '').trim()
+  || [x.year_from, x.year_to].some((y) => y && !/^\d{4}$/.test(String(y))) || (x.year_from && x.year_to && Number(x.year_from) > Number(x.year_to)));
 async function save() {
   dlg.value.tried = true;
-  if (!f.value.sku || !f.value.name) return;
+  if (!f.value.sku || !f.value.name || fitInvalid()) return;
   dlg.value.busy = true;
   try {
     const body = { ...f.value };
@@ -88,6 +98,7 @@ async function save() {
     // เก็บเฉพาะสเปกของหมวดปัจจุบันที่มีค่า
     body.specs = Object.fromEntries(specFields.value.map((s) => [s.key, f.value.specs[s.key]]).filter(([, v]) => v !== undefined && v !== null && v !== ''));
     if (!showCost) delete body.cost_price;
+    body.fitments = f.value.fitments.map((x) => ({ ...x, year_from: x.year_from || null, year_to: x.year_to || null }));
     const isNew = !f.value.id;
     const saved = isNew ? await api.post('/products', body) : await api.put(`/products/${f.value.id}`, body);
     // สินค้าใหม่: อัปโหลดรูปที่เลือกไว้ต่อทันที (ไฟล์รูปผูกกับรหัสสินค้า จึงต้องได้รหัสก่อน)
@@ -102,6 +113,7 @@ async function save() {
     else app.ok();
     dlg.value.show = false;
     table.value.reload();
+    useFitmentOptions({ reload: true });
   } catch (e) { app.fail(e); } finally { dlg.value.busy = false; }
 }
 
@@ -149,6 +161,7 @@ async function removeImage(img) {
     <ListTable v-show="view === 'products'" ref="table" endpoint="/products" :headers="headers" :params="params" :clickable="canWrite" @row="open">
       <template #filters>
         <v-select v-model="categoryId" :items="categories" :item-title="(c) => locName(c, locale)" item-value="id" clearable :label="$t('prod.category')" style="max-width: 240px" />
+        <VehicleFilter v-model="vehicle" />
       </template>
       <template #item.image="{ item }">
         <img v-if="item.images?.length" :src="item.images[0].path" alt="" class="thumb" loading="lazy">
@@ -157,7 +170,10 @@ async function removeImage(img) {
       <template #item.sku="{ item }"><span style="white-space: nowrap">{{ item.sku }}</span></template>
       <template #item.name="{ item }">
         <div class="font-weight-medium">{{ item.name }} <v-chip v-if="!item.is_active">{{ $t('c.inactive') }}</v-chip></div>
-        <div class="small muted">{{ [item.brand?.name, item.model, item.barcode].filter(Boolean).join(' · ') }}</div>
+        <div class="small muted">{{ [item.brand?.name, item.model, item.mpn, item.barcode].filter(Boolean).join(' · ') }}</div>
+        <div v-if="item.fitments?.length" class="small muted fit-line" :title="item.fitments.map(fitText).join('\n')">
+          <v-icon icon="mdi-car-outline" size="14" /> {{ item.fitments.length > 2 ? $t('fit.count', { n: item.fitments.length }) : item.fitments.map(fitText).join(', ') }}
+        </div>
       </template>
       <template #item.category="{ item }">{{ locName(item.category, locale) || '–' }}</template>
       <template #item.stock_qty="{ item }">
@@ -191,7 +207,11 @@ async function removeImage(img) {
             <v-col cols="12" sm="4"><v-text-field v-model="f.model" :label="$t('prod.model')" /></v-col>
             <v-col cols="12" sm="4"><v-select v-model="f.category_id" :items="categories" :item-title="(c) => locName(c, locale)" item-value="id" clearable :label="$t('prod.category')" /></v-col>
             <v-col cols="12" sm="4"><v-autocomplete v-model="f.brand_id" :items="brands" item-title="name" item-value="id" clearable :label="$t('prod.brand')" /></v-col>
-            <v-col v-if="suppliers.length" cols="12" sm="4"><v-autocomplete v-model="f.default_supplier_id" :items="suppliers" item-title="name" item-value="id" clearable :label="$t('prod.supplier')" /></v-col>
+            <v-col cols="12" sm="4"><v-text-field v-model="f.mpn" :label="$t('prod.mpn')" maxlength="80" /></v-col>
+            <template v-if="suppliers.length">
+              <v-col cols="12" sm="6"><v-autocomplete v-model="f.default_supplier_id" :items="suppliers" item-title="name" item-value="id" clearable :label="$t('prod.supplier')" /></v-col>
+              <v-col cols="12" sm="6"><v-text-field v-model="f.supplier_sku" :label="$t('prod.supplierSku')" maxlength="80" /></v-col>
+            </template>
           </v-row>
 
           <template v-if="specFields.length">
@@ -214,6 +234,16 @@ async function removeImage(img) {
             </v-col>
             <v-col cols="12"><v-textarea v-model="f.description" :label="$t('prod.description')" /></v-col>
           </v-row>
+
+          <div class="group">{{ $t('prod.gWarranty') }}</div>
+          <v-row dense>
+            <v-col cols="6" sm="3"><MoneyInput v-model="f.warranty_months" :label="$t('prod.wMonths')" :hint="$t('prod.wNone')" persistent-hint /></v-col>
+            <v-col cols="6" sm="3"><MoneyInput v-model="f.warranty_km" :label="$t('prod.wKm')" /></v-col>
+            <v-col cols="12" sm="6"><v-text-field v-model="f.warranty_terms" :label="$t('prod.wTerms')" maxlength="255" /></v-col>
+          </v-row>
+
+          <div class="group">{{ $t('prod.gFit') }}</div>
+          <FitmentEditor v-model="f.fitments" :tried="dlg.tried" />
 
           <div class="group">{{ $t('prod.gImages') }}</div>
           <div class="imgs">
@@ -252,4 +282,5 @@ async function removeImage(img) {
 .img img { width: 100%; height: 100%; object-fit: cover; }
 .img .del { position: absolute; top: 4px; right: 4px; }
 .img.add { height: 96px; border-style: dashed; }
+.fit-line { display: flex; align-items: center; gap: 4px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

@@ -312,7 +312,11 @@ const fitLabel = (f) => [f.make, f.model, f.chassis, f.year_from || f.year_to ? 
 function fitsVehicleWhere({ make, model, year }) {
   const e = (v) => m.sequelize.escape(String(v).trim());
   const conds = [`f.make = ${e(make)}`];
-  if (model) conds.push(`(f.model IS NULL OR f.model = ${e(model)})`);
+  // รุ่น: จับคู่คำนำหน้าทั้งสองทาง — ค้น "Hilux" เจอ "Hilux Revo" และรถลูกค้า "Hilux Revo" เจอสินค้าที่ระบุ "Hilux" (ข้อสมมติ C16)
+  if (model) {
+    const mv = e(model);
+    conds.push(`(f.model IS NULL OR LEFT(f.model, CHAR_LENGTH(${mv})) = ${mv} OR LEFT(${mv}, CHAR_LENGTH(f.model)) = f.model)`);
+  }
   if (year) {
     const y = money.int(year, 'fit_year', 1950, 2100);
     conds.push(`(f.year_from IS NULL OR f.year_from <= ${y})`, `(f.year_to IS NULL OR f.year_to >= ${y})`);
@@ -402,7 +406,7 @@ async function updateProduct(id, data, actor) {
   await tx(null, async (t) => {
     const p = await m.Product.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE, include: [{ model: m.ProductFitment, as: 'fitments' }] });
     if (!p) throw notFound('Product');
-    const before = pick(p.toJSON(), ['price_retail', 'price_wholesale', 'price_dealer', 'cost_price', 'warranty_months', 'warranty_km']);
+    const before = pick(p.toJSON(), ['price_retail', 'price_wholesale', 'price_dealer', 'cost_price', 'warranty_months', 'warranty_km', 'mpn', 'supplier_sku']);
     await p.update(patch, { transaction: t });
     const detail = { before, after: pick(patch, Object.keys(before)) };
     if (fits) {

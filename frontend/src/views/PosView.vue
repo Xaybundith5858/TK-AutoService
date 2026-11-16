@@ -13,6 +13,8 @@ import D from '../utils/decimal';
 import MoneyInput from '../components/MoneyInput.vue';
 import PaymentLines from '../components/PaymentLines.vue';
 import AccountSelect from '../components/AccountSelect.vue';
+import VehicleFilter from '../components/VehicleFilter.vue';
+import { fitParams, vehicleText } from '../utils/fitment';
 
 const app = useApp();
 const router = useRouter();
@@ -39,7 +41,21 @@ const priceOf = (p) => p[`price_${level.value}`] || p.price_retail;
 watch(customer, () => {
   for (const it of cart.value) if (it.item_type === 'product' && !it.touched) it.unit_price_thb = priceOf(it.product);
   if (!customer.value) credit.value = false;
+  loadCustCars();
 });
+// รถของลูกค้าที่เลือก → ปุ่มลัดค้นสินค้าที่ใส่ได้
+const custCars = ref([]);
+async function loadCustCars() {
+  const id = customer.value?.id;
+  custCars.value = [];
+  if (!id) return;
+  try {
+    const c = await api.get(`/customers/${id}`);
+    if (customer.value?.id !== id) return;
+    custCars.value = (c.vehicles || []).filter((v) => v.brand)
+      .map((v) => ({ make: v.brand, model: v.model || '', year: v.year ? String(v.year) : '', plate: v.plate || '' }));
+  } catch { custCars.value = []; } // ไม่มีรถให้เลือก ก็ยังค้นเองได้
+}
 const custTitle = (c) => (c ? `${c.name}${c.phone ? ` · ${c.phone}` : ''}` : '');
 
 // ---------- แคตตาล็อก ----------
@@ -51,13 +67,17 @@ const loading = ref(false);
 const loadError = ref(null);
 const tab = ref('all'); // all | sets | services | <category id>
 const q = ref('');
+const vehicle = ref(null); // ค้นตามรถ: { make, model, year }
 const searchEl = ref(null);
 
 const words = computed(() => q.value.trim().toLowerCase().split(/\s+/).filter(Boolean));
 const matchAll = (text) => words.value.every((w) => text.toLowerCase().includes(w));
 const shownSets = computed(() => {
   if (!['all', 'sets'].includes(tab.value) && typeof tab.value !== 'number') return [];
-  return sets.value.filter((s) => (typeof tab.value !== 'number' || s.category_id === tab.value) && matchAll(`${s.name} ${s.code}`));
+  // ค้นตามรถ: แสดงชุดที่มีสินค้าอย่างน้อย 1 รายการใส่รถคันนั้นได้ (ชุดไม่มีข้อมูลรถของตัวเอง)
+  const fitIds = vehicle.value ? new Set(products.value.map((p) => p.id)) : null;
+  return sets.value.filter((s) => (typeof tab.value !== 'number' || s.category_id === tab.value) && matchAll(`${s.name} ${s.code}`)
+    && (!fitIds || s.items.some((i) => fitIds.has(i.product_id ?? i.product?.id))));
 });
 const shownServices = computed(() => (['all', 'services'].includes(tab.value) && (tab.value === 'services' || words.value.length)
   ? services.value.filter((s) => matchAll(`${locName(s, locale.value)} ${s.code}`)) : []));
@@ -69,12 +89,13 @@ async function loadProducts() {
   const my = ++reqNo;
   loading.value = true; loadError.value = null;
   try {
-    const r = await api.get('/products', { active: 1, limit: 60, q: q.value.trim(), category_id: typeof tab.value === 'number' ? tab.value : undefined });
+    const r = await api.get('/products', { active: 1, limit: 60, q: q.value.trim(), category_id: typeof tab.value === 'number' ? tab.value : undefined, ...fitParams(vehicle.value) });
     if (my === reqNo) products.value = r.rows;
   } catch (e) { if (my === reqNo) loadError.value = e; } finally { if (my === reqNo) loading.value = false; }
 }
 watch(q, () => { clearTimeout(prodTimer); prodTimer = setTimeout(loadProducts, 220); });
 watch(tab, loadProducts);
+watch(vehicle, () => { if (vehicle.value && !showProducts.value) tab.value = 'all'; else loadProducts(); });
 
 async function loadAll() {
   try {
@@ -382,6 +403,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInter
         >
           <template #append-inner><kbd class="kbd">F2</kbd></template>
         </v-text-field>
+        <VehicleFilter v-model="vehicle" :quick="custCars" />
         <v-btn variant="outlined" prepend-icon="mdi-calendar-clock" :to="{ name: 'sell-order' }" class="more" :title="$t('sale.orderWhen')">{{ $t('pos.fullForm') }}</v-btn>
       </div>
 
@@ -454,7 +476,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInter
         </div>
         <div v-if="!loadError && !loading && !shownSets.length && !shownServices.length && (!showProducts || !products.length)" class="state">
           <v-icon icon="mdi-magnify" size="32" class="muted" />
-          <div class="muted">{{ q ? $t('pos.noMatch', { q }) : $t('c.empty') }}</div>
+          <div class="muted">{{ vehicle ? $t('fit.none', { v: vehicleText(vehicle) }) : q ? $t('pos.noMatch', { q }) : $t('c.empty') }}</div>
         </div>
       </div>
     </section>

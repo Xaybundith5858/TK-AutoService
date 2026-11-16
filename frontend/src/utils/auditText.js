@@ -42,6 +42,9 @@ export function auditDetail(item, t, te) {
     const names = d.fields.map((k) => field(k, t, te)).filter(Boolean);
     if (names.length) out.push(`${t('au.changed')}: ${names.join(', ')}${d.fields.length > names.length ? ` +${d.fields.length - names.length}` : ''}`);
   }
+  // รถที่สินค้าใส่ได้: เก็บเป็นข้อความอยู่แล้ว (เช่น "Toyota Hilux 2015–2024")
+  const fits = d.fitments_after || d.fitments;
+  if (Array.isArray(fits)) out.push(`${t('au.f.fitments')}: ${fits.length ? fits.join(', ') : '–'}`);
   if (d.reason) out.push(`${t('c.reason')}: ${d.reason}`);
   if (d.note) out.push(d.note);
   return out.join(' · ');

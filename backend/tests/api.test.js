@@ -1235,6 +1235,11 @@ test('สินค้า: รถที่ใส่ได้ + ค้นตาม
   assert.deepEqual(await find({ fit_make: 'Toyota', fit_model: 'Hilux Revo', fit_year: '2025' }), ['TOY-ALL'], 'นอกช่วงปี');
   assert.deepEqual(await find({ fit_make: 'Toyota', fit_model: 'Fortuner', fit_year: '2030' }), ['BIL-T4430', 'TOY-ALL'], 'ไม่มีปีสิ้นสุด');
   assert.deepEqual(await find({ fit_make: 'Isuzu' }), ['ARB-3448620']);
+  // รุ่นจับคู่คำนำหน้า (C16): ค้น "Hilux" เจอ "Hilux Revo" · รถ "Hilux Revo Rocco" เจอสินค้า "Hilux Revo" · "Hil" ไม่ใช่ "Fortuner"
+  assert.deepEqual(await find({ fit_make: 'Toyota', fit_model: 'Hilux', fit_year: '2020' }), ['BIL-T4430', 'TOY-ALL']);
+  assert.deepEqual(await find({ fit_make: 'Toyota', fit_model: 'Hilux Revo Rocco', fit_year: '2020' }), ['BIL-T4430', 'TOY-ALL']);
+  assert.deepEqual(await find({ fit_make: 'Toyota', fit_model: 'Vios', fit_year: '2020' }), ['TOY-ALL']);
+  assert.deepEqual(await find({ fit_make: 'Toyota', fit_model: "x' OR 1=1 -- " }), ['TOY-ALL'], 'ค่าแปลกในรุ่นไม่หลุด SQL');
   assert.deepEqual(await find({ fit_make: "Toyota' OR 1=1 -- " }), [], 'ค่าแปลกไม่หลุด SQL');
   // ค้นด้วยคำ: รหัสผู้ผลิต, รหัส supplier, ชื่อรถ
   assert.deepEqual(await find({ q: 't4430' }), ['BIL-T4430']);

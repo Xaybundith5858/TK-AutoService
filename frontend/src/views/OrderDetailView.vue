@@ -13,6 +13,7 @@ import PaymentLines from '../components/PaymentLines.vue';
 import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
 import DateField from '../components/DateField.vue';
+import { warrantyText } from '../utils/warranty';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const app = useApp();
@@ -146,7 +147,10 @@ const itemCols = () => [
   { key: 'no', title: '#', align: 'c' }, { key: 'description', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' },
   { key: 'price', title: t('c.unitPrice'), align: 'r' }, { key: 'discount', title: t('c.discount'), align: 'r' }, { key: 'total', title: t('c.total'), align: 'r' },
 ];
-const itemRows = () => o.value.items.map((i, k) => ({ no: k + 1, description: i.description, qty: i.qty, price: thb(i.unit_price_thb), discount: i.discount_thb ? thb(i.discount_thb) : '', total: thb(i.line_total_thb) }));
+/** ประกันเริ่มนับวันส่งมอบครั้งแรก (ยังไม่ส่ง = วันที่ขาย) */
+const warrantyStart = computed(() => (o.value?.deliveries || []).map((d) => d.delivery_date).sort()[0] || o.value?.order_date);
+const wText = (i) => warrantyText(i, t, warrantyStart.value);
+const itemRows = () => o.value.items.map((i, k) => ({ no: k + 1, description: [i.description, wText(i)].filter(Boolean).join('\n'), qty: i.qty, price: thb(i.unit_price_thb), discount: i.discount_thb ? thb(i.discount_thb) : '', total: thb(i.line_total_thb) }));
 const totalRows = () => [
   ...(o.value.discount_thb ? [[t('c.subtotal'), thb(o.value.subtotal_thb)], [t('c.discount'), `-${thb(o.value.discount_thb)}`]] : []),
   [t('c.grandTotal'), `฿${thb(o.value.total_thb)}`, true],
@@ -258,7 +262,7 @@ const doPrint = () => window.print();
               </thead>
               <tbody>
                 <tr v-for="i in o.items" :key="i.id">
-                  <td><div class="font-weight-medium">{{ i.description }}</div><div class="small muted">{{ i.product?.sku || $t('c.service') }}</div></td>
+                  <td><div class="font-weight-medium">{{ i.description }}</div><div class="small muted">{{ i.product?.sku || $t('c.service') }}</div><div v-if="wText(i)" class="small warranty"><v-icon icon="mdi-shield-check-outline" size="14" /> {{ wText(i) }}</div></td>
                   <td class="num">{{ i.qty }}</td>
                   <td class="num">{{ i.delivered_qty }}<span v-if="i.returned_qty" class="text-warning"> (−{{ i.returned_qty }})</span></td>
                   <td class="num">{{ thb(i.unit_price_thb) }}</td>
@@ -456,6 +460,7 @@ const doPrint = () => window.print();
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--sp-4); align-items: start; }
 @media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } }
 .small { font-size: var(--fs-xs); }
+.warranty { color: var(--c-success, inherit); display: flex; align-items: center; gap: 4px; }
 .sum-row { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-1) 0; }
 .sum-row.total { font-size: var(--fs-md); font-weight: 700; border-top: 1px solid var(--c-border); margin-top: var(--sp-1); padding-top: var(--sp-2); }
 .sum-row.balance { font-weight: 700; border-top: 1px solid var(--c-border); margin-top: var(--sp-1); padding-top: var(--sp-2); }

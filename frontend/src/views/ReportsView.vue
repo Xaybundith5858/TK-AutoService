@@ -6,6 +6,7 @@ import { useApp } from '../stores/app';
 import { thb, cur, num, date, dateTime, today, monthStart, locName, minor, SYMBOL } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import DateField from '../components/DateField.vue';
+import { buildXlsx, rowsFromElement, downloadBlob } from '../utils/xlsx';
 
 const app = useApp();
 const { t, locale } = useI18n();
@@ -15,11 +16,13 @@ const all = [
   { key: 'sales', url: '/reports/sales', perm: app.can('reports.sales'), range: true },
   { key: 'profit', url: '/reports/profit', perm: app.can('reports.finance') && showCost, range: true },
   { key: 'top', url: '/reports/top-products', perm: app.can('reports.sales'), range: true },
+  { key: 'breakdown', url: '/reports/breakdown', perm: app.can('reports.sales'), range: true },
   { key: 'staff', url: '/reports/staff', perm: app.can('reports.sales'), range: true },
   { key: 'stock', url: '/reports/stock', perm: app.can('stock.view') },
   { key: 'low', url: '/reports/low-stock', perm: app.can('stock.view') },
   { key: 'slow', url: '/reports/slow-moving', perm: app.can('stock.view') },
   { key: 'purchases', url: '/reports/purchases', perm: app.can('reports.finance') && showCost, range: true },
+  { key: 'aging', url: '/reports/ar-aging', perm: app.can('finance.view') },
 ];
 const tabs = all.filter((x) => x.perm);
 const tab = ref(tabs[0]?.key);
@@ -28,9 +31,11 @@ const from = ref(monthStart());
 const to = ref(today());
 const group = ref('day');
 const days = ref(90);
+const by = ref('category'); // ยอดขายแยกกลุ่ม: category | brand | customer
+const asOf = ref(today());
 // ยอดขาย/กำไร ดูได้ 3 สกุล (กฎ E7) แปลงด้วยเรตที่บันทึกกับเอกสารแต่ละใบ ตัวเลขย้อนหลังไม่เปลี่ยนตามเรตวันนี้
 const repCur = ref('THB');
-const multiCur = computed(() => ['sales', 'profit'].includes(tab.value));
+const multiCur = computed(() => ['sales', 'profit', 'breakdown'].includes(tab.value));
 const m = (v) => `${SYMBOL[data.value?.currency || 'THB']}${minor(v, data.value?.currency || 'THB')}`;
 // THB + LAK: ดึง 2 ชุด แสดงคนละคอลัมน์ (ไม่นำมาบวกกัน)
 const dual = computed(() => repCur.value === 'THB+LAK' && multiCur.value);
@@ -39,6 +44,7 @@ const data = ref(null);
 const data2 = ref(null);
 const row2 = (period) => data2.value?.rows?.find((x) => x.period === period) || {};
 const ent2 = (e) => data2.value?.entries?.find((x) => x.kind === e.kind && x.category_id === e.category_id) || {};
+const grp2 = (r) => data2.value?.rows?.find((x) => x.key === r.key) || {};
 const loading = ref(false);
 const error = ref('');
 
@@ -52,19 +58,54 @@ async function load() {
     if (tab.value === 'sales') params.group = group.value;
     if (multiCur.value) params.currency = dual.value ? 'THB' : repCur.value;
     if (tab.value === 'slow') params.days = days.value;
+    if (tab.value === 'breakdown') params.by = by.value;
+    if (tab.value === 'aging') params.as_of = asOf.value;
     const [r, r2] = await Promise.all([api.get(current.value.url, params), dual.value ? api.get(current.value.url, { ...params, currency: 'LAK' }) : null]);
     if (my === seq) { data.value = r; data2.value = r2; }
   } catch (e) { if (my === seq) error.value = e.message; } finally { if (my === seq) loading.value = false; }
 }
-watch([tab, from, to, group, days, repCur], load, { immediate: true });
+watch([tab, from, to, group, days, repCur, by, asOf], load, { immediate: true });
 
 const period = (p) => (p.length === 10 ? date(p) : p.length === 7 ? p.split('-').reverse().join('/') : p);
 const doPrint = () => window.print();
+
+// ----- ยอดขายแยกกลุ่ม -----
+const grpName = (r) => {
+  if (r.key === -1) return t('rep.svcRow');
+  if (r.key === 0) return by.value === 'customer' ? t('c.walkIn') : t('rep.notSet');
+  if (by.value === 'category') return locName(r, locale.value);
+  return by.value === 'customer' ? [r.code, r.name].filter(Boolean).join(' · ') : r.name;
+};
+const pct = (bp) => (bp === null || bp === undefined ? '–' : `${(bp / 100).toFixed(1)}%`);
+const share = (r) => (data.value?.total?.revenue > 0 ? pct(Math.round((r.revenue * 10000) / data.value.total.revenue)) : '–');
+
+// ----- อายุลูกหนี้ -----
+const custName = (id) => {
+  const c = data.value?.rows?.find((x) => x.customer_id === id);
+  return c ? [c.code, c.name].filter(Boolean).join(' · ') : t('c.walkIn');
+};
+
+// ----- Excel: อ่านจากตารางที่แสดงอยู่ ตัวเลขเป็นตัวเลขจริง -----
+const area = ref(null);
+function exportExcel() {
+  if (!area.value) return;
+  const { rows, bold } = rowsFromElement(area.value);
+  const head = [[`${app.settings.shop_name || ''} — ${t(`rep.${tab.value}`)}`]];
+  if (current.value.range) head.push([`${date(from.value)} – ${date(to.value)}`]);
+  if (tab.value === 'aging') head.push([`${t('rep.asOf')} ${date(asOf.value)}`]);
+  if (multiCur.value) head.push([`${t('rep.showIn')}: ${repCur.value}`]);
+  head.push([]);
+  const name = t(`rep.${tab.value}`);
+  downloadBlob(buildXlsx([{ name, rows: [...head, ...rows], bold: [0, ...bold.map((i) => i + head.length)] }]),
+    `${tab.value}-${current.value.range ? `${from.value}_${to.value}` : tab.value === 'aging' ? asOf.value : today()}.xlsx`);
+  app.ok(t('rep.excelDone'));
+}
 </script>
 
 <template>
   <div class="page">
     <PageHeader :title="$t('nav.reports')">
+      <v-btn variant="outlined" prepend-icon="mdi-microsoft-excel" :disabled="!data" @click="exportExcel">{{ $t('c.excel') }}</v-btn>
       <v-btn variant="outlined" prepend-icon="mdi-printer-outline" :disabled="!data" @click="doPrint">{{ $t('c.print') }}</v-btn>
     </PageHeader>
 
@@ -77,6 +118,8 @@ const doPrint = () => window.print();
         <DateField v-model="from" :label="$t('c.from')" style="max-width: 170px" />
         <DateField v-model="to" :label="$t('c.to')" style="max-width: 170px" />
       </template>
+      <v-select v-if="tab === 'breakdown'" v-model="by" :items="[['category', 'rep.byCategory'], ['brand', 'rep.byBrand'], ['customer', 'rep.byCustomer']].map(([value, k]) => ({ value, title: $t(k) }))" :label="$t('rep.by')" style="max-width: 190px" />
+      <DateField v-if="tab === 'aging'" v-model="asOf" :label="$t('rep.asOf')" style="max-width: 170px" />
       <v-select v-if="tab === 'sales'" v-model="group" :items="['day', 'month', 'year'].map((v) => ({ value: v, title: $t(`rep.by_${v}`) }))" :label="$t('rep.groupBy')" style="max-width: 170px" />
       <v-btn-toggle v-if="multiCur" v-model="repCur" mandatory divided variant="outlined" density="comfortable" color="primary" class="cur-toggle" :aria-label="$t('rep.showIn')">
         <v-btn v-for="c in ['THB', 'LAK', 'USD', 'THB+LAK']" :key="c" :value="c">{{ c }}</v-btn>
@@ -87,7 +130,7 @@ const doPrint = () => window.print();
     <v-progress-linear v-if="loading" indeterminate color="primary" class="mb-4" />
     <v-alert v-if="error" type="error" variant="tonal">{{ error }} <v-btn size="small" variant="text" @click="load">{{ $t('c.retry') }}</v-btn></v-alert>
 
-    <div v-if="data" class="print-area">
+    <div v-if="data" ref="area" class="print-area">
       <div class="print-title">
         <div class="font-weight-bold">{{ app.settings.shop_name }} — {{ $t(`rep.${tab}`) }}</div>
         <div v-if="current.range" class="text-caption">{{ date(from) }} – {{ date(to) }}</div>
@@ -119,7 +162,7 @@ const doPrint = () => window.print();
 
       <!-- กำไร -->
       <template v-else-if="tab === 'profit'">
-        <div class="card card-pad pl" :class="{ dual }">
+        <div class="card card-pad pl x-rows" :class="{ dual }">
           <div v-if="dual" class="row head"><span /><span class="num">THB</span><span class="num">LAK</span></div>
           <div class="row"><span>{{ $t('rep.revenue') }}</span><span class="num">{{ m(data.revenue) }}</span><span v-if="dual" class="num">{{ ml(data2?.revenue) }}</span></div>
           <div class="row"><span>{{ $t('rep.cogs') }}</span><span class="num">−{{ m(data.cost) }}</span><span v-if="dual" class="num">−{{ ml(data2?.cost) }}</span></div>
@@ -133,8 +176,8 @@ const doPrint = () => window.print();
           <div class="row total" :class="data.net_profit < 0 ? 'text-error' : 'text-success'"><span>{{ $t('rep.netProfit') }}</span><span class="num">{{ m(data.net_profit) }}</span><span v-if="dual" class="num">{{ ml(data2?.net_profit) }}</span></div>
         </div>
         <!-- รายรับ/ค่าใช้จ่ายตามสกุลที่จ่ายจริง เช่น ค่าแรงเป็นกีบ (กฎ E6) -->
-        <div v-if="data.by_currency?.length" class="card card-pad pl mt-4">
-          <div class="kpi-label mb-2">{{ $t('rep.paidIn') }}</div>
+        <div v-if="data.by_currency?.length" class="card card-pad pl mt-4 x-rows">
+          <div class="kpi-label x-title mb-2">{{ $t('rep.paidIn') }}</div>
           <div v-for="r in data.by_currency" :key="r.kind + r.currency" class="row">
             <span>{{ $t(`fin.${r.kind}`) }} · {{ r.currency }}</span>
             <span class="num">{{ cur(r.amount, r.currency) }} <span v-if="r.currency !== 'THB'" class="muted text-caption">≈ ฿{{ thb(r.amount_thb) }}</span></span>
@@ -152,6 +195,110 @@ const doPrint = () => window.print();
           </tbody>
         </v-table>
       </div>
+
+      <!-- ยอดขายแยกกลุ่ม: หมวด / ยี่ห้อ / ลูกค้า (ยอดรวมตรงกับรายงานยอดขาย) -->
+      <template v-else-if="tab === 'breakdown'">
+        <div class="kpis mb-4">
+          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.revenue') }}</div><div class="kpi-value">{{ m(data.total.revenue) }}</div><div v-if="dual" class="kpi-sub num">{{ ml(data2?.total?.revenue || 0) }}</div></div>
+          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.qtySold') }}</div><div class="kpi-value">{{ num(data.total.qty) }}</div></div>
+          <template v-if="showCost">
+            <div class="card card-pad"><div class="kpi-label">{{ $t('rep.grossProfit') }}</div><div class="kpi-value text-success">{{ m(data.total.profit) }}</div><div v-if="dual" class="kpi-sub num">{{ ml(data2?.total?.profit || 0) }}</div></div>
+            <div class="card card-pad"><div class="kpi-label">{{ $t('rep.margin') }}</div><div class="kpi-value">{{ pct(data.total.margin_bp) }}</div></div>
+          </template>
+        </div>
+        <div class="card">
+          <v-table>
+            <thead>
+              <tr>
+                <th>{{ $t(by === 'category' ? 'rep.byCategory' : by === 'brand' ? 'rep.byBrand' : 'rep.byCustomer') }}</th>
+                <th class="num">{{ $t('rep.bills') }}</th><th class="num">{{ $t('rep.qtySold') }}</th><th class="num">{{ $t('rep.returns') }}</th>
+                <th class="num">{{ $t('rep.revenue') }}</th><th class="num">{{ $t('rep.share') }}</th>
+                <template v-if="showCost"><th class="num">{{ $t('c.cost') }}</th><th class="num">{{ $t('rep.grossProfit') }}</th><th class="num">{{ $t('rep.margin') }}</th></template>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="!data.rows.length"><td :colspan="showCost ? 9 : 6" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
+              <tr v-for="r in data.rows" :key="r.key">
+                <td :class="{ muted: r.key <= 0 }">{{ grpName(r) }}<div v-if="by === 'customer' && r.phone" class="small muted">{{ r.phone }}</div></td>
+                <td class="num">{{ r.orders }}</td><td class="num">{{ r.key === -1 ? '' : num(r.qty) }}</td>
+                <td class="num muted"><template v-if="r.returns">{{ m(r.returns) }}<div v-if="dual" class="lak">{{ ml(grp2(r).returns) }}</div></template></td>
+                <td class="num font-weight-medium">{{ m(r.revenue) }}<div v-if="dual" class="lak">{{ ml(grp2(r).revenue) }}</div></td>
+                <td class="num muted">{{ share(r) }}</td>
+                <template v-if="showCost">
+                  <td class="num muted">{{ m(r.cost) }}<div v-if="dual" class="lak">{{ ml(grp2(r).cost) }}</div></td>
+                  <td class="num" :class="{ 'text-error': r.profit < 0 }">{{ m(r.profit) }}<div v-if="dual" class="lak">{{ ml(grp2(r).profit) }}</div></td>
+                  <td class="num">{{ pct(r.margin_bp) }}</td>
+                </template>
+              </tr>
+            </tbody>
+            <tfoot v-if="data.rows.length">
+              <tr class="foot">
+                <td>{{ $t('c.total') }}</td><td /><td class="num">{{ num(data.total.qty) }}</td>
+                <td class="num muted"><template v-if="data.total.returns">{{ m(data.total.returns) }}<div v-if="dual" class="lak">{{ ml(data2?.total?.returns) }}</div></template></td>
+                <td class="num">{{ m(data.total.revenue) }}<div v-if="dual" class="lak">{{ ml(data2?.total?.revenue) }}</div></td><td class="num">100%</td>
+                <template v-if="showCost">
+                  <td class="num">{{ m(data.total.cost) }}<div v-if="dual" class="lak">{{ ml(data2?.total?.cost) }}</div></td>
+                  <td class="num">{{ m(data.total.profit) }}<div v-if="dual" class="lak">{{ ml(data2?.total?.profit) }}</div></td>
+                  <td class="num">{{ pct(data.total.margin_bp) }}</td>
+                </template>
+              </tr>
+            </tfoot>
+          </v-table>
+        </div>
+      </template>
+
+      <!-- อายุลูกหนี้ -->
+      <template v-else-if="tab === 'aging'">
+        <div class="kpis mb-4">
+          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.b.not_due') }}</div><div class="kpi-value">{{ thb(data.total.not_due) }}</div></div>
+          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.b.d1_30') }}</div><div class="kpi-value" :class="{ 'text-warning': data.total.d1_30 }">{{ thb(data.total.d1_30) }}</div></div>
+          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.b.d31_60') }}</div><div class="kpi-value" :class="{ 'text-warning': data.total.d31_60 }">{{ thb(data.total.d31_60) }}</div></div>
+          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.b.d61_90') }}</div><div class="kpi-value" :class="{ 'text-error': data.total.d61_90 }">{{ thb(data.total.d61_90) }}</div></div>
+          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.b.d90') }}</div><div class="kpi-value" :class="{ 'text-error': data.total.d90 }">{{ thb(data.total.d90) }}</div></div>
+        </div>
+        <div class="small muted mb-3 no-print">{{ $t('rep.agingHint') }}</div>
+        <div class="card mb-4">
+          <v-table>
+            <thead>
+              <tr>
+                <th>{{ $t('c.customer') }}</th><th class="num">{{ $t('rep.bills') }}</th><th class="num">{{ $t('rep.oldest') }}</th>
+                <th v-for="b in data.buckets" :key="b" class="num">{{ $t(`rep.b.${b}`) }}</th><th class="num">{{ $t('c.total') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="!data.rows.length"><td :colspan="data.buckets.length + 4" class="text-center muted py-8">{{ $t('rep.noDebt') }}</td></tr>
+              <tr v-for="r in data.rows" :key="r.customer_id || 0">
+                <td>
+                  <router-link v-if="r.customer_id" :to="`/customers/${r.customer_id}`" class="link">{{ [r.code, r.name].filter(Boolean).join(' · ') }}</router-link>
+                  <span v-else class="muted">{{ $t('c.walkIn') }}</span>
+                  <div v-if="r.phone" class="small muted">{{ r.phone }}</div>
+                </td>
+                <td class="num">{{ r.bills }}</td>
+                <td class="num" :class="{ 'text-error': r.oldest_days > 60, 'text-warning': r.oldest_days > 0 && r.oldest_days <= 60 }">{{ r.oldest_days > 0 ? $t('rep.days', { n: r.oldest_days }) : '' }}</td>
+                <td v-for="b in data.buckets" :key="b" class="num" :class="{ muted: !r[b] }">{{ r[b] ? thb(r[b]) : '' }}</td>
+                <td class="num font-weight-medium">{{ thb(r.total) }}</td>
+              </tr>
+            </tbody>
+            <tfoot v-if="data.rows.length">
+              <tr class="foot"><td>{{ $t('c.total') }}</td><td /><td /><td v-for="b in data.buckets" :key="b" class="num">{{ data.total[b] ? thb(data.total[b]) : '' }}</td><td class="num">{{ thb(data.total.total) }}</td></tr>
+            </tfoot>
+          </v-table>
+        </div>
+        <div v-if="data.bills.length" class="card">
+          <div class="card-pad section-title mb-0">{{ $t('rep.overdueBills') }}</div>
+          <v-table>
+            <thead><tr><th>{{ $t('c.docNo') }}</th><th>{{ $t('c.customer') }}</th><th>{{ $t('c.date') }}</th><th>{{ $t('sale.dueDate') }}</th><th class="num">{{ $t('rep.daysLate') }}</th><th class="num">{{ $t('c.balance') }}</th></tr></thead>
+            <tbody>
+              <tr v-for="b in data.bills" :key="b.id">
+                <td><router-link :to="`/orders/${b.id}`" class="link">{{ b.number }}</router-link></td>
+                <td>{{ custName(b.customer_id) }}</td><td>{{ date(b.order_date) }}</td><td>{{ date(b.due_date) }}</td>
+                <td class="num" :class="{ 'text-error': b.days_overdue > 60, 'text-warning': b.days_overdue > 0 && b.days_overdue <= 60 }">{{ b.days_overdue || '' }}</td>
+                <td class="num font-weight-medium">{{ thb(b.balance_thb) }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+        </div>
+      </template>
 
       <!-- พนักงาน -->
       <div v-else-if="tab === 'staff'" class="two">
@@ -244,4 +391,8 @@ const doPrint = () => window.print();
 .kpi-sub { font-size: var(--fs-sm); color: var(--c-muted); margin-top: 2px; text-align: left; }
 .pl.dual .row { display: grid; grid-template-columns: 1fr minmax(120px, auto) minmax(150px, auto); gap: var(--sp-4); }
 .pl .row.head { font-size: var(--fs-xs); color: var(--c-muted); font-weight: 600; }
+.foot td { font-weight: 700; border-top: 2px solid var(--c-border); }
+.small { font-size: var(--fs-xs); }
+.link { color: inherit; text-decoration: none; }
+.link:hover { text-decoration: underline; color: var(--c-primary); }
 </style>
