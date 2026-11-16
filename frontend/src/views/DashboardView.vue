@@ -242,7 +242,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
               <button v-bind="mp" type="button" class="pill" :class="{ on: preset === 'custom' }"><v-icon icon="mdi-calendar-range" size="16" /> {{ preset === 'custom' ? rangeText : $t('dsh.p_custom') }}</button>
             </template>
             <v-card class="pa-4" min-width="300">
-              <DateField v-model="from" :label="$t('c.from')" class="mb-2" />
+              <DateField v-model="from" :label="$t('c.from')" class="mb-3" />
               <DateField v-model="to" :label="$t('c.to')" />
               <v-btn block color="primary" variant="flat" class="mt-3" :disabled="!from || !to || from > to" @click="applyCustom">{{ $t('dsh.apply') }}</v-btn>
             </v-card>
