@@ -1402,3 +1402,59 @@ test('ชุด B: DOT/ล็อตตอนรับ, อายุสต็อ�
   assert.ok((await ok('technician', 'get', '/jobs?overdue=1')).rows.some((j) => j.id === late.id), 'ช่างเห็นงานเกินกำหนดของตัวเอง');
   assert.equal((await ok('technician2', 'get', '/jobs?overdue=1')).count, 0);
 });
+
+test('ชุด C: ค้นตามตำแหน่ง, กำไรต่อบิล = รายงานยอดขาย, สรุปส่วนลด, อะไหล่ในงาน, รายการยกเลิก', async () => {
+  // ตำแหน่ง: ค้นอย่างเดียว / พร้อมรถ (สินค้าไม่ระบุตำแหน่ง = ทุกตำแหน่ง) / ค้นด้วยคำ
+  const front = await ok('owner', 'post', '/products', { sku: 'POS-F', name: 'Pad front', fitments: [{ make: 'Mazda', model: 'BT-50', position: 'ໜ້າຊ້າຍ' }] });
+  await ok('owner', 'post', '/products', { sku: 'POS-R', name: 'Pad rear', fitments: [{ make: 'Mazda', model: 'BT-50', position: 'ຫຼັງ' }] });
+  await ok('owner', 'post', '/products', { sku: 'POS-ANY', name: 'Mazda badge', fitments: [{ make: 'Mazda' }] });
+  const find = async (qs) => (await ok('sales', 'get', `/products?${new URLSearchParams(qs)}`)).rows.map((r) => r.sku).filter((s) => s.startsWith('POS-')).sort();
+  assert.deepEqual(await find({ fit_position: 'ໜ້າ' }), ['POS-F']);
+  assert.deepEqual(await find({ fit_make: 'Mazda', fit_model: 'BT-50', fit_position: 'ຫຼັງ' }), ['POS-ANY', 'POS-R']);
+  assert.deepEqual(await find({ q: 'ຫຼັງ' }), ['POS-R']);
+  assert.deepEqual(await find({ fit_position: '%' }), [], '% ไม่ใช่ wildcard');
+  void front;
+
+  const from = '2000-01-01';
+  // กำไรต่อบิล: ผลรวม = รายงานยอดขาย
+  const sales = await ok('owner', 'get', `/reports/sales?from=${from}&to=${today}`);
+  const bp = await ok('accountant', 'get', `/reports/bill-profit?from=${from}&to=${today}`);
+  assert.equal(bp.total.revenue, sales.total.revenue, 'รายได้รวม');
+  assert.equal(bp.total.cost, sales.total.cost, 'ต้นทุนรวม');
+  assert.equal(bp.total.profit, sales.total.gross_profit);
+  assert.equal(bp.rows.reduce((a, r) => a + r.revenue, 0), bp.total.revenue);
+  await fail('sales', 'get', '/reports/bill-profit', null, 403);
+
+  // ส่วนลด: บิลใหม่ 2 รายการ ส่วนลดรายการ 100 บาท + ท้ายบิล 50 บาท
+  const before = await ok('manager', 'get', `/reports/discounts?from=${today}&to=${today}`);
+  const o = await ok('manager', 'post', '/sales-orders', {
+    items: [{ item_type: 'product', product_id: S.fitShock.id, qty: 2, unit_price_thb: 100000, discount_thb: 10000 }], discount_thb: 5000,
+  });
+  const d = await ok('manager', 'get', `/reports/discounts?from=${today}&to=${today}`);
+  const row = d.rows.find((r) => r.id === o.id);
+  assert.deepEqual([row.gross, row.line_discount, row.bill_discount, row.discount, row.total, row.discount_bp], [200000, 10000, 5000, 15000, 185000, 750]);
+  assert.equal(d.total.discount - before.total.discount, 15000);
+  assert.equal(d.total.bills - before.total.bills, 1);
+  assert.equal(d.by_salesperson.reduce((a, x) => a + x.discount, 0), d.total.discount);
+  await ok('manager', 'post', `/sales-orders/${o.id}/cancel`, { reason: 'ลูกค้าเปลี่ยนใจ' });
+  assert.equal((await ok('manager', 'get', `/reports/discounts?from=${today}&to=${today}`)).rows.some((r) => r.id === o.id), false, 'บิลยกเลิกไม่นับ');
+  await fail('warehouse', 'get', '/reports/discounts', null, 403);
+
+  // รายการยกเลิก: บิลที่เพิ่งยกเลิก + เหตุผล + ยอด · ผู้ทำ
+  const v = await ok('accountant', 'get', `/reports/voids?from=${today}&to=${today}`);
+  const cx = v.rows.find((r) => r.entity === 'sales_order' && r.entity_id === o.id);
+  assert.deepEqual([cx.action, cx.number, cx.reason, cx.amount_thb], ['cancel', o.number, 'ลูกค้าเปลี่ยนใจ', 185000]);
+  assert.ok(cx.user_name);
+  assert.ok(v.rows.some((r) => r.entity === 'payment' && r.action === 'void'), 'ใบรับเงินที่ยกเลิก');
+  assert.equal(v.total.count, v.rows.length);
+  assert.equal(v.by_type.reduce((a, x) => a + x.count, 0), v.total.count);
+  await fail('sales', 'get', '/reports/voids', null, 403);
+
+  // อะไหล่ในงาน: งานที่จบมี LED set (จากเทสต์งานช่าง)
+  const jp = await ok('manager', 'get', `/reports/job-parts?from=${from}&to=${today}`);
+  const led = jp.by_product.find((x) => x.product_id === S.led.id);
+  assert.ok(led && led.qty >= 1 && led.jobs >= 1, JSON.stringify(jp.by_product));
+  assert.equal(jp.rows.reduce((a, r) => a + r.qty, 0), jp.total.qty);
+  assert.equal(jp.by_product.reduce((a, r) => a + r.revenue, 0), jp.total.revenue);
+  await fail('technician', 'get', '/reports/job-parts', null, 403);
+});

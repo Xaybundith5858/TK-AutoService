@@ -361,6 +361,145 @@ async function purchasePrices(query) {
   };
 }
 
+/**
+ * สรุปส่วนลด: บิลขาย (ไม่นับบิลยกเลิก) ตามวันที่บิล · ส่วนลดรายการ (discount_thb ของบรรทัด) + ส่วนลดท้ายบิล
+ * ยอดก่อนลด = ราคา × จำนวน ของทุกบรรทัด · ขายต่ำกว่าราคาตั้ง (แก้ราคาเอง) ไม่นับเป็นส่วนลด (ข้อสมมติ C23) · สตางค์ THB
+ * discount_bp = ส่วนลดรวม ÷ ยอดก่อนลด (basis point)
+ */
+async function discounts(query) {
+  const rep = range(query);
+  const bills = await sequelize.query(`
+    SELECT o.id, o.number, o.order_date, o.customer_id, c.name AS customer_name, u.full_name AS salesperson,
+           ROUND(SUM(i.qty * i.unit_price_thb) * 100) AS gross, ROUND(SUM(i.discount_thb) * 100) AS line_discount,
+           ROUND(o.discount_thb * 100) AS bill_discount, ROUND(o.total_thb * 100) AS total
+    FROM sales_orders o JOIN sales_order_items i ON i.order_id = o.id
+    LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN users u ON u.id = o.salesperson_id
+    WHERE o.status <> 'cancelled' AND o.order_date BETWEEN :from AND :to
+    GROUP BY o.id`, { replacements: rep, ...SELECT });
+  const rows = bills.map((b) => {
+    const r = { ...b, gross: n(b.gross), line_discount: n(b.line_discount), bill_discount: n(b.bill_discount), total: n(b.total) };
+    r.discount = r.line_discount + r.bill_discount;
+    r.discount_bp = r.gross > 0 ? Math.round((r.discount * 10000) / r.gross) : null;
+    return r;
+  });
+  const total = rows.reduce((a, r) => {
+    for (const k of ['gross', 'line_discount', 'bill_discount', 'discount', 'total']) a[k] += r[k];
+    a.bills += 1; if (r.discount > 0) a.discounted_bills += 1;
+    return a;
+  }, { bills: 0, discounted_bills: 0, gross: 0, line_discount: 0, bill_discount: 0, discount: 0, total: 0 });
+  total.discount_bp = total.gross > 0 ? Math.round((total.discount * 10000) / total.gross) : null;
+  const byStaff = new Map();
+  for (const r of rows) {
+    const k = r.salesperson || '';
+    const x = byStaff.get(k) || byStaff.set(k, { salesperson: r.salesperson, bills: 0, discounted_bills: 0, gross: 0, discount: 0 }).get(k);
+    x.bills += 1; x.gross += r.gross; x.discount += r.discount; if (r.discount > 0) x.discounted_bills += 1;
+  }
+  const by_salesperson = [...byStaff.values()].map((x) => ({ ...x, discount_bp: x.gross > 0 ? Math.round((x.discount * 10000) / x.gross) : null }))
+    .sort((a, b) => b.discount - a.discount);
+  return { ...rep, total, by_salesperson, rows: rows.filter((r) => r.discount > 0).sort((a, b) => b.discount - a.discount) };
+}
+
+/**
+ * กำไรต่อบิล: รายได้/ต้นทุนที่รับรู้ในช่วง (ตามวันส่ง หักคืนตามวันคืน เหมือนรายงานยอดขาย กฎ C7) จัดกลุ่มตามบิล
+ * ผลรวมทุกบิล = รายงานยอดขายช่วงเดียวกัน · margin_bp = กำไร ÷ รายได้ · สตางค์ THB
+ */
+async function billProfit(query) {
+  const rep = range(query);
+  const rows = await sequelize.query(`
+    SELECT o.id, o.number, o.order_date, o.status, c.name AS customer_name, u.full_name AS salesperson,
+           SUM(x.revenue) AS revenue, SUM(x.cost) AS cost, SUM(x.returns) AS returns
+    FROM (
+      SELECT d.order_id, ROUND(SUM(di.revenue_thb) * 100) AS revenue, ROUND(SUM(di.cost_thb) * 100) AS cost, 0 AS returns
+      FROM delivery_items di JOIN deliveries d ON d.id = di.delivery_id WHERE d.delivery_date BETWEEN :from AND :to GROUP BY d.order_id
+      UNION ALL
+      SELECT r.order_id, -ROUND(SUM(ri.amount_thb) * 100), -ROUND(SUM(ri.cost_thb) * 100), ROUND(SUM(ri.amount_thb) * 100)
+      FROM sales_return_items ri JOIN sales_returns r ON r.id = ri.return_id WHERE r.return_date BETWEEN :from AND :to GROUP BY r.order_id
+    ) x JOIN sales_orders o ON o.id = x.order_id
+    LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN users u ON u.id = o.salesperson_id
+    GROUP BY o.id ORDER BY o.order_date DESC, o.id DESC`, { replacements: rep, ...SELECT });
+  const out = rows.map((r) => {
+    const revenue = n(r.revenue); const cost = n(r.cost); const profit = revenue - cost;
+    return { ...r, revenue, cost, returns: n(r.returns), profit, margin_bp: revenue > 0 ? Math.round((profit * 10000) / revenue) : null };
+  });
+  const total = out.reduce((a, r) => { a.revenue += r.revenue; a.cost += r.cost; a.profit += r.profit; a.returns += r.returns; return a; }, { revenue: 0, cost: 0, profit: 0, returns: 0 });
+  total.margin_bp = total.revenue > 0 ? Math.round((total.profit * 10000) / total.revenue) : null;
+  total.bills = out.length; total.loss_bills = out.filter((r) => r.profit < 0).length;
+  return { ...rep, total, rows: out };
+}
+
+/**
+ * อะไหล่ที่ใช้ในงานช่าง: สินค้าในบิลของใบงานที่จบ (completed_at ในช่วง) · จำนวน = ส่งแล้ว − คืน · รายได้/ต้นทุนจากบรรทัดบิล (สตางค์ THB)
+ * by_product = สรุปต่อสินค้า · rows = รายการต่อใบงาน
+ */
+async function jobParts(query) {
+  const rep = range(query);
+  const rows = await sequelize.query(`
+    SELECT j.id AS job_id, j.number AS job_no, j.completed_at, o.id AS order_id, o.number AS order_no,
+           c.name AS customer_name, TRIM(CONCAT_WS(' ', v.brand, v.model, v.plate)) AS vehicle,
+           p.id AS product_id, p.sku, p.name, p.unit,
+           (i.delivered_qty - i.returned_qty) AS qty, ROUND(i.revenue_thb * 100) AS revenue, ROUND(i.cost_thb * 100) AS cost
+    FROM job_orders j JOIN sales_orders o ON o.id = j.order_id
+    JOIN sales_order_items i ON i.order_id = o.id AND i.item_type = 'product'
+    JOIN products p ON p.id = i.product_id
+    LEFT JOIN customers c ON c.id = j.customer_id LEFT JOIN vehicles v ON v.id = j.vehicle_id
+    WHERE j.status = 'completed' AND DATE(j.completed_at) BETWEEN :from AND :to AND i.delivered_qty > i.returned_qty
+    ORDER BY j.completed_at DESC, j.id DESC, i.id`, { replacements: rep, ...SELECT });
+  const list = rows.map((r) => ({ ...r, qty: n(r.qty), revenue: n(r.revenue), cost: n(r.cost) }));
+  const by = new Map();
+  for (const r of list) {
+    const x = by.get(r.product_id) || by.set(r.product_id, { product_id: r.product_id, sku: r.sku, name: r.name, unit: r.unit, qty: 0, jobs: new Set(), revenue: 0, cost: 0 }).get(r.product_id);
+    x.qty += r.qty; x.jobs.add(r.job_id); x.revenue += r.revenue; x.cost += r.cost;
+  }
+  const by_product = [...by.values()].map((x) => ({ ...x, jobs: x.jobs.size, profit: x.revenue - x.cost })).sort((a, b) => b.qty - a.qty || b.revenue - a.revenue);
+  const total = { jobs: new Set(list.map((r) => r.job_id)).size, qty: 0, revenue: 0, cost: 0 };
+  for (const r of list) { total.qty += r.qty; total.revenue += r.revenue; total.cost += r.cost; }
+  total.profit = total.revenue - total.cost;
+  return { ...rep, total, by_product, rows: list };
+}
+
+/**
+ * รายการที่ถูกยกเลิก: จากบันทึกการใช้งาน (action void / cancel) ในช่วงวันที่ยกเลิก · ใคร เมื่อไร เหตุผล ยอดเงิน
+ * ยอดอ่านจากเอกสารต้นทาง: THB = สตางค์ (amount_thb) · เอกสารสกุลอื่น (PO, จ่าย supplier, โอนเงิน) = ยอด + สกุล
+ */
+const VOID_DOCS = {
+  sales_order: "SELECT id, number, ROUND(total_thb * 100) AS amount_thb, NULL AS amount, NULL AS currency FROM sales_orders WHERE id IN (:ids)",
+  payment: "SELECT id, number, ROUND(total_thb * 100) AS amount_thb, NULL AS amount, NULL AS currency FROM payments WHERE id IN (:ids)",
+  quotation: "SELECT id, number, ROUND(total_thb * 100) AS amount_thb, NULL AS amount, NULL AS currency FROM quotations WHERE id IN (:ids)",
+  finance_entry: "SELECT id, number, ROUND(amount_thb * 100) AS amount_thb, amount, currency FROM finance_entries WHERE id IN (:ids)",
+  supplier_payment: "SELECT id, number, ROUND(amount_thb * 100) AS amount_thb, amount, currency FROM supplier_payments WHERE id IN (:ids)",
+  purchase_order: "SELECT id, number, NULL AS amount_thb, total_amount AS amount, currency FROM purchase_orders WHERE id IN (:ids)",
+  account_transfer: "SELECT id, number, ROUND(from_amount_thb * 100) AS amount_thb, from_amount AS amount, from_currency AS currency FROM account_transfers WHERE id IN (:ids)",
+  job_order: "SELECT id, number, NULL AS amount_thb, NULL AS amount, NULL AS currency FROM job_orders WHERE id IN (:ids)",
+};
+async function voids(query) {
+  const rep = range(query);
+  const logs = await sequelize.query(`
+    SELECT a.id, a.action, a.entity, a.entity_id, a.detail, a.created_at, u.full_name AS user_name
+    FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
+    WHERE a.action IN ('void', 'cancel') AND a.created_at BETWEEN :fromTs AND :toTs
+    ORDER BY a.created_at DESC, a.id DESC LIMIT 1000`, { replacements: { fromTs: `${rep.from} 00:00:00`, toTs: `${rep.to} 23:59:59` }, ...SELECT });
+  const docs = new Map();
+  for (const [entity, sql] of Object.entries(VOID_DOCS)) {
+    const ids = [...new Set(logs.filter((l) => l.entity === entity && l.entity_id).map((l) => l.entity_id))];
+    if (!ids.length) continue;
+    for (const d of await sequelize.query(sql, { replacements: { ids }, ...SELECT })) docs.set(`${entity}:${d.id}`, d);
+  }
+  const rows = logs.map((l) => {
+    const detail = typeof l.detail === 'string' ? JSON.parse(l.detail || 'null') : l.detail;
+    const d = docs.get(`${l.entity}:${l.entity_id}`) || {};
+    return {
+      id: l.id, action: l.action, entity: l.entity, entity_id: l.entity_id, created_at: l.created_at, user_name: l.user_name,
+      number: d.number || detail?.number || null, reason: detail?.reason || null,
+      amount_thb: d.amount_thb === null || d.amount_thb === undefined ? null : n(d.amount_thb), amount: d.amount ?? null, currency: d.currency ?? null,
+    };
+  });
+  const by_type = [...rows.reduce((m, r) => {
+    const k = r.entity; const x = m.get(k) || m.set(k, { entity: k, count: 0, amount_thb: 0 }).get(k);
+    x.count += 1; x.amount_thb += r.amount_thb || 0; return m;
+  }, new Map()).values()].sort((a, b) => b.count - a.count);
+  return { ...rep, rows, by_type, total: { count: rows.length, amount_thb: rows.reduce((a, r) => a + (r.amount_thb || 0), 0) } };
+}
+
 async function dashboard(user, can) {
   const today = money.today();
   const out = { date: today };
@@ -393,4 +532,4 @@ async function dashboard(user, can) {
   return out;
 }
 
-module.exports = { sales, profit, topProducts, slowMoving, stockOnHand, lowStock, purchases, staff, breakdown, arAging, stockAging, purchasePrices, dashboard };
+module.exports = { sales, profit, topProducts, slowMoving, stockOnHand, lowStock, purchases, staff, breakdown, arAging, stockAging, purchasePrices, discounts, billProfit, jobParts, voids, dashboard };

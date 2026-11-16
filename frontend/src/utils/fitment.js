@@ -24,5 +24,10 @@ export function fitText(f) {
 }
 
 /** รถที่เลือกค้น → พารามิเตอร์ API */
-export const fitParams = (v) => (v?.make ? { fit_make: v.make, fit_model: v.model || undefined, fit_year: v.year || undefined } : {});
-export const vehicleText = (v) => [v?.make, v?.model, v?.year].filter(Boolean).join(' ');
+export const fitParams = (v) => (v?.make || v?.position
+  ? { fit_make: v.make || undefined, fit_model: (v.make && v.model) || undefined, fit_year: (v.make && v.year) || undefined, fit_position: v.position || undefined }
+  : {});
+export const vehicleText = (v) => {
+  const car = [v?.make, v?.model, v?.year].filter(Boolean).join(' ');
+  return [car, v?.position].filter(Boolean).join(' · ');
+};

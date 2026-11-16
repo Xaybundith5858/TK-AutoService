@@ -309,15 +309,21 @@ async function saveFitments(productId, list, t) {
 const fitLabel = (f) => [f.make, f.model, f.chassis, f.year_from || f.year_to ? `${f.year_from || ''}-${f.year_to || ''}` : '', f.position].filter(Boolean).join(' ');
 
 /** เงื่อนไข: สินค้าที่ใส่ได้กับรถ (ยี่ห้อ [+ รุ่น] [+ ปี]) · fitment ไม่ระบุรุ่น = ทุกรุ่นของยี่ห้อ · ไม่ระบุปี = ทุกปี */
-function fitsVehicleWhere({ make, model, year }) {
+function fitsVehicleWhere({ make, model, year, position }) {
   const e = (v) => m.sequelize.escape(String(v).trim());
-  const conds = [`f.make = ${e(make)}`];
+  const conds = [];
+  if (make) conds.push(`f.make = ${e(make)}`);
+  // ตำแหน่ง (หน้า/หลัง/ซ้าย/ขวา): คำบางส่วนก็เจอ ("ໜ້າ" เจอ "ໜ້າຊ້າຍ") · ค้นพร้อมรถ: สินค้าที่ไม่ระบุตำแหน่ง = ทุกตำแหน่ง (ข้อสมมติ C22)
+  if (position) {
+    const pv = m.sequelize.escape(`%${String(position).trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    conds.push(make ? `(f.position IS NULL OR f.position LIKE ${pv})` : `f.position LIKE ${pv}`);
+  }
   // รุ่น: จับคู่คำนำหน้าทั้งสองทาง — ค้น "Hilux" เจอ "Hilux Revo" และรถลูกค้า "Hilux Revo" เจอสินค้าที่ระบุ "Hilux" (ข้อสมมติ C16)
-  if (model) {
+  if (model && make) {
     const mv = e(model);
     conds.push(`(f.model IS NULL OR LEFT(f.model, CHAR_LENGTH(${mv})) = ${mv} OR LEFT(${mv}, CHAR_LENGTH(f.model)) = f.model)`);
   }
-  if (year) {
+  if (year && make) {
     const y = money.int(year, 'fit_year', 1950, 2100);
     conds.push(`(f.year_from IS NULL OR f.year_from <= ${y})`, `(f.year_to IS NULL OR f.year_to >= ${y})`);
   }
@@ -356,7 +362,7 @@ async function listProducts(query) {
       and.push({ [Op.or]: [
         { name: like }, { sku: like }, { barcode: like }, { model: like }, { mpn: like }, { supplier_sku: like },
         // พิมพ์ชื่อรถ (เช่น "hilux revo") ก็เจอสินค้าที่ใส่ได้
-        { id: { [Op.in]: m.sequelize.literal(`(SELECT f.product_id FROM product_fitments f WHERE f.make LIKE ${esc} OR f.model LIKE ${esc} OR f.chassis LIKE ${esc})`) } },
+        { id: { [Op.in]: m.sequelize.literal(`(SELECT f.product_id FROM product_fitments f WHERE f.make LIKE ${esc} OR f.model LIKE ${esc} OR f.chassis LIKE ${esc} OR f.position LIKE ${esc})`) } },
         m.sequelize.where(m.sequelize.cast(m.sequelize.col('Product.specs'), 'CHAR'), { [Op.like]: `%${w}%` }),
         ...(brandIds.length ? [{ brand_id: { [Op.in]: brandIds } }] : []),
       ] });
@@ -367,7 +373,9 @@ async function listProducts(query) {
   if (query.category_id) where.category_id = query.category_id;
   if (query.brand_id) where.brand_id = query.brand_id;
   if (query.active === '1') where.is_active = true;
-  if (query.fit_make) (where[Op.and] ||= []).push(fitsVehicleWhere({ make: query.fit_make, model: query.fit_model, year: query.fit_year }));
+  if (query.fit_make || query.fit_position) {
+    (where[Op.and] ||= []).push(fitsVehicleWhere({ make: query.fit_make, model: query.fit_model, year: query.fit_year, position: query.fit_position }));
+  }
   const { rows, count } = await m.Product.findAndCountAll({ where, limit, offset, order: [['name', 'ASC']], include: productInclude, distinct: true });
   const ids = rows.map((r) => r.id);
   const sums = ids.length ? await m.StockLot.findAll({
