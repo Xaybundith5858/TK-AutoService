@@ -1206,3 +1206,122 @@ test('กฎ F9: ยอดบัญชีเงินห้ามติดลบ
     AND (a.opening_date IS NULL OR ct.txn_date >= a.opening_date) GROUP BY a.id, a.code, a.opening_balance HAVING bal < 0`, { type: m.sequelize.QueryTypes.SELECT });
   assert.deepEqual(neg, []);
 });
+
+// ---------- 2026-11-16: ชุด A — รถที่ใส่ได้, รหัสผู้ผลิต, ประกันสินค้า, รายงานแยกหมวด/ยี่ห้อ/ลูกค้า, อายุลูกหนี้ ----------
+
+test('สินค้า: รถที่ใส่ได้ + ค้นตามรถ, รหัสผู้ผลิต/supplier, ประกันคัดลอกไปที่บิล, นำเข้าจาก Excel', async () => {
+  const cats = await ok('owner', 'get', '/categories');
+  const shock = await ok('owner', 'post', '/products', {
+    sku: 'BIL-T4430', name: 'Bilstein B6 front', category_id: cats.rows[1].id, mpn: 'T4430', supplier_sku: 'GW-778812', price_retail: 450000,
+    warranty_months: 24, warranty_km: 40000, warranty_terms: 'ຮົ່ວ/ແຕກ ປ່ຽນໃໝ່',
+    fitments: [
+      { make: 'Toyota', model: 'Hilux Revo', chassis: 'AN120', year_from: 2015, year_to: 2024, position: 'ໜ້າ' },
+      { make: 'Toyota', model: 'Fortuner', year_from: 2016 },
+    ],
+  });
+  assert.equal(shock.fitments.length, 2);
+  assert.deepEqual([shock.mpn, shock.supplier_sku, shock.warranty_months, shock.warranty_km], ['T4430', 'GW-778812', 24, 40000]);
+  const bar = await ok('owner', 'post', '/products', { sku: 'ARB-3448620', name: 'ARB Summit bar', price_retail: 9000000, fitments: [{ make: 'Isuzu', model: 'MU-X', year_from: 2021, year_to: 2024 }] });
+  const anyToyota = await ok('owner', 'post', '/products', { sku: 'TOY-ALL', name: 'Toyota emblem', price_retail: 10000, fitments: [{ make: 'Toyota' }] });
+
+  // ปีผิด / ไม่มียี่ห้อ → 400 และสินค้าไม่ถูกสร้าง (ทั้งเอกสาร rollback)
+  await fail('owner', 'post', '/products', { sku: 'BAD-FIT', name: 'x', fitments: [{ make: 'Toyota', year_from: 2024, year_to: 2015 }] }, 400, 'INVALID_RANGE');
+  await fail('owner', 'post', '/products', { sku: 'BAD-FIT', name: 'x', fitments: [{ model: 'Hilux' }] }, 400, 'REQUIRED');
+  await fail('owner', 'post', '/products', { sku: 'BAD-FIT', name: 'x', fitments: [{ make: 'Toyota', year_from: 'abc' }] }, 400);
+  assert.equal((await ok('owner', 'get', '/products?q=BAD-FIT')).count, 0);
+
+  const find = async (qs) => (await ok('sales', 'get', `/products?${new URLSearchParams(qs)}`)).rows.map((r) => r.sku).sort();
+  assert.deepEqual(await find({ fit_make: 'Toyota', fit_model: 'Hilux Revo', fit_year: '2020' }), ['BIL-T4430', 'TOY-ALL']);
+  assert.deepEqual(await find({ fit_make: 'Toyota', fit_model: 'Hilux Revo', fit_year: '2025' }), ['TOY-ALL'], 'นอกช่วงปี');
+  assert.deepEqual(await find({ fit_make: 'Toyota', fit_model: 'Fortuner', fit_year: '2030' }), ['BIL-T4430', 'TOY-ALL'], 'ไม่มีปีสิ้นสุด');
+  assert.deepEqual(await find({ fit_make: 'Isuzu' }), ['ARB-3448620']);
+  assert.deepEqual(await find({ fit_make: "Toyota' OR 1=1 -- " }), [], 'ค่าแปลกไม่หลุด SQL');
+  // ค้นด้วยคำ: รหัสผู้ผลิต, รหัส supplier, ชื่อรถ
+  assert.deepEqual(await find({ q: 't4430' }), ['BIL-T4430']);
+  assert.deepEqual(await find({ q: 'GW-778812' }), ['BIL-T4430']);
+  assert.deepEqual(await find({ q: 'mu-x' }), ['ARB-3448620']);
+  assert.deepEqual(await find({ q: 'AN120 bilstein' }), ['BIL-T4430']);
+  const opts = await ok('sales', 'get', '/products/fitment-options');
+  assert.ok(opts.makes.includes('Toyota') && opts.models.Toyota.includes('Hilux Revo') && opts.positions.includes('ໜ້າ'));
+
+  // แก้รายการรถ: แทนทั้งชุด + บันทึกการใช้งาน · ไม่ส่ง fitments = คงเดิม
+  await ok('owner', 'put', `/products/${bar.id}`, { fitments: [{ make: 'Isuzu', model: 'MU-X', year_from: 2021 }, { make: 'Isuzu', model: 'D-Max', year_from: 2020 }] });
+  await ok('owner', 'put', `/products/${bar.id}`, { price_retail: 9100000 });
+  assert.equal((await ok('owner', 'get', `/products/${bar.id}`)).fitments.length, 2);
+  const log = (await ok('owner', 'get', '/audit-logs?entity=products')).rows.find((r) => r.entity_id === bar.id && r.detail?.fitments_after);
+  assert.ok(log.detail.fitments_after.includes('Isuzu D-Max 2020-'), JSON.stringify(log.detail));
+  await fail('sales', 'put', `/products/${bar.id}`, { fitments: [] }, 403);
+
+  // ประกัน: คัดลอกไปที่รายการบิลตอนขาย · แก้สินค้าทีหลัง บิลเดิมไม่เปลี่ยน
+  await ok('owner', 'post', '/products/import', { rows: [{ sku: shock.sku, name: shock.name, opening_qty: '5', opening_cost: '2500' }], update_existing: true });
+  const o = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: shock.id, qty: 1 }], payments: cashThb(450000), deliver_now: true });
+  await ok('owner', 'put', `/products/${shock.id}`, { warranty_months: 6, warranty_km: 0 });
+  const line = (await ok('sales', 'get', `/sales-orders/${o.id}`)).items[0];
+  assert.deepEqual([line.warranty_months, line.warranty_km, line.warranty_terms], [24, 40000, 'ຮົ່ວ/ແຕກ ປ່ຽນໃໝ່']);
+  await fail('owner', 'put', `/products/${shock.id}`, { warranty_months: -1 }, 400, 'INVALID_NUMBER');
+
+  // นำเข้า: รหัสผู้ผลิต, ประกัน, รถหลายคัน "ยี่ห้อ|รุ่น|ปี|ตำแหน่ง; …" · รูปแบบรถผิด → แจ้งแถว ไม่บันทึก
+  const bad = await ok('owner', 'post', '/products/import', { rows: [{ sku: 'IMP-FIT-1', name: 'Import fit', fitment: 'Toyota|Hilux|20x5' }] });
+  assert.equal(bad.ok, false);
+  assert.deepEqual(bad.errors.map((e) => e.field), ['fitment']);
+  const imp = await ok('owner', 'post', '/products/import', { rows: [{ sku: 'IMP-FIT-1', name: 'Import fit', mpn: 'KYB-339', warranty_months: '12', fitment: 'Toyota|Hilux Revo|2015-2024|ໜ້າ; Isuzu|D-Max|2020-; Ford||2018' }] });
+  assert.equal(imp.ok, true, JSON.stringify(imp));
+  const ip = (await ok('owner', 'get', '/products?q=IMP-FIT-1')).rows[0];
+  assert.equal(ip.mpn, 'KYB-339'); assert.equal(ip.warranty_months, 12);
+  assert.deepEqual(ip.fitments.map((f) => [f.make, f.model, f.year_from, f.year_to, f.position]).sort(),
+    [['Ford', null, 2018, 2018, null], ['Isuzu', 'D-Max', 2020, null, null], ['Toyota', 'Hilux Revo', 2015, 2024, 'ໜ້າ']]);
+  S.fitShock = shock;
+  void anyToyota;
+});
+
+test('รายงานแยกหมวด/ยี่ห้อ/ลูกค้า: ยอดรวมตรงกับรายงานยอดขาย (THB และ LAK), สิทธิ์เห็นต้นทุน', async () => {
+  const from = '2000-01-01';
+  for (const currency of ['THB', 'LAK']) {
+    const sales = await ok('owner', 'get', `/reports/sales?from=${from}&to=${today}&currency=${currency}`);
+    for (const by of ['category', 'brand', 'customer']) {
+      const r = await ok('owner', 'get', `/reports/breakdown?by=${by}&from=${from}&to=${today}&currency=${currency}`);
+      const sum = (k) => r.rows.reduce((a, x) => a + x[k], 0);
+      assert.equal(sum('revenue'), sales.total.revenue, `${by} ${currency} revenue`);
+      assert.equal(sum('cost'), sales.total.cost, `${by} ${currency} cost`);
+      assert.equal(r.total.revenue, sales.total.revenue);
+      assert.equal(r.total.profit, sales.total.gross_profit, `${by} ${currency} profit`);
+      for (const x of r.rows) if (x.revenue > 0) assert.equal(x.margin_bp, Math.round((x.profit * 10000) / x.revenue));
+    }
+  }
+  const byCat = await ok('owner', 'get', `/reports/breakdown?by=category&from=${from}&to=${today}`);
+  const svc = byCat.rows.find((x) => x.key === -1);
+  const sales = await ok('owner', 'get', `/reports/sales?from=${from}&to=${today}`);
+  assert.equal(svc.revenue, sales.total.service_revenue, 'แถวบริการ = รายได้บริการ');
+  const byCust = await ok('owner', 'get', `/reports/breakdown?by=customer&from=${from}&to=${today}`);
+  assert.ok(byCust.rows.some((x) => x.id === S.cust.id && x.name === 'Garage One'));
+  // บทบาทที่ดูรายงานได้ (เจ้าของ/ผู้จัดการ/บัญชี) เห็นต้นทุนทั้งหมด · พนักงานขาย/ช่างดูรายงานไม่ได้ (margin_bp อยู่ในรายการซ่อนต้นทุนด้วย)
+  await fail('sales', 'get', '/reports/breakdown', null, 403);
+  await fail('technician', 'get', '/reports/breakdown', null, 403);
+  await fail('owner', 'get', '/reports/breakdown?by=color', null, 400, 'INVALID_VALUE');
+});
+
+test('อายุลูกหนี้: แยกช่วงวันเกินกำหนด, ไม่มีวันครบกำหนด = ครบวันที่ขาย, ยอดรวม = ลูกหนี้คงค้าง', async () => {
+  const rec = await ok('accountant', 'get', '/finance/receivables');
+  const ag = await ok('accountant', 'get', '/reports/ar-aging');
+  assert.equal(ag.total.total, rec.total_thb, 'ยอดรวม = ลูกหนี้');
+  assert.equal(ag.buckets.reduce((a, b) => a + ag.total[b], 0), ag.total.total, 'ผลรวมทุกช่วง = ยอดรวม');
+  assert.equal(ag.rows.reduce((a, r) => a + r.total, 0), ag.total.total);
+
+  // บิลเชื่อใหม่ 1,000 บาท ครบกำหนดอีก 30 วัน → ยังไม่ถึงกำหนด · เลื่อน due_date ย้อน 45 วัน (ฐานทดสอบ) → ช่อง 31–60
+  const o = await ok('manager', 'post', '/sales-orders', {
+    customer_id: S.cust.id, payment_term: 'credit', items: [{ item_type: 'product', product_id: S.fitShock.id, qty: 1, unit_price_thb: 100000 }], deliver_now: true, approve_credit: true,
+  });
+  const find = async () => (await ok('accountant', 'get', '/reports/ar-aging')).bills.find((b) => b.id === o.id);
+  assert.equal((await find()).bucket, 'not_due');
+  const past = new Date(Date.parse(`${today}T00:00:00Z`) - 45 * 86400000).toISOString().slice(0, 10);
+  await m.sequelize.query('UPDATE sales_orders SET due_date = ? WHERE id = ?', { replacements: [past, o.id] });
+  const b = await find();
+  assert.deepEqual([b.bucket, b.days_overdue, b.balance_thb], ['d31_60', 45, 100000]);
+  // ไม่มีวันครบกำหนด → นับจากวันที่ขาย
+  await m.sequelize.query('UPDATE sales_orders SET due_date = NULL WHERE id = ?', { replacements: [o.id] });
+  assert.equal((await find()).bucket, 'not_due', 'ขายวันนี้ ครบกำหนดวันนี้ = ยังไม่เกิน');
+  // ดูย้อนหลัง ณ วันก่อนขาย → ไม่มีบิลนี้
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  assert.equal((await ok('accountant', 'get', `/reports/ar-aging?as_of=${yesterday}`)).bills.some((x) => x.id === o.id), false);
+  await fail('sales', 'get', '/reports/ar-aging', null, 403);
+});

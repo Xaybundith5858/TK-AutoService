@@ -108,6 +108,7 @@ function updateSet(id, data, user) {
 
 // ---------- นำเข้าสินค้า + ยอดยกมา ----------
 const MAX_IMPORT = 2000;
+const master = () => require('./masterService'); // โหลดตอนใช้ (กันวน require)
 const blank = (v) => v === undefined || v === null || String(v).trim() === '';
 const cleanText = (v, max) => (blank(v) ? null : String(v).trim().slice(0, max));
 
@@ -122,7 +123,27 @@ function intCell(v, field, max) {
 }
 
 /**
- * rows: [{ sku, name, category, brand, model, unit, barcode, price_retail, price_wholesale, price_dealer, min_stock, specs, opening_qty, opening_cost }]
+ * รถที่ใส่ได้ในไฟล์นำเข้า: "ยี่ห้อ|รุ่น|ปีเริ่ม-ปีสิ้นสุด|ตำแหน่ง" หลายคันคั่นด้วย ; เช่น "Toyota|Hilux Revo|2015-2024|ໜ້າ; Isuzu|D-Max|2020-"
+ * ช่องหลังยี่ห้อเว้นได้ · ปี "2020-" = 2020 ขึ้นไป · "2020" = ปีเดียว
+ */
+function parseFitmentCell(v) {
+  if (blank(v)) return null;
+  return String(v).split(';').map((s) => s.trim()).filter(Boolean).map((s) => {
+    const [make, model, years, position] = s.split('|').map((x) => (x || '').trim());
+    const f = { make, model, position };
+    if (years) {
+      const mt = years.match(/^(\d{4})?\s*(-)?\s*(\d{4})?$/);
+      if (!mt || (!mt[1] && !mt[3])) throw bad('INVALID_VALUE', 'fitment', { field: 'fitment' });
+      f.year_from = mt[1] || null;
+      f.year_to = mt[2] ? (mt[3] || null) : (mt[3] || mt[1]);
+    }
+    return f;
+  });
+}
+
+/**
+ * rows: [{ sku, name, category, brand, model, mpn, supplier_sku, unit, barcode, price_retail, price_wholesale, price_dealer, min_stock,
+ *          warranty_months, warranty_km, fitment, specs, opening_qty, opening_cost }]
  * - SKU ใหม่ → สร้างสินค้า; SKU ที่มีแล้ว → แก้ข้อมูลเมื่อ update_existing = true ไม่งั้นแจ้ง error
  * - ยอดยกมา (opening_qty > 0) ต้องมีต้นทุนต่อหน่วย และสินค้านั้นต้องยังไม่เคยมีการเคลื่อนไหวของ stock
  * - ตรวจทุกแถวก่อน ถ้ามี error แม้แถวเดียว จะไม่บันทึกอะไรเลย (คืนรายการ error ต่อแถว)
@@ -174,6 +195,10 @@ function importProducts(data, user, { allowOpening }) {
         const baht = (k) => { if (blank(r[k])) return null; try { return money.toBase(money.amount(String(r[k]).replace(/[,\s]/g, ''), k, { allowZero: true }), 'THB', '1'); } catch { err(k, 'INVALID_NUMBER'); return null; } };
         const prices = { price_retail: baht('price_retail'), price_wholesale: baht('price_wholesale'), price_dealer: baht('price_dealer') };
         const min_stock = num('min_stock', 100000);
+        const warranty_months = num('warranty_months', 600);
+        const warranty_km = num('warranty_km', 10000000);
+        let fitments = null;
+        try { fitments = parseFitmentCell(r.fitment); if (fitments) fitments = master().prepFitments(fitments); } catch { err('fitment', 'INVALID_FITMENT'); }
         const opening_qty = num('opening_qty', 100000);
         const opening_cost = baht('opening_cost');
         const specs = r.specs && typeof r.specs === 'object' && !Array.isArray(r.specs)
@@ -187,10 +212,11 @@ function importProducts(data, user, { allowOpening }) {
           if (prev && moved.has(prev.id)) err('opening_qty', 'HAS_STOCK_HISTORY');
         }
         parsed.push({
-          line, prev, brandName: cleanText(r.brand, 100), opening_qty: opening_qty || 0, opening_cost: opening_cost || 0,
+          line, prev, brandName: cleanText(r.brand, 100), opening_qty: opening_qty || 0, opening_cost: opening_cost || 0, fitments,
           fields: {
             sku, name, barcode, category_id: category?.id ?? (prev ? prev.category_id : null),
-            model: cleanText(r.model, 100), unit: cleanText(r.unit, 30), specs,
+            model: cleanText(r.model, 100), mpn: cleanText(r.mpn, 80), supplier_sku: cleanText(r.supplier_sku, 80), unit: cleanText(r.unit, 30), specs,
+            ...(warranty_months !== null ? { warranty_months } : {}), ...(warranty_km !== null ? { warranty_km } : {}),
             ...Object.fromEntries(Object.entries(prices).filter(([, v]) => v !== null)),
             ...(min_stock !== null ? { min_stock } : {}),
           },
@@ -234,7 +260,7 @@ function importProducts(data, user, { allowOpening }) {
       if (bid) f.brand_id = bid;
       let product;
       if (p.prev) {
-        for (const k of ['barcode', 'model', 'unit']) if (f[k] === null) delete f[k];
+        for (const k of ['barcode', 'model', 'mpn', 'supplier_sku', 'unit']) if (f[k] === null) delete f[k];
         if (!Object.keys(f.specs).length) delete f.specs;
         else f.specs = { ...(p.prev.specs || {}), ...f.specs };
         await p.prev.update(f, { transaction: t });
@@ -242,6 +268,7 @@ function importProducts(data, user, { allowOpening }) {
       } else {
         product = await m.Product.create(f, { transaction: t });
       }
+      if (p.fitments) await master().saveFitments(product.id, p.fitments, t); // มีช่องรถในไฟล์ → แทนรายการรถเดิมของสินค้านั้น
       if (p.opening_qty) opening.push({ product, qty: p.opening_qty, unit: p.opening_cost });
     }
 

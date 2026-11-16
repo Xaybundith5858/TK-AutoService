@@ -106,6 +106,8 @@ const Product = def('Product', 'products', {
   name: str(191, false),
   category_id: fk(), brand_id: fk(), default_supplier_id: fk(),
   model: str(100),
+  mpn: str(80), // รหัสผู้ผลิต (Manufacturer / OEM part no.) เช่น Bilstein T4430 — ไม่ unique เพราะคนละยี่ห้ออาจซ้ำ
+  supplier_sku: str(80), // รหัสสินค้าของ supplier หลัก ใช้ตอนสั่งซื้อ
   unit: str(30),
   specs: { type: T.JSON, allowNull: false, defaultValue: {} },
   description: { type: T.TEXT },
@@ -114,11 +116,21 @@ const Product = def('Product', 'products', {
   price_wholesale: thb('price_wholesale'),
   price_dealer: thb('price_dealer'),
   min_stock: qty(),
+  // ประกันสินค้า (เพิ่ม 2026-11-16): 0 = ไม่มี · คัดลอกไปที่รายการบิลตอนขาย (ราคา/เงื่อนไขเปลี่ยนภายหลังไม่กระทบบิลเก่า)
+  warranty_months: qty(), warranty_km: qty(), warranty_terms: str(255),
   is_stocked: bool(), // false = ไม่เก็บ stock ต้องสั่งก่อน
   is_active: bool(),
-});
+}, { indexes: [{ fields: ['mpn'] }] });
 
 const ProductImage = def('ProductImage', 'product_images', { product_id: fk(false), path: str(255, false), sort: qty() });
+
+// รถที่สินค้าใส่ได้ (fitment): สินค้า 1 ชิ้นใส่ได้หลายรถ · model ว่าง = ทุกรุ่นของยี่ห้อ · ปีว่าง = ไม่จำกัด
+const ProductFitment = def('ProductFitment', 'product_fitments', {
+  product_id: fk(false),
+  make: str(60, false), model: str(60), chassis: str(60),
+  year_from: { type: T.SMALLINT, allowNull: true }, year_to: { type: T.SMALLINT, allowNull: true },
+  engine: str(60), drive: str(20), position: str(40), note: str(255),
+}, { indexes: [{ fields: ['product_id'] }, { fields: ['make', 'model'] }] });
 
 // ชุดสินค้า: ปุ่มลัดขายหลายรายการพร้อมกัน (เช่น โช้คคู่หน้า + คู่หลัง, ล้อ 4 วง)
 // ไม่มีราคาของตัวเอง ราคาชุด = ผลรวมราคาสินค้าในชุดตามระดับลูกค้า stock ตัดที่สินค้าแต่ละตัว
@@ -296,6 +308,7 @@ const SalesOrderItem = def('SalesOrderItem', 'sales_order_items', {
   order_id: fk(false), ...itemCols(),
   net_total_thb: thb('net_total_thb'), // หลังกระจายส่วนลดท้ายบิล
   delivered_qty: qty(), returned_qty: qty(),
+  warranty_months: qty(), warranty_km: qty(), warranty_terms: str(255), // ประกันสินค้าตอนขาย (คัดลอกจากสินค้า)
   revenue_thb: thb('revenue_thb'), // รายได้ที่รับรู้แล้ว (ตามที่ส่ง)
   cost_thb: thb('cost_thb'), // ต้นทุน FIFO ที่ตัดแล้ว
 });
@@ -413,6 +426,7 @@ link(Product, Category, 'category_id', 'category');
 link(Product, Brand, 'brand_id', 'brand');
 link(Product, Supplier, 'default_supplier_id', 'supplier');
 link(ProductImage, Product, 'product_id', 'product', 'images');
+link(ProductFitment, Product, 'product_id', 'product', 'fitments');
 link(Vehicle, Customer, 'customer_id', 'customer', 'vehicles');
 link(StockLot, Product, 'product_id', 'product', 'lots');
 link(StockLot, Warehouse, 'warehouse_id', 'warehouse');
@@ -504,7 +518,7 @@ const tx = (t, fn) => (t ? fn(t) : sequelize.transaction(fn));
 module.exports = {
   sequelize, Sequelize, Op, tx,
   User, Setting, Currency, ExchangeRate, DocSequence, AuditLog, Unit,
-  Category, Brand, Product, ProductImage, ProductSet, ProductSetItem, Service,
+  Category, Brand, Product, ProductImage, ProductFitment, ProductSet, ProductSetItem, Service,
   Supplier, Customer, Vehicle,
   Warehouse, StockLot, StockMovement, StockAdjustment, StockAdjustmentItem, StockTransfer, StockTransferItem,
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,

@@ -58,6 +58,7 @@ crudRoutes('/vehicles', 'vehicles', [...CUSTOMER_READ, 'jobs.work'], ['customers
 
 r.get('/products', h(mc.listProducts));
 r.get('/products/value-options', need('products.manage'), h(mc.valueOptions));
+r.get('/products/fitment-options', h(mc.fitmentOptions)); // ยี่ห้อ/รุ่นรถสำหรับค้นหาสินค้าตามรถ (ทุกบทบาทที่เห็นสินค้า)
 r.get('/products/:id', h(mc.getProduct));
 r.post('/products', need('products.manage'), h(mc.createProduct));
 r.put('/products/:id', need('products.manage'), h(mc.updateProduct));
@@ -146,6 +147,8 @@ r.post('/finance/transfers/:id/void', need('finance.manage'), h(oc.voidAccountTr
 r.get('/reports/sales', need('reports.sales'), h(oc.reportSales));
 r.get('/reports/top-products', need('reports.sales'), h(oc.reportTopProducts));
 r.get('/reports/staff', need('reports.sales'), h(oc.reportStaff));
+r.get('/reports/breakdown', need('reports.sales'), h(oc.reportBreakdown));
+r.get('/reports/ar-aging', need('finance.view'), h(oc.reportArAging));
 r.get('/reports/profit', needAll('reports.finance', 'cost.view'), h(oc.reportProfit));
 r.get('/reports/purchases', needAll('reports.finance', 'cost.view'), h(oc.reportPurchases));
 r.get('/reports/stock', need('stock.view'), h(oc.reportStock));

@@ -266,21 +266,74 @@ const financeCategories = crud(m.FinanceCategory, {
 });
 
 // ---------- products ----------
-const PRODUCT_FIELDS = ['sku', 'barcode', 'name', 'category_id', 'brand_id', 'default_supplier_id', 'model', 'unit', 'specs', 'description',
-  'cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock', 'is_stocked', 'is_active'];
+const PRODUCT_FIELDS = ['sku', 'barcode', 'name', 'category_id', 'brand_id', 'default_supplier_id', 'model', 'mpn', 'supplier_sku', 'unit', 'specs', 'description',
+  'cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock', 'warranty_months', 'warranty_km', 'warranty_terms', 'is_stocked', 'is_active'];
 const productInclude = [
   { model: m.Category, as: 'category', attributes: ['id', 'name', 'name_th', 'name_en', 'spec_schema'] },
   { model: m.Brand, as: 'brand', attributes: ['id', 'name'] },
   { model: m.Supplier, as: 'supplier', attributes: ['id', 'code', 'name'] },
   { model: m.ProductImage, as: 'images', attributes: ['id', 'path', 'sort'] },
+  { model: m.ProductFitment, as: 'fitments', attributes: ['id', 'make', 'model', 'chassis', 'year_from', 'year_to', 'engine', 'drive', 'position', 'note'] },
 ];
+
+// ---------- รถที่สินค้าใส่ได้ (fitment) ----------
+const FIT_TEXT = { make: 60, model: 60, chassis: 60, engine: 60, drive: 20, position: 40, note: 255 };
+const MAX_FITMENTS = 100;
+/** ตรวจรายการรถที่ใส่ได้ · ยี่ห้อบังคับ · ปีเริ่ม ≤ ปีสิ้นสุด */
+function prepFitments(list) {
+  if (!Array.isArray(list)) throw bad('INVALID_VALUE', 'fitments must be an array', { field: 'fitments' });
+  if (list.length > MAX_FITMENTS) throw bad('TOO_MANY', `At most ${MAX_FITMENTS} vehicles per product`, { field: 'fitments' });
+  const year = (v, k, i) => {
+    if (v === undefined || v === null || v === '') return null;
+    return money.int(v, `fitments[${i}].${k}`, 1950, 2100);
+  };
+  return list.map((f, i) => {
+    if (!f || typeof f !== 'object') throw bad('INVALID_VALUE', `fitments[${i}] must be an object`, { field: 'fitments' });
+    const row = {};
+    for (const [k, max] of Object.entries(FIT_TEXT)) {
+      const v = f[k] == null ? '' : String(f[k]).trim();
+      if (v.length > max) throw bad('TOO_LONG', `fitments[${i}].${k} is too long`, { field: `fitments[${i}].${k}` });
+      row[k] = v || null;
+    }
+    if (!row.make) throw bad('REQUIRED', `fitments[${i}].make is required`, { field: `fitments[${i}].make` });
+    row.year_from = year(f.year_from, 'year_from', i);
+    row.year_to = year(f.year_to, 'year_to', i);
+    if (row.year_from && row.year_to && row.year_from > row.year_to) throw bad('INVALID_RANGE', `fitments[${i}]: year_from is after year_to`, { field: `fitments[${i}].year_to` });
+    return row;
+  });
+}
+async function saveFitments(productId, list, t) {
+  await m.ProductFitment.destroy({ where: { product_id: productId }, transaction: t }); // แทนทั้งชุด (ไม่ใช่ข้อมูลเงิน/stock)
+  if (list.length) await m.ProductFitment.bulkCreate(list.map((f) => ({ ...f, product_id: productId })), { transaction: t });
+}
+const fitLabel = (f) => [f.make, f.model, f.chassis, f.year_from || f.year_to ? `${f.year_from || ''}-${f.year_to || ''}` : '', f.position].filter(Boolean).join(' ');
+
+/** เงื่อนไข: สินค้าที่ใส่ได้กับรถ (ยี่ห้อ [+ รุ่น] [+ ปี]) · fitment ไม่ระบุรุ่น = ทุกรุ่นของยี่ห้อ · ไม่ระบุปี = ทุกปี */
+function fitsVehicleWhere({ make, model, year }) {
+  const e = (v) => m.sequelize.escape(String(v).trim());
+  const conds = [`f.make = ${e(make)}`];
+  if (model) conds.push(`(f.model IS NULL OR f.model = ${e(model)})`);
+  if (year) {
+    const y = money.int(year, 'fit_year', 1950, 2100);
+    conds.push(`(f.year_from IS NULL OR f.year_from <= ${y})`, `(f.year_to IS NULL OR f.year_to >= ${y})`);
+  }
+  return { id: { [Op.in]: m.sequelize.literal(`(SELECT f.product_id FROM product_fitments f WHERE ${conds.join(' AND ')})`) } };
+}
 
 function prepProduct(data, isCreate) {
   const row = pick(data, PRODUCT_FIELDS);
   if (isCreate || row.sku !== undefined) row.sku = text(row.sku, 'sku', 50);
   if (isCreate || row.name !== undefined) row.name = text(row.name, 'name');
-  for (const k of ['barcode', 'category_id', 'brand_id', 'default_supplier_id', 'model', 'unit', 'description']) if (row[k] === '') row[k] = null;
+  for (const k of ['barcode', 'category_id', 'brand_id', 'default_supplier_id', 'model', 'mpn', 'supplier_sku', 'unit', 'description', 'warranty_terms']) {
+    if (typeof row[k] === 'string') row[k] = row[k].trim();
+    if (row[k] === '') row[k] = null;
+  }
+  for (const [k, max] of [['mpn', 80], ['supplier_sku', 80], ['warranty_terms', 255]]) {
+    if (row[k] != null && String(row[k]).length > max) throw bad('TOO_LONG', `${k} is too long`, { field: k });
+  }
   satangFields(row, ['cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock']);
+  if (row.warranty_months != null) row.warranty_months = money.int(row.warranty_months, 'warranty_months', 0, 600);
+  if (row.warranty_km != null) row.warranty_km = money.int(row.warranty_km, 'warranty_km', 0, 10000000);
   if (row.specs !== undefined && (row.specs === null || typeof row.specs !== 'object' || Array.isArray(row.specs))) throw bad('INVALID_VALUE', 'specs must be an object');
   return row;
 }
@@ -295,8 +348,11 @@ async function listProducts(query) {
     for (const w of words) {
       const like = { [Op.like]: `%${w}%` };
       const brandIds = (await m.Brand.findAll({ where: { name: like }, attributes: ['id'], raw: true })).map((b) => b.id);
+      const esc = m.sequelize.escape(`%${w}%`);
       and.push({ [Op.or]: [
-        { name: like }, { sku: like }, { barcode: like }, { model: like },
+        { name: like }, { sku: like }, { barcode: like }, { model: like }, { mpn: like }, { supplier_sku: like },
+        // พิมพ์ชื่อรถ (เช่น "hilux revo") ก็เจอสินค้าที่ใส่ได้
+        { id: { [Op.in]: m.sequelize.literal(`(SELECT f.product_id FROM product_fitments f WHERE f.make LIKE ${esc} OR f.model LIKE ${esc} OR f.chassis LIKE ${esc})`) } },
         m.sequelize.where(m.sequelize.cast(m.sequelize.col('Product.specs'), 'CHAR'), { [Op.like]: `%${w}%` }),
         ...(brandIds.length ? [{ brand_id: { [Op.in]: brandIds } }] : []),
       ] });
@@ -307,6 +363,7 @@ async function listProducts(query) {
   if (query.category_id) where.category_id = query.category_id;
   if (query.brand_id) where.brand_id = query.brand_id;
   if (query.active === '1') where.is_active = true;
+  if (query.fit_make) (where[Op.and] ||= []).push(fitsVehicleWhere({ make: query.fit_make, model: query.fit_model, year: query.fit_year }));
   const { rows, count } = await m.Product.findAndCountAll({ where, limit, offset, order: [['name', 'ASC']], include: productInclude, distinct: true });
   const ids = rows.map((r) => r.id);
   const sums = ids.length ? await m.StockLot.findAll({
@@ -329,18 +386,56 @@ async function getProduct(id) {
 }
 
 async function createProduct(data, actor) {
-  const p = await m.Product.create(prepProduct(data, true));
-  await common.audit(actor, 'create', 'products', p.id, { sku: p.sku });
-  return getProduct(p.id);
+  const row = prepProduct(data, true);
+  const fits = data.fitments === undefined ? [] : prepFitments(data.fitments);
+  const id = await tx(null, async (t) => {
+    const p = await m.Product.create(row, { transaction: t });
+    await saveFitments(p.id, fits, t);
+    await common.audit(actor, 'create', 'products', p.id, { sku: p.sku, ...(fits.length ? { fitments: fits.map(fitLabel) } : {}) }, t);
+    return p.id;
+  });
+  return getProduct(id);
 }
 async function updateProduct(id, data, actor) {
-  const p = await m.Product.findByPk(id);
-  if (!p) throw notFound('Product');
   const patch = prepProduct(data, false);
-  const before = pick(p.toJSON(), ['price_retail', 'price_wholesale', 'price_dealer', 'cost_price']);
-  await p.update(patch);
-  await common.audit(actor, 'update', 'products', p.id, { before, after: pick(patch, Object.keys(before)) });
-  return getProduct(p.id);
+  const fits = data.fitments === undefined ? null : prepFitments(data.fitments);
+  await tx(null, async (t) => {
+    const p = await m.Product.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE, include: [{ model: m.ProductFitment, as: 'fitments' }] });
+    if (!p) throw notFound('Product');
+    const before = pick(p.toJSON(), ['price_retail', 'price_wholesale', 'price_dealer', 'cost_price', 'warranty_months', 'warranty_km']);
+    await p.update(patch, { transaction: t });
+    const detail = { before, after: pick(patch, Object.keys(before)) };
+    if (fits) {
+      const oldFits = p.fitments.map(fitLabel).sort();
+      const newFits = fits.map(fitLabel).sort();
+      if (JSON.stringify(oldFits) !== JSON.stringify(newFits)) Object.assign(detail, { fitments_before: oldFits, fitments_after: newFits });
+      await saveFitments(p.id, fits, t);
+    }
+    await common.audit(actor, 'update', 'products', p.id, detail, t);
+  });
+  return getProduct(id);
+}
+
+/** ค่าที่ใช้แล้วสำหรับเลือกรถ: ยี่ห้อ → รุ่น จาก fitment ของสินค้า + รถลูกค้า */
+async function fitmentOptions() {
+  const [fits, cars] = await Promise.all([
+    m.ProductFitment.findAll({ attributes: ['make', 'model', 'chassis', 'engine', 'position'], raw: true }),
+    m.Vehicle.findAll({ attributes: ['brand', 'model'], raw: true }),
+  ]);
+  const makes = new Map();
+  const add = (mk, md) => {
+    const a = String(mk || '').trim(); if (!a) return;
+    const set = makes.get(a) || makes.set(a, new Set()).get(a);
+    const b = String(md || '').trim(); if (b) set.add(b);
+  };
+  for (const f of fits) add(f.make, f.model);
+  for (const c of cars) add(c.brand, c.model);
+  const uniq = (k) => [...new Set(fits.map((f) => String(f[k] || '').trim()).filter(Boolean))].sort();
+  return {
+    makes: [...makes.keys()].sort(), models: Object.fromEntries([...makes].map(([k, s]) => [k, [...s].sort()])),
+    chassis: uniq('chassis'), engines: uniq('engine'), positions: uniq('position'),
+    fitted_makes: [...new Set(fits.map((f) => f.make))].sort(),
+  };
 }
 async function addProductImage(id, path) {
   if (!(await m.Product.findByPk(id))) throw notFound('Product');
@@ -416,5 +511,5 @@ module.exports = {
   login, publicUser, createUser, updateUser, changeOwnPassword, listUsers, staffOptions,
   updateSettings, setRate, listRates, currentRates, listCurrencies, updateCurrency,
   categories, units, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
-  listProducts, getProduct, createProduct, updateProduct, addProductImage, removeProductImage, getCustomer, customerHistory, vehicleValueOptions,
+  listProducts, getProduct, createProduct, updateProduct, fitmentOptions, prepFitments, saveFitments, addProductImage, removeProductImage, getCustomer, customerHistory, vehicleValueOptions,
 };

@@ -24,11 +24,14 @@ async function buildItems(input, customer, user, t) {
     const item_type = common.oneOf(it.item_type, ['product', 'service'], `items[${i}].item_type`);
     const qty = money.int(it.qty, `items[${i}].qty`, 1, 100000);
     let list; let description; let product_id = null; let service_id = null;
+    let warranty = { warranty_months: 0, warranty_km: 0, warranty_terms: null };
     if (item_type === 'product') {
       const p = await Product.findByPk(it.product_id, { transaction: t });
       if (!p || !p.is_active) throw bad('INVALID_PRODUCT', `items[${i}]: product not found`);
       const v = p[`price_${level}`]; // ระดับที่ไม่ได้ตั้งราคา → ใช้ราคาปลีก
       list = v > 0 ? v : p.price_retail; description = p.name; product_id = p.id;
+      // ประกันตอนขาย: คัดลอกจากสินค้า แก้สินค้าทีหลังไม่กระทบบิลนี้
+      warranty = { warranty_months: p.warranty_months || 0, warranty_km: p.warranty_km || 0, warranty_terms: p.warranty_terms || null };
     } else {
       const s = await Service.findByPk(it.service_id, { transaction: t });
       if (!s || !s.is_active) throw bad('INVALID_SERVICE', `items[${i}]: service not found`);
@@ -43,7 +46,7 @@ async function buildItems(input, customer, user, t) {
     if (discount_thb > gross) throw bad('INVALID_DISCOUNT', `items[${i}]: discount exceeds line amount`);
     rows.push({
       item_type, product_id, service_id, description: (it.description || description).slice(0, 255),
-      qty, unit_price_thb, discount_thb, line_total_thb: gross - discount_thb,
+      qty, unit_price_thb, discount_thb, line_total_thb: gross - discount_thb, ...warranty,
     });
   }
   return rows;

@@ -7,4 +7,5 @@ module.exports = [
   require('./003_thb_base'),
   require('./004_financial_accounts'),
   require('./005_units'),
+  require('./006_fitment_mpn_warranty'),
 ];

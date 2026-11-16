@@ -58,6 +58,7 @@ module.exports = {
   updateSet: (req) => catalog.updateSet(req.params.id, req.body, req.user),
   // ยอดยกมามีต้นทุน → ต้องมีสิทธิ์ปรับคลังและเห็นต้นทุน (เจ้าของ/ผู้จัดการ)
   valueOptions: () => catalog.valueOptions(),
+  fitmentOptions: () => master.fitmentOptions(),
   importProducts: (req) => catalog.importProducts(req.body, req.user, { allowOpening: req.can('stock.manage') && req.can('cost.view') }),
 
   auditLogs: async (req) => {

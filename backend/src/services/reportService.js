@@ -196,6 +196,107 @@ async function staff(query) {
   };
 }
 
+/**
+ * ยอดขายและกำไรแยกตาม หมวด / ยี่ห้อ / ลูกค้า (หลังหักคืน) — ยอดรวมทุกแถวเท่ากับรายงานยอดขายช่วงเดียวกัน
+ * หมวด/ยี่ห้อ: บริการทั้งหมดรวมเป็นแถว key = -1 · สินค้าไม่มีหมวด/ยี่ห้อ key = 0 · ลูกค้าทั่วไป (ไม่ระบุ) key = 0
+ * margin_bp = กำไร ÷ รายได้ เป็น basis point (2,650 = 26.50%) คำนวณเป็นจำนวนเต็ม
+ */
+const BREAKDOWN = {
+  category: { sold: "CASE WHEN di.item_type = 'service' THEN -1 ELSE COALESCE(p.category_id, 0) END", back: 'CASE WHEN ri.product_id IS NULL THEN -1 ELSE COALESCE(p.category_id, 0) END' },
+  brand: { sold: "CASE WHEN di.item_type = 'service' THEN -1 ELSE COALESCE(p.brand_id, 0) END", back: 'CASE WHEN ri.product_id IS NULL THEN -1 ELSE COALESCE(p.brand_id, 0) END' },
+  customer: { sold: 'COALESCE(o.customer_id, 0)', back: 'COALESCE(o.customer_id, 0)' },
+};
+async function breakdown(query) {
+  const by = String(query.by || 'category');
+  if (!BREAKDOWN[by]) throw bad('INVALID_VALUE', 'by must be category, brand or customer', { field: 'by' });
+  const cur = reportCurrency(query);
+  const rep = range(query);
+  const k = BREAKDOWN[by];
+  const sold = await sequelize.query(`
+    SELECT ${k.sold} AS k, COUNT(DISTINCT d.order_id) AS orders,
+           SUM(CASE WHEN di.item_type = 'product' THEN di.qty ELSE 0 END) AS qty,
+           ${sum(cur, 'di.revenue_thb', 'd')} AS revenue, ${sum(cur, 'di.cost_thb', 'd')} AS cost, ${missingCol(cur, 'd')} AS missing
+    FROM delivery_items di JOIN deliveries d ON d.id = di.delivery_id JOIN sales_orders o ON o.id = d.order_id
+    LEFT JOIN products p ON p.id = di.product_id
+    WHERE d.delivery_date BETWEEN :from AND :to GROUP BY k`, { replacements: rep, ...SELECT });
+  const back = await sequelize.query(`
+    SELECT ${k.back} AS k, SUM(CASE WHEN ri.product_id IS NOT NULL THEN ri.qty ELSE 0 END) AS qty,
+           ${sum(cur, 'ri.amount_thb', 'r')} AS revenue, ${sum(cur, 'ri.cost_thb', 'r')} AS cost, ${missingCol(cur, 'r')} AS missing
+    FROM sales_return_items ri JOIN sales_returns r ON r.id = ri.return_id JOIN sales_orders o ON o.id = r.order_id
+    LEFT JOIN products p ON p.id = ri.product_id
+    WHERE r.return_date BETWEEN :from AND :to GROUP BY k`, { replacements: rep, ...SELECT });
+  const map = new Map();
+  let missing = 0;
+  const row = (key) => map.get(key) || map.set(key, { key, orders: 0, qty: 0, revenue: 0, returns: 0, cost: 0 }).get(key);
+  for (const s of sold) {
+    const r = row(n(s.k));
+    r.orders = n(s.orders); r.qty += n(s.qty); r.revenue += n(s.revenue); r.cost += n(s.cost); missing += n(s.missing);
+  }
+  for (const b of back) {
+    const r = row(n(b.k));
+    r.qty -= n(b.qty); r.revenue -= n(b.revenue); r.returns += n(b.revenue); r.cost -= n(b.cost); missing += n(b.missing);
+  }
+  const ids = [...map.keys()].filter((x) => x > 0);
+  let names = new Map();
+  if (ids.length) {
+    const table = { category: 'categories', brand: 'brands', customer: 'customers' }[by];
+    const cols = by === 'category' ? 'id, name, name_th, name_en' : by === 'customer' ? 'id, code, name, phone' : 'id, name';
+    const found = await sequelize.query(`SELECT ${cols} FROM ${table} WHERE id IN (:ids)`, { replacements: { ids }, ...SELECT });
+    names = new Map(found.map((f) => [f.id, f]));
+  }
+  const rows = [...map.values()].map((r) => {
+    const profit = r.revenue - r.cost;
+    return {
+      ...r, ...(names.get(r.key) || {}), id: r.key > 0 ? r.key : null, profit,
+      margin_bp: r.revenue > 0 ? Math.round((profit * 10000) / r.revenue) : null,
+    };
+  }).sort((a, b) => b.revenue - a.revenue);
+  const total = rows.reduce((a, r) => {
+    for (const x of ['orders', 'qty', 'revenue', 'returns', 'cost', 'profit']) a[x] += r[x];
+    return a;
+  }, { orders: 0, qty: 0, revenue: 0, returns: 0, cost: 0, profit: 0 });
+  total.margin_bp = total.revenue > 0 ? Math.round((total.profit * 10000) / total.revenue) : null;
+  delete total.orders; // บิลเดียวอยู่ได้หลายหมวด รวมแล้วนับซ้ำ จึงไม่แสดงยอดรวมจำนวนบิล
+  return { ...rep, by, currency: cur, missing_rate: missing, rows, total };
+}
+
+/**
+ * อายุลูกหนี้ ณ วันที่ (as_of): ยอดค้างแยกตามจำนวนวันเกินกำหนด ต่อลูกค้า
+ * วันครบกำหนด = due_date ของบิล · บิลที่ไม่มี due_date (ขายสด/ค้างจ่าย) ถือว่าครบกำหนดวันที่ขาย (ข้อสมมติ C15)
+ * ช่วง: not_due (ยังไม่ถึง), d1_30, d31_60, d61_90, d90 (เกิน 90 วัน) · ยอดเป็นสตางค์ THB
+ */
+const AGING_BUCKETS = ['not_due', 'd1_30', 'd31_60', 'd61_90', 'd90'];
+async function arAging(query) {
+  const as_of = query.as_of ? money.dateOnly(query.as_of, 'as_of') : money.today();
+  const { rows } = await finance.receivables();
+  const dayMs = 86400000;
+  const asOfMs = Date.parse(`${as_of}T00:00:00Z`);
+  const bucketOf = (days) => (days <= 0 ? 'not_due' : days <= 30 ? 'd1_30' : days <= 60 ? 'd31_60' : days <= 90 ? 'd61_90' : 'd90');
+  const empty = () => Object.fromEntries([...AGING_BUCKETS, 'total'].map((b) => [b, 0]));
+  const byCustomer = new Map();
+  const total = empty();
+  const bills = [];
+  for (const r of rows) {
+    if (String(r.order_date) > as_of) continue;
+    const due = String(r.due_date || r.order_date).slice(0, 10);
+    const days = Math.floor((asOfMs - Date.parse(`${due}T00:00:00Z`)) / dayMs);
+    const b = bucketOf(days);
+    const key = r.customer_id || 0;
+    const c = byCustomer.get(key) || byCustomer.set(key, {
+      customer_id: r.customer_id || null, code: r.customer_code || null, name: r.customer_name || null, phone: r.customer_phone || null,
+      bills: 0, oldest_days: 0, ...empty(),
+    }).get(key);
+    c[b] += r.balance_thb; c.total += r.balance_thb; c.bills += 1; c.oldest_days = Math.max(c.oldest_days, days);
+    total[b] += r.balance_thb; total.total += r.balance_thb;
+    bills.push({ id: r.id, number: r.number, customer_id: r.customer_id, order_date: r.order_date, due_date: due, days_overdue: Math.max(days, 0), bucket: b, balance_thb: r.balance_thb });
+  }
+  return {
+    as_of, buckets: AGING_BUCKETS, total,
+    rows: [...byCustomer.values()].sort((a, b) => b.total - a.total),
+    bills: bills.sort((a, b) => b.days_overdue - a.days_overdue),
+  };
+}
+
 async function dashboard(user, can) {
   const today = money.today();
   const out = { date: today };
@@ -227,4 +328,4 @@ async function dashboard(user, can) {
   return out;
 }
 
-module.exports = { sales, profit, topProducts, slowMoving, stockOnHand, lowStock, purchases, staff, dashboard };
+module.exports = { sales, profit, topProducts, slowMoving, stockOnHand, lowStock, purchases, staff, breakdown, arAging, dashboard };
