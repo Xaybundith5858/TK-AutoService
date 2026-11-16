@@ -312,7 +312,7 @@
 - sweep 4 หน้า (สินค้า, ขาย, รายงาน 2 แท็บใหม่, บิล) × 3 ภาษา × 1920/1366/768/375: ล้น 0, console error 0, API error 0, คีย์แปลหลุด 0
 - พบและแก้ระหว่างตรวจ: ชุดสินค้าไม่ถูกกรองตามรถ, รุ่น "Hilux" ไม่เจอ "Hilux Revo", Excel ร้อยละเป็นทศนิยม, MPN ไม่ขึ้นในบันทึกการใช้งาน
 - ฐานทดสอบ: คืนจาก `backups/tk_autoservice_test-20261116-1538.sql` + migration 006 → สินค้า 14, บิล 26, ledger 53, product_fitments 0 (เท่าก่อนเริ่ม) · บิลทดสอบ SO-2026-00027 ที่สร้างระหว่างตรวจถูกล้างไปกับการคืนฐาน
-- ฐานจริงไม่ถูกแตะ และยังไม่ได้รัน migration 006 (audit_logs 7, categories 8, currencies 3, financial_accounts 6, schema_migrations 5, services 8, settings 6, units 5, users 1)
+- ฐานจริง: เจ้าของอนุมัติแล้ว สำรอง `backups/tk_autoservice-20261116-1638.sql` แล้วรัน migration 006 — เพิ่มเฉพาะคอลัมน์/ตาราง ข้อมูลเดิมเท่าเดิม schema_migrations 5 → 6 (audit_logs 7, categories 8, currencies 3, financial_accounts 6, schema_migrations 5, services 8, settings 6, units 5, users 1)
 
 ยังไม่ได้ตรวจ / ยังไม่ทำ
 - นำเข้า Excel ที่มีคอลัมน์รถผ่านหน้าจอ (ตรวจแค่ในเทสต์ backend)
