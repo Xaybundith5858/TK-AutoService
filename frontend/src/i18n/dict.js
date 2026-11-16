@@ -353,6 +353,8 @@ export default {
   'pos.fullForm': ['ສັ່ງຈອງ / ມັດຈຳ / ຕິດໜີ້', 'สั่งจอง / มัดจำ / ติดหนี้', 'Pre-order / deposit / credit'],
   'pos.all': ['ທັງໝົດ', 'ทั้งหมด', 'All'],
   'pos.sets': ['ຊຸດສິນຄ້າ', 'ชุดสินค้า', 'Sets'],
+  'pos.moreCats': ['ໝວດອື່ນ', 'หมวดอื่น', 'More'],
+  'pos.findCat': ['ຄົ້ນຫາໝວດ', 'ค้นหาหมวด', 'Find category'],
   'pos.services': ['ບໍລິການ', 'บริการ', 'Services'],
   'pos.setBadge': ['ຊຸດ · {n} ຊິ້ນ', 'ชุด · {n} ชิ้น', 'Set · {n} pcs'],
   'pos.setsLeft': ['ໄດ້ {n} ຊຸດ', 'ได้ {n} ชุด', '{n} sets'],

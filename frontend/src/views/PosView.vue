@@ -66,6 +66,47 @@ const products = ref([]);
 const loading = ref(false);
 const loadError = ref(null);
 const tab = ref('all'); // all | sets | services | <category id>
+
+// ---------- แถบหมวด: แถวเดียวเสมอ หมวดที่ล้นไปอยู่ในเมนู "ເພີ່ມເຕີມ" ----------
+// เช่น จอกว้าง 900px หมวด 12 อัน กว้างรวม 1,300px → โชว์เท่าที่พอ (~8) ที่เหลือ 4 อันอยู่ในเมนู · หมวดเพิ่มเป็น 50 อันก็ยังแถวเดียว
+const chipItems = computed(() => [
+  { key: 'all', label: t('pos.all') },
+  ...(sets.value.length ? [{ key: 'sets', label: t('pos.sets'), icon: 'mdi-package-variant' }] : []),
+  { key: 'services', label: t('pos.services'), icon: 'mdi-wrench-outline' },
+  ...categories.value.map((c) => ({ key: c.id, label: locName(c, locale.value) })),
+]);
+const chipsEl = ref(null);
+const measureEl = ref(null);
+const fitCount = ref(99);
+const moreQ = ref('');
+function fitChips() {
+  const box = chipsEl.value; const m = measureEl.value;
+  if (!box || !m) return;
+  const avail = box.clientWidth - 4; // กันเศษพิกเซลจากการปัดความกว้าง
+  const widths = [...m.querySelectorAll('.chip')].map((el) => el.offsetWidth);
+  const gap = 8;
+  const total = widths.reduce((a, w) => a + w + gap, -gap);
+  if (total <= avail) { fitCount.value = widths.length; return; }
+  // ปุ่มเมนูโชว์ชื่อหมวดที่เลือกจากเมนู → กันที่ให้ชื่อนั้น (ชื่อ + ลูกศร) ไม่ให้ดันแถวล้น
+  const cnt = m.querySelector('.chip-more')?.offsetWidth || 120;
+  const sel = chipItems.value.findIndex((c) => c.key === tab.value);
+  let used = 0; let n = 0;
+  for (let i = 0; i < widths.length; i += 1) {
+    const moreW = sel > i ? Math.max(cnt, widths[sel] + 24) : cnt;
+    if (used + widths[i] + gap + moreW > avail) break;
+    used += widths[i] + gap; n += 1;
+  }
+  fitCount.value = Math.max(1, n);
+}
+const shownChips = computed(() => chipItems.value.slice(0, fitCount.value));
+const moreChips = computed(() => chipItems.value.slice(fitCount.value));
+const moreActive = computed(() => moreChips.value.find((c) => c.key === tab.value) || null);
+const moreFiltered = computed(() => {
+  const k = moreQ.value.trim().toLowerCase();
+  return k ? moreChips.value.filter((c) => c.label.toLowerCase().includes(k)) : moreChips.value;
+});
+let chipObs = null;
+watch([chipItems, tab], () => nextTick(fitChips));
 const q = ref('');
 const vehicle = ref(null); // ค้นตามรถ: { make, model, year }
 const searchEl = ref(null);
@@ -389,7 +430,12 @@ onMounted(() => {
   app.loadMeta().catch(() => {}); // เรตอาจถูกแก้หลังเข้าระบบ
   rateTimer = setInterval(() => { if (!busy.value) app.loadMeta().catch(() => {}); }, 5 * 60 * 1000);
 });
-onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInterval(rateTimer); });
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInterval(rateTimer); chipObs?.disconnect(); });
+onMounted(() => {
+  nextTick(fitChips);
+  if (window.ResizeObserver && chipsEl.value) { chipObs = new ResizeObserver(() => fitChips()); chipObs.observe(chipsEl.value); }
+  document.fonts?.ready?.then(fitChips);
+});
 </script>
 
 <template>
@@ -407,15 +453,37 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInter
         <v-btn variant="outlined" prepend-icon="mdi-calendar-clock" :to="{ name: 'sell-order' }" class="more" :title="$t(app.settings.credit_enabled ? 'sale.orderWhen' : 'sale.preorderWhen')">{{ $t(app.settings.credit_enabled ? 'pos.fullForm' : 'pos.preorder') }}</v-btn>
       </div>
 
-      <div class="chips" role="tablist">
-        <button type="button" class="chip" :class="{ on: tab === 'all' }" role="tab" @click="tab = 'all'">{{ $t('pos.all') }}</button>
-        <button v-if="sets.length" type="button" class="chip" :class="{ on: tab === 'sets' }" role="tab" @click="tab = 'sets'">
-          <v-icon size="16" icon="mdi-package-variant" />{{ $t('pos.sets') }}
+      <div ref="chipsEl" class="chips" role="tablist">
+        <button v-for="c in shownChips" :key="c.key" type="button" class="chip" :class="{ on: tab === c.key }" role="tab" :aria-selected="tab === c.key" @click="tab = c.key">
+          <v-icon v-if="c.icon" size="16" :icon="c.icon" />{{ c.label }}
         </button>
-        <button v-for="c in categories" :key="c.id" type="button" class="chip" :class="{ on: tab === c.id }" role="tab" @click="tab = c.id">{{ locName(c, locale) }}</button>
-        <button type="button" class="chip" :class="{ on: tab === 'services' }" role="tab" @click="tab = 'services'">
-          <v-icon size="16" icon="mdi-wrench-outline" />{{ $t('pos.services') }}
-        </button>
+        <v-menu v-if="moreChips.length" location="bottom end" :close-on-content-click="false" @update:model-value="(v) => { if (!v) moreQ = '' }">
+          <template #activator="{ props: mp, isActive }">
+            <button v-bind="mp" type="button" class="chip chip-more" :class="{ on: moreActive, open: isActive }">
+              <template v-if="moreActive">{{ moreActive.label }}</template>
+              <template v-else>{{ $t('pos.moreCats') }} <span class="more-n">{{ moreChips.length }}</span></template>
+              <v-icon size="18" icon="mdi-chevron-down" />
+            </button>
+          </template>
+          <template #default="{ isActive }">
+            <v-card class="more-card">
+              <div v-if="moreChips.length > 8" class="pa-2 pb-0">
+                <v-text-field v-model="moreQ" density="compact" hide-details autofocus prepend-inner-icon="mdi-magnify" :placeholder="$t('pos.findCat')" />
+              </div>
+              <v-list density="compact" class="more-list">
+                <v-list-item v-for="c in moreFiltered" :key="c.key" :active="tab === c.key" color="primary" :prepend-icon="c.icon" @click="tab = c.key; isActive.value = false">
+                  <v-list-item-title>{{ c.label }}</v-list-item-title>
+                </v-list-item>
+                <v-list-item v-if="!moreFiltered.length" disabled><v-list-item-title class="muted">{{ $t('pos.noMatch', { q: moreQ }) }}</v-list-item-title></v-list-item>
+              </v-list>
+            </v-card>
+          </template>
+        </v-menu>
+      </div>
+      <!-- วัดความกว้างหมวดทั้งหมด (มองไม่เห็น) เพื่อคำนวณว่าแถวเดียวใส่ได้กี่อัน -->
+      <div ref="measureEl" class="chips chips-measure" aria-hidden="true">
+        <span v-for="c in chipItems" :key="c.key" class="chip"><v-icon v-if="c.icon" size="16" :icon="c.icon" />{{ c.label }}</span>
+        <span class="chip chip-more">{{ $t('pos.moreCats') }} <span class="more-n">{{ chipItems.length }}</span><v-icon size="18" icon="mdi-chevron-down" /></span>
       </div>
 
       <div class="grid-wrap">
@@ -730,7 +798,14 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInter
 .kbd { font: 600 11px/1 var(--font); color: var(--c-muted); border: 1px solid var(--c-border); border-radius: 4px; padding: 3px 5px; }
 @media (max-width: 700px) { .more { display: none; } }
 
-.chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-3) 0; } /* ขึ้นบรรทัดใหม่ เห็นครบทุกหมวด (เดิมเลื่อนข้างแต่ไม่มีแถบเลื่อน หมวดท้ายถูกตัด) */
+.chips { display: flex; flex-wrap: nowrap; gap: var(--sp-2); padding: var(--sp-3) 0; min-width: 0; overflow: hidden; } /* แถวเดียวเสมอ ที่ล้นอยู่ในเมนู ເພີ່ມເຕີມ */
+.chips-measure { position: absolute; visibility: hidden; pointer-events: none; height: 0; padding: 0; left: -9999px; top: 0; }
+.chip { flex: none; }
+.chip-more { gap: 4px; padding-right: var(--sp-2); }
+.chip-more.open:not(.on) { border-color: var(--c-primary); }
+.more-n { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--c-surface-2); color: var(--c-muted); font-size: 12px; font-weight: 600; }
+.more-card { min-width: 240px; max-width: 320px; }
+.more-list { max-height: 360px; overflow-y: auto; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; height: 34px; padding: 0 var(--sp-3); border-radius: 999px;
   border: 1px solid var(--c-border); background: var(--c-surface); color: var(--c-text); font-size: var(--fs-sm);
