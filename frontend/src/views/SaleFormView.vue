@@ -93,7 +93,8 @@ const orderDate = ref(today());
 const channel = ref('store');
 const term = ref('cash');
 const note = ref('');
-const deliverNow = ref(props.mode === 'order');
+// ร้านไม่ขายติดหนี้ (D16): หน้านี้ใช้ทำบิลสั่งจอง → เริ่มที่ "ยังไม่ส่งของ" (ขายส่งทันทีใช้ POS) · เปิดขายติดหนี้ = เริ่มที่ส่งทันทีแบบเดิม
+const deliverNow = ref(props.mode === 'order' && !!app.settings.credit_enabled);
 const payments = ref([]);
 const validUntil = ref('');
 const scheduledAt = ref('');
@@ -126,9 +127,25 @@ onMounted(async () => {
 
 // ----- บันทึก -----
 const busy = ref(false);
+// กฎ D19: บิลสั่งจอง (มีสินค้า ยังไม่ส่ง) ต้องมีลูกค้าที่มีเบอร์ ไว้โทรแจ้งมารับของ
+const needPhone = computed(() => props.mode === 'order' && !deliverNow.value && items.value.some((i) => i.item_type === 'product'));
+const custNoPhone = computed(() => needPhone.value && !!customer.value && !String(customer.value.phone || '').trim());
+const phoneFix = ref({ v: '', busy: false });
+async function savePhone() {
+  const c = customer.value; const v = phoneFix.value.v.trim();
+  if (!c || !v) return;
+  phoneFix.value.busy = true;
+  try {
+    const u = await api.put(`/customers/${c.id}`, { name: c.name, phone: v, type: c.type, price_level: c.price_level });
+    customer.value = { ...c, ...u }; customers.value = customers.value.map((x) => (x.id === c.id ? customer.value : x));
+    phoneFix.value.v = ''; app.ok();
+  } catch (e) { app.fail(e); } finally { phoneFix.value.busy = false; }
+}
 const problems = computed(() => {
   const p = [];
   if (!items.value.length) p.push(t('sale.needItems'));
+  if (needPhone.value && !customer.value) p.push(t('sale.needCustomer'));
+  if (custNoPhone.value) p.push(t('sale.needPhone'));
   if (items.value.some((i) => !i.qty || i.qty < 1)) p.push(t('sale.badQty'));
   if (total.value < 0) p.push(t('sale.badDiscount'));
   if (term.value === 'installment' && instSum.value !== total.value) p.push(t('sale.instMismatch', { a: thb(instSum.value), b: thb(total.value) }));
@@ -287,7 +304,12 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
                 </v-list-item>
               </template>
             </v-autocomplete>
-            <CustomerQuickAdd v-model="quickCust" :seed="custQ" @created="onCustCreated" />
+            <CustomerQuickAdd v-model="quickCust" :seed="custQ" :phone-required="needPhone" @created="onCustCreated" />
+            <div v-if="needPhone && !customer" class="small text-warning">{{ $t('sale.needCustomer') }}</div>
+            <div v-if="custNoPhone" class="d-flex ga-2 align-start">
+              <v-text-field v-model="phoneFix.v" :label="$t('sale.addPhone') + ' *'" inputmode="tel" autocomplete="off" :hint="$t('sale.needPhone')" persistent-hint @keydown.enter.prevent="savePhone" />
+              <v-btn variant="tonal" color="primary" :loading="phoneFix.busy" :disabled="!phoneFix.v.trim()" style="height: 40px" @click="savePhone">{{ $t('c.save') }}</v-btn>
+            </div>
           <v-select
             v-if="customer" v-model="vehicleId" :items="vehicles" :item-title="vehicleTitle" item-value="id" clearable :label="$t('c.vehicle')"
             :no-data-text="$t('sale.noVehicle')" prepend-inner-icon="mdi-car-outline"

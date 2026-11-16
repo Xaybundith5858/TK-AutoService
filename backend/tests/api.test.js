@@ -18,8 +18,10 @@ const call = (role, method, url, body) => {
   if (role) r.set('Authorization', `Bearer ${tokens[role]}`);
   return body ? r.send(body) : r;
 };
+// บิลที่ยังไม่ส่งของ (สั่งจอง) ต้องมีลูกค้าที่มีเบอร์ (D19) — เทสต์เดิมที่ไม่ได้ทดสอบเรื่องลูกค้า ใช้ลูกค้าขายปลีกที่มีเบอร์ (ราคาเท่าลูกค้าทั่วไป)
+const withPreorderCustomer = (method, url, body) => (method === 'post' && url === '/sales-orders' && body && !body.deliver_now && !body.customer_id && S.retail ? { ...body, customer_id: S.retail.id } : body);
 const ok = async (role, method, url, body) => {
-  const res = await call(role, method, url, body);
+  const res = await call(role, method, url, withPreorderCustomer(method, url, body));
   assert.equal(res.status, 200, `${method} ${url} → ${res.status} ${JSON.stringify(res.body)}`);
   return res.body;
 };
@@ -83,6 +85,7 @@ test('ข้อมูลหลัก: supplier, สินค้า, ลูกค
 
   S.cust = await ok('sales', 'post', '/customers', { name: 'Garage One', type: 'garage', price_level: 'dealer', phone: '020-555', credit_limit: 5000000, credit_days: 30 });
   assert.match(S.cust.code, /^CUS-/);
+  S.retail = await ok('sales', 'post', '/customers', { name: 'Retail walk-in', type: 'general', price_level: 'retail', phone: '020-777' });
   S.vehicle = await ok('sales', 'post', '/vehicles', { customer_id: S.cust.id, brand: 'Toyota', model: 'Hilux', year: 2022, plate: 'ກກ 1234', vin: 'VIN123' });
 
   // ยังไม่ตั้งเรต → รับเงินสกุลนั้นไม่ได้ (กฎ E3) แต่บาทรับได้เสมอ
@@ -1576,3 +1579,14 @@ test('สั่งจอง: บันทึกการโทร + วันก
   assert.equal(c2.forfeit, null);
 });
 
+
+test('สั่งจองต้องมีลูกค้าที่มีเบอร์ (D19) · ขายส่งของทันทีไม่ต้องมีลูกค้า', async () => {
+  const p = await ok('owner', 'post', '/products', { sku: 'D19-001', name: 'D19 rim', price_retail: 500000 });
+  const items = [{ item_type: 'product', product_id: p.id, qty: 1 }];
+  await fail('sales', 'post', '/sales-orders', { items, deliver_now: false, payments: cashThb(100000) }, 400, 'PREORDER_CUSTOMER_REQUIRED');
+  const noPhone = await ok('sales', 'post', '/customers', { name: 'No phone', type: 'general', price_level: 'retail' });
+  await fail('sales', 'post', '/sales-orders', { customer_id: noPhone.id, items, deliver_now: false, payments: cashThb(100000) }, 400, 'PREORDER_PHONE_REQUIRED');
+  await ok('sales', 'put', `/customers/${noPhone.id}`, { name: 'No phone', phone: '020 1234 5678', type: 'general', price_level: 'retail' });
+  const o = await ok('sales', 'post', '/sales-orders', { customer_id: noPhone.id, items, deliver_now: false, payments: cashThb(100000) });
+  assert.equal(o.status, 'open');
+});

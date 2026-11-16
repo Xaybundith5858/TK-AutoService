@@ -32,7 +32,7 @@ function create(data, user) {
     let orderId = data.order_id;
     if (!orderId) {
       if (!data.order) throw bad('ORDER_REQUIRED', 'order_id or order is required');
-      orderId = await sales.createOrder({ ...data.order, deliver_now: false }, user, t);
+      orderId = await sales.createOrder({ ...data.order, deliver_now: false }, user, t, { job: true });
     }
     const order = await SalesOrder.findByPk(orderId, { transaction: t });
     if (!order) throw bad('INVALID_ORDER', 'Sales order not found');

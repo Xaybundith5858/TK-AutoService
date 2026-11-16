@@ -206,6 +206,12 @@ function createOrder(data, user, t0, opts = {}) {
       due_date = plan[plan.length - 1].due_date;
     }
     if (data.salesperson_id && !(await User.findByPk(data.salesperson_id, { transaction: t }))) throw bad('INVALID_USER', 'Salesperson not found');
+    // ตรวจหลังข้อมูลรายการ/ราคาผ่านแล้ว
+    // กฎ D19 (เจ้าของยืนยัน 2026-11-17): บิลสั่งจอง (ยังไม่ส่งสินค้า) ต้องมีลูกค้าที่มีเบอร์โทร ไว้โทรแจ้งมารับของ (D18)
+    // ไม่ใช้กับใบงานบริการ (รถอยู่ที่ร้าน) · บิลสั่งจองเดิมที่สร้างก่อนกฎนี้ไม่กระทบ
+    const isPreorder = !data.deliver_now && !opts.job && (data.items || []).some((i) => (i.item_type || 'product') === 'product');
+    if (isPreorder && !customer) throw bad('PREORDER_CUSTOMER_REQUIRED', 'A pre-order needs a customer with a phone number', { field: 'customer_id' });
+    if (isPreorder && !String(customer.phone || '').trim()) throw bad('PREORDER_PHONE_REQUIRED', 'The customer needs a phone number for a pre-order', { field: 'customer_id', customer_id: customer.id });
 
     const number = await common.nextNumber('SO', t);
     const order = await SalesOrder.create({
