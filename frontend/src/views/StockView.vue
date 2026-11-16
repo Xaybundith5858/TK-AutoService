@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
+import { syncQuery } from '../utils/routeQuery';
 import { useApp } from '../stores/app';
 import { thb, dateTime, date } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
@@ -19,6 +20,7 @@ const warehouseId = ref(null);
 const lowOnly = ref(false);
 const moveType = ref(null);
 const balTable = ref(null);
+syncQuery({ tab: [tab, ['balances', 'movements', 'docs']], low: [lowOnly, 'bool'] });
 
 onMounted(async () => {
   try { warehouses.value = (await api.get('/warehouses', { active: 1 })).rows; } catch (e) { app.fail(e); }

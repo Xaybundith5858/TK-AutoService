@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
+import { syncQuery } from '../utils/routeQuery';
 import { useApp } from '../stores/app';
 import { dateTime, rateLabel, rateUnit } from '../utils/format';
 import { auditAction, auditDetail } from '../utils/auditText';
@@ -17,6 +18,7 @@ const tabs = [
   { key: 'users', perm: app.can('users.manage') }, { key: 'audit', perm: app.can('users.manage') },
 ].filter((x) => x.perm);
 const tab = ref(tabs[0]?.key);
+syncQuery({ tab: [tab, tabs.map((x) => x.key)] });
 
 // ----- เรต (กฎ E3–E5): admin ตั้งเอง ใช้ทันทีกับรายการใหม่ เก็บประวัติทุกครั้ง (ใคร เมื่อไร เก่า→ใหม่) -----
 const RATE_CURS = ['LAK', 'USD'];

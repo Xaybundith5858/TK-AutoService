@@ -3,6 +3,7 @@ import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
+import { syncQuery } from '../utils/routeQuery';
 import D from '../utils/decimal';
 import { useApp } from '../stores/app';
 import { thb, cur, date, today, monthStart, locName, rateLabel, lak } from '../utils/format';
@@ -22,6 +23,7 @@ const accRef = ref(null);
 const from = ref(monthStart());
 const to = ref(today());
 const range = computed(() => ({ from: from.value, to: to.value }));
+syncQuery({ tab: [tab, ['entries', 'accounts', 'cash', 'ar', 'ap', 'deposits']], from, to });
 
 // ----- รายรับ-รายจ่าย -----
 const categories = ref([]);

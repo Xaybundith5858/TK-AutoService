@@ -38,17 +38,19 @@ function applyCustom() { preset.value = 'custom'; customOpen.value = false; grou
 // ---------- โหลด ----------
 const d = ref(null);
 const jobs = ref([]);
+const dep = ref(null); // มัดจำที่ถืออยู่ (/finance/deposits)
 const loading = ref(true);
 const error = ref('');
 const loadedAt = ref(null);
 async function load() {
   loading.value = true; error.value = '';
   try {
-    const [s, j] = await Promise.all([
+    const [s, j, dp] = await Promise.all([
       api.get('/dashboard/summary', { from: from.value, to: to.value, group: group.value || undefined }),
       app.can('jobs.view', 'jobs.work') ? api.get('/jobs', { status: 'scheduled', sort: 'asc', limit: 5 }).then((r) => r.rows) : Promise.resolve([]),
+      app.can('finance.view') ? api.get('/finance/deposits') : Promise.resolve(null),
     ]);
-    d.value = s; jobs.value = j; loadedAt.value = new Date();
+    d.value = s; jobs.value = j; dep.value = dp; loadedAt.value = new Date();
   } catch (e) { error.value = e.message || String(e); } finally { loading.value = false; }
 }
 onMounted(load);
@@ -57,23 +59,34 @@ function setGroup(g) { group.value = g; load(); }
 // ---------- KPI ----------
 /** % เปลี่ยนจากช่วงก่อน · ไม่มีข้อมูลช่วงก่อน → ไม่แสดง (ไม่เดาตัวเลข) */
 const delta = (now, prev) => (prev ? Math.round(((now - prev) / Math.abs(prev)) * 1000) / 10 : null);
+const rq = computed(() => ({ from: from.value, to: to.value }));
+const rep = (tab) => ({ path: '/reports', query: { tab, ...rq.value } }); // ไปแท็บรายงานนั้น ช่วงวันที่เดียวกับหน้าหลัก
 const kpis = computed(() => {
   const x = d.value;
   if (!x) return [];
   const list = [];
   if (x.sales) {
     const s = x.sales;
-    list.push({ k: 'sales', icon: 'mdi-trending-up', tone: 'primary', value: thb(s.revenue), unit: 'THB', sub: `≈ ${lak(s.lak.revenue)} LAK`, delta: delta(s.revenue, s.prev.revenue), to: '/reports' });
+    list.push({ k: 'sales', icon: 'mdi-trending-up', tone: 'primary', value: thb(s.revenue), unit: 'THB', sub: `≈ ${lak(s.lak.revenue)} LAK`, delta: delta(s.revenue, s.prev.revenue), to: rep('sales') });
     if (s.gross_profit !== undefined) {
       const margin = s.revenue ? Math.round((s.gross_profit / s.revenue) * 1000) / 10 : 0;
-      list.push({ k: 'profit', icon: 'mdi-finance', tone: 'success', value: thb(s.gross_profit), unit: 'THB', sub: `${t('dsh.margin')} ${margin}% · ≈ ${lak(s.lak.gross_profit)} LAK`, delta: delta(s.gross_profit, s.prev.gross_profit), to: '/reports' });
+      list.push({ k: 'profit', icon: 'mdi-finance', tone: 'success', value: thb(s.gross_profit), unit: 'THB', sub: `${t('dsh.margin')} ${margin}% · ≈ ${lak(s.lak.gross_profit)} LAK`, delta: delta(s.gross_profit, s.prev.gross_profit), to: rep('profit') });
     }
   }
-  if (x.payments) list.push({ k: 'received', icon: 'mdi-cash-check', tone: 'info', value: thb(x.payments.total_thb), unit: 'THB', sub: t('dsh.receipts', { n: x.payments.count }), delta: delta(x.payments.total_thb, x.payments.prev.total_thb), to: '/finance' });
-  if (x.receivables) list.push({ k: 'receivable', icon: 'mdi-account-clock-outline', tone: 'warning', value: thb(x.receivables.total_thb), unit: 'THB', sub: x.receivables.overdue_thb ? t('dsh.overdue', { a: thb(x.receivables.overdue_thb) }) : t('dsh.bills', { n: x.receivables.orders }), warn: x.receivables.overdue_thb > 0, to: '/finance', snapshot: true });
+  if (x.payments) list.push({ k: 'received', icon: 'mdi-cash-check', tone: 'info', value: thb(x.payments.total_thb), unit: 'THB', sub: t('dsh.receipts', { n: x.payments.count }), delta: delta(x.payments.total_thb, x.payments.prev.total_thb), to: { path: '/finance', query: { tab: 'cash', ...rq.value } } });
+  const credit = !!app.settings.credit_enabled;
+  // ร้านไม่ขายติดหนี้ (D16): ไม่มีการ์ดลูกหนี้ ถ้ามีบิลส่งแล้วจ่ายไม่ครบ (ผิดปกติ) ขึ้นใน "สิ่งที่ควรดู" แทน
+  if (x.receivables && credit) {
+    list.push({ k: 'receivable', icon: 'mdi-account-clock-outline', tone: 'warning', value: thb(x.receivables.total_thb), unit: 'THB', sub: x.receivables.overdue_thb ? t('dsh.overdue', { a: thb(x.receivables.overdue_thb) }) : t('dsh.bills', { n: x.receivables.orders }), warn: x.receivables.overdue_thb > 0, to: { path: '/finance', query: { tab: 'ar' } }, snapshot: true });
+  }
+  // บิลสั่งจอง: มัดจำที่ถืออยู่ + ยอดที่จะเก็บตอนลูกค้ามารับ (กฎ G)
+  if (dep.value && (!credit || dep.value.rows.length)) {
+    const rest = dep.value.rows.reduce((a, r) => a + r.total_thb - r.paid_thb, 0);
+    list.push({ k: 'preorder', icon: 'mdi-calendar-clock', tone: 'info', value: thb(dep.value.total_thb), unit: 'THB', sub: dep.value.rows.length ? t('dsh.preorderSub', { n: dep.value.rows.length, a: thb(rest) }) : t('dsh.noPreorder'), to: { path: '/finance', query: { tab: 'deposits' } }, snapshot: true });
+  }
   if (x.sales) {
-    list.push({ k: 'orders', icon: 'mdi-receipt-text-outline', tone: 'violet', value: num(x.sales.orders), unit: t('dsh.billsUnit'), delta: delta(x.sales.orders, x.sales.prev.orders), to: '/orders' });
-    list.push({ k: 'avg', icon: 'mdi-scale-balance', tone: 'navy', value: thb(x.sales.avg), unit: 'THB', delta: delta(x.sales.avg, x.sales.prev.avg), to: '/orders' });
+    list.push({ k: 'orders', icon: 'mdi-receipt-text-outline', tone: 'violet', value: num(x.sales.orders), unit: t('dsh.billsUnit'), delta: delta(x.sales.orders, x.sales.prev.orders), to: { path: '/orders', query: rq.value } });
+    list.push({ k: 'avg', icon: 'mdi-scale-balance', tone: 'navy', value: thb(x.sales.avg), unit: 'THB', delta: delta(x.sales.avg, x.sales.prev.avg), to: { path: '/orders', query: rq.value } });
   }
   return list;
 });
@@ -177,13 +190,14 @@ const actions = computed(() => {
   const x = d.value;
   if (!x) return [];
   const a = [];
-  if (x.receivables?.overdue_thb > 0) a.push({ icon: 'mdi-account-clock-outline', tone: 'warning', text: t('dsh.actOverdue', { a: thb(x.receivables.overdue_thb) }), to: '/finance' });
-  if (x.low_stock?.count) a.push({ icon: 'mdi-package-variant-remove', tone: x.low_stock.out ? 'error' : 'warning', text: stockAlert(x.low_stock.out || 0, x.low_stock.count - (x.low_stock.out || 0)), to: '/stock' });
-  if (x.cash) for (const c of x.cash.by_currency) if (Number(c.total) < 0) a.push({ icon: 'mdi-bank-remove', tone: 'error', text: t('dsh.actNegative', { a: cur(c.total, c.currency) }), to: '/finance' });
+  if (!app.settings.credit_enabled && x.receivables?.total_thb > 0) a.push({ icon: 'mdi-account-alert-outline', tone: 'warning', text: t('dsh.actUnpaid', { n: x.receivables.orders, a: thb(x.receivables.total_thb) }), to: { path: '/finance', query: { tab: 'ar' } } });
+  else if (x.receivables?.overdue_thb > 0) a.push({ icon: 'mdi-account-clock-outline', tone: 'warning', text: t('dsh.actOverdue', { a: thb(x.receivables.overdue_thb) }), to: { path: '/finance', query: { tab: 'ar' } } });
+  if (x.low_stock?.count) a.push({ icon: 'mdi-package-variant-remove', tone: x.low_stock.out ? 'error' : 'warning', text: stockAlert(x.low_stock.out || 0, x.low_stock.count - (x.low_stock.out || 0)), to: { path: '/stock', query: { low: 1 } } });
+  if (x.cash) for (const c of x.cash.by_currency) if (Number(c.total) < 0) a.push({ icon: 'mdi-bank-remove', tone: 'error', text: t('dsh.actNegative', { a: cur(c.total, c.currency) }), to: { path: '/finance', query: { tab: 'accounts' } } });
   const pay = Object.entries(x.payables || {}).filter(([, v]) => Number(v) > 0);
-  if (pay.length) a.push({ icon: 'mdi-truck-delivery-outline', tone: 'info', text: t('dsh.actPayable', { a: pay.map(([c, v]) => cur(v, c)).join(' · ') }), to: '/purchases' });
-  if (x.sales && x.sales.prev.revenue && x.sales.revenue < x.sales.prev.revenue) a.push({ icon: 'mdi-trending-down', tone: 'info', text: t('dsh.actSalesDown', { p: Math.abs(delta(x.sales.revenue, x.sales.prev.revenue)) }), to: '/reports' });
-  if (missingRate.value) a.push({ icon: 'mdi-alert-outline', tone: 'warning', text: t('dsh.actMissingRate', { n: missingRate.value }), to: '/settings' });
+  if (pay.length) a.push({ icon: 'mdi-truck-delivery-outline', tone: 'info', text: t('dsh.actPayable', { a: pay.map(([c, v]) => cur(v, c)).join(' · ') }), to: { path: '/finance', query: { tab: 'ap' } } });
+  if (x.sales && x.sales.prev.revenue && x.sales.revenue < x.sales.prev.revenue) a.push({ icon: 'mdi-trending-down', tone: 'info', text: t('dsh.actSalesDown', { p: Math.abs(delta(x.sales.revenue, x.sales.prev.revenue)) }), to: rep('sales') });
+  if (missingRate.value) a.push({ icon: 'mdi-alert-outline', tone: 'warning', text: t('dsh.actMissingRate', { n: missingRate.value }), to: { path: '/settings', query: { tab: 'rates' } } });
   return a;
 });
 
@@ -375,7 +389,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
       <!-- ===== สินค้า ===== -->
       <div class="row3">
         <section v-if="d.top_products" class="card pad">
-          <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-star-outline" size="18" class="muted" /> {{ $t('dsh.topProducts') }}</div><v-btn variant="text" size="small" color="primary" to="/reports">{{ $t('c.viewAll') }}</v-btn></div>
+          <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-star-outline" size="18" class="muted" /> {{ $t('dsh.topProducts') }}</div><v-btn variant="text" size="small" color="primary" :to="rep('top')">{{ $t('c.viewAll') }}</v-btn></div>
           <table v-if="d.top_products.length" class="mini">
             <thead><tr><th>{{ $t('c.product') }}</th><th class="text-right">{{ $t('c.qty') }}</th><th class="text-right">THB</th><th v-if="d.top_products[0].gross_profit !== undefined" class="text-right">{{ $t('dsh.gp') }}</th></tr></thead>
             <tbody>
@@ -407,7 +421,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
         </section>
 
         <section v-if="d.low_stock" class="card pad">
-          <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-alert-outline" size="18" class="muted" /> {{ $t('dsh.lowStock') }} <span v-if="d.low_stock.count" class="count warn">{{ d.low_stock.count }}</span></div><v-btn variant="text" size="small" color="primary" to="/stock">{{ $t('c.viewAll') }}</v-btn></div>
+          <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-alert-outline" size="18" class="muted" /> {{ $t('dsh.lowStock') }} <span v-if="d.low_stock.count" class="count warn">{{ d.low_stock.count }}</span></div><v-btn variant="text" size="small" color="primary" :to="{ path: '/stock', query: { low: 1 } }">{{ $t('c.viewAll') }}</v-btn></div>
           <div v-if="!d.low_stock.count" class="empty"><v-icon icon="mdi-check-circle-outline" size="28" color="success" /><div class="muted">{{ $t('dsh.stockOk') }}</div></div>
           <div v-for="s in d.low_stock.rows" :key="s.product_id" class="list-row">
             <div class="pc min-w-0"><span class="thumb"><v-icon icon="mdi-package-variant-closed" size="16" /></span><div class="min-w-0"><div class="clamp1 fw">{{ s.name }}</div><div class="small faint">{{ s.sku }} · {{ $t('dsh.min', { n: s.min_stock }) }}</div></div></div>

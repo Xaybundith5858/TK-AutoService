@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
+import { syncQuery } from '../utils/routeQuery';
 import { useApp } from '../stores/app';
 import { thb, cur, num, date, dateTime, today, monthStart, locName, minor, SYMBOL } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
@@ -42,6 +43,7 @@ const days = ref(90);
 const by = ref('category'); // ยอดขายแยกกลุ่ม: category | brand | customer
 const asOf = ref(today());
 const dcDate = ref(today()); // ปิดยอดประจำวัน
+syncQuery({ tab: [tab, tabs.map((x) => x.key)], from, to }); // ลิงก์จากการ์ดหน้าหลัก
 const ageMode = ref('qty'); // อายุสต็อก: qty | value (มูลค่าเห็นเฉพาะผู้มีสิทธิ์ดูต้นทุน)
 const pq = ref(''); // ประวัติราคาซื้อ: ค้นสินค้า/supplier
 const pqApplied = ref('');
