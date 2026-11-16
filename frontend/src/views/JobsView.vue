@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import { syncQuery } from '../utils/routeQuery';
 import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
 import { dateTime, date } from '../utils/format';
@@ -16,6 +17,7 @@ const { t } = useI18n();
 const tab = ref('jobs');
 const status = ref(null);
 const overdue = ref(false); // ผ่านวันนัดแล้วแต่ยังไม่จบ
+syncQuery({ status: [status, ['scheduled', 'in_progress', 'completed', 'cancelled']], overdue: [overdue, 'bool'] });
 const from = ref('');
 const to = ref('');
 const params = computed(() => ({ status: overdue.value ? undefined : status.value, overdue: overdue.value ? '1' : undefined, from: from.value, to: to.value }));

@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import { syncQuery } from '../utils/routeQuery';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
@@ -20,6 +21,7 @@ const { t } = useI18n();
 const canManage = app.can('purchase.manage');
 const showMoney = app.can('cost.view');
 const status = ref(null);
+syncQuery({ status: [status, ['ordered', 'partial', 'received', 'cancelled']] });
 const params = computed(() => ({ status: status.value }));
 const suppliers = ref([]);
 

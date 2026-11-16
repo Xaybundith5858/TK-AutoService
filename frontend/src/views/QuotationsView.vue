@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
+import { syncQuery } from '../utils/routeQuery';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
@@ -19,6 +20,7 @@ const table = ref(null);
 const view = ref({ show: false, q: null });
 const busy = ref(false);
 const status = ref(null);
+syncQuery({ status: [status, ['open', 'converted', 'cancelled']] });
 const params = computed(() => ({ status: status.value }));
 const stats = computed(() => ['open', 'converted', 'cancelled'].map((st, i) => ({
   key: st, label: t(`st.${st}`), icon: ['mdi-file-document-edit-outline', 'mdi-file-check-outline', 'mdi-close-circle-outline'][i],

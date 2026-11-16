@@ -513,7 +513,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
       </div>
 
       <section v-if="app.can('jobs.view', 'jobs.work')" class="card pad mt-4">
-        <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-calendar-clock" size="18" class="muted" /> {{ $t('dash.upcomingJobs') }}</div><v-btn variant="text" size="small" color="primary" to="/jobs">{{ $t('c.viewAll') }}</v-btn></div>
+        <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-calendar-clock" size="18" class="muted" /> {{ $t('dash.upcomingJobs') }}</div><v-btn variant="text" size="small" color="primary" :to="{ path: '/jobs', query: { status: 'scheduled' } }">{{ $t('c.viewAll') }}</v-btn></div>
         <div v-if="!jobs.length" class="empty"><div class="muted">{{ $t('dash.noJobs') }}</div></div>
         <router-link v-for="j in jobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row link-row">
           <div class="min-w-0"><div><b>{{ j.customer?.name || $t('c.walkIn') }}</b> <span class="muted small">· {{ j.number }}</span></div><div class="small muted">{{ [j.vehicle?.brand, j.vehicle?.model, j.vehicle?.plate].filter(Boolean).join(' ') }}</div></div>
