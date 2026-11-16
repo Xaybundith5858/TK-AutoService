@@ -87,14 +87,39 @@ async function resolveAccount({ account_id, method, currency }, t) {
   return a;
 }
 
-/** ลง ledger เงินเข้า/ออก (amount เป็นค่าบวกเสมอ) ทุกแถวต้องมีบัญชีเงิน */
-async function cash(row, t) {
-  const a = await resolveAccount(row, t);
-  return CashTransaction.create({ ...row, account_id: a.id }, { transaction: t });
+/**
+ * กฎ F9 (เจ้าของ 2026-11-16): ยอดบัญชีเงินห้ามติดลบ — จ่าย/ทอน/คืน/โอนออก เกินเงินที่มีไม่ได้
+ * ยอด = ยอดยกมา + Σ เข้า − Σ ออก (ไม่นับที่ยกเลิก และรายการก่อน opening_date) — สูตรเดียวกับ accountService.balanceOf
+ * ล็อกแถวบัญชี (FOR UPDATE) ก่อนคิด เพื่อไม่ให้ 2 คนจ่ายพร้อมกันแล้วผ่านทั้งคู่ · เรียกหลังลงรายการใน transaction เดียวกัน
+ */
+async function assertFunds(accountId, t) {
+  const a = await FinancialAccount.findByPk(accountId, { transaction: t, lock: t ? t.LOCK.UPDATE : undefined });
+  const [row] = await CashTransaction.sequelize.query(`
+    SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END), 0) AS net
+    FROM cash_transactions WHERE account_id = :id AND voided = 0 AND (:od IS NULL OR txn_date >= :od)`,
+  { replacements: { id: a.id, od: a.opening_date || null }, transaction: t, type: CashTransaction.sequelize.QueryTypes.SELECT });
+  const balance = money.dec(a.opening_balance).add(money.dec(row.net || 0));
+  if (balance.isNegative()) { // เอกสารทั้งใบถูก rollback · short = ขาดอีกเท่าไร
+    throw conflict('INSUFFICIENT_FUNDS', `Account ${a.code} would go negative by ${balance.neg().toFixed(2)} ${a.currency}`, {
+      account: a.name || a.code, code: a.code, currency: a.currency, short: balance.neg().toFixed(a.currency === 'LAK' ? 0 : 2),
+    });
+  }
 }
 
-const voidCash = (ref_type, ref_id, t) =>
-  CashTransaction.update({ voided: true }, { where: { ref_type, ref_id }, transaction: t });
+/** ลง ledger เงินเข้า/ออก (amount เป็นค่าบวกเสมอ) ทุกแถวต้องมีบัญชีเงิน · เงินออกตรวจยอดไม่ให้ติดลบ (F9) */
+async function cash(row, t) {
+  const a = await resolveAccount(row, t);
+  const created = await CashTransaction.create({ ...row, account_id: a.id }, { transaction: t });
+  if (row.direction === 'out') await assertFunds(a.id, t);
+  return created;
+}
+
+/** ยกเลิกรายการเงินของเอกสาร — ถ้ายกเลิกเงินเข้าที่ถูกใช้ไปแล้ว ยอดจะติดลบ จึงตรวจทุกบัญชีที่กระทบ (F9) */
+async function voidCash(ref_type, ref_id, t) {
+  const rows = await CashTransaction.findAll({ where: { ref_type, ref_id, voided: false }, attributes: ['account_id', 'direction'], transaction: t });
+  await CashTransaction.update({ voided: true }, { where: { ref_type, ref_id }, transaction: t });
+  for (const id of new Set(rows.filter((r) => r.direction === 'in').map((r) => r.account_id))) await assertFunds(id, t);
+}
 
 /**
  * วันที่เอกสารที่กระทบเงิน: ห้ามเป็นวันอนาคต และย้อนหลังได้เฉพาะผู้มีสิทธิ์ finance.manage
@@ -126,4 +151,4 @@ function oneOf(v, list, name) {
 }
 const method = (v, name = 'method') => oneOf(v === 'qr' ? 'transfer' : v, METHODS, name);
 
-module.exports = { resolveAccount, accountType, docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, paging, oneOf, method, METHODS, CURRENCIES, shopRateRow, rateSnapshot, currencySteps, rateCutoff };
+module.exports = { resolveAccount, accountType, docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, assertFunds, paging, oneOf, method, METHODS, CURRENCIES, shopRateRow, rateSnapshot, currencySteps, rateCutoff };

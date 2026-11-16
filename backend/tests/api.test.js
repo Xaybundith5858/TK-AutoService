@@ -35,6 +35,10 @@ const cashThb = (satang) => [{ method: 'cash', currency: 'THB', amount: (satang 
 
 before(async () => {
   m = await initDb({ reset: true });
+  // กฎ F9: บัญชีเงินห้ามติดลบ → ร้านจริงต้องใส่ยอดยกมาก่อนใช้ เทสต์จึงตั้งยอดยกมาให้บัญชีตั้งต้นทุกบัญชี
+  for (const [currency, amount] of [['THB', '1000000.00'], ['LAK', '1000000000.00'], ['USD', '100000.00']]) {
+    await m.FinancialAccount.update({ opening_balance: amount }, { where: { currency } });
+  }
   app = require('../src/app');
   const logins = { owner: [env.ADMIN_USERNAME, env.ADMIN_PASSWORD] };
   for (const r of ['manager', 'sales', 'warehouse', 'technician', 'technician2', 'accountant']) logins[r] = [r, env.TEST_PASSWORD];
@@ -973,10 +977,12 @@ test('บัญชีเงินแยกสกุล: ทุกรายกา
 
   const acc = await ok('accountant', 'get', '/finance/accounts');
   assert.deepEqual(acc.rows.map((a) => a.code).sort(), ['BANK-LAK', 'BANK-THB', 'BANK-USD', 'CASH-LAK', 'CASH-THB', 'CASH-USD']);
-  const sums = await q(`SELECT account_id, SUM(CASE WHEN direction='in' THEN amount ELSE -amount END) net FROM cash_transactions WHERE voided = 0 GROUP BY account_id`);
+  // ยอด = ยอดยกมา + Σ เข้า − Σ ออก (คิดใน SQL เป็น DECIMAL ไม่ผ่าน float)
+  const sums = await q(`SELECT a.id AS account_id, a.opening_balance + COALESCE(SUM(CASE WHEN ct.direction='in' THEN ct.amount ELSE -ct.amount END), 0) AS net
+    FROM financial_accounts a LEFT JOIN cash_transactions ct ON ct.account_id = a.id AND ct.voided = 0 GROUP BY a.id, a.opening_balance`);
   for (const a of acc.rows) {
     const s = sums.find((x) => x.account_id === a.id);
-    assert.equal(a.balance, Number(s ? s.net : 0).toFixed(2), a.code);
+    assert.equal(a.balance, String(s.net), a.code);
   }
   const lak = acc.by_currency.find((x) => x.currency === 'LAK');
   assert.equal(Number(lak.total), Number(lak.cash) + Number(lak.bank));
@@ -1065,8 +1071,9 @@ test('โอน/ฝาก/ถอน/แลกเงินข้ามสกุ�
   assert.equal(Number(b2[A['CASH-LAK'].id]), Number(b1b[A['CASH-LAK'].id]) - 610000);
   assert.equal(Number(b2[A['CASH-THB'].id]), Number(b1b[A['CASH-THB'].id]) + 990);
 
-  // ถอนจากบัญชีที่ไม่มีเงินไม่ได้
-  await fail('accountant', 'post', '/finance/transfers', { from_account_id: A['BANK-USD'].id, to_account_id: A['CASH-USD'].id, from_amount: '1' }, 409, 'INSUFFICIENT_BALANCE');
+  // ถอนเกินเงินที่มีไม่ได้
+  const usdHave = Number(b2[A['BANK-USD'].id]);
+  await fail('accountant', 'post', '/finance/transfers', { from_account_id: A['BANK-USD'].id, to_account_id: A['CASH-USD'].id, from_amount: (usdHave + 1).toFixed(2) }, 409, 'INSUFFICIENT_BALANCE');
 
   // รายรับ/รายจ่ายไม่เปลี่ยนเพราะการโอน · ส่วนต่างจากการแลกแสดงแยก · ยอดแยกสกุลเปลี่ยนตามเงินที่ย้ายจริง
   const sum1 = await ok('owner', 'get', '/finance/cash-summary');
@@ -1161,4 +1168,41 @@ test('dashboard summary: KPI = รายงานเดิม, รับเง�
   assert.equal(t.recent.orders, undefined);
   const acc = await ok('accountant', 'get', `/dashboard/summary?from=${today}&to=${today}`);
   assert.ok(acc.sales && acc.payments && acc.receivables && acc.cash);
+});
+
+test('กฎ F9: ยอดบัญชีเงินห้ามติดลบ — จ่ายเกินยอดไม่ได้, ทั้งเอกสาร rollback, ยกเลิกเงินเข้าที่ถูกใช้แล้วไม่ได้', async () => {
+  const count = async () => Number((await m.sequelize.query('SELECT COUNT(*) n FROM cash_transactions', { type: m.sequelize.QueryTypes.SELECT }))[0].n);
+  // บัญชีธนาคารบาทใหม่ ยอดยกมา 0
+  const acc = await ok('accountant', 'post', '/finance/accounts', { code: 'F9-THB', name: 'F9 bank', type: 'bank', currency: 'THB' });
+  const cats = await ok('accountant', 'get', '/finance-categories');
+  const exp = (cats.rows || cats).find((c) => c.kind === 'expense');
+  const entry = (amount) => ({ category_id: exp.id, method: 'transfer', currency: 'THB', amount, account_id: acc.id });
+
+  // จ่ายจากบัญชีว่าง → 409 ขาด 50 บาท · ไม่มีแถว ledger และไม่มีรายการรายจ่ายค้าง
+  const n0 = await count();
+  const entries0 = (await ok('accountant', 'get', '/finance/entries?limit=500')).count;
+  const e1 = await fail('accountant', 'post', '/finance/entries', entry('50.00'), 409, 'INSUFFICIENT_FUNDS');
+  assert.deepEqual([e1.error.details.short, e1.error.details.currency, e1.error.details.code], ['50.00', 'THB', 'F9-THB']);
+  assert.equal(await count(), n0, 'rollback ledger');
+  assert.equal((await ok('accountant', 'get', '/finance/entries?limit=500')).count, entries0, 'rollback entry');
+
+  // รับโอน 5,700 เข้าบัญชีนี้ → จ่าย 5,700 ได้พอดี (ยอด 0 ไม่ติดลบ) · จ่ายเพิ่ม 0.01 ไม่ได้
+  const o = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.thb.id, qty: 1 }] });
+  const paid = await ok('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'transfer', currency: 'THB', amount: '5700.00', account_id: acc.id }] });
+  await ok('accountant', 'post', '/finance/entries', entry('5700.00'));
+  await fail('accountant', 'post', '/finance/entries', entry('0.01'), 409, 'INSUFFICIENT_FUNDS');
+  const st = await ok('accountant', 'get', `/finance/accounts/${acc.id}/statement`);
+  assert.equal(st.closing, '0.00');
+
+  // ยกเลิกใบรับเงินที่เงินถูกจ่ายออกไปแล้ว → ยอดจะติดลบ จึงยกเลิกไม่ได้ (ใบรับเงินยังอยู่)
+  const pay = (await ok('owner', 'get', `/sales-orders/${o.id}`)).payments.find((p) => p.status === 'posted');
+  assert.ok(pay, JSON.stringify(paid).slice(0, 80));
+  await fail('owner', 'post', `/payments/${pay.id}/void`, { reason: 'test' }, 409, 'INSUFFICIENT_FUNDS');
+  assert.equal((await ok('owner', 'get', `/sales-orders/${o.id}`)).payments.find((p) => p.id === pay.id).status, 'posted');
+
+  // ทุกบัญชีในฐานไม่มียอดติดลบ
+  const neg = await m.sequelize.query(`SELECT a.code, a.opening_balance + COALESCE(SUM(CASE WHEN ct.direction='in' THEN ct.amount ELSE -ct.amount END), 0) AS bal
+    FROM financial_accounts a LEFT JOIN cash_transactions ct ON ct.account_id = a.id AND ct.voided = 0
+    AND (a.opening_date IS NULL OR ct.txn_date >= a.opening_date) GROUP BY a.id, a.code, a.opening_balance HAVING bal < 0`, { type: m.sequelize.QueryTypes.SELECT });
+  assert.deepEqual(neg, []);
 });

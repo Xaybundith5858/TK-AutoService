@@ -711,6 +711,7 @@ export default {
   'acc.voidText': ['ຍອດຈະກັບຄືນທັງສອງບັນຊີ', 'ยอดจะกลับคืนทั้งสองบัญชี', 'Both account balances will be restored'],
   'acc.noRows': ['ບໍ່ມີລາຍການໃນຊ່ວງນີ້', 'ไม่มีรายการในช่วงนี้', 'No movements in this period'],
   'acc.sameCurrencyNote': ['ສະກຸນດຽວກັນ: ເງິນເຂົ້າ = ເງິນອອກ', 'สกุลเดียวกัน: เงินเข้า = เงินออก', 'Same currency: amount in = amount out'],
+  'err.INSUFFICIENT_FUNDS': ['ເງິນໃນບັນຊີ {account} ບໍ່ພໍ — ຂາດອີກ {short} {currency} · ກວດຍອດເງິນ ຫຼື ເລືອກບັນຊີອື່ນ', 'เงินในบัญชี {account} ไม่พอ — ขาดอีก {short} {currency} · ตรวจยอดเงิน หรือเลือกบัญชีอื่น', 'Not enough money in {account} — short by {short} {currency} · check the balance or pick another account'],
   'err.ACCOUNT_NOT_SET': ['ຍັງບໍ່ມີບັນຊີຫຼັກ {type} {currency} — ຕັ້ງໃນໜ້າ ການເງິນ › ບັນຊີເງິນ', 'ยังไม่มีบัญชีหลัก {type} {currency} — ตั้งในหน้า การเงิน › บัญชีเงิน', 'No default {type} {currency} account — set one in Finance › Accounts'],
   'err.ACCOUNT_MISMATCH': ['ບັນຊີ {account} ບໍ່ກົງກັບຊ່ອງທາງ ຫຼື ສະກຸນເງິນ', 'บัญชี {account} ไม่ตรงกับช่องทางหรือสกุลเงิน', 'Account {account} does not match the method or currency'],
   'err.ACCOUNT_INACTIVE': ['ບັນຊີ {account} ປິດໃຊ້ງານແລ້ວ', 'บัญชี {account} ปิดใช้งานแล้ว', 'Account {account} is inactive'],
