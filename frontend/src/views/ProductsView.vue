@@ -245,7 +245,7 @@ async function removeImage(img) {
 .small { font-size: var(--fs-xs); }
 .thumb { width: 40px; height: 40px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--c-border); display: block; }
 .thumb.ph { display: grid; place-items: center; color: var(--c-muted); background: var(--c-bg); }
-.group { font-size: var(--fs-xs); font-weight: 600; color: var(--c-muted); text-transform: uppercase; letter-spacing: 0.04em; margin: var(--sp-4) 0 var(--sp-2); }
+.group { font-size: var(--fs-xs); font-weight: 600; color: var(--c-muted); margin: var(--sp-4) 0 var(--sp-2); }
 .group:first-child { margin-top: 0; }
 .imgs { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .img { position: relative; width: 96px; height: 96px; border: 1px solid var(--c-border); border-radius: var(--r-sm); overflow: hidden; }

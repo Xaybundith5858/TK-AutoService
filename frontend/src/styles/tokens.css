@@ -106,9 +106,13 @@
 html { font-size: 15px; }
 body, .v-application { font-family: var(--font) !important; color: var(--c-text); line-height: 1.6; }
 /* อักษรลาว: Vuetify ตั้ง Roboto + letter-spacing ให้หัวข้อ (text-subtitle-1, v-card-title ฯลฯ) ทำให้สระ/วรรณยุกต์ลาวแยกและฟอนต์ปนกัน
-   บังคับฟอนต์เดียวทุกชิ้น (ยกเว้นไอคอน) และไม่เว้นระยะตัวอักษร */
-.v-application *:not(.mdi):not(.v-icon) { font-family: var(--font) !important; letter-spacing: 0 !important; }
+   บังคับฟอนต์เดียวทุกชิ้น (ยกเว้นไอคอน) และไม่เว้นระยะตัวอักษร
+   ต้องครอบ body ทั้งหมด ไม่ใช่แค่ .v-application — dialog/เมนู/แจ้งเตือน ถูกวางใน .v-overlay-container นอก .v-application */
+body *:not(.mdi):not(.v-icon) { font-family: var(--font) !important; letter-spacing: 0 !important; }
 .v-card-title { font-weight: 700; line-height: 1.5; }
+/* ตัวเล็กสุด 12px สำหรับอักษรลาว (<small> = 80% และ chip/ปุ่ม x-small ของ Vuetify เล็กกว่า 12px) */
+small { font-size: 12px !important; }
+.v-chip.v-chip--size-x-small, .v-btn--size-x-small:not(.v-btn--icon) { font-size: 12px !important; }
 .v-application { background: var(--c-bg) !important; }
 
 /* ตัวเลขเงิน: ชิดขวา ความกว้างตัวเลขเท่ากัน */

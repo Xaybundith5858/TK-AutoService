@@ -536,7 +536,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 .kpi-num.warn { color: var(--c-warning); }
 .unit { font-size: 12px; font-weight: 600; color: var(--c-muted); margin-left: 4px; }
 .kpi-sub { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--c-muted); min-width: 0; }
-.delta { display: inline-flex; align-items: center; gap: 1px; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--c-surface-2); white-space: nowrap; flex-shrink: 0; }
+.delta { display: inline-flex; align-items: center; gap: 1px; font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--c-surface-2); white-space: nowrap; flex-shrink: 0; }
 .delta.up { color: var(--c-success); background: var(--c-success-soft); }
 .delta.down { color: var(--c-error); background: var(--c-error-soft); }
 
@@ -605,8 +605,8 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 .pc { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
 .thumb { width: 34px; height: 34px; border-radius: var(--r-sm); background: var(--c-surface-2); border: 1px solid var(--c-border); display: grid; place-items: center; color: var(--c-faint); flex-shrink: 0; }
 .clamp1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.cur-tag { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--c-surface-2); border: 1px solid var(--c-border); }
-.count { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 6px; background: var(--c-surface-2); }
+.cur-tag { font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--c-surface-2); border: 1px solid var(--c-border); }
+.count { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 6px; background: var(--c-surface-2); }
 .count.warn { background: var(--c-warning-soft); color: var(--c-warning); }
 .badge { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
 .ic-tile.sm { width: 32px; height: 32px; }
