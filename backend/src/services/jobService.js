@@ -184,11 +184,16 @@ async function list(query, user) {
   const { limit, offset, page } = common.paging(query);
   const where = {};
   if (query.status) where.status = query.status;
+  // เกินกำหนด: ผ่านวันนัดแล้ว (ก่อนวันนี้) แต่ยังไม่จบ/ไม่ยกเลิก
+  if (query.overdue === '1') {
+    where.status = { [Op.in]: ['scheduled', 'in_progress'] };
+    where.scheduled_at = { [Op.lt]: `${money.today()} 00:00:00` };
+  }
   if (query.vehicle_id) where.vehicle_id = query.vehicle_id;
   if (query.customer_id) where.customer_id = query.customer_id;
   if (query.q) where.number = { [Op.like]: `%${query.q}%` };
   if (query.from || query.to) {
-    where.scheduled_at = {};
+    where.scheduled_at = { ...(where.scheduled_at || {}) };
     if (query.from) where.scheduled_at[Op.gte] = `${money.dateOnly(query.from)} 00:00:00`;
     if (query.to) where.scheduled_at[Op.lte] = `${money.dateOnly(query.to)} 23:59:59`;
   }

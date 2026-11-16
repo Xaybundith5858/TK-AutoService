@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
@@ -15,9 +15,10 @@ const router = useRouter();
 const { t } = useI18n();
 const tab = ref('jobs');
 const status = ref(null);
+const overdue = ref(false); // ผ่านวันนัดแล้วแต่ยังไม่จบ
 const from = ref('');
 const to = ref('');
-const params = computed(() => ({ status: status.value, from: from.value, to: to.value }));
+const params = computed(() => ({ status: overdue.value ? undefined : status.value, overdue: overdue.value ? '1' : undefined, from: from.value, to: to.value }));
 const headers = computed(() => [
   { key: 'number', title: t('c.docNo') }, { key: 'scheduled_at', title: t('job.scheduledAt') },
   { key: 'customer', title: t('c.customer'), sortable: false }, { key: 'vehicle', title: t('c.vehicle'), sortable: false },
@@ -30,11 +31,22 @@ const wHeaders = computed(() => [
 ]);
 const veh = (v) => (v ? [v.brand, v.model, v.plate].filter(Boolean).join(' ') : '–');
 const expired = (w) => w.end_date < new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
-const stats = computed(() => ['scheduled', 'in_progress', 'completed', 'cancelled'].map((st, i) => ({
-  key: st, label: t(`st.${st}`), icon: ['mdi-calendar-clock', 'mdi-progress-wrench', 'mdi-check-circle-outline', 'mdi-close-circle-outline'][i],
-  tone: ['info', 'warning', 'success', 'neutral'][i], endpoint: '/jobs', params: { status: st }, filter: { status: st },
-})));
-function pick(i) { status.value = i?.filter.status || null; }
+const stats = computed(() => [
+  { key: 'overdue', label: t('job.overdue'), icon: 'mdi-alarm', tone: 'error', endpoint: '/jobs', params: { overdue: '1' }, filter: { overdue: true } },
+  ...['scheduled', 'in_progress', 'completed', 'cancelled'].map((st, i) => ({
+    key: st, label: t(`st.${st}`), icon: ['mdi-calendar-clock', 'mdi-progress-wrench', 'mdi-check-circle-outline', 'mdi-close-circle-outline'][i],
+    tone: ['info', 'warning', 'success', 'neutral'][i], endpoint: '/jobs', params: { status: st }, filter: { status: st },
+  })),
+]);
+function pick(i) { overdue.value = !!i?.filter.overdue; status.value = i?.filter.status || null; }
+watch(status, (v) => { if (v) overdue.value = false; });
+// วันที่ตามเวลาลาว (+07:00) · งานที่ยังไม่จบและนัดก่อนวันนี้ = เกินกำหนด
+const todayLa = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+const lateDays = (j) => {
+  if (!['scheduled', 'in_progress'].includes(j.status) || !j.scheduled_at) return 0;
+  const d = new Date(new Date(j.scheduled_at).getTime() + 7 * 3600e3).toISOString().slice(0, 10);
+  return Math.max(0, Math.round((Date.parse(todayLa()) - Date.parse(d)) / 86400000));
+};
 </script>
 
 <template>
@@ -47,7 +59,7 @@ function pick(i) { status.value = i?.filter.status || null; }
       <v-tab value="warranties">{{ $t('job.warranties') }}</v-tab>
     </v-tabs>
 
-    <StatStrip v-if="tab === 'jobs'" :items="stats" :active="status || ''" @pick="pick" />
+    <StatStrip v-if="tab === 'jobs'" :items="stats" :active="overdue ? 'overdue' : status || ''" @pick="pick" />
     <ListTable v-if="tab === 'jobs'" endpoint="/jobs" :headers="headers" :params="params" clickable @row="(r) => router.push(`/jobs/${r.id}`)">
       <template #filters>
         <v-select
@@ -61,7 +73,10 @@ function pick(i) { status.value = i?.filter.status || null; }
       <template #item.customer="{ item }">{{ item.customer?.name || $t('c.walkIn') }}</template>
       <template #item.vehicle="{ item }">{{ veh(item.vehicle) }}</template>
       <template #item.technicians="{ item }">{{ item.technicians.map((x) => x.user?.full_name).join(', ') || '–' }}</template>
-      <template #item.status="{ item }"><StatusChip :status="item.status" /></template>
+      <template #item.status="{ item }">
+        <StatusChip :status="item.status" />
+        <span v-if="lateDays(item)" class="small text-error ml-2">{{ $t('job.lateBy', { n: lateDays(item) }) }}</span>
+      </template>
     </ListTable>
 
     <ListTable v-else endpoint="/warranties" :headers="wHeaders">

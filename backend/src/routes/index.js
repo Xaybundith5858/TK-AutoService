@@ -154,5 +154,8 @@ r.get('/reports/purchases', needAll('reports.finance', 'cost.view'), h(oc.report
 r.get('/reports/stock', need('stock.view'), h(oc.reportStock));
 r.get('/reports/low-stock', need('stock.view'), h(oc.reportLowStock));
 r.get('/reports/slow-moving', need('stock.view'), h(oc.reportSlowMoving));
+r.get('/reports/stock-aging', need('stock.view'), h(oc.reportStockAging));
+r.get('/reports/purchase-prices', needAll('reports.finance', 'cost.view'), h(oc.reportPurchasePrices));
+r.get('/reports/daily-close', need('finance.view'), h(oc.reportDailyClose));
 
 module.exports = r;

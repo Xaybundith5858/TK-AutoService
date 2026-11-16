@@ -157,6 +157,51 @@ async function statement(id, query = {}) {
 }
 
 /**
+ * ปิดยอดประจำวัน: ทุกบัญชีเงิน ยอดต้นวัน + เข้า − ออก = ยอดปลายวัน (สกุลของบัญชี ไม่รวมข้ามสกุล)
+ * แยกเข้า/ออกตามประเภท (ขาย, ทอน, คืนเงิน, จ่าย supplier, ค่าใช้จ่าย, โอนระหว่างบัญชี ...) ให้เทียบกับเงินที่นับได้จริง
+ * บัญชีที่ opening_date หลังวันนั้น = ยังไม่เริ่มใช้ (not_started) · รายการที่ยกเลิกไม่นับ แต่แสดงจำนวนไว้ตรวจ
+ * เช่น ลิ้นชักกีบ ต้นวัน 2,000,000 + ขาย 6,150,000 − ทอน 150,000 = ปลายวัน 8,000,000
+ */
+async function dailyClose(query = {}) {
+  const date = query.date ? money.dateOnly(query.date) : money.today();
+  const prior = await movementSums({ before: date });
+  const rows = await sequelize.query(`
+    SELECT ct.account_id, ct.direction, ct.source, COUNT(*) AS cnt, SUM(ct.amount) AS amount
+    FROM cash_transactions ct JOIN financial_accounts a ON a.id = ct.account_id
+    WHERE ct.voided = 0 AND ct.txn_date = :date AND (a.opening_date IS NULL OR ct.txn_date >= a.opening_date)
+    GROUP BY ct.account_id, ct.direction, ct.source`, { replacements: { date }, ...SELECT });
+  const [voided] = await sequelize.query('SELECT COUNT(*) AS c FROM cash_transactions WHERE voided = 1 AND txn_date = :date', { replacements: { date }, ...SELECT });
+  const [noAccount] = await sequelize.query('SELECT COUNT(*) AS c FROM cash_transactions WHERE voided = 0 AND account_id IS NULL AND txn_date = :date', { replacements: { date }, ...SELECT });
+  const accounts = await FinancialAccount.findAll({ order: [['type', 'ASC'], ['currency', 'ASC'], ['code', 'ASC']] });
+  const out = [];
+  for (const a of accounts) {
+    const mine = rows.filter((r) => r.account_id === a.id);
+    const notStarted = !!a.opening_date && date < a.opening_date;
+    if (!a.is_active && !mine.length) continue;
+    const p = prior.get(a.id);
+    const opening = notStarted ? money.dec(0) : money.dec(a.opening_balance).add(p ? p.in.minus(p.out) : 0);
+    const sumDir = (d) => mine.filter((r) => r.direction === d).reduce((s, r) => s.add(r.amount), money.dec(0));
+    const inAmt = sumDir('in');
+    const outAmt = sumDir('out');
+    out.push({
+      id: a.id, code: a.code, name: a.name, type: a.type, currency: a.currency, not_started: notStarted,
+      opening: opening.toFixed(2), in_amount: inAmt.toFixed(2), out_amount: outAmt.toFixed(2), closing: opening.add(inAmt).minus(outAmt).toFixed(2),
+      count: mine.reduce((s, r) => s + Number(r.cnt), 0),
+      lines: mine.map((r) => ({ direction: r.direction, source: r.source, count: Number(r.cnt), amount: money.dec(r.amount).toFixed(2) }))
+        .sort((x, y) => (x.direction === y.direction ? x.source.localeCompare(y.source) : x.direction === 'in' ? -1 : 1)),
+    });
+  }
+  const by_currency = [];
+  for (const c of common.CURRENCIES) {
+    const list = out.filter((r) => r.currency === c);
+    if (!list.length) continue;
+    const s = (k, type) => list.filter((r) => !type || r.type === type).reduce((x, r) => x.add(r[k]), money.dec(0)).toFixed(2);
+    by_currency.push({ currency: c, opening: s('opening'), in_amount: s('in_amount'), out_amount: s('out_amount'), closing: s('closing'), cash_closing: s('closing', 'cash'), bank_closing: s('closing', 'bank') });
+  }
+  return { date, rows: out, by_currency, voided_count: Number(voided.c), unassigned_count: Number(noAccount.c) };
+}
+
+/**
  * โอนเงินระหว่างบัญชี: ฝาก (เงินสด→ธนาคาร), ถอน (ธนาคาร→เงินสด), โอนสกุลเดียวกัน, แลกเงินข้ามสกุล
  * สกุลเดียวกัน → ยอดเข้า = ยอดออก · ต่างสกุล → กรอกยอดที่ได้รับจริงทั้งสองฝั่ง (เรตแลกจริง = ยอดสองฝั่ง)
  * ยอดบาทแต่ละขาใช้เรตร้าน ณ วันนั้น ส่วนต่าง (fx_diff_thb) = กำไร/ขาดทุนจากการแลกเทียบเรตร้าน
@@ -245,4 +290,4 @@ async function listTransfers(query = {}) {
   return { rows, count, page, limit };
 }
 
-module.exports = { options, list, create, update, statement, createTransfer, voidTransfer, listTransfers, balanceOf };
+module.exports = { options, list, create, update, statement, dailyClose, createTransfer, voidTransfer, listTransfers, balanceOf };

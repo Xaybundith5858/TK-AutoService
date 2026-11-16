@@ -8,10 +8,10 @@ const money = require('../utils/money');
 const common = require('./commonService');
 
 /** รับเข้า: สร้างล็อตใหม่ + movement */
-async function addLot({ product_id, warehouse_id, qty, unit_cost_thb, received_at, source_type, goods_receipt_item_id, type, ref, user, note }, t) {
+async function addLot({ product_id, warehouse_id, qty, unit_cost_thb, received_at, source_type, goods_receipt_item_id, lot_code, type, ref, user, note }, t) {
   const lot = await StockLot.create({
     product_id, warehouse_id, qty_in: qty, qty_remaining: qty, unit_cost_thb,
-    received_at: received_at || new Date(), source_type, goods_receipt_item_id: goods_receipt_item_id || null,
+    received_at: received_at || new Date(), source_type, goods_receipt_item_id: goods_receipt_item_id || null, lot_code: lot_code || null,
   }, { transaction: t });
   await StockMovement.create({
     product_id, warehouse_id, lot_id: lot.id, type, qty, unit_cost_thb,
@@ -46,7 +46,7 @@ async function consumeFifo({ product_id, warehouse_id, qty, type, ref, user, not
       ref_type: ref?.type, ref_id: ref?.id, ref_no: ref?.no, user_id: user?.id, note,
     }, { transaction: t });
     cost_thb += take * lot.unit_cost_thb;
-    parts.push({ lot_id: lot.id, qty: take, unit_cost_thb: lot.unit_cost_thb, received_at: lot.received_at });
+    parts.push({ lot_id: lot.id, qty: take, unit_cost_thb: lot.unit_cost_thb, received_at: lot.received_at, lot_code: lot.lot_code });
     rest -= take;
   }
   return { cost_thb, parts };
@@ -86,7 +86,8 @@ async function balances({ warehouse_id, q, category_id, low_only, in_stock_only 
     SELECT p.id AS product_id, p.sku, p.barcode, p.name, p.unit, p.min_stock, p.is_stocked,
            c.name AS category_name, b.name AS brand_name,
            CAST(COALESCE(SUM(l.qty_remaining), 0) AS SIGNED) AS qty,
-           CAST(COALESCE(ROUND(SUM(l.qty_remaining * l.unit_cost_thb)*100), 0) AS SIGNED) AS value_thb
+           CAST(COALESCE(ROUND(SUM(l.qty_remaining * l.unit_cost_thb)*100), 0) AS SIGNED) AS value_thb,
+           GROUP_CONCAT(DISTINCT l.lot_code ORDER BY l.lot_code SEPARATOR ', ') AS lot_codes
     FROM products p
     LEFT JOIN categories c ON c.id = p.category_id
     LEFT JOIN brands b ON b.id = p.brand_id
@@ -224,7 +225,7 @@ function createTransfer(data, user, t0) {
       for (const p of r.parts) {
         await addLot({
           product_id: it.product_id, warehouse_id: to.id, qty: p.qty, unit_cost_thb: p.unit_cost_thb,
-          received_at: p.received_at, source_type: 'transfer', type: 'transfer_in', ref, user,
+          received_at: p.received_at, lot_code: p.lot_code, source_type: 'transfer', type: 'transfer_in', ref, user,
         }, t);
       }
       await StockTransferItem.create({ transfer_id: doc.id, product_id: it.product_id, qty, cost_thb: r.cost_thb }, { transaction: t });

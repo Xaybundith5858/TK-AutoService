@@ -297,6 +297,70 @@ async function arAging(query) {
   };
 }
 
+/**
+ * อายุสต็อก: ของที่ยังเหลือ แยกตามอายุล็อต (นับจากวันรับเข้า received_at; โอนคลังคงวันเดิม, ของคืนจากลูกค้านับวันที่คืน)
+ * ช่วง: d0_90, d91_180, d181_365, d365 (เกิน 1 ปี) + all · qty / value_thb เป็น object ต่อช่วง (value_thb = สตางค์ ซ่อนทั้ง object เมื่อไม่มีสิทธิ์ดูต้นทุน)
+ */
+const STOCK_AGE = ['d0_90', 'd91_180', 'd181_365', 'd365'];
+async function stockAging(query) {
+  const rep = { today: money.today(), category_id: query.category_id || null };
+  const rows = await sequelize.query(`
+    SELECT p.id AS product_id, p.sku, p.name, p.unit,
+           CASE WHEN DATEDIFF(:today, DATE(l.received_at)) <= 90 THEN 'd0_90'
+                WHEN DATEDIFF(:today, DATE(l.received_at)) <= 180 THEN 'd91_180'
+                WHEN DATEDIFF(:today, DATE(l.received_at)) <= 365 THEN 'd181_365' ELSE 'd365' END AS b,
+           SUM(l.qty_remaining) AS qty, ROUND(SUM(l.qty_remaining * l.unit_cost_thb) * 100) AS value,
+           MAX(DATEDIFF(:today, DATE(l.received_at))) AS oldest_days,
+           GROUP_CONCAT(DISTINCT l.lot_code ORDER BY l.lot_code SEPARATOR ', ') AS lot_codes
+    FROM stock_lots l JOIN products p ON p.id = l.product_id
+    WHERE l.qty_remaining > 0 ${rep.category_id ? 'AND p.category_id = :category_id' : ''}
+    GROUP BY p.id, b`, { replacements: rep, ...SELECT });
+  const zero = () => Object.fromEntries([...STOCK_AGE, 'all'].map((b) => [b, 0]));
+  const map = new Map();
+  const total = { qty: zero(), value_thb: zero() };
+  for (const r of rows) {
+    const x = map.get(r.product_id) || map.set(r.product_id, {
+      product_id: r.product_id, sku: r.sku, name: r.name, unit: r.unit, qty: zero(), value_thb: zero(), oldest_days: 0, lot_codes: [],
+    }).get(r.product_id);
+    const q = n(r.qty); const v = n(r.value);
+    for (const o of [x, total]) { o.qty[r.b] += q; o.qty.all += q; o.value_thb[r.b] += v; o.value_thb.all += v; }
+    x.oldest_days = Math.max(x.oldest_days, n(r.oldest_days));
+    if (r.lot_codes) for (const c of r.lot_codes.split(', ')) if (!x.lot_codes.includes(c)) x.lot_codes.push(c);
+  }
+  const list = [...map.values()];
+  // ของเก่าค้างนานขึ้นก่อน: เรียงตามมูลค่า (หรือจำนวน) ที่เกิน 180 วัน แล้วตามอายุล็อตเก่าสุด
+  const old = (x) => x.value_thb.d181_365 + x.value_thb.d365;
+  list.sort((a, b) => old(b) - old(a) || (b.qty.d181_365 + b.qty.d365) - (a.qty.d181_365 + a.qty.d365) || b.oldest_days - a.oldest_days);
+  return { as_of: rep.today, buckets: STOCK_AGE, rows: list, total };
+}
+
+/**
+ * ประวัติราคาซื้อ: ทุกบรรทัดรับสินค้า (ใบรับ) ในช่วงวันที่ ราคาตามสกุลของ PO + ต้นทุนต่อหน่วยหลังรวมค่านำเข้า (บาท)
+ * change_bp = ต้นทุนต่อหน่วยเทียบครั้งก่อนของสินค้าเดียวกัน (basis point, 1,000 = +10.00%) ดูจากครั้งก่อนหน้าทั้งหมด ไม่จำกัดช่วง
+ */
+async function purchasePrices(query) {
+  const rep = { ...range(query), product_id: query.product_id ? money.int(query.product_id, 'product_id', 1) : null, q: query.q ? `%${String(query.q).trim()}%` : null };
+  const rows = await sequelize.query(`
+    SELECT gi.id, g.receipt_date, g.number AS receipt_no, po.id AS po_id, po.number AS po_no, s.id AS supplier_id, s.name AS supplier_name,
+           p.id AS product_id, p.sku, p.name, p.unit, gi.qty, po.currency, gi.unit_price, g.exchange_rate, gi.lot_code,
+           ROUND(gi.unit_cost_thb * 100) AS unit_cost_thb,
+           (SELECT ROUND(gi2.unit_cost_thb * 100) FROM goods_receipt_items gi2 JOIN goods_receipts g2 ON g2.id = gi2.receipt_id
+             WHERE gi2.product_id = gi.product_id AND (g2.receipt_date < g.receipt_date OR (g2.receipt_date = g.receipt_date AND gi2.id < gi.id))
+             ORDER BY g2.receipt_date DESC, gi2.id DESC LIMIT 1) AS prev_unit_cost_thb
+    FROM goods_receipt_items gi JOIN goods_receipts g ON g.id = gi.receipt_id
+    JOIN purchase_orders po ON po.id = g.po_id JOIN suppliers s ON s.id = po.supplier_id JOIN products p ON p.id = gi.product_id
+    WHERE g.receipt_date BETWEEN :from AND :to
+      ${rep.product_id ? 'AND p.id = :product_id' : ''} ${rep.q ? 'AND (p.sku LIKE :q OR p.name LIKE :q OR p.mpn LIKE :q OR s.name LIKE :q)' : ''}
+    ORDER BY p.name, g.receipt_date DESC, gi.id DESC LIMIT 1000`, { replacements: rep, ...SELECT });
+  return {
+    from: rep.from, to: rep.to,
+    rows: rows.map((r) => {
+      const cost = n(r.unit_cost_thb); const prev = r.prev_unit_cost_thb === null ? null : n(r.prev_unit_cost_thb);
+      return { ...r, qty: n(r.qty), unit_cost_thb: cost, prev_unit_cost_thb: prev, change_bp: prev ? Math.round(((cost - prev) * 10000) / prev) : null };
+    }),
+  };
+}
+
 async function dashboard(user, can) {
   const today = money.today();
   const out = { date: today };
@@ -317,10 +381,11 @@ async function dashboard(user, can) {
   if (can('stock.view')) out.low_stock = (await stock.balances({ low_only: true })).length;
   const [jobs] = await sequelize.query(`
     SELECT SUM(j.status = 'scheduled') AS scheduled, SUM(j.status = 'in_progress') AS in_progress,
-           SUM(j.status IN ('scheduled','in_progress') AND DATE(j.scheduled_at) = :today) AS today
+           SUM(j.status IN ('scheduled','in_progress') AND DATE(j.scheduled_at) = :today) AS today,
+           SUM(j.status IN ('scheduled','in_progress') AND j.scheduled_at < :todayStart) AS overdue
     FROM job_orders j ${can('jobs.view') ? '' : 'JOIN job_technicians jt ON jt.job_id = j.id AND jt.user_id = :uid'}`,
-  { replacements: { today, uid: user.id }, ...SELECT });
-  out.jobs = { scheduled: n(jobs.scheduled), in_progress: n(jobs.in_progress), today: n(jobs.today) };
+  { replacements: { today, todayStart: `${today} 00:00:00`, uid: user.id }, ...SELECT });
+  out.jobs = { scheduled: n(jobs.scheduled), in_progress: n(jobs.in_progress), today: n(jobs.today), overdue: n(jobs.overdue) };
   if (can('sales.view')) {
     const [o] = await sequelize.query("SELECT COUNT(*) AS c FROM sales_orders WHERE status IN ('open','partial')", SELECT);
     out.open_orders = n(o.c);
@@ -328,4 +393,4 @@ async function dashboard(user, can) {
   return out;
 }
 
-module.exports = { sales, profit, topProducts, slowMoving, stockOnHand, lowStock, purchases, staff, breakdown, arAging, dashboard };
+module.exports = { sales, profit, topProducts, slowMoving, stockOnHand, lowStock, purchases, staff, breakdown, arAging, stockAging, purchasePrices, dashboard };

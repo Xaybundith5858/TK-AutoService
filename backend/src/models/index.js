@@ -186,6 +186,7 @@ const StockLot = def('StockLot', 'stock_lots', {
   unit_cost_thb: thb('unit_cost_thb'),
   source_type: str(30, false), // receipt | sale_return | adjust | transfer
   goods_receipt_item_id: fk(),
+  lot_code: str(40), // DOT ยาง / lot แบต ที่กรอกตอนรับ (โอนคลังคงค่าเดิม)
 }, { indexes: [{ fields: ['product_id', 'warehouse_id', 'received_at'] }] });
 
 const StockMovement = def('StockMovement', 'stock_movements', {
@@ -245,6 +246,7 @@ const GoodsReceipt = def('GoodsReceipt', 'goods_receipts', {
 const GoodsReceiptItem = def('GoodsReceiptItem', 'goods_receipt_items', {
   receipt_id: fk(false), po_item_id: fk(false), product_id: fk(false), qty: qty(), unit_price: amt(),
   goods_thb: thb('goods_thb'), landed_thb: thb('landed_thb'), unit_cost_thb: thb('unit_cost_thb'),
+  lot_code: str(40),
 });
 const LandedCost = def('LandedCost', 'landed_costs', {
   receipt_id: fk(false),

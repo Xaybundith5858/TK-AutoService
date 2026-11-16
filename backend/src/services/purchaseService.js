@@ -158,7 +158,10 @@ function receive(poId, data, user, t0) {
       const open = poItem.qty - poItem.received_qty;
       if (qty > open) throw conflict('OVER_RECEIPT', `Receiving ${qty} but only ${open} outstanding`, { po_item_id: poItem.id, open });
       const foreign = money.dec(poItem.unit_price).mul(qty);
-      lines.push({ poItem, qty, foreign, goods_thb: money.toBase(foreign, po.currency, exchange_rate) });
+      // DOT/ล็อต (ไม่บังคับ): ตัวอักษร ตัวเลข ช่องว่าง - / . ยาวไม่เกิน 40
+      const lot_code = it.lot_code == null ? '' : String(it.lot_code).trim();
+      if (lot_code && !/^[\p{L}\p{N} ./-]{1,40}$/u.test(lot_code)) throw bad('INVALID_VALUE', `items[${i}].lot_code is invalid`, { field: 'lot_code' });
+      lines.push({ poItem, qty, foreign, lot_code: lot_code || null, goods_thb: money.toBase(foreign, po.currency, exchange_rate) });
     }
 
     // ค่าขนส่งใน PO: กระจายตามมูลค่าที่รับสะสม (ผู้ขายเก็บรวมในยอด PO จึงไม่ลงเงินสดที่นี่ จ่ายผ่านการจ่าย supplier)
@@ -186,11 +189,11 @@ function receive(poId, data, user, t0) {
       const unit_cost_thb = money.mulDiv(l.goods_thb + shares[i], 1, l.qty);
       const gri = await GoodsReceiptItem.create({
         receipt_id: receipt.id, po_item_id: l.poItem.id, product_id: l.poItem.product_id, qty: l.qty,
-        unit_price: l.poItem.unit_price, goods_thb: l.goods_thb, landed_thb: shares[i], unit_cost_thb,
+        unit_price: l.poItem.unit_price, goods_thb: l.goods_thb, landed_thb: shares[i], unit_cost_thb, lot_code: l.lot_code,
       }, { transaction: t });
       await stock.addLot({
         product_id: l.poItem.product_id, warehouse_id: warehouse.id, qty: l.qty, unit_cost_thb,
-        source_type: 'receipt', goods_receipt_item_id: gri.id, type: 'receipt', ref, user,
+        source_type: 'receipt', goods_receipt_item_id: gri.id, lot_code: l.lot_code, type: 'receipt', ref, user,
       }, t);
       await l.poItem.update({ received_qty: l.poItem.received_qty + l.qty }, { transaction: t });
       await Product.update({ cost_price: unit_cost_thb }, { where: { id: l.poItem.product_id }, transaction: t });

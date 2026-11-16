@@ -48,14 +48,14 @@ const rc = ref({ show: false, warehouse_id: null, exchange_rate: null, lines: []
 function openReceive() {
   rc.value = {
     show: true, warehouse_id: warehouses.value[0]?.id || null, exchange_rate: po.value.exchange_rate ? String(Number(po.value.exchange_rate)) : null, costs: [],
-    lines: po.value.items.filter((i) => i.received_qty < i.qty).map((i) => ({ id: i.id, name: i.product?.name, sku: i.product?.sku, left: i.qty - i.received_qty, qty: i.qty - i.received_qty })),
+    lines: po.value.items.filter((i) => i.received_qty < i.qty).map((i) => ({ id: i.id, name: i.product?.name, sku: i.product?.sku, left: i.qty - i.received_qty, qty: i.qty - i.received_qty, lot_code: '' })),
   };
 }
 const addCost = (target) => target.push({ type: 'freight', currency: 'LAK', amount: null, method: 'cash', account_id: null });
 const cleanCosts = (list) => list.filter((c) => c.amount).map((c) => ({ ...c, amount: String(c.amount) }));
 const doReceive = () => run(() => api.post(`/purchase-orders/${props.id}/receive`, {
   warehouse_id: rc.value.warehouse_id, exchange_rate: rc.value.exchange_rate || undefined,
-  items: rc.value.lines.filter((l) => l.qty > 0).map((l) => ({ po_item_id: l.id, qty: l.qty })), landed_costs: cleanCosts(rc.value.costs),
+  items: rc.value.lines.filter((l) => l.qty > 0).map((l) => ({ po_item_id: l.id, qty: l.qty, lot_code: l.lot_code.trim() || undefined })), landed_costs: cleanCosts(rc.value.costs),
 }), () => { rc.value.show = false; });
 
 // ----- ค่าใช้จ่ายนำเข้าเพิ่มทีหลัง -----
@@ -155,7 +155,7 @@ const doPrint = () => window.print();
               <thead><tr><th>{{ $t('c.item') }}</th><th class="num">{{ $t('c.qty') }}</th><template v-if="showMoney"><th class="num">{{ $t('po.goodsLak') }}</th><th class="num">{{ $t('po.landedShare') }}</th><th class="num">{{ $t('po.unitCost') }}</th></template></tr></thead>
               <tbody>
                 <tr v-for="i in r.items" :key="i.id">
-                  <td>{{ i.product?.name }}</td><td class="num">{{ i.qty }}</td>
+                  <td>{{ i.product?.name }}<div v-if="i.lot_code" class="small muted">{{ $t('po.lotCode') }}: {{ i.lot_code }}</div></td><td class="num">{{ i.qty }}</td>
                   <template v-if="showMoney"><td class="num">{{ thb(i.goods_thb) }}</td><td class="num">{{ thb(i.landed_thb) }}</td><td class="num font-weight-medium">{{ thb(i.unit_cost_thb) }}</td></template>
                 </tr>
               </tbody>
@@ -211,7 +211,10 @@ const doPrint = () => window.print();
           </v-row>
           <div v-for="l in rc.lines" :key="l.id" class="dlg-line">
             <div><div>{{ l.name }}</div><div class="small muted">{{ l.sku }} · {{ $t('po.outstanding', { n: l.left }) }}</div></div>
-            <MoneyInput v-model="l.qty" style="max-width: 110px" :aria-label="$t('c.qty')" />
+            <div class="d-flex ga-2">
+              <v-text-field v-model="l.lot_code" :label="$t('po.lotCode')" :placeholder="$t('po.lotHint')" maxlength="40" style="width: 150px" />
+              <MoneyInput v-model="l.qty" style="max-width: 110px" :aria-label="$t('c.qty')" :label="$t('c.qty')" />
+            </div>
           </div>
           <template v-if="canManage">
             <div class="d-flex align-center mt-4 mb-2">

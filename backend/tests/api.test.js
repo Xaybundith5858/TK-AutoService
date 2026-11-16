@@ -1330,3 +1330,75 @@ test('อายุลูกหนี้: แยกช่วงวันเกิ
   assert.equal((await ok('accountant', 'get', `/reports/ar-aging?as_of=${yesterday}`)).bills.some((x) => x.id === o.id), false);
   await fail('sales', 'get', '/reports/ar-aging', null, 403);
 });
+
+test('ชุด B: DOT/ล็อตตอนรับ, อายุสต็อก, ประวัติราคาซื้อ, ปิดยอดประจำวัน, งานเกินกำหนด', async () => {
+  // DOT/ล็อต: กรอกตอนรับ → เก็บที่ใบรับ + ล็อต + ยอดคงเหลือ · ค่าแปลกถูกปฏิเสธ
+  const tyre = await ok('owner', 'post', '/products', { sku: 'TYR-265', name: 'Tyre 265/65R17', price_retail: 350000 });
+  const po1 = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: tyre.id, qty: 4, unit_price: 2000 }] });
+  await fail('warehouse', 'post', `/purchase-orders/${po1.id}/receive`, { items: [{ po_item_id: po1.items[0].id, qty: 4, lot_code: '<b>x</b>' }] }, 400, 'INVALID_VALUE');
+  await ok('warehouse', 'post', `/purchase-orders/${po1.id}/receive`, { items: [{ po_item_id: po1.items[0].id, qty: 4, lot_code: ' DOT 2425 ' }] });
+  const lots = await ok('warehouse', 'get', `/stock/lots?product_id=${tyre.id}`);
+  assert.deepEqual(lots.map((l) => l.lot_code), ['DOT 2425']);
+  assert.equal((await ok('owner', 'get', `/purchase-orders/${po1.id}`)).receipts[0].items[0].lot_code, 'DOT 2425');
+  assert.equal((await ok('warehouse', 'get', `/stock/balances?q=TYR-265`)).find((r) => r.product_id === tyre.id).lot_codes, 'DOT 2425');
+
+  // ประวัติราคาซื้อ: ล็อตที่ 2 แพงขึ้น 2,000 → 2,300 บาท = +15.00% (1,500 bp)
+  const po2 = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: tyre.id, qty: 2, unit_price: 2300 }] });
+  await ok('manager', 'post', `/purchase-orders/${po2.id}/receive`, { items: [{ po_item_id: po2.items[0].id, qty: 2, lot_code: 'DOT 3825' }] });
+  const pp = await ok('owner', 'get', `/reports/purchase-prices?from=2000-01-01&to=${today}&q=TYR-265`);
+  assert.deepEqual(pp.rows.map((r) => [r.qty, r.unit_cost_thb, r.prev_unit_cost_thb, r.change_bp, r.lot_code]),
+    [[2, 230000, 200000, 1500, 'DOT 3825'], [4, 200000, null, null, 'DOT 2425']]);
+  await fail('warehouse', 'get', '/reports/purchase-prices', null, 403);
+  await fail('sales', 'get', '/reports/purchase-prices', null, 403);
+
+  // อายุสต็อก: จำนวนรวม = ยอดคงเหลือทั้งร้าน · ย้อนวันรับล็อตแรก 200 วัน (ฐานทดสอบ) → ช่อง 181–365
+  await m.sequelize.query("UPDATE stock_lots SET received_at = DATE_SUB(NOW(), INTERVAL 200 DAY) WHERE product_id = ? AND lot_code = 'DOT 2425'", { replacements: [tyre.id] });
+  const ag = await ok('owner', 'get', '/reports/stock-aging');
+  const onHand = await ok('owner', 'get', '/reports/stock');
+  assert.equal(ag.total.qty.all, onHand.total_qty, 'จำนวนรวม = stock');
+  assert.equal(ag.total.value_thb.all, onHand.total_value_thb, 'มูลค่ารวม = มูลค่า stock');
+  const row = ag.rows.find((r) => r.product_id === tyre.id);
+  assert.deepEqual([row.qty.d0_90, row.qty.d181_365, row.qty.all, row.value_thb.d181_365, row.oldest_days], [2, 4, 6, 800000, 200]);
+  assert.deepEqual(row.lot_codes.sort(), ['DOT 2425', 'DOT 3825']);
+  assert.equal(ag.rows[0].product_id, tyre.id, 'ของค้างนานขึ้นก่อน');
+  const agW = await ok('warehouse', 'get', '/reports/stock-aging');
+  assert.equal(agW.total.value_thb, undefined, 'พนักงานคลังไม่เห็นมูลค่า');
+  assert.equal(agW.rows.find((r) => r.product_id === tyre.id).value_thb, undefined);
+  assert.equal((await ok('sales', 'get', '/reports/stock-aging')).total.value_thb, undefined, 'พนักงานขายเห็นจำนวน ไม่เห็นมูลค่า');
+
+  // ปิดยอดประจำวัน: ต้นวัน + เข้า − ออก = ปลายวัน และ = ยอดบัญชีวันเดียวกัน · แยกตามประเภท
+  const dc = await ok('accountant', 'get', `/reports/daily-close?date=${today}`);
+  const acc = await ok('accountant', 'get', `/finance/accounts?date=${today}`);
+  assert.ok(dc.rows.length > 0);
+  for (const r of dc.rows) {
+    const cents = (v) => Math.round(Number(v) * 100);
+    assert.equal(cents(r.opening) + cents(r.in_amount) - cents(r.out_amount), cents(r.closing), r.code);
+    assert.equal(r.closing, acc.rows.find((a) => a.id === r.id).balance, `${r.code} = ยอดบัญชี`);
+    assert.equal(r.lines.filter((l) => l.direction === 'in').reduce((a, l) => a + cents(l.amount), 0), cents(r.in_amount));
+  }
+  for (const c of dc.by_currency) {
+    const sumC = dc.rows.filter((r) => r.currency === c.currency).reduce((a, r) => a + Math.round(Number(r.closing) * 100), 0);
+    assert.equal(Math.round(Number(c.closing) * 100), sumC, c.currency);
+  }
+  assert.ok(dc.rows.some((r) => r.lines.some((l) => l.source === 'sale')), 'มีรายการขายวันนี้');
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  const dcY = await ok('accountant', 'get', `/reports/daily-close?date=${yesterday}`);
+  for (const r of dc.rows) assert.equal(dcY.rows.find((y) => y.id === r.id)?.closing ?? r.opening, r.opening, `${r.code} ปลายวันก่อน = ต้นวันนี้`);
+  await fail('sales', 'get', '/reports/daily-close', null, 403);
+  await fail('accountant', 'get', '/reports/daily-close?date=2026-13-40', null, 400);
+
+  // งานเกินกำหนด: นัดเมื่อวานยังไม่จบ = เกินกำหนด · นัดวันนี้ไม่นับ
+  const svc = (await ok('owner', 'get', '/services')).rows[0];
+  const late = await ok('sales', 'post', '/jobs', {
+    scheduled_at: `${yesterday}T09:00:00+07:00`, technician_ids: [S.technicianId],
+    order: { customer_id: S.cust.id, items: [{ item_type: 'service', service_id: svc.id, qty: 1 }] },
+  });
+  const onTime = await ok('sales', 'post', '/jobs', {
+    scheduled_at: `${today}T09:00:00+07:00`, technician_ids: [S.technicianId],
+    order: { customer_id: S.cust.id, items: [{ item_type: 'service', service_id: svc.id, qty: 1 }] },
+  });
+  const od = (await ok('manager', 'get', '/jobs?overdue=1&limit=100')).rows.map((j) => j.id);
+  assert.ok(od.includes(late.id) && !od.includes(onTime.id), JSON.stringify(od));
+  assert.ok((await ok('technician', 'get', '/jobs?overdue=1')).rows.some((j) => j.id === late.id), 'ช่างเห็นงานเกินกำหนดของตัวเอง');
+  assert.equal((await ok('technician2', 'get', '/jobs?overdue=1')).count, 0);
+});

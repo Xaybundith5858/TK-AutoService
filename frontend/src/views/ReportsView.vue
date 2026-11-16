@@ -21,8 +21,11 @@ const all = [
   { key: 'stock', url: '/reports/stock', perm: app.can('stock.view') },
   { key: 'low', url: '/reports/low-stock', perm: app.can('stock.view') },
   { key: 'slow', url: '/reports/slow-moving', perm: app.can('stock.view') },
+  { key: 'stockAge', url: '/reports/stock-aging', perm: app.can('stock.view') },
   { key: 'purchases', url: '/reports/purchases', perm: app.can('reports.finance') && showCost, range: true },
+  { key: 'purchasePrices', url: '/reports/purchase-prices', perm: app.can('reports.finance') && showCost, range: true },
   { key: 'aging', url: '/reports/ar-aging', perm: app.can('finance.view') },
+  { key: 'dailyClose', url: '/reports/daily-close', perm: app.can('finance.view') },
 ];
 const tabs = all.filter((x) => x.perm);
 const tab = ref(tabs[0]?.key);
@@ -33,6 +36,12 @@ const group = ref('day');
 const days = ref(90);
 const by = ref('category'); // ยอดขายแยกกลุ่ม: category | brand | customer
 const asOf = ref(today());
+const dcDate = ref(today()); // ปิดยอดประจำวัน
+const ageMode = ref('qty'); // อายุสต็อก: qty | value (มูลค่าเห็นเฉพาะผู้มีสิทธิ์ดูต้นทุน)
+const pq = ref(''); // ประวัติราคาซื้อ: ค้นสินค้า/supplier
+const pqApplied = ref('');
+let pqTimer;
+watch(pq, (v) => { clearTimeout(pqTimer); pqTimer = setTimeout(() => { pqApplied.value = (v || '').trim(); }, 350); });
 // ยอดขาย/กำไร ดูได้ 3 สกุล (กฎ E7) แปลงด้วยเรตที่บันทึกกับเอกสารแต่ละใบ ตัวเลขย้อนหลังไม่เปลี่ยนตามเรตวันนี้
 const repCur = ref('THB');
 const multiCur = computed(() => ['sales', 'profit', 'breakdown'].includes(tab.value));
@@ -60,11 +69,13 @@ async function load() {
     if (tab.value === 'slow') params.days = days.value;
     if (tab.value === 'breakdown') params.by = by.value;
     if (tab.value === 'aging') params.as_of = asOf.value;
+    if (tab.value === 'dailyClose') params.date = dcDate.value;
+    if (tab.value === 'purchasePrices' && pqApplied.value) params.q = pqApplied.value;
     const [r, r2] = await Promise.all([api.get(current.value.url, params), dual.value ? api.get(current.value.url, { ...params, currency: 'LAK' }) : null]);
     if (my === seq) { data.value = r; data2.value = r2; }
   } catch (e) { if (my === seq) error.value = e.message; } finally { if (my === seq) loading.value = false; }
 }
-watch([tab, from, to, group, days, repCur, by, asOf], load, { immediate: true });
+watch([tab, from, to, group, days, repCur, by, asOf, dcDate, pqApplied], load, { immediate: true });
 
 const period = (p) => (p.length === 10 ? date(p) : p.length === 7 ? p.split('-').reverse().join('/') : p);
 const doPrint = () => window.print();
@@ -85,6 +96,16 @@ const custName = (id) => {
   return c ? [c.code, c.name].filter(Boolean).join(' · ') : t('c.walkIn');
 };
 
+// ----- อายุสต็อก -----
+const ageCell = (o, b) => {
+  const v = ageMode.value === 'value' ? o.value_thb?.[b] : o.qty?.[b];
+  return v ? (ageMode.value === 'value' ? thb(v) : num(v)) : '';
+};
+// ----- ปิดยอดประจำวัน -----
+const signed = (l, c) => `${t(`src.${l.source}`)} ${l.direction === 'in' ? '+' : '−'}${cur(l.amount, c)}`;
+// ----- ประวัติราคาซื้อ -----
+const changeTxt = (bp) => (bp === null || bp === undefined ? '' : `${bp > 0 ? '+' : ''}${(bp / 100).toFixed(1)}%`);
+
 // ----- Excel: อ่านจากตารางที่แสดงอยู่ ตัวเลขเป็นตัวเลขจริง -----
 const area = ref(null);
 function exportExcel() {
@@ -93,11 +114,13 @@ function exportExcel() {
   const head = [[`${app.settings.shop_name || ''} — ${t(`rep.${tab.value}`)}`]];
   if (current.value.range) head.push([`${date(from.value)} – ${date(to.value)}`]);
   if (tab.value === 'aging') head.push([`${t('rep.asOf')} ${date(asOf.value)}`]);
+  if (tab.value === 'dailyClose') head.push([`${t('c.date')} ${date(dcDate.value)}`]);
+  if (tab.value === 'stockAge') head.push([`${t('rep.show')}: ${t(ageMode.value === 'value' ? 'rep.valueMode' : 'rep.qtyMode')}`]);
   if (multiCur.value) head.push([`${t('rep.showIn')}: ${repCur.value}`]);
   head.push([]);
   const name = t(`rep.${tab.value}`);
   downloadBlob(buildXlsx([{ name, rows: [...head, ...rows], bold: [0, ...bold.map((i) => i + head.length)] }]),
-    `${tab.value}-${current.value.range ? `${from.value}_${to.value}` : tab.value === 'aging' ? asOf.value : today()}.xlsx`);
+    `${tab.value}-${current.value.range ? `${from.value}_${to.value}` : tab.value === 'aging' ? asOf.value : tab.value === 'dailyClose' ? dcDate.value : today()}.xlsx`);
   app.ok(t('rep.excelDone'));
 }
 </script>
@@ -120,6 +143,11 @@ function exportExcel() {
       </template>
       <v-select v-if="tab === 'breakdown'" v-model="by" :items="[['category', 'rep.byCategory'], ['brand', 'rep.byBrand'], ['customer', 'rep.byCustomer']].map(([value, k]) => ({ value, title: $t(k) }))" :label="$t('rep.by')" style="max-width: 190px" />
       <DateField v-if="tab === 'aging'" v-model="asOf" :label="$t('rep.asOf')" style="max-width: 170px" />
+      <DateField v-if="tab === 'dailyClose'" v-model="dcDate" :label="$t('c.date')" style="max-width: 170px" />
+      <v-text-field v-if="tab === 'purchasePrices'" v-model="pq" prepend-inner-icon="mdi-magnify" clearable :label="$t('rep.searchProduct')" style="max-width: 300px" />
+      <v-btn-toggle v-if="tab === 'stockAge' && showCost" v-model="ageMode" mandatory divided variant="outlined" density="comfortable" color="primary" class="cur-toggle" :aria-label="$t('rep.show')">
+        <v-btn value="qty">{{ $t('rep.qtyMode') }}</v-btn><v-btn value="value">{{ $t('rep.valueMode') }}</v-btn>
+      </v-btn-toggle>
       <v-select v-if="tab === 'sales'" v-model="group" :items="['day', 'month', 'year'].map((v) => ({ value: v, title: $t(`rep.by_${v}`) }))" :label="$t('rep.groupBy')" style="max-width: 170px" />
       <v-btn-toggle v-if="multiCur" v-model="repCur" mandatory divided variant="outlined" density="comfortable" color="primary" class="cur-toggle" :aria-label="$t('rep.showIn')">
         <v-btn v-for="c in ['THB', 'LAK', 'USD', 'THB+LAK']" :key="c" :value="c">{{ c }}</v-btn>
@@ -134,6 +162,7 @@ function exportExcel() {
       <div class="print-title">
         <div class="font-weight-bold">{{ app.settings.shop_name }} — {{ $t(`rep.${tab}`) }}</div>
         <div v-if="current.range" class="text-caption">{{ date(from) }} – {{ date(to) }}</div>
+        <div v-else-if="tab === 'dailyClose'" class="text-caption">{{ date(dcDate) }}</div>
       </div>
 
       <!-- ยอดขาย -->
@@ -353,6 +382,103 @@ function exportExcel() {
         </div>
       </template>
 
+      <!-- อายุสต็อก -->
+      <template v-else-if="tab === 'stockAge'">
+        <div class="kpis mb-4">
+          <div v-for="b in data.buckets" :key="b" class="card card-pad">
+            <div class="kpi-label">{{ $t(`rep.a.${b}`) }}</div>
+            <div class="kpi-value" :class="{ 'text-warning': b === 'd181_365' && data.total.qty[b], 'text-error': b === 'd365' && data.total.qty[b] }">{{ ageCell(data.total, b) || '0' }}</div>
+          </div>
+        </div>
+        <div class="small muted mb-3 no-print">{{ $t('rep.stockAgeHint') }}</div>
+        <div class="card">
+          <v-table>
+            <thead>
+              <tr>
+                <th>SKU</th><th>{{ $t('c.item') }}</th><th>{{ $t('po.lotCode') }}</th><th class="num">{{ $t('rep.oldestLot') }}</th>
+                <th v-for="b in data.buckets" :key="b" class="num">{{ $t(`rep.a.${b}`) }}</th><th class="num">{{ $t('c.total') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="!data.rows.length"><td :colspan="data.buckets.length + 5" class="text-center muted py-8">{{ $t('rep.noStock') }}</td></tr>
+              <tr v-for="r in data.rows" :key="r.product_id">
+                <td>{{ r.sku }}</td><td>{{ r.name }}</td><td class="small">{{ r.lot_codes.join(', ') }}</td>
+                <td class="num" :class="{ 'text-error': r.oldest_days > 365, 'text-warning': r.oldest_days > 180 && r.oldest_days <= 365 }">{{ $t('rep.days', { n: r.oldest_days }) }}</td>
+                <td v-for="b in data.buckets" :key="b" class="num">{{ ageCell(r, b) }}</td>
+                <td class="num font-weight-medium">{{ ageCell(r, 'all') }}</td>
+              </tr>
+            </tbody>
+            <tfoot v-if="data.rows.length">
+              <tr class="foot"><td>{{ $t('c.total') }}</td><td /><td /><td /><td v-for="b in data.buckets" :key="b" class="num">{{ ageCell(data.total, b) }}</td><td class="num">{{ ageCell(data.total, 'all') }}</td></tr>
+            </tfoot>
+          </v-table>
+        </div>
+      </template>
+
+      <!-- ประวัติราคาซื้อ -->
+      <template v-else-if="tab === 'purchasePrices'">
+        <div class="small muted mb-3 no-print">{{ $t('rep.priceHint') }}</div>
+        <div class="card">
+          <v-table>
+            <thead>
+              <tr>
+                <th>{{ $t('c.item') }}</th><th>{{ $t('c.date') }}</th><th>{{ $t('po.receipt') }}</th><th>{{ $t('po.supplier') }}</th>
+                <th class="num">{{ $t('c.qty') }}</th><th class="num">{{ $t('c.unitPrice') }}</th><th class="num">{{ $t('po.unitCost') }} (THB)</th><th class="num">{{ $t('rep.prevCost') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="!data.rows.length"><td colspan="8" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
+              <tr v-for="r in data.rows" :key="r.id">
+                <td>{{ r.name }}<div class="small muted">{{ [r.sku, r.lot_code && `${$t('po.lotCode')} ${r.lot_code}`].filter(Boolean).join(' · ') }}</div></td>
+                <td>{{ date(r.receipt_date) }}</td>
+                <td><router-link :to="`/purchases/${r.po_id}`" class="link">{{ r.receipt_no }}</router-link><div class="small muted">{{ r.po_no }}</div></td>
+                <td>{{ r.supplier_name }}</td>
+                <td class="num">{{ num(r.qty) }}</td>
+                <td class="num">{{ cur(r.unit_price, r.currency) }}</td>
+                <td class="num font-weight-medium">{{ thb(r.unit_cost_thb) }}</td>
+                <td class="num" :class="{ 'text-error': r.change_bp > 0, 'text-success': r.change_bp < 0 }">{{ changeTxt(r.change_bp) }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+        </div>
+      </template>
+
+      <!-- ปิดยอดประจำวัน -->
+      <template v-else-if="tab === 'dailyClose'">
+        <div class="kpis mb-4">
+          <div v-for="c in data.by_currency" :key="c.currency" class="card card-pad">
+            <div class="kpi-label">{{ $t('acc.closing') }} {{ c.currency }}</div>
+            <div class="kpi-value" :class="{ 'text-error': Number(c.closing) < 0 }">{{ cur(c.closing, c.currency) }}</div>
+            <div class="kpi-sub">{{ $t('acc.cash') }} {{ cur(c.cash_closing, c.currency) }} · {{ $t('acc.bank') }} {{ cur(c.bank_closing, c.currency) }}</div>
+          </div>
+        </div>
+        <div class="small muted mb-3 no-print">{{ $t('rep.dcHint') }}</div>
+        <v-alert v-if="data.voided_count" type="info" variant="tonal" density="compact" class="mb-3">{{ $t('rep.voidedToday', { n: data.voided_count }) }}</v-alert>
+        <v-alert v-if="data.unassigned_count" type="warning" variant="tonal" density="compact" class="mb-3">{{ $t('rep.unassigned', { n: data.unassigned_count }) }}</v-alert>
+        <div class="card">
+          <v-table>
+            <thead>
+              <tr>
+                <th>{{ $t('acc.tab') }}</th><th>{{ $t('c.currency') }}</th><th class="num">{{ $t('acc.opening') }}</th><th class="num">{{ $t('acc.in') }}</th>
+                <th class="num">{{ $t('acc.out') }}</th><th class="num">{{ $t('acc.closing') }}</th><th>{{ $t('rep.detail') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="!data.rows.length"><td colspan="7" class="text-center muted py-8">{{ $t('rep.noAccounts') }}</td></tr>
+              <tr v-for="r in data.rows" :key="r.id">
+                <td class="acc-cell">{{ r.name }}<div class="small muted">{{ r.code }} · {{ $t(`acc.${r.type}`) }}</div></td>
+                <td>{{ r.currency }}</td>
+                <td class="num">{{ r.not_started ? '' : cur(r.opening, r.currency) }}</td>
+                <td class="num">{{ Number(r.in_amount) ? cur(r.in_amount, r.currency) : '' }}</td>
+                <td class="num">{{ Number(r.out_amount) ? cur(r.out_amount, r.currency) : '' }}</td>
+                <td class="num font-weight-medium" :class="{ 'text-error': Number(r.closing) < 0 }">{{ r.not_started ? $t('rep.notStarted') : cur(r.closing, r.currency) }}</td>
+                <td class="small">{{ r.lines.map((l) => signed(l, r.currency)).join(' · ') }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+        </div>
+      </template>
+
       <!-- การสั่งซื้อ -->
       <template v-else-if="tab === 'purchases'">
         <div class="card mb-4">
@@ -393,6 +519,7 @@ function exportExcel() {
 .pl .row.head { font-size: var(--fs-xs); color: var(--c-muted); font-weight: 600; }
 .foot td { font-weight: 700; border-top: 2px solid var(--c-border); }
 .small { font-size: var(--fs-xs); }
+.acc-cell { min-width: 160px; white-space: nowrap; }
 .link { color: inherit; text-decoration: none; }
 .link:hover { text-decoration: underline; color: var(--c-primary); }
 </style>

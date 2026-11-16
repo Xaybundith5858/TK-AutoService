@@ -108,7 +108,7 @@ async function openAdjustment(row) {
         <v-select v-if="warehouses.length > 1" v-model="warehouseId" :items="warehouses" item-title="name" item-value="id" clearable :label="$t('stock.warehouse')" style="max-width: 220px" />
         <v-checkbox v-model="lowOnly" :label="$t('stock.lowOnly')" />
       </template>
-      <template #item.name="{ item }"><span class="font-weight-medium">{{ item.name }}</span><span v-if="!item.is_stocked" class="muted small"> · {{ $t('prod.onDemand') }}</span></template>
+      <template #item.name="{ item }"><span class="font-weight-medium">{{ item.name }}</span><span v-if="!item.is_stocked" class="muted small"> · {{ $t('prod.onDemand') }}</span><div v-if="item.lot_codes" class="muted small">{{ $t('po.lotCode') }}: {{ item.lot_codes }}</div></template>
       <template #item.qty="{ item }">
         <span class="num" :class="{ 'text-error font-weight-bold': item.stock_status === 'out', 'text-warning font-weight-medium': item.stock_status === 'low' }">{{ item.qty }}</span>
         <v-chip v-if="item.stock_status === 'out'" color="error" class="ml-2">{{ $t('stock.out') }}</v-chip>
