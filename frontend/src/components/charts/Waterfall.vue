@@ -33,6 +33,7 @@ const bars = computed(() => {
   const y = (v) => TOP + ((hi - v) / (hi - lo)) * H;
   const slot = W.value / out.length;
   const bw = Math.min(72, slot * 0.56);
+  const full = out.every((x) => String(x.text || '').length * 7.4 + 10 <= slot); // ~7.4px ต่ออักษรที่ 12px
   return {
     zero: y(0),
     list: out.map((x, i) => {
@@ -40,7 +41,8 @@ const bars = computed(() => {
       const h = Math.max(2, Math.abs(y(x.a) - y(x.b)));
       const neg = x.kind === 'total' ? x.b < 0 : x.kind === 'down';
       const tone = x.tone || (x.kind === 'total' ? (x.b < 0 ? 'error' : 'navy') : x.kind === 'up' ? 'success' : 'error');
-      return { ...x, i, cx: slot * i + slot / 2, x: slot * i + (slot - bw) / 2, bw, top, h, end: y(x.b), neg, tone, labelY: x.kind === 'total' && x.b < 0 ? top + h + 16 : top - 8 };
+      // ตัวเลขเต็มบนแท่ง (เช่น ฿190,866.66) ถ้าช่องกว้างพอ · จอแคบใช้ตัวย่อ (191K) — ทุกแท่งใช้แบบเดียวกัน
+      return { ...x, label2: full ? x.text : x.short, i, cx: slot * i + slot / 2, x: slot * i + (slot - bw) / 2, bw, top, h, end: y(x.b), neg, tone, labelY: x.kind === 'total' && x.b < 0 ? top + h + 16 : top - 8 };
     }),
   };
 });
@@ -56,7 +58,7 @@ const hover = ref(null);
       <g v-for="b in bars.list" :key="b.i" @mouseenter="hover = b.i">
         <rect :x="b.cx - W / bars.list.length / 2" y="0" :width="W / bars.list.length" :height="height" fill="transparent" />
         <rect :x="b.x" :y="b.top" :width="b.bw" :height="b.h" rx="4" :class="['bar', `t-${b.tone}`, { total: b.kind === 'total', dim: hover !== null && hover !== b.i }]" />
-        <text :x="b.cx" :y="b.labelY" text-anchor="middle" class="val" :class="{ strong: b.kind === 'total' }">{{ b.kind === 'down' ? '−' : b.kind === 'up' ? '+' : '' }}{{ b.short }}</text>
+        <text :x="b.cx" :y="b.labelY" text-anchor="middle" class="val" :class="{ strong: b.kind === 'total' }">{{ b.kind === 'down' ? '−' : b.kind === 'up' ? '+' : '' }}{{ b.label2 }}</text>
       </g>
     </svg>
     <div class="labels" :style="{ gridTemplateColumns: `repeat(${bars.list.length}, 1fr)` }">
