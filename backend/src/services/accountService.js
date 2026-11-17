@@ -327,4 +327,4 @@ async function listTransfers(query = {}) {
   return { rows, count, page, limit };
 }
 
-module.exports = { options, list, create, update, statement, dailyClose, createCount, createTransfer, voidTransfer, listTransfers, balanceOf };
+module.exports = { movementSums, options, list, create, update, statement, dailyClose, createCount, createTransfer, voidTransfer, listTransfers, balanceOf };

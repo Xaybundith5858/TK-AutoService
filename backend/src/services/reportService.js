@@ -498,11 +498,13 @@ const VOID_DOCS = {
 };
 async function voids(query) {
   const rep = range(query);
+  // ค่าเริ่มต้น 1,000 แถว (หน้ารายงาน) · ชุดข้อมูลบัญชีขอได้ถึง 50,000
+  const limit = Math.min(Math.max(parseInt(query.limit, 10) || 1000, 1), 50000);
   const logs = await sequelize.query(`
     SELECT a.id, a.action, a.entity, a.entity_id, a.detail, a.created_at, u.full_name AS user_name
     FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
     WHERE a.action IN ('void', 'cancel') AND a.created_at BETWEEN :fromTs AND :toTs
-    ORDER BY a.created_at DESC, a.id DESC LIMIT 1000`, { replacements: { fromTs: `${rep.from} 00:00:00`, toTs: `${rep.to} 23:59:59` }, ...SELECT });
+    ORDER BY a.created_at DESC, a.id DESC LIMIT :limit`, { replacements: { fromTs: `${rep.from} 00:00:00`, toTs: `${rep.to} 23:59:59`, limit }, ...SELECT });
   const docs = new Map();
   for (const [entity, sql] of Object.entries(VOID_DOCS)) {
     const ids = [...new Set(logs.filter((l) => l.entity === entity && l.entity_id).map((l) => l.entity_id))];

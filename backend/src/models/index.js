@@ -44,7 +44,7 @@ const User = def('User', 'users', {
   username: { type: T.STRING(50), allowNull: false, unique: true },
   password_hash: str(100, false),
   full_name: str(100, false),
-  role: { type: T.ENUM('owner', 'manager', 'sales', 'warehouse', 'technician', 'accountant'), allowNull: false },
+  role: { type: T.ENUM('owner', 'manager', 'sales', 'warehouse', 'technician', 'accountant', 'auditor'), allowNull: false },
   phone: str(30),
   is_active: bool(),
 }, { defaultScope: { attributes: { exclude: ['password_hash'] } }, scopes: { withPassword: {} } });

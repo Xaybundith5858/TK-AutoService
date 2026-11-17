@@ -45,7 +45,7 @@ before(async () => {
   await m.Setting.upsert({ key: 'credit_enabled', value: 'true' });
   app = require('../src/app');
   const logins = { owner: [env.ADMIN_USERNAME, env.ADMIN_PASSWORD] };
-  for (const r of ['manager', 'sales', 'warehouse', 'technician', 'technician2', 'accountant']) logins[r] = [r, env.TEST_PASSWORD];
+  for (const r of ['manager', 'sales', 'warehouse', 'technician', 'technician2', 'accountant', 'auditor']) logins[r] = [r, env.TEST_PASSWORD];
   for (const [role, [username, password]] of Object.entries(logins)) {
     const res = await request(app).post('/api/auth/login').send({ username, password });
     assert.equal(res.status, 200, `login ${role}`);
@@ -1595,4 +1595,68 @@ test('สั่งจองต้องมีลูกค้าที่มี�
   await ok('sales', 'put', `/customers/${noPhone.id}`, { name: 'No phone', phone: '020 1234 5678', type: 'general', price_level: 'retail' });
   const o = await ok('sales', 'post', '/sales-orders', { customer_id: noPhone.id, items, deliver_now: false, payments: cashThb(100000) });
   assert.equal(o.status, 'open');
+});
+
+test('ชุดข้อมูลบัญชี: ทุก sheet รวมแล้วเท่ารายงานกำไร, สต็อก/ลูกหนี้-เจ้าหนี้ ณ วันสิ้นงวด, ของเสียหายแยกบรรทัด, ผู้ตรวจบัญชีอ่านอย่างเดียว', async () => {
+  const past = (days) => new Date(Date.parse(`${today}T00:00:00Z`) - days * 86400000).toISOString().slice(0, 10);
+  const url = (from, to) => `/reports/accountant-pack?from=${from}&to=${to}`;
+  // ทั้งช่วง (ข้อมูลจากเทสต์ก่อนหน้าทั้งหมด): R1–R9 ตรงทุกข้อ และเท่ากับ /reports/profit
+  let pk = await ok('owner', 'get', url('2000-01-01', today));
+  const pr = await ok('owner', 'get', `/reports/profit?from=2000-01-01&to=${today}`);
+  for (const c of pk.checks) assert.ok(c.ok, `check ${c.key} ${c.account || ''}: pack ${c.pack} ≠ report ${c.report}`);
+  assert.ok(pk.all_ok);
+  const t = pk.summary.totals;
+  assert.deepEqual([t.revenue, t.cost, t.gross_profit, t.other_income, t.forfeited_deposits, t.expenses, t.net_profit],
+    [pr.revenue, pr.cost, pr.gross_profit, pr.other_income, pr.forfeited_deposits, pr.expenses, pr.net_profit]);
+  assert.ok(pk.sales.length > 0 && pk.returns.length > 0 && pk.entries.length > 0 && pk.purchases.receipts.length > 0 && pk.forfeits.length > 0, 'มีข้อมูลทุก sheet');
+  const sum = (rows, k) => rows.reduce((a, r) => a + r[k], 0);
+  assert.equal(sum(pk.sales, 'revenue') - sum(pk.returns, 'amount'), pr.revenue, 'Σ ขายต่อใบส่ง − Σ คืน = รายได้');
+  assert.equal(sum(pk.entries.filter((e) => e.kind === 'expense'), 'amount_thb'), pr.expenses, 'Σ รายจ่ายต่อรายการ = รายจ่าย');
+  // กีบ: ปัดต่อใบแล้วรวม ต่างจากรายงานกีบ (ปัดผลรวม) ได้ไม่เกินจำนวนใบ
+  const prLak = await ok('owner', 'get', `/reports/profit?from=2000-01-01&to=${today}&currency=LAK`);
+  const docs = pk.sales.length + pk.returns.length + pk.entries.length + pk.forfeits.length;
+  assert.ok(Math.abs(pk.summary.lak.net_profit - prLak.net_profit) <= docs, `LAK ${pk.summary.lak.net_profit} vs ${prLak.net_profit}`);
+  // มูลค่าสต็อกสิ้นงวด (วันนี้) = รายงานสต็อก
+  assert.equal(pk.stock.closing_value_thb, (await ok('owner', 'get', '/reports/stock')).total_value_thb);
+
+  // รับสินค้าย้อนหลัง 5 วัน (ยังไม่จ่าย) → สต็อกและเจ้าหนี้ ณ เมื่อวานต้องเห็น ตามวันที่ในเอกสาร ไม่ใช่วันที่กดบันทึก
+  const p = await ok('owner', 'post', '/products', { sku: 'ACC-PACK-1', name: 'Accountant pack item', price_retail: 150000 });
+  const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p.id, qty: 3, unit_price: 1000 }] });
+  await ok('owner', 'post', `/purchase-orders/${po.id}/receive`, { receipt_date: past(5), items: [{ po_item_id: po.items[0].id, qty: 3 }] });
+  const y = await ok('owner', 'get', url(past(30), past(1)));
+  for (const c of y.checks) assert.ok(c.ok, `ย้อนหลัง: check ${c.key} ${c.account || ''}: ${c.pack} ≠ ${c.report}`);
+  assert.deepEqual(y.stock.rows.filter((r) => r.product_id === p.id).map((r) => [r.qty, r.value_thb]), [[3, 300000]]);
+  assert.equal(y.purchases.receipts.find((r) => r.po_no === po.number).total_thb, 300000);
+  assert.equal(y.balances.payables.find((r) => r.id === po.id).balance, '3000.00');
+  const old = await ok('owner', 'get', url(past(30), past(6)));
+  assert.ok(!old.stock.rows.some((r) => r.product_id === p.id), 'ก่อนวันรับยังไม่มีของ');
+  assert.ok(!old.balances.payables.some((r) => r.id === po.id));
+
+  // ของเสียหาย 1 ชิ้น (ต้นทุน 1,000) → บรรทัด "ขาดทุนของเสียหาย/ปรับยอด" เพิ่ม 100000 สตางค์ · กำไรสุทธิเดิมไม่เปลี่ยน
+  pk = await ok('owner', 'get', url(today, today));
+  const w = await m.Warehouse.findOne({ order: [['id', 'ASC']] });
+  await ok('owner', 'post', '/stock/adjustments', { type: 'damage', warehouse_id: w.id, items: [{ product_id: p.id, qty: 1, reason: 'broken' }] });
+  const pk2 = await ok('owner', 'get', url(today, today));
+  assert.equal(pk2.summary.totals.stock_adjust_loss - pk.summary.totals.stock_adjust_loss, 100000);
+  assert.equal(pk2.summary.totals.net_profit, pk.summary.totals.net_profit);
+  assert.equal(pk2.summary.totals.net_after_stock_loss, pk2.summary.totals.net_profit - pk2.summary.totals.stock_adjust_loss);
+  assert.ok(pk2.all_ok);
+
+  // ขายส่งทันที 1 ชิ้น + สั่งจองมีมัดจำ → ลูกหนี้ 0, เงินรับล่วงหน้าแสดงบิลสั่งจอง
+  await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 1 }], deliver_now: true, payments: cashThb(150000) });
+  const pre = await ok('sales', 'post', '/sales-orders', { customer_id: S.cust.id, items: [{ item_type: 'product', product_id: p.id, qty: 5 }], deliver_now: false, payments: cashThb(200000) });
+  const pk3 = await ok('owner', 'get', url('2000-01-01', today));
+  assert.ok(pk3.all_ok, JSON.stringify(pk3.checks.filter((c) => !c.ok)));
+  assert.equal(pk3.balances.advances.find((r) => r.id === pre.id).balance, 200000);
+
+  // สิทธิ์: ผู้ตรวจบัญชีดูได้ แต่บันทึกอะไรไม่ได้ · พนักงานขายดูชุดบัญชีไม่ได้
+  await ok('auditor', 'get', url(today, today));
+  await ok('auditor', 'get', `/reports/profit?from=${today}&to=${today}`);
+  await ok('accountant', 'get', url(today, today));
+  await fail('sales', 'get', url(today, today), null, 403);
+  await fail('auditor', 'post', '/finance/entries', { kind: 'expense', category_id: 1, amount: '10.00', currency: 'THB' }, 403);
+  await fail('auditor', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 1 }], deliver_now: true, payments: cashThb(150000) }, 403);
+  await fail('auditor', 'post', `/purchase-orders/${po.id}/pay`, { amount: '10.00' }, 403);
+  await fail('auditor', 'post', '/rates', { currency: 'LAK', rate: '600' }, 403);
+  await fail('owner', 'get', url(today, past(1)), null, 400, 'INVALID_DATE');
 });

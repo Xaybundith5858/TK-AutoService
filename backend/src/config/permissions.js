@@ -20,6 +20,8 @@ const ROLES = {
     'rates.manage', 'sales.view', 'sales.pay', 'purchase.view', 'purchase.pay', 'stock.view', 'jobs.view',
     'finance.view', 'finance.manage', 'cost.view', 'reports.sales', 'reports.finance',
   ],
+  // ผู้ตรวจบัญชีภายนอก: ดูได้อย่างเดียว (รายงาน, ชุดข้อมูลบัญชี, ต้นทุน, การเงิน) บันทึก/แก้/ยกเลิกอะไรไม่ได้
+  auditor: ['sales.view', 'purchase.view', 'stock.view', 'jobs.view', 'finance.view', 'cost.view', 'reports.sales', 'reports.finance'],
 };
 
 const can = (role, perm) => (ROLES[role] || []).includes(perm);

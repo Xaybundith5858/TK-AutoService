@@ -293,6 +293,7 @@ function exportExcel() {
 <template>
   <div class="page">
     <PageHeader :title="$t('nav.reports')">
+      <v-btn v-if="app.can('reports.finance')" variant="tonal" color="primary" prepend-icon="mdi-folder-zip-outline" to="/accountant-pack">{{ $t('nav.accountantPack') }}</v-btn>
       <v-btn variant="outlined" prepend-icon="mdi-microsoft-excel" :disabled="!data" @click="exportExcel">{{ $t('c.excel') }}</v-btn>
       <v-btn variant="outlined" prepend-icon="mdi-printer-outline" :disabled="!data" @click="doPrint">{{ $t('c.print') }}</v-btn>
     </PageHeader>

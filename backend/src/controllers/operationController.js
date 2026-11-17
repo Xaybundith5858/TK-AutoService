@@ -118,6 +118,7 @@ module.exports = {
   reportBillProfit: (req) => reports.billProfit(req.query),
   reportJobParts: async (req) => hideCost(req, await reports.jobParts(req.query)),
   reportVoids: (req) => reports.voids(req.query),
+  accountantPack: (req) => require('../services/accountantPackService').pack(req.query),
   dashboard: (req) => reports.dashboard(req.user, req.can),
   dashboardSummary: (req) => require('../services/dashboardService').summary(req.query, req.user, req.can),
 };

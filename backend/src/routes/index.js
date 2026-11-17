@@ -164,5 +164,7 @@ r.get('/reports/discounts', need('reports.sales'), h(oc.reportDiscounts));
 r.get('/reports/bill-profit', needAll('reports.finance', 'cost.view'), h(oc.reportBillProfit));
 r.get('/reports/job-parts', need('reports.sales'), h(oc.reportJobParts));
 r.get('/reports/voids', need('reports.finance'), h(oc.reportVoids));
+// ชุดข้อมูลบัญชี (อ่านอย่างเดียว) — ต้นทุน + การเงิน เหมือนรายงานกำไร
+r.get('/reports/accountant-pack', needAll('reports.finance', 'cost.view'), h(oc.accountantPack));
 
 module.exports = r;

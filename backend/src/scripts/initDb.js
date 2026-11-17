@@ -36,7 +36,7 @@ async function initDb({ reset = false } = {}) {
 
   if (env.isTestDb) {
     // บัญชีทดสอบทุกบทบาท (รหัสผ่านอยู่ใน .env.test → TEST_PASSWORD)
-    for (const role of ['manager', 'sales', 'warehouse', 'technician', 'accountant']) {
+    for (const role of ['manager', 'sales', 'warehouse', 'technician', 'accountant', 'auditor']) {
       await mk(role, `Test ${role}`, role, env.TEST_PASSWORD);
     }
     await mk('technician2', 'Test technician 2', 'technician', env.TEST_PASSWORD);

@@ -186,6 +186,8 @@ small { font-size: 12px !important; }
 @media print {
   html, body, .v-application, .v-main { background: #fff !important; color: #111 !important; }
   body * { visibility: hidden !important; }
+  /* แถบเมนู/แถบบน: ธีมมืดพื้นหลังเข้มยังพิมพ์ติดมา → ไม่แสดงตอนพิมพ์ */
+  .v-navigation-drawer, .v-app-bar { display: none !important; }
   .print-area, .print-area * { visibility: visible !important; }
   .print-area { position: absolute; left: 0; top: 0; width: 100%; padding: 0 !important; border: 0 !important; }
   .no-print { display: none !important; }

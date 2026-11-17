@@ -44,6 +44,7 @@ const groups = [
   { title: 'nav.gFinance', items: [
     { to: '/finance', icon: 'mdi-wallet-outline', label: 'nav.finance', perms: ['finance.view'] },
     { to: '/reports', icon: 'mdi-chart-box-outline', label: 'nav.reports', perms: ['reports.sales', 'stock.view'] },
+    { to: '/accountant-pack', icon: 'mdi-folder-zip-outline', label: 'nav.accountantPack', perms: ['reports.finance'] },
   ] },
   { title: 'nav.gSystem', items: [
     { to: '/master', icon: 'mdi-database-outline', label: 'nav.master', perms: ['products.manage', 'suppliers.manage', 'stock.manage', 'finance.manage', 'purchase.view'] },
