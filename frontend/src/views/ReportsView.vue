@@ -12,6 +12,8 @@ import { buildXlsx, rowsFromElement, downloadBlob } from '../utils/xlsx';
 import KpiCard from '../components/charts/KpiCard.vue';
 import BarChart from '../components/charts/BarChart.vue';
 import Waterfall from '../components/charts/Waterfall.vue';
+import HBars from '../components/charts/HBars.vue';
+import StackBar from '../components/charts/StackBar.vue';
 
 const app = useApp();
 const { t, te, locale } = useI18n();
@@ -146,6 +148,74 @@ const plSteps = computed(() => {
     { ...st(t('rep.netProfit'), d.net_profit, 'total'), tone: d.net_profit < 0 ? 'error' : 'success' },
   ];
 });
+
+// ----- กราฟของแท็บอื่น (แสดงผลเท่านั้น) -----
+const baht = (v) => `฿${thb(v)}`;
+const topBy = ref('revenue'); // ขายดี: เรียงแถบตามมูลค่า หรือ จำนวน
+const topBars = computed(() => {
+  if (tab.value !== 'top' || !data.value?.rows) return [];
+  const k = topBy.value;
+  return [...data.value.rows].sort((a, b) => b[k] - a[k]).map((r) => ({ key: r.product_id, label: r.name, sub: r.sku, value: r[k], text: k === 'qty' ? `${num(r.qty)} ${r.unit || ''}`.trim() : baht(r.revenue) }));
+});
+const groupBars = computed(() => (tab.value === 'breakdown' && data.value?.rows
+  ? data.value.rows.map((r) => ({ key: r.key, label: grpName(r), sub: share(r), value: r.revenue, text: m(r.revenue), tone: r.key === -1 ? 'violet' : r.key === 0 ? 'faint' : 'navy' }))
+  : []));
+const MARGIN_BANDS = [['loss', null, 0, 'error'], ['b0_10', 0, 1000, 'warning'], ['b10_20', 1000, 2000, 'navy'], ['b20_30', 2000, 3000, 'navy'], ['b30', 3000, null, 'success']];
+const marginBands = computed(() => {
+  if (tab.value !== 'billProfit' || !data.value?.rows) return [];
+  const withRev = data.value.rows.filter((r) => r.margin_bp !== null);
+  return MARGIN_BANDS.map(([k, lo, hi, tone]) => {
+    const n = withRev.filter((r) => (lo === null || r.margin_bp >= lo) && (hi === null || r.margin_bp < hi)).length;
+    return { key: k, label: t(`rep.band.${k}`), value: n, text: t('rep.billsN', { n }), tone };
+  });
+});
+const stockBars = computed(() => {
+  if (tab.value !== 'stock' || !data.value?.rows) return [];
+  const k = showCost ? 'value_thb' : 'qty';
+  return [...data.value.rows].sort((a, b) => b[k] - a[k]).map((r) => ({ key: r.product_id, label: r.name, sub: r.sku, value: r[k], text: k === 'qty' ? num(r.qty) : baht(r.value_thb) }));
+});
+const lowCounts = computed(() => {
+  const rows = tab.value === 'low' ? data.value?.rows || [] : [];
+  const out = rows.filter((r) => r.stock_status === 'out').length;
+  return { out, low: rows.length - out, all: rows.length };
+});
+const AGE_TONE = { d0_90: 'success', d91_180: 'navy', d181_365: 'warning', d365: 'error' };
+const ageSegments = computed(() => (tab.value === 'stockAge' && data.value
+  ? data.value.buckets.map((b) => ({ key: b, label: t(`rep.a.${b}`), value: (ageMode.value === 'value' ? data.value.total.value_thb : data.value.total.qty)[b], text: ageCell(data.value.total, b) || '0', tone: AGE_TONE[b] }))
+  : []));
+const AGING_TONE = { not_due: 'navy', d1_30: 'warning', d31_60: 'primary', d61_90: 'error', d90: 'violet' };
+const agingSegments = computed(() => (tab.value === 'aging' && data.value
+  ? data.value.buckets.map((b) => ({ key: b, label: t(`rep.b.${b}`), value: data.value.total[b], text: baht(data.value.total[b]), tone: AGING_TONE[b] }))
+  : []));
+const supplierBars = computed(() => {
+  if (tab.value !== 'purchases' || !data.value?.rows) return [];
+  const map = new Map();
+  for (const r of data.value.rows) {
+    const x = map.get(r.supplier_id) || map.set(r.supplier_id, { key: r.supplier_id, label: r.name, value: 0, orders: 0, cur: new Set() }).get(r.supplier_id);
+    x.value += r.total_thb; x.orders += r.orders; x.cur.add(r.currency);
+  }
+  return [...map.values()].sort((a, b) => b.value - a.value).map((x) => ({ ...x, sub: `${t('rep.poN', { n: x.orders })} · ${[...x.cur].join('/')}`, text: baht(x.value) }));
+});
+const poTotals = computed(() => {
+  const rows = tab.value === 'purchases' ? data.value?.rows || [] : [];
+  return { orders: rows.reduce((a, r) => a + r.orders, 0), thb: rows.reduce((a, r) => a + r.total_thb, 0), landed: (data.value?.landed_costs || []).reduce((a, r) => a + r.amount_thb, 0) };
+});
+const priceCounts = computed(() => {
+  const rows = tab.value === 'purchasePrices' ? data.value?.rows || [] : [];
+  return { all: rows.length, up: rows.filter((r) => r.change_bp > 0).length, down: rows.filter((r) => r.change_bp < 0).length };
+});
+// ปิดยอดประจำวัน: เงินเข้า/ออกต่อสกุล (รวมจากบัญชี เป็นหน่วยย่อยจำนวนเต็ม ใช้แสดงผล)
+const toMinor = (v) => Math.round(Number(v || 0) * 100);
+const dcFlow = (c) => {
+  const rows = (data.value?.rows || []).filter((r) => r.currency === c);
+  const i = rows.reduce((a, r) => a + toMinor(r.in_amount), 0);
+  const o = rows.reduce((a, r) => a + toMinor(r.out_amount), 0);
+  return { pct: i + o ? (i * 100) / (i + o) : null, text: t('rep.inOut', { i: cur(i / 100, c), o: cur(o / 100, c) }) };
+};
+const VOID_TONES = ['navy', 'violet', 'warning', 'primary', 'error', 'success', 'faint'];
+const voidSegments = computed(() => (tab.value === 'voids' && data.value
+  ? data.value.by_type.map((b, i) => ({ key: b.entity, label: voidType(b.entity), value: b.count, text: num(b.count), tone: VOID_TONES[i % VOID_TONES.length] }))
+  : []));
 
 // ----- ยอดขายแยกกลุ่ม -----
 const grpName = (r) => {
@@ -335,7 +405,17 @@ function exportExcel() {
       </template>
 
       <!-- ขายดี -->
-      <div v-else-if="tab === 'top'" class="card">
+      <template v-else-if="tab === 'top'">
+      <div v-if="data.rows.length" class="card card-pad mb-4 no-print">
+        <div class="d-flex align-center flex-wrap ga-2 mb-4">
+          <div class="section-title mb-0">{{ $t('rep.top10') }}</div>
+          <v-btn-toggle v-model="topBy" mandatory divided variant="outlined" density="compact" color="primary" class="ml-auto">
+            <v-btn value="revenue">{{ $t('rep.byValue') }}</v-btn><v-btn value="qty">{{ $t('rep.byQty') }}</v-btn>
+          </v-btn-toggle>
+        </div>
+        <HBars :rows="topBars" rank />
+      </div>
+      <div class="card">
         <v-table>
           <thead><tr><th>#</th><th>SKU</th><th>{{ $t('c.item') }}</th><th class="num">{{ $t('rep.qtySold') }}</th><th class="num">{{ $t('rep.revenue') }}</th><th v-if="showCost" class="num">{{ $t('rep.grossProfit') }}</th></tr></thead>
           <tbody>
@@ -344,16 +424,22 @@ function exportExcel() {
           </tbody>
         </v-table>
       </div>
+      </template>
 
       <!-- ยอดขายแยกกลุ่ม: หมวด / ยี่ห้อ / ลูกค้า (ยอดรวมตรงกับรายงานยอดขาย) -->
       <template v-else-if="tab === 'breakdown'">
         <div class="kpis mb-4">
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.revenue') }}</div><div class="kpi-value">{{ m(data.total.revenue) }}</div><div v-if="dual" class="kpi-sub num">{{ ml(data2?.total?.revenue || 0) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.qtySold') }}</div><div class="kpi-value">{{ num(data.total.qty) }}</div></div>
+          <KpiCard :label="$t('rep.revenue')" icon="mdi-cash-register" tone="navy" :value="m(data.total.revenue)" :sub="dual ? ml(data2?.total?.revenue || 0) : ''"
+            :progress="{ pct: null, text: $t('rep.groupsN', { n: data.rows.length }) }" />
+          <KpiCard :label="$t('rep.qtySold')" icon="mdi-package-variant-closed" tone="violet" :value="num(data.total.qty)" />
           <template v-if="showCost">
-            <div class="card card-pad"><div class="kpi-label">{{ $t('rep.grossProfit') }}</div><div class="kpi-value text-success">{{ m(data.total.profit) }}</div><div v-if="dual" class="kpi-sub num">{{ ml(data2?.total?.profit || 0) }}</div></div>
-            <div class="card card-pad"><div class="kpi-label">{{ $t('rep.margin') }}</div><div class="kpi-value">{{ pct(data.total.margin_bp) }}</div></div>
+            <KpiCard :label="$t('rep.grossProfit')" icon="mdi-trending-up" tone="success" value-class="text-success" :value="m(data.total.profit)" :sub="dual ? ml(data2?.total?.profit || 0) : ''"
+              :progress="{ pct: (data.total.margin_bp || 0) / 100, text: $t('rep.marginIs', { p: ((data.total.margin_bp || 0) / 100).toFixed(1) }) }" />
           </template>
+        </div>
+        <div v-if="data.rows.length" class="card card-pad mb-4 no-print">
+          <div class="section-title">{{ $t('rep.groupShare') }}</div>
+          <HBars :rows="groupBars" rank />
         </div>
         <div class="card">
           <v-table>
@@ -398,12 +484,9 @@ function exportExcel() {
 
       <!-- อายุลูกหนี้ -->
       <template v-else-if="tab === 'aging'">
-        <div class="kpis mb-4">
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.b.not_due') }}</div><div class="kpi-value">{{ thb(data.total.not_due) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.b.d1_30') }}</div><div class="kpi-value" :class="{ 'text-warning': data.total.d1_30 }">{{ thb(data.total.d1_30) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.b.d31_60') }}</div><div class="kpi-value" :class="{ 'text-warning': data.total.d31_60 }">{{ thb(data.total.d31_60) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.b.d61_90') }}</div><div class="kpi-value" :class="{ 'text-error': data.total.d61_90 }">{{ thb(data.total.d61_90) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.b.d90') }}</div><div class="kpi-value" :class="{ 'text-error': data.total.d90 }">{{ thb(data.total.d90) }}</div></div>
+        <div class="card card-pad mb-4">
+          <div class="d-flex align-center mb-3"><div class="section-title mb-0">{{ $t('rep.agingMix') }}</div><span class="ml-auto num font-weight-bold">{{ baht(data.total.total) }}</span></div>
+          <StackBar :segments="agingSegments" :empty-text="$t('rep.noDebt')" />
         </div>
         <div class="small muted mb-3 no-print">{{ $t('rep.agingHint') }}</div>
         <div class="card mb-4">
@@ -453,6 +536,7 @@ function exportExcel() {
       <div v-else-if="tab === 'staff'" class="two">
         <div class="card">
           <div class="card-pad section-title mb-0">{{ $t('rep.salespersons') }}</div>
+          <div v-if="data.salespersons.length" class="px-4 pb-4 no-print"><HBars :rows="data.salespersons.map((r) => ({ key: r.user_id, label: r.full_name, sub: $t('rep.billsN', { n: r.orders }), value: r.revenue, text: baht(r.revenue) }))" /></div>
           <v-table>
             <thead><tr><th>{{ $t('c.name') }}</th><th class="num">{{ $t('rep.bills') }}</th><th class="num">{{ $t('rep.revenue') }}</th><th v-if="showCost" class="num">{{ $t('rep.grossProfit') }}</th></tr></thead>
             <tbody>
@@ -463,6 +547,7 @@ function exportExcel() {
         </div>
         <div class="card">
           <div class="card-pad section-title mb-0">{{ $t('rep.technicians') }}</div>
+          <div v-if="data.technicians.length" class="px-4 pb-4 no-print"><HBars tone="violet" :rows="data.technicians.map((r) => ({ key: r.user_id, label: r.full_name, sub: $t('rep.jobsN', { n: r.jobs }), value: r.service_revenue, text: baht(r.service_revenue) }))" /></div>
           <v-table>
             <thead><tr><th>{{ $t('c.name') }}</th><th class="num">{{ $t('rep.jobsDone') }}</th><th class="num">{{ $t('rep.serviceRevenue') }}</th></tr></thead>
             <tbody>
@@ -475,9 +560,29 @@ function exportExcel() {
 
       <!-- stock / ใกล้หมด / ค้าง -->
       <template v-else-if="['stock', 'low', 'slow'].includes(tab)">
-        <div v-if="tab === 'stock'" class="kpis mb-4">
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.totalQty') }}</div><div class="kpi-value">{{ num(data.total_qty) }}</div></div>
-          <div v-if="showCost" class="card card-pad"><div class="kpi-label">{{ $t('stock.value') }}</div><div class="kpi-value">{{ thb(data.total_value_thb) }}</div></div>
+        <template v-if="tab === 'stock'">
+          <div class="kpis mb-4">
+            <KpiCard :label="$t('rep.itemsInStock')" icon="mdi-tag-multiple-outline" tone="navy" :value="num(data.rows.length)" />
+            <KpiCard :label="$t('rep.totalQty')" icon="mdi-package-variant-closed" tone="violet" :value="num(data.total_qty)" />
+            <KpiCard v-if="showCost" :label="$t('stock.value')" icon="mdi-warehouse" tone="primary" :value="baht(data.total_value_thb)"
+              :progress="{ pct: null, text: $t('rep.atCost') }" />
+          </div>
+          <div v-if="data.rows.length" class="card card-pad mb-4 no-print">
+            <div class="section-title">{{ $t(showCost ? 'rep.topValue' : 'rep.topQty') }}</div>
+            <HBars :rows="stockBars" rank tone="primary" />
+          </div>
+        </template>
+        <div v-else-if="tab === 'low'" class="kpis mb-4">
+          <KpiCard :label="$t('stock.out')" icon="mdi-close-circle-outline" tone="error" :value-class="lowCounts.out ? 'text-error' : ''" :value="num(lowCounts.out)"
+            :progress="{ pct: ratio(lowCounts.out, lowCounts.all), tone: 'error', text: $t('rep.outHint') }" />
+          <KpiCard :label="$t('stock.low')" icon="mdi-alert-outline" tone="warning" :value="num(lowCounts.low)"
+            :progress="{ pct: ratio(lowCounts.low, lowCounts.all), tone: 'warning', text: $t('rep.lowHint') }" />
+        </div>
+        <div v-else-if="tab === 'slow'" class="kpis mb-4">
+          <KpiCard :label="$t('rep.slowItems')" icon="mdi-timer-sand" tone="warning" :value="num(data.rows.length)" :progress="{ pct: null, text: $t('rep.days', { n: days }) }" />
+          <KpiCard :label="$t('rep.totalQty')" icon="mdi-package-variant-closed" tone="navy" :value="num(data.rows.reduce((a, r) => a + r.qty, 0))" />
+          <KpiCard v-if="showCost" :label="$t('rep.stuckValue')" icon="mdi-cash-lock" tone="error" :value="baht(data.rows.reduce((a, r) => a + r.value_thb, 0))" />
+          <KpiCard :label="$t('rep.neverSold')" icon="mdi-cart-off" tone="violet" :value="num(data.rows.filter((r) => !r.last_sold_at).length)" />
         </div>
         <div class="card">
           <v-table>
@@ -505,11 +610,18 @@ function exportExcel() {
       <!-- กำไรต่อบิล -->
       <template v-else-if="tab === 'billProfit'">
         <div class="kpis mb-4">
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.bills') }}</div><div class="kpi-value">{{ num(data.total.bills) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.revenue') }}</div><div class="kpi-value">{{ thb(data.total.revenue) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.grossProfit') }}</div><div class="kpi-value">{{ thb(data.total.profit) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.margin') }}</div><div class="kpi-value">{{ pct(data.total.margin_bp) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.lossBills') }}</div><div class="kpi-value" :class="{ 'text-error': data.total.loss_bills }">{{ num(data.total.loss_bills) }}</div></div>
+          <KpiCard :label="$t('rep.bills')" icon="mdi-receipt-text-outline" tone="navy" :value="num(data.total.bills)"
+            :progress="{ pct: null, text: $t('rep.avgBill', { a: baht(data.total.bills ? Math.round(data.total.revenue / data.total.bills) : 0) }) }" />
+          <KpiCard :label="$t('rep.revenue')" icon="mdi-cash-register" tone="navy" :value="baht(data.total.revenue)" />
+          <KpiCard :label="$t('rep.grossProfit')" icon="mdi-trending-up" tone="success" value-class="text-success" :value="baht(data.total.profit)"
+            :progress="{ pct: (data.total.margin_bp || 0) / 100, text: $t('rep.marginIs', { p: ((data.total.margin_bp || 0) / 100).toFixed(1) }) }" />
+          <KpiCard :label="$t('rep.lossBills')" icon="mdi-alert-circle-outline" :tone="data.total.loss_bills ? 'error' : 'success'" :value-class="data.total.loss_bills ? 'text-error' : ''" :value="num(data.total.loss_bills)"
+            :progress="{ pct: ratio(data.total.loss_bills, data.total.bills), tone: 'error', text: $t('rep.ofBills', { p: ratio(data.total.loss_bills, data.total.bills) }) }" />
+        </div>
+        <div v-if="data.rows.length" class="card card-pad mb-4 no-print">
+          <div class="section-title mb-1">{{ $t('rep.marginBands') }}</div>
+          <div class="small muted mb-4">{{ $t('rep.marginBandsHint') }}</div>
+          <HBars :rows="marginBands" />
         </div>
         <div class="small muted mb-3 no-print">{{ $t('rep.billProfitHint') }}</div>
         <div class="card">
@@ -540,15 +652,19 @@ function exportExcel() {
       <!-- สรุปส่วนลด -->
       <template v-else-if="tab === 'discounts'">
         <div class="kpis mb-4">
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.totalDiscount') }}</div><div class="kpi-value">{{ thb(data.total.discount) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.discountRate') }}</div><div class="kpi-value">{{ pct(data.total.discount_bp) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.lineDiscount') }}</div><div class="kpi-value">{{ thb(data.total.line_discount) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.billDiscount') }}</div><div class="kpi-value">{{ thb(data.total.bill_discount) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.discountedBills') }}</div><div class="kpi-value">{{ num(data.total.discounted_bills) }} / {{ num(data.total.bills) }}</div></div>
+          <KpiCard :label="$t('rep.totalDiscount')" icon="mdi-tag-outline" tone="warning" :value="baht(data.total.discount)"
+            :progress="{ pct: (data.total.discount_bp || 0) / 100, text: $t('rep.discountOfGross', { p: ((data.total.discount_bp || 0) / 100).toFixed(1) }) }" />
+          <KpiCard :label="$t('rep.lineDiscount')" icon="mdi-format-list-bulleted" tone="navy" :value="baht(data.total.line_discount)"
+            :progress="{ pct: ratio(data.total.line_discount, data.total.discount), text: $t('rep.ofDiscount', { p: ratio(data.total.line_discount, data.total.discount) }) }" />
+          <KpiCard :label="$t('rep.billDiscount')" icon="mdi-receipt-text-outline" tone="violet" :value="baht(data.total.bill_discount)"
+            :progress="{ pct: ratio(data.total.bill_discount, data.total.discount), text: $t('rep.ofDiscount', { p: ratio(data.total.bill_discount, data.total.discount) }) }" />
+          <KpiCard :label="$t('rep.discountedBills')" icon="mdi-percent-outline" tone="primary" :value="`${num(data.total.discounted_bills)} / ${num(data.total.bills)}`"
+            :progress="{ pct: ratio(data.total.discounted_bills, data.total.bills), text: $t('rep.ofBills', { p: ratio(data.total.discounted_bills, data.total.bills) }) }" />
         </div>
         <div class="small muted mb-3 no-print">{{ $t('rep.discountHint') }}</div>
         <div class="card mb-4">
           <div class="card-pad section-title mb-0">{{ $t('rep.salespersons') }}</div>
+          <div v-if="data.by_salesperson.some((r) => r.discount)" class="px-4 pb-4 no-print"><HBars tone="warning" :rows="[...data.by_salesperson].sort((a, b) => b.discount - a.discount).map((r) => ({ key: r.salesperson || '-', label: r.salesperson || $t('rep.notSet'), sub: pct(r.discount_bp), value: r.discount, text: baht(r.discount) }))" /></div>
           <v-table>
             <thead><tr><th>{{ $t('sale.salesperson') }}</th><th class="num">{{ $t('rep.bills') }}</th><th class="num">{{ $t('rep.discountedBills') }}</th><th class="num">{{ $t('rep.gross') }}</th><th class="num">{{ $t('rep.totalDiscount') }}</th><th class="num">{{ $t('rep.discountRate') }}</th></tr></thead>
             <tbody>
@@ -585,14 +701,16 @@ function exportExcel() {
       <!-- อะไหล่ที่ใช้ในงาน -->
       <template v-else-if="tab === 'jobParts'">
         <div class="kpis mb-4">
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.jobs') }}</div><div class="kpi-value">{{ num(data.total.jobs) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.totalQty') }}</div><div class="kpi-value">{{ num(data.total.qty) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.revenue') }}</div><div class="kpi-value">{{ thb(data.total.revenue) }}</div></div>
-          <div v-if="showCost" class="card card-pad"><div class="kpi-label">{{ $t('rep.grossProfit') }}</div><div class="kpi-value">{{ thb(data.total.profit) }}</div></div>
+          <KpiCard :label="$t('rep.jobs')" icon="mdi-wrench-outline" tone="violet" :value="num(data.total.jobs)" />
+          <KpiCard :label="$t('rep.totalQty')" icon="mdi-package-variant-closed" tone="navy" :value="num(data.total.qty)" :progress="{ pct: null, text: $t('rep.itemsN', { n: data.by_product.length }) }" />
+          <KpiCard :label="$t('rep.revenue')" icon="mdi-cash-register" tone="navy" :value="baht(data.total.revenue)" />
+          <KpiCard v-if="showCost" :label="$t('rep.grossProfit')" icon="mdi-trending-up" tone="success" value-class="text-success" :value="baht(data.total.profit)"
+            :progress="{ pct: ratio(data.total.profit, data.total.revenue), text: $t('rep.marginIs', { p: ratio(data.total.profit, data.total.revenue) }) }" />
         </div>
         <div class="small muted mb-3 no-print">{{ $t('rep.jobPartsHint') }}</div>
         <div class="card mb-4">
           <div class="card-pad section-title mb-0">{{ $t('rep.byProduct') }}</div>
+          <div v-if="data.by_product.length" class="px-4 pb-4 no-print"><HBars rank :rows="data.by_product.map((r) => ({ key: r.product_id, label: r.name, sub: r.sku, value: r.qty, text: num(r.qty) }))" /></div>
           <v-table>
             <thead><tr><th>SKU</th><th>{{ $t('c.item') }}</th><th class="num">{{ $t('c.qty') }}</th><th class="num">{{ $t('rep.jobs') }}</th><th class="num">{{ $t('rep.revenue') }}</th><th v-if="showCost" class="num">{{ $t('c.cost') }}</th><th v-if="showCost" class="num">{{ $t('rep.grossProfit') }}</th></tr></thead>
             <tbody>
@@ -621,10 +739,15 @@ function exportExcel() {
 
       <!-- รายการที่ถูกยกเลิก -->
       <template v-else-if="tab === 'voids'">
-        <div class="kpis mb-4">
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.voidCount') }}</div><div class="kpi-value">{{ num(data.total.count) }}</div></div>
-          <div class="card card-pad"><div class="kpi-label">{{ $t('rep.voidAmount') }}</div><div class="kpi-value">{{ thb(data.total.amount_thb) }}</div></div>
-          <div v-for="b in data.by_type.slice(0, 3)" :key="b.entity" class="card card-pad"><div class="kpi-label">{{ voidType(b.entity) }}</div><div class="kpi-value">{{ num(b.count) }}</div></div>
+        <div class="void-grid mb-4">
+          <div class="kpis-col">
+            <KpiCard :label="$t('rep.voidCount')" icon="mdi-cancel" tone="error" :value="num(data.total.count)" />
+            <KpiCard :label="$t('rep.voidAmount')" icon="mdi-cash-remove" tone="warning" :value="baht(data.total.amount_thb)" />
+          </div>
+          <div class="card card-pad">
+            <div class="section-title">{{ $t('rep.voidMix') }}</div>
+            <StackBar :segments="voidSegments" :empty-text="$t('rep.noVoids')" />
+          </div>
         </div>
         <div class="small muted mb-3 no-print">{{ $t('rep.voidHint') }}</div>
         <div class="card">
@@ -647,11 +770,9 @@ function exportExcel() {
 
       <!-- อายุสต็อก -->
       <template v-else-if="tab === 'stockAge'">
-        <div class="kpis mb-4">
-          <div v-for="b in data.buckets" :key="b" class="card card-pad">
-            <div class="kpi-label">{{ $t(`rep.a.${b}`) }}</div>
-            <div class="kpi-value" :class="{ 'text-warning': b === 'd181_365' && data.total.qty[b], 'text-error': b === 'd365' && data.total.qty[b] }">{{ ageCell(data.total, b) || '0' }}</div>
-          </div>
+        <div class="card card-pad mb-4">
+          <div class="d-flex align-center mb-3"><div class="section-title mb-0">{{ $t('rep.ageMix') }}</div><span class="ml-auto small muted">{{ $t(ageMode === 'value' ? 'rep.valueMode' : 'rep.qtyMode') }}</span></div>
+          <StackBar :segments="ageSegments" :empty-text="$t('rep.noStock')" />
         </div>
         <div class="small muted mb-3 no-print">{{ $t('rep.stockAgeHint') }}</div>
         <div class="card">
@@ -680,6 +801,13 @@ function exportExcel() {
 
       <!-- ประวัติราคาซื้อ -->
       <template v-else-if="tab === 'purchasePrices'">
+        <div class="kpis mb-4">
+          <KpiCard :label="$t('rep.receiptLines')" icon="mdi-truck-delivery-outline" tone="navy" :value="num(priceCounts.all)" />
+          <KpiCard :label="$t('rep.priceUp')" icon="mdi-arrow-up-bold" tone="error" :value="num(priceCounts.up)"
+            :progress="{ pct: ratio(priceCounts.up, priceCounts.all), tone: 'error', text: $t('rep.ofLines', { p: ratio(priceCounts.up, priceCounts.all) }) }" />
+          <KpiCard :label="$t('rep.priceDown')" icon="mdi-arrow-down-bold" tone="success" :value="num(priceCounts.down)"
+            :progress="{ pct: ratio(priceCounts.down, priceCounts.all), tone: 'success', text: $t('rep.ofLines', { p: ratio(priceCounts.down, priceCounts.all) }) }" />
+        </div>
         <div class="small muted mb-3 no-print">{{ $t('rep.priceHint') }}</div>
         <div class="card">
           <v-table>
@@ -700,7 +828,7 @@ function exportExcel() {
                 <td>{{ r.currency }}</td>
                 <td class="num">{{ cur(r.unit_price, r.currency).replace(` ${r.currency}`, '') }}</td>
                 <td class="num font-weight-medium">{{ thb(r.unit_cost_thb) }}</td>
-                <td class="num" :class="{ 'text-error': r.change_bp > 0, 'text-success': r.change_bp < 0 }">{{ changeTxt(r.change_bp) }}</td>
+                <td class="num"><span v-if="r.change_bp" class="chg" :class="r.change_bp > 0 ? 'up' : 'down'"><v-icon :icon="r.change_bp > 0 ? 'mdi-arrow-up' : 'mdi-arrow-down'" size="13" />{{ changeTxt(r.change_bp) }}</span><span v-else-if="r.change_bp === 0" class="muted">0.0%</span></td>
               </tr>
             </tbody>
           </v-table>
@@ -710,11 +838,10 @@ function exportExcel() {
       <!-- ปิดยอดประจำวัน -->
       <template v-else-if="tab === 'dailyClose'">
         <div class="kpis mb-4">
-          <div v-for="c in data.by_currency" :key="c.currency" class="card card-pad">
-            <div class="kpi-label">{{ $t('acc.closing') }} {{ c.currency }}</div>
-            <div class="kpi-value" :class="{ 'text-error': Number(c.closing) < 0 }">{{ cur(c.closing, c.currency) }}</div>
-            <div class="kpi-sub">{{ $t('acc.cash') }} {{ cur(c.cash_closing, c.currency) }} · {{ $t('acc.bank') }} {{ cur(c.bank_closing, c.currency) }}</div>
-          </div>
+          <KpiCard v-for="c in data.by_currency" :key="c.currency" :label="`${$t('acc.closing')} ${c.currency}`" icon="mdi-safe" :tone="Number(c.closing) < 0 ? 'error' : 'navy'"
+            :value-class="Number(c.closing) < 0 ? 'text-error' : ''" :value="cur(c.closing, c.currency)"
+            :sub="`${$t('acc.cash')} ${cur(c.cash_closing, c.currency)} · ${$t('acc.bank')} ${cur(c.bank_closing, c.currency)}`"
+            :progress="{ ...dcFlow(c.currency), tone: 'success' }" />
         </div>
         <div class="small muted mb-3 no-print">{{ $t('rep.dcHint') }}</div>
         <v-alert v-if="data.voided_count" type="info" variant="tonal" density="compact" class="mb-3">{{ $t('rep.voidedToday', { n: data.voided_count }) }}</v-alert>
@@ -759,6 +886,16 @@ function exportExcel() {
 
       <!-- การสั่งซื้อ -->
       <template v-else-if="tab === 'purchases'">
+        <div class="kpis mb-4">
+          <KpiCard :label="$t('rep.poCount')" icon="mdi-cart-outline" tone="navy" :value="num(poTotals.orders)" :progress="{ pct: null, text: $t('rep.suppliersN', { n: supplierBars.length }) }" />
+          <KpiCard :label="$t('rep.poTotalThb')" icon="mdi-cash-multiple" tone="primary" :value="baht(poTotals.thb)" />
+          <KpiCard v-if="poTotals.landed" :label="$t('po.landed')" icon="mdi-ferry" tone="violet" :value="baht(poTotals.landed)"
+            :progress="{ pct: ratio(poTotals.landed, poTotals.thb), text: $t('rep.ofPurchases', { p: ratio(poTotals.landed, poTotals.thb) }) }" />
+        </div>
+        <div v-if="supplierBars.length" class="card card-pad mb-4 no-print">
+          <div class="section-title">{{ $t('rep.bySupplier') }}</div>
+          <HBars :rows="supplierBars" rank tone="primary" />
+        </div>
         <div class="card mb-4">
           <v-table>
             <thead><tr><th>{{ $t('po.supplier') }}</th><th class="num">{{ $t('rep.poCount') }}</th><th class="num">{{ $t('po.total') }}</th><th class="num">{{ $t('po.receivedValue') }}</th><th class="num">{{ $t('c.paid') }}</th><th class="num">≈ THB</th></tr></thead>
@@ -824,6 +961,12 @@ function exportExcel() {
 .kpi-sub { font-size: var(--fs-sm); color: var(--c-muted); margin-top: 2px; text-align: left; }
 .pl.dual .row { display: grid; grid-template-columns: 1fr minmax(120px, auto) minmax(150px, auto); gap: var(--sp-4); }
 .pl .row.head { font-size: var(--fs-xs); color: var(--c-muted); font-weight: 600; }
+.void-grid { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: var(--sp-3); align-items: stretch; }
+.kpis-col { display: grid; gap: var(--sp-3); }
+@media (max-width: 800px) { .void-grid { grid-template-columns: 1fr; } }
+.chg { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; }
+.chg.up { background: var(--c-error-soft); color: var(--c-error); }
+.chg.down { background: var(--c-success-soft); color: var(--c-success); }
 .foot td { font-weight: 700; border-top: 2px solid var(--c-border); }
 .small { font-size: var(--fs-xs); }
 .acc-cell { min-width: 160px; white-space: nowrap; }

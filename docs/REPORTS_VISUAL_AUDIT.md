@@ -13,13 +13,13 @@ Scope: **screens only**. Calculations, API, permissions and schema stay the same
 
 Colors come from tokens only (`--c-navy`, `--c-violet`, `--c-success`, `--c-error`, `--c-warning`), so light and dark themes both work. Charts are hidden when printing (the statement/table prints instead). Percentages are display-only, computed from the server's totals.
 
-## Samples built (waiting for owner approval)
+## Samples built (owner approved 2026-11-17, "Yes, all tabs")
 | Tab | Before | After |
 |---|---|---|
 | Sales | 4 plain cards + table | Cards with icon, sparkline, % share of sales, margin bar · stacked bar chart products/services by day/month/year · table kept |
 | P&L | Statement on the left, empty right side | Statement kept · right: "From sales to net profit" waterfall + 3 ratio cards (gross margin, expenses to sales, net margin) with progress bars |
 
-## Plan for the other tabs (after approval)
+## Other tabs (done 2026-11-17)
 | Tab | Planned visuals (data from the existing API) |
 |---|---|
 | Top products | Top 10 horizontal bars by sales value (toggle by quantity) beside the table |
@@ -39,3 +39,9 @@ Colors come from tokens only (`--c-navy`, `--c-violet`, `--c-success`, `--c-erro
 | Unpaid receivables (only when credit is on) | Stacked bar of overdue bands |
 
 Rules: every tab uses `KpiCard` the same way, at most 1 chart per tab, the table always stays (Excel reads from the table), and empty data shows an empty state instead of an empty chart.
+
+## Results (2026-11-17)
+- Shared components added: `HBars.vue` (horizontal ranking bars) and `StackBar.vue` (single 100% bar + list of shares)
+- All 17 tabs load at 375 / 768 / 1440 in Lao/Thai/English, light and dark: console errors 0, API errors 0, missing translation keys 0, horizontal overflow 0
+- Excel: the reader (`utils/xlsx.js`) supports the new card (`.kpi-num`), skips charts (`.no-print`), and writes the shares from `StackBar` as rows
+- Printing: charts are hidden; tables and the P&L statement print as before

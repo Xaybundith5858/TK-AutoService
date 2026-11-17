@@ -96,13 +96,19 @@ export function cellValue(text) {
 /** แปลงตาราง HTML (thead + tbody) และแถวรายการแบบ .row ในพื้นที่ที่กำหนด เป็นแถวของ Excel */
 export function rowsFromElement(el) {
   const rows = []; const bold = [];
-  const blocks = el.querySelectorAll('table, .x-rows, .kpis, .section-title, .x-title');
+  // กราฟ/ส่วนที่ไม่พิมพ์ (.no-print) ไม่ส่งออก — ข้อมูลเดียวกันอยู่ในตารางแล้ว
+  const blocks = [...el.querySelectorAll('table, .x-rows, .kpis, .sb-legend, .section-title, .x-title')].filter((b) => !b.closest('.no-print'));
   for (const b of blocks) {
+    if (b.matches('.sb-legend')) { // แถบสัดส่วน: ชื่อ | ค่า | %
+      for (const it of b.querySelectorAll('.sb-item')) rows.push([it.querySelector('.sb-name').innerText.trim(), cellValue(it.querySelector('.sb-val').innerText), it.querySelector('.sb-pct').innerText.trim()]);
+      rows.push([]);
+      continue;
+    }
     if (b.matches('.section-title, .x-title')) { if (rows.length) rows.push([]); bold.push(rows.length); rows.push([b.innerText.trim()]); continue; }
     if (b.matches('.kpis')) { // การ์ดสรุป: ชื่อ | ค่า | ค่ากีบ (ถ้ามี)
       for (const c of b.querySelectorAll('.kpi-label')) {
-        const card = c.parentElement;
-        const val = card.querySelector('.kpi-value'); const sub = card.querySelector('.kpi-sub');
+        const card = c.closest('.kpi') || c.parentElement; // KpiCard (.kpi-num/.kpi-sub2) หรือการ์ดแบบเดิม
+        const val = card.querySelector('.kpi-value, .kpi-num'); const sub = card.querySelector('.kpi-sub, .kpi-sub2');
         rows.push([c.innerText.trim(), val ? cellValue(val.innerText) : '', ...(sub ? [cellValue(sub.innerText)] : [])]);
       }
       rows.push([]);
