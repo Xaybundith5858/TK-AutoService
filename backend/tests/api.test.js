@@ -948,6 +948,12 @@ test('รายงานกำไร THB / LAK / USD ด้วยเรตขอ
   await fail('owner', 'get', `/reports/profit?currency=EUR`, null, 400, 'INVALID_VALUE');
   assert.deepEqual([thb.currency, lak.currency, usd.currency], ['THB', 'LAK', 'USD']);
   assert.equal(lak.missing_rate + usd.missing_rate, 0);
+  // แนวโน้ม (trend) รวมทุกช่อง = ยอดรวมของงบ ทุกสกุล
+  for (const r of [thb, lak, usd]) {
+    assert.equal(r.trend_group, 'day');
+    for (const k of ['revenue', 'cost', 'gross_profit', 'expenses', 'net_profit']) assert.equal(r.trend.reduce((a, x) => a + x[k], 0), r[k], `${r.currency} ${k}`);
+    assert.equal(r.trend.reduce((a, x) => a + x.other_income, 0), r.other_income + r.forfeited_deposits);
+  }
   // ค่าเช่า 5,000 บาท (เรต 600) = 3,000,000 กีบ + ค่าแรง 15,000,000 กีบ (ยอดจริง ไม่ผ่านการปัดบาท)
   assert.equal(lak.expenses, 18000000);
   assert.equal(thb.expenses, 500000 + 2459016); // 15,000,000 ÷ 610 = 24,590.16

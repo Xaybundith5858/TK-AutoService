@@ -11,7 +11,8 @@ import MoneyInput from '../components/MoneyInput.vue';
 import { buildXlsx, rowsFromElement, downloadBlob } from '../utils/xlsx';
 import KpiCard from '../components/charts/KpiCard.vue';
 import BarChart from '../components/charts/BarChart.vue';
-import Waterfall from '../components/charts/Waterfall.vue';
+import ProfitBreakdown from '../components/charts/ProfitBreakdown.vue';
+import TrendChart from '../components/charts/TrendChart.vue';
 import HBars from '../components/charts/HBars.vue';
 import StackBar from '../components/charts/StackBar.vue';
 
@@ -134,19 +135,23 @@ const salesChart = computed(() => {
     spark: (k) => rows.map((r) => r[k]),
   };
 });
-const plSteps = computed(() => {
+// งบกำไร-ขาดทุน: ตัวเลขทั้งหมดจาก /reports/profit (trend = ยอดเดียวกันแยกช่วงเวลา) — หน้าจอไม่คำนวณเงินใหม่
+const plOther = computed(() => (data.value?.other_income || 0) + (data.value?.forfeited_deposits || 0));
+const plTrend = computed(() => {
   const d = data.value;
-  if (tab.value !== 'profit' || !d) return [];
-  const st = (label, value, kind) => ({ label, value, kind, short: shortV(kind === 'total' ? value : Math.abs(value)), text: m(value) });
-  const other = (d.other_income || 0) + (d.forfeited_deposits || 0);
-  return [
-    st(t('rep.revenue'), d.revenue, 'total'),
-    st(t('rep.cogs'), d.cost, 'down'),
-    st(t('rep.grossProfit'), d.gross_profit, 'total'),
-    ...(other ? [st(t('rep.otherIncome'), other, 'up')] : []),
-    ...(d.expenses ? [st(t('rep.expenses'), d.expenses, 'down')] : []),
-    { ...st(t('rep.netProfit'), d.net_profit, 'total'), tone: d.net_profit < 0 ? 'error' : 'success' },
-  ];
+  if (tab.value !== 'profit' || !d?.trend) return null;
+  const map = new Map(d.trend.map((r) => [r.period, r]));
+  const keys = allPeriods(d.trend_group || 'day', d.from, d.to);
+  const zero = { revenue: 0, gross_profit: 0, expenses: 0, net_profit: 0, other_income: 0 };
+  const rows = (keys.length ? keys : [...map.keys()]).map((k) => ({ period: k, ...zero, ...(map.get(k) || {}) }));
+  const col = (k) => rows.map((r) => r[k]);
+  return { labels: rows.map((r) => periodShort(r.period)), col, group: d.trend_group || 'day' };
+});
+const productShare = computed(() => { const d = data.value; return d ? ratio((d.product_profit || 0) + (d.cost || 0), d.revenue) : 0; });
+const expenseBars = computed(() => {
+  const d = data.value;
+  if (tab.value !== 'profit' || !d?.entries) return [];
+  return d.entries.filter((e) => e.kind === 'expense' && e.amount_thb).map((e) => ({ key: e.category_id, label: locName(e, locale.value), value: e.amount_thb, text: m(e.amount_thb), sub: t('rep.ofExpenses', { p: ratio(e.amount_thb, d.expenses) }), tone: 'violet' }));
 });
 
 // ----- กราฟของแท็บอื่น (แสดงผลเท่านั้น) -----
@@ -359,6 +364,37 @@ function exportExcel() {
 
       <!-- กำไร -->
       <template v-else-if="tab === 'profit'">
+        <!-- 1) ตัวเลขหลัก 4 ใบ -->
+        <div class="kpis kpis-4 mb-4">
+          <KpiCard :label="$t('rep.revenue')" icon="mdi-cash-register" tone="navy" :value="m(data.revenue)" :sub="dual ? ml(data2?.revenue) : ''" :spark="plTrend?.col('revenue')"
+            :progress="data.revenue > 0 ? { pct: productShare, text: $t('rep.prodSvcSplit', { a: productShare, b: Math.round((100 - productShare) * 10) / 10 }) } : null" />
+          <KpiCard :label="$t('rep.grossProfit')" icon="mdi-chart-line" tone="primary" :value="m(data.gross_profit)" :sub="dual ? ml(data2?.gross_profit) : ''" :spark="plTrend?.col('gross_profit')"
+            :value-class="data.gross_profit < 0 ? 'text-error' : ''" :progress="{ pct: ratio(data.gross_profit, data.revenue), text: $t('rep.marginIs', { p: ratio(data.gross_profit, data.revenue) }) }" />
+          <KpiCard :label="$t('rep.expenses')" icon="mdi-receipt-text-minus-outline" tone="violet" :value="m(data.expenses)" :sub="dual ? ml(data2?.expenses) : ''" :spark="plTrend?.col('expenses')"
+            :progress="{ pct: ratio(data.expenses, data.revenue), text: $t('rep.ofRevenue', { p: ratio(data.expenses, data.revenue) }) }" />
+          <KpiCard :label="$t('rep.netProfit')" icon="mdi-finance" :tone="data.net_profit < 0 ? 'error' : 'success'" :value-class="data.net_profit < 0 ? 'text-error' : 'text-success'"
+            :value="m(data.net_profit)" :sub="dual ? ml(data2?.net_profit) : ''" :spark="plTrend?.col('net_profit')"
+            :progress="{ pct: ratio(data.net_profit, data.revenue), text: $t('rep.netMarginIs', { p: ratio(data.net_profit, data.revenue) }) }" />
+        </div>
+
+        <!-- 2) ขายได้ 100 เงินไปไหนบ้าง -->
+        <div class="card card-pad mb-4 no-print">
+          <div class="d-flex align-center mb-3"><div class="section-title mb-0">{{ $t('rep.bd.title') }}</div><span class="ml-auto small muted">{{ repC() }}</span></div>
+          <ProfitBreakdown v-if="data.revenue || plOther || data.expenses" :revenue="data.revenue" :cost="data.cost" :expenses="data.expenses" :other="plOther" :net="data.net_profit" :fmt="m" :sym="SYMBOL[repC()] || ''" />
+          <div v-else class="text-center muted py-6">{{ $t('rep.noData') }}</div>
+        </div>
+
+        <!-- 3) แนวโน้มรายรับและกำไร -->
+        <div v-if="plTrend && (data.revenue || data.expenses)" class="card card-pad mb-4 no-print">
+          <div class="d-flex align-center flex-wrap ga-2 mb-1"><div class="section-title mb-0">{{ $t('rep.trend') }}</div><span class="ml-auto small muted">{{ $t(`rep.by_${plTrend.group}`) }} · {{ repC() }}</span></div>
+          <div class="small muted mb-4">{{ $t('rep.trendHint') }}</div>
+          <TrendChart :labels="plTrend.labels" :fmt="m" :short="shortV" :aria-label="$t('rep.trend')"
+            :bar="{ label: $t('rep.revenue'), color: 'var(--c-navy)', values: plTrend.col('revenue') }"
+            :extra="[{ key: 'exp', label: $t('rep.expenses'), values: plTrend.col('expenses') }]"
+            :lines="[{ key: 'gp', label: $t('rep.grossProfit'), color: 'var(--c-primary)', values: plTrend.col('gross_profit') }, { key: 'np', label: $t('rep.netProfit'), color: 'var(--c-success)', values: plTrend.col('net_profit') }]" />
+        </div>
+
+        <!-- 4) งบ (พิมพ์/Excel ใช้ส่วนนี้) + ค่าใช้จ่ายแยกประเภท -->
         <div class="pl-grid">
         <div>
         <div class="card card-pad pl x-rows" :class="{ dual }">
@@ -375,30 +411,19 @@ function exportExcel() {
           <div v-for="e in data.entries.filter((x) => x.kind === 'expense')" :key="`e${e.category_id}`" class="row sub"><span>{{ locName(e, locale) }}</span><span class="num">{{ m(e.amount_thb) }}</span><span v-if="dual" class="num">{{ ml(ent2(e).amount_thb) }}</span></div>
           <div class="row total" :class="data.net_profit < 0 ? 'text-error' : 'text-success'"><span>{{ $t('rep.netProfit') }}</span><span class="num">{{ m(data.net_profit) }}</span><span v-if="dual" class="num">{{ ml(data2?.net_profit) }}</span></div>
         </div>
-        <!-- รายรับ/ค่าใช้จ่ายตามสกุลที่จ่ายจริง เช่น ค่าแรงเป็นกีบ (กฎ E6) -->
-        <div v-if="data.by_currency?.length" class="card card-pad pl mt-4 x-rows">
-          <div class="kpi-label x-title mb-2">{{ $t('rep.paidIn') }}</div>
-          <div v-for="r in data.by_currency" :key="r.kind + r.currency" class="row">
-            <span>{{ $t(`fin.${r.kind}`) }} · {{ r.currency }}</span>
-            <span class="num">{{ cur(r.amount, r.currency) }} <span v-if="r.currency !== 'THB'" class="muted text-caption">≈ ฿{{ thb(r.amount_thb) }}</span></span>
-          </div>
         </div>
-        </div>
-        <!-- ภาพรวม: ยอดขายกลายเป็นกำไรสุทธิอย่างไร + อัตราส่วนหลัก -->
         <div class="pl-side">
           <div class="card card-pad no-print">
-            <div class="d-flex align-center mb-1"><div class="section-title mb-0">{{ $t('rep.plChart') }}</div><span class="ml-auto small muted">{{ repC() }}</span></div>
-            <div class="small muted mb-4">{{ $t('rep.plChartHint') }}</div>
-            <Waterfall v-if="data.revenue || data.expenses" :steps="plSteps" :aria-label="$t('rep.plChart')" />
-            <div v-else class="text-center muted py-8">{{ $t('rep.noData') }}</div>
+            <div class="section-title mb-3">{{ $t('rep.expByCat') }}</div>
+            <HBars :rows="expenseBars" :limit="12" tone="violet" :empty-text="$t('rep.noData')" />
           </div>
-          <div class="ratio-grid">
-            <KpiCard :label="$t('rep.grossMargin')" icon="mdi-percent-outline" tone="navy" :value="`${ratio(data.gross_profit, data.revenue)}%`"
-              :progress="{ pct: ratio(data.gross_profit, data.revenue), text: $t('rep.grossMarginHint') }" />
-            <KpiCard :label="$t('rep.expenseRatio')" icon="mdi-receipt-text-minus-outline" tone="warning" :value="`${ratio(data.expenses, data.revenue)}%`"
-              :progress="{ pct: ratio(data.expenses, data.revenue), text: $t('rep.expenseRatioHint') }" />
-            <KpiCard :label="$t('rep.netMargin')" icon="mdi-finance" :tone="data.net_profit < 0 ? 'error' : 'success'" :value-class="data.net_profit < 0 ? 'text-error' : 'text-success'" :value="`${ratio(data.net_profit, data.revenue)}%`"
-              :progress="{ pct: ratio(data.net_profit, data.revenue), text: $t('rep.netMarginHint') }" />
+          <!-- รายรับ/ค่าใช้จ่ายตามสกุลที่จ่ายจริง เช่น ค่าแรงเป็นกีบ (กฎ E6) -->
+          <div v-if="data.by_currency?.length" class="card card-pad pl mt-4 x-rows">
+            <div class="kpi-label x-title mb-2">{{ $t('rep.paidIn') }}</div>
+            <div v-for="r in data.by_currency" :key="r.kind + r.currency" class="row">
+              <span>{{ $t(`fin.${r.kind}`) }} · {{ r.currency }}</span>
+              <span class="num">{{ cur(r.amount, r.currency) }} <span v-if="r.currency !== 'THB'" class="muted text-caption">≈ ฿{{ thb(r.amount_thb) }}</span></span>
+            </div>
           </div>
         </div>
         </div>
@@ -945,11 +970,12 @@ function exportExcel() {
 .pl { max-width: 560px; }
 .pl-grid { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
 .pl-grid .pl { max-width: none; }
-.pl-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
-.ratio-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
-@media (max-width: 700px) { .ratio-grid { grid-template-columns: 1fr; } }
+.pl-side { min-width: 0; }
+.kpis-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .kpis-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .kpis-4 { grid-template-columns: 1fr; } }
 @media (max-width: 1100px) { .pl-grid { grid-template-columns: 1fr; } }
-@media print { .pl-grid { display: block; } .pl-side { display: none; } }
+@media print { .pl-grid { display: block; } }
 .pl .row { display: flex; justify-content: space-between; padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border); }
 .pl .row.sub { padding-left: var(--sp-6); color: var(--c-muted); font-size: var(--fs-xs); border-bottom: 0; padding-top: 2px; padding-bottom: 2px; }
 .pl .row.strong { font-weight: 600; }

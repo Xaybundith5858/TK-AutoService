@@ -8,7 +8,8 @@ Scope: **screens only**. Calculations, API, permissions and schema stay the same
 |---|---|
 | `components/charts/KpiCard.vue` | Number card: icon tile + label + value + top-right sparkline + share bar (progress) + description |
 | `components/charts/BarChart.vue` | Vertical bars by period, stackable (products + services), hover shows values, every day/month in range (no sale = 0) |
-| `components/charts/Waterfall.vue` | Waterfall chart for P&L: sales → −cost → gross profit → +other income → −expenses → net profit |
+| `components/charts/ProfitBreakdown.vue` | P&L: one 100% bar "where the money from sales goes" — cost / shop expenses / net profit, amount + % + "per 100" (replaced the waterfall, whose floating bars could be read as negative profit) |
+| `components/charts/TrendChart.vue` | P&L trend: bars = sales, lines = gross / net profit, one axis, 0 line, hover shows expenses too |
 | `components/charts/Spark.vue` | Small trend line in a card (no axis, direction only) |
 
 Colors come from tokens only (`--c-navy`, `--c-violet`, `--c-success`, `--c-error`, `--c-warning`), so light and dark themes both work. Charts are hidden when printing (the statement/table prints instead). Percentages are display-only, computed from the server's totals.
@@ -45,3 +46,10 @@ Rules: every tab uses `KpiCard` the same way, at most 1 chart per tab, the table
 - All 17 tabs load at 375 / 768 / 1440 in Lao/Thai/English, light and dark: console errors 0, API errors 0, missing translation keys 0, horizontal overflow 0
 - Excel: the reader (`utils/xlsx.js`) supports the new card (`.kpi-num`), skips charts (`.no-print`), and writes the shares from `StackBar` as rows
 - Printing: charts are hidden; tables and the P&L statement print as before
+
+## P&L redesign (2026-11-17, owner picked option A)
+- Order: 4 KPI cards (net sales with product/service split, gross profit + margin, shop expenses + % of sales, net profit + net margin, each with a trend sparkline) → "where the money from sales goes" bar → sales and profit trend → statement + expenses by category + paid-in currencies
+- Bar base = total income (sales + other income + kept deposits), so cost + expenses + net profit = 100% exactly. Loss: bar = cost + expenses, red line marks income, the overspent part is striped red, headline "Loss ฿X: spending is more than income", no profit segment
+- API: `GET /reports/profit` adds read-only `trend_group` and `trend[]` (per day ≤ 62 days, per month ≤ 2 years, else per year) built from the same SQL as the totals. Existing fields unchanged. Test: trend sums = totals in THB/LAK/USD
+- Checked: totals equal the independent SQL check (685,000.00 / 494,133.34 / 30,290.16 / 160,576.50, net margin 23.44%), loss and other-income cases by mocked response (no DB write), lo/th/en × light/dark × 1440/768/375: console errors 0, API errors 0, missing keys 0, overflow 0
+- Note: with a multi-month range in LAK/USD, each period is rounded on its own, so the trend sum can differ from the total by 1 kip/cent (chart only; the statement uses the total)

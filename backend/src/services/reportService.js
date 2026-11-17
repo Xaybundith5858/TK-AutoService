@@ -109,11 +109,30 @@ async function profit(query) {
     FROM deposit_forfeits f WHERE f.forfeit_date BETWEEN :from AND :to`, { replacements: rep, ...SELECT });
   const forfeited = n(fx.amount);
   const t = s.total;
+  // แนวโน้มตามช่วงเวลา (อ่านอย่างเดียว ใช้ SQL ชุดเดียวกับยอดรวม ผลรวมทุกช่อง = ยอดรวม) · ช่วงสั้นเป็นวัน ยาวเป็นเดือน/ปี
+  const days = (Date.parse(rep.to) - Date.parse(rep.from)) / 86400000 + 1;
+  const tg = FMT[query.group] && query.group !== 'week' ? query.group : days <= 62 ? 'day' : days <= 731 ? 'month' : 'year';
+  const tr = { ...rep, fmt: FMT[tg] };
+  const sp = await sales({ ...rep, group: tg, currency: cur });
+  const ep = await sequelize.query(`
+    SELECT DATE_FORMAT(e.entry_date, :fmt) AS period, e.kind, ${entrySum(cur)} AS amount
+    FROM finance_entries e WHERE e.status = 'posted' AND e.entry_date BETWEEN :from AND :to GROUP BY period, e.kind`,
+  { replacements: tr, ...SELECT });
+  const fp = await sequelize.query(`
+    SELECT DATE_FORMAT(f.forfeit_date, :fmt) AS period, COALESCE(${sum(cur, 'f.amount_thb', 'f')}, 0) AS amount
+    FROM deposit_forfeits f WHERE f.forfeit_date BETWEEN :from AND :to GROUP BY period`, { replacements: tr, ...SELECT });
+  const tm = new Map();
+  const at = (p) => tm.get(p) || tm.set(p, { period: p, revenue: 0, cost: 0, gross_profit: 0, other_income: 0, expenses: 0 }).get(p);
+  for (const r of sp.rows) Object.assign(at(r.period), { revenue: r.revenue, cost: r.cost, gross_profit: r.gross_profit });
+  for (const e of ep) at(e.period)[e.kind === 'expense' ? 'expenses' : 'other_income'] += n(e.amount);
+  for (const f of fp) at(f.period).other_income += n(f.amount);
+  const trend = [...tm.values()].sort((a, b) => a.period.localeCompare(b.period))
+    .map((r) => ({ ...r, net_profit: r.gross_profit + r.other_income - r.expenses }));
   return {
     ...rep, currency: cur, missing_rate: s.missing_rate + entries.reduce((a, e) => a + n(e.missing), 0) + n(fx.missing || 0),
     revenue: n(t.revenue), cost: n(t.cost), gross_profit: n(t.gross_profit), product_profit: n(t.product_profit),
     service_profit: n(t.service_profit), other_income, forfeited_deposits: forfeited, forfeited_bills: n(fx.bills),
-    expenses, net_profit: n(t.gross_profit) + other_income + forfeited - expenses, entries: list,
+    expenses, net_profit: n(t.gross_profit) + other_income + forfeited - expenses, entries: list, trend_group: tg, trend,
     by_currency: paidIn.map((r) => ({ ...r, amount: money.dec(r.amount || 0).toFixed(2), amount_thb: n(r.amount_thb) })),
   };
 }
