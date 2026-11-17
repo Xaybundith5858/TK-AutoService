@@ -29,7 +29,8 @@ const all = [
   { key: 'stockAge', url: '/reports/stock-aging', perm: app.can('stock.view') },
   { key: 'purchases', url: '/reports/purchases', perm: app.can('reports.finance') && showCost, range: true },
   { key: 'purchasePrices', url: '/reports/purchase-prices', perm: app.can('reports.finance') && showCost, range: true },
-  { key: 'aging', url: '/reports/ar-aging', perm: app.can('finance.view') },
+  // ลูกหนี้ = บิลส่งของแล้วยังจ่ายไม่ครบ · ร้านปิดขายติดหนี้ (D16) → ไม่มีลูกหนี้ใหม่ ซ่อนแท็บ (ยอดค้างเก่า ถ้ามี ดูที่ ການເງິນ › ລູກໜີ້ และ Dashboard เตือน)
+  { key: 'aging', url: '/reports/ar-aging', perm: app.can('finance.view') && !!app.settings.credit_enabled },
   { key: 'dailyClose', url: '/reports/daily-close', perm: app.can('finance.view') },
   { key: 'voids', url: '/reports/voids', perm: app.can('reports.finance'), range: true },
 ];
@@ -129,8 +130,7 @@ async function saveCount() {
   } catch (e) { app.fail(e); } finally { cc.value.busy = false; }
 }
 const signed = (l, c) => `${t(`src.${l.source}`)} ${l.direction === 'in' ? '+' : '−'}${cur(l.amount, c)}`;
-// ร้านไม่ขายติดหนี้ (D16): อายุลูกหนี้ = ยอดค้างรับของบิลสั่งจอง/มัดจำ
-const tabName = (k) => t(k === 'aging' && !app.settings.credit_enabled ? 'rep.agingOutstanding' : `rep.${k}`);
+const tabName = (k) => t(`rep.${k}`);
 // ----- รายการยกเลิก: ลิงก์ไปเอกสาร -----
 const VOID_LINK = { sales_order: '/orders/', purchase_order: '/purchases/', job_order: '/jobs/' };
 const voidType = (e) => (te(`au.e.${e}`) ? t(`au.e.${e}`) : e);
