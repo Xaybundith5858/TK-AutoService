@@ -22,7 +22,7 @@ const warehouses = ref([]);
 
 async function load() {
   loading.value = true; error.value = '';
-  try { po.value = await api.get(`/purchase-orders/${props.id}`); } catch (e) { error.value = e.message; } finally { loading.value = false; }
+  try { po.value = await api.get(`/purchase-orders/${props.id}`); } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
 }
 onMounted(async () => {
   await load();

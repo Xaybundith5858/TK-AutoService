@@ -41,6 +41,7 @@ const router = createRouter({ history: createWebHistory(), routes });
 
 router.beforeEach((to) => {
   const app = useApp();
+  if (app.offline) return true; // App.vue แสดงหน้า "ລະບົບຍັງບໍ່ພ້ອມ" แทน ไม่เด้งไปหน้าเข้าสู่ระบบ
   if (to.meta.public) return app.user && to.name === 'login' ? { name: 'dashboard' } : true;
   if (!app.user) return { name: 'login', query: to.fullPath !== '/' ? { next: to.fullPath } : {} };
   const perms = to.meta.perms || [];

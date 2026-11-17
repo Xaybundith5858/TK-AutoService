@@ -43,7 +43,7 @@ async function load() {
     emit('loaded', data);
   } catch (e) {
     if (my !== seq) return;
-    error.value = e.message; rows.value = []; total.value = 0;
+    error.value = app.errText(e); rows.value = []; total.value = 0;
     app.fail(e);
   } finally { if (my === seq) loading.value = false; }
 }

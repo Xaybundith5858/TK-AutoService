@@ -48,6 +48,7 @@ export default {
   'c.remove': ['ລຶບອອກ', 'ลบออก', 'Remove'],
   'c.requiredMissing': ['ກະລຸນາປ້ອນຂໍ້ມູນທີ່ມີ * ໃຫ້ຄົບ', 'กรุณากรอกช่องที่มี * ให้ครบ', 'Please fill in all fields marked *'],
   'c.retry': ['ລອງໃໝ່', 'ลองใหม่', 'Retry'],
+  'c.autoRetry': ['ລະບົບຈະລອງເຊື່ອມຕໍ່ໃໝ່ເອງທຸກ 5 ວິນາທີ', 'ระบบจะลองเชื่อมต่อใหม่เองทุก 5 วินาที', 'Reconnecting automatically every 5 seconds'],
   'c.save': ['ບັນທຶກ', 'บันทึก', 'Save'],
   'c.saved': ['ບັນທຶກສຳເລັດ', 'บันทึกสำเร็จ', 'Saved'],
   'c.search': ['ຄົ້ນຫາ', 'ค้นหา', 'Search'],
@@ -1077,6 +1078,7 @@ export default {
 
   // ----- ข้อผิดพลาดจาก server (ตาม error code) -----
   'err.NETWORK': ['ເຊື່ອມຕໍ່ server ບໍ່ໄດ້', 'เชื่อมต่อ server ไม่ได้', 'Cannot reach the server'],
+  'err.SERVER_DOWN': ['ລະບົບຍັງບໍ່ພ້ອມ (server ກຳລັງເປີດ ຫຼື ປິດຢູ່) ກະລຸນາລໍຖ້າແລ້ວລອງໃໝ່', 'ระบบยังไม่พร้อม (server กำลังเปิดหรือปิดอยู่) กรุณารอแล้วลองใหม่', 'The server is not ready (starting or stopped). Please wait and try again'],
   'err.INVALID_LOGIN': ['ຊື່ຜູ້ໃຊ້ ຫຼື ລະຫັດຜ່ານບໍ່ຖືກຕ້ອງ', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 'Wrong username or password'],
   'err.TOO_MANY_ATTEMPTS': ['ລອງເຂົ້າລະບົບຫຼາຍເກີນໄປ ກະລຸນາລໍຖ້າຈັກໜ້ອຍ', 'ลองเข้าระบบหลายครั้งเกินไป กรุณารอสักครู่', 'Too many attempts, please wait'],
   'err.FORBIDDEN': ['ທ່ານບໍ່ມີສິດເຮັດລາຍການນີ້', 'คุณไม่มีสิทธิ์ทำรายการนี้', 'You do not have permission for this'],

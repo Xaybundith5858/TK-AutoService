@@ -80,7 +80,7 @@ async function load() {
     if (tab.value === 'purchasePrices' && pqApplied.value) params.q = pqApplied.value;
     const [r, r2] = await Promise.all([api.get(current.value.url, params), dual.value ? api.get(current.value.url, { ...params, currency: 'LAK' }) : null]);
     if (my === seq) { data.value = r; data2.value = r2; }
-  } catch (e) { if (my === seq) error.value = e.message; } finally { if (my === seq) loading.value = false; }
+  } catch (e) { if (my === seq) error.value = app.errText(e); } finally { if (my === seq) loading.value = false; }
 }
 watch([tab, from, to, group, days, repCur, by, asOf, dcDate, pqApplied], load, { immediate: true });
 

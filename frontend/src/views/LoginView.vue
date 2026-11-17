@@ -24,7 +24,7 @@ async function submit() {
     await app.login(username.value.trim(), password.value);
     router.push(typeof route.query.next === 'string' ? route.query.next : '/');
   } catch (e) {
-    error.value = e.code === 'INVALID_LOGIN' ? t('err.INVALID_LOGIN') : e.code === 'NETWORK' ? t('err.NETWORK') : e.message;
+    error.value = e.code === 'INVALID_LOGIN' ? t('err.INVALID_LOGIN') : app.errText(e);
   } finally { busy.value = false; }
 }
 </script>

@@ -32,7 +32,7 @@ async function load() {
     const all = await api.get(`/customers/${props.id}/history`);
     summary.value = all.summary;
     if (vehicleId.value) await loadHistory(); else hist.value = all;
-  } catch (e) { error.value = e.message || String(e); app.fail(e); } finally { loading.value = false; }
+  } catch (e) { error.value = app.errText(e); app.fail(e); } finally { loading.value = false; }
 }
 async function loadHistory() {
   hist.value = await api.get(`/customers/${props.id}/history`, vehicleId.value ? { vehicle_id: vehicleId.value } : {});

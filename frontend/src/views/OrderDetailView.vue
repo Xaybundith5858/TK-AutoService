@@ -28,7 +28,7 @@ const busy = ref(false);
 
 async function load() {
   loading.value = true; error.value = '';
-  try { o.value = await api.get(`/sales-orders/${props.id}`); } catch (e) { error.value = e.message; } finally { loading.value = false; }
+  try { o.value = await api.get(`/sales-orders/${props.id}`); } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
 }
 onMounted(async () => {
   await load();

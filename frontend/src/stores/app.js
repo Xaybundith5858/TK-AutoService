@@ -8,6 +8,7 @@ export const useApp = defineStore('app', {
     meta: null, // { settings, rates, currencies, methods }
     accounts: [], // บัญชีเงินที่เปิดใช้ (ไม่มียอด) สำหรับเลือกตอนรับ/จ่าย
     ready: false,
+    offline: false, // มี token แต่ server ไม่ตอบตอนเปิดหน้า → แสดงหน้า "ລະບົບຍັງບໍ່ພ້ອມ" แทนการเด้งไปหน้าเข้าสู่ระบบ
     snack: { show: false, text: '', color: 'success' },
     confirmState: { show: false, title: '', text: '', danger: false, resolve: null },
   }),
@@ -29,9 +30,17 @@ export const useApp = defineStore('app', {
     can(...perms) { return !!this.user && perms.some((p) => this.user.permissions.includes(p)); },
     async init() {
       if (getToken()) {
-        try { this.user = await api.get('/auth/me'); await this.loadMeta(); } catch { this.clear(); }
+        // ออกจากระบบเฉพาะเมื่อ token ใช้ไม่ได้ (401) · server ล่ม/กำลังเริ่ม → ไม่ลบ token, แจ้ง error แทน
+        try { this.user = await api.get('/auth/me'); await this.loadMeta(); this.offline = false; } catch (e) {
+          if (e?.status === 401) { this.clear(); this.offline = false; } else { this.user = null; this.offline = true; }
+        }
       }
       this.ready = true;
+    },
+    /** ลองเชื่อมต่อใหม่จากหน้า "ລະບົບຍັງບໍ່ພ້ອມ" — สำเร็จแล้วกลับไปหน้าเดิม */
+    async reconnect() {
+      await this.init();
+      return !this.offline;
     },
     async loadMeta() {
       this.meta = await api.get('/meta');
@@ -51,12 +60,14 @@ export const useApp = defineStore('app', {
     ok(text) { this.snack = { show: true, text: text || i18n.global.t('c.saved'), color: 'success' }; },
     warn(text) { this.snack = { show: true, text, color: 'warning' }; },
     /** แสดงข้อผิดพลาดจาก ApiError: แปลตาม code ถ้ามี ไม่มีก็แสดงข้อความจาก server */
-    fail(e) {
+    fail(e) { this.snack = { show: true, text: this.errText(e), color: 'error' }; },
+    /** ข้อความ error ภาษาคนตาม code (ใช้ทั้ง snack และกล่อง error ในหน้า) */
+    errText(e) {
       const { t, te } = i18n.global;
       const key = `err.${e?.code}`;
       let text = e?.code && te(key) ? t(key, e.details || {}) : (e?.message || String(e));
       if (e?.code === 'INSUFFICIENT_STOCK' && e.details) text += ` — ${e.details.sku || ''} ${e.details.name || ''} (${e.details.available}/${e.details.need})`;
-      this.snack = { show: true, text, color: 'error' };
+      return text;
     },
     confirm(title, text = '', danger = false) {
       return new Promise((resolve) => { this.confirmState = { show: true, title, text, danger, resolve }; });

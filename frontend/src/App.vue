@@ -1,12 +1,38 @@
 <script setup>
+import { ref, watch, onBeforeUnmount } from 'vue';
+import { useRouter } from 'vue-router';
 import { useApp } from './stores/app';
 
 const app = useApp();
+const router = useRouter();
+const retrying = ref(false);
+let timer = null;
+
+async function retry() {
+  if (retrying.value) return;
+  retrying.value = true;
+  try {
+    // ต่อได้แล้ว → เข้าหน้าเดิมอีกครั้งให้ guard ตรวจสิทธิ์และหน้าโหลดข้อมูลใหม่
+    if (await app.reconnect()) await router.replace(router.currentRoute.value.fullPath);
+  } finally { retrying.value = false; }
+}
+watch(() => app.offline, (on) => {
+  clearInterval(timer);
+  if (on) timer = setInterval(retry, 5000);
+}, { immediate: true });
+onBeforeUnmount(() => clearInterval(timer));
 </script>
 
 <template>
   <v-app>
-    <router-view />
+    <!-- server ไม่ตอบตอนเปิดหน้า (เช่น เพิ่งเปิด backend): รอแล้วลองเองทุก 5 วินาที ไม่ทำให้หลุดออกจากระบบ -->
+    <div v-if="app.offline" class="tk-offline">
+      <v-icon icon="mdi-lan-disconnect" size="40" class="muted" />
+      <div class="text-h6 font-weight-bold">{{ $t('err.SERVER_DOWN') }}</div>
+      <div class="muted">{{ $t('c.autoRetry') }}</div>
+      <v-btn variant="flat" color="primary" :loading="retrying" prepend-icon="mdi-refresh" @click="retry">{{ $t('c.retry') }}</v-btn>
+    </div>
+    <router-view v-else />
 
     <!-- แจ้งเตือนกลางบน ตัวใหญ่ มีไอคอน: พนักงานต้องเห็นทันที (ข้อผิดพลาดค้างนานกว่า) -->
     <v-snackbar
@@ -35,3 +61,10 @@ const app = useApp();
     </v-dialog>
   </v-app>
 </template>
+
+<style scoped>
+.tk-offline {
+  min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px; padding: 24px; text-align: center; background: rgb(var(--v-theme-background));
+}
+</style>

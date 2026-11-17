@@ -51,7 +51,7 @@ async function load() {
       app.can('finance.view') ? api.get('/finance/deposits') : Promise.resolve(null),
     ]);
     d.value = s; jobs.value = j; dep.value = dp; loadedAt.value = new Date();
-  } catch (e) { error.value = e.message || String(e); } finally { loading.value = false; }
+  } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
 }
 onMounted(load);
 function setGroup(g) { group.value = g; load(); }
