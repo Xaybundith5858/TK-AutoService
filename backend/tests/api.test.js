@@ -1666,3 +1666,273 @@ test('ชุดข้อมูลบัญชี: ทุก sheet รวมแ�
   await fail('auditor', 'post', '/rates', { currency: 'LAK', rate: '600' }, 403);
   await fail('owner', 'get', url(today, past(1)), null, 400, 'INVALID_DATE');
 });
+
+// ---------- 2026-11-20: Product Master, Supplier Mapping & Smart Reordering (16 สถานการณ์ของเจ้าของ) ----------
+const PM = {};
+const count = async (model) => m[model].count();
+
+test('PM-1..6: สินค้าแม่ + 3 รุ่นย่อย, SKU อัตโนมัติ TK-TYR, MPN/OEM, บาร์โค้ดผู้ผลิต + ภายใน, mapping supplier A', async () => {
+  const cats = (await ok('owner', 'get', '/categories')).rows;
+  PM.tyr = cats.find((c) => c.sku_prefix === 'TYR');
+  PM.acc = cats.find((c) => c.sku_prefix === 'ACC');
+  PM.brk = cats.find((c) => c.sku_prefix === 'BRK');
+  assert.equal(cats.filter((c) => ['AUD', 'CAM', 'BRK'].includes(c.sku_prefix)).length, 3);
+  PM.mich = await ok('owner', 'post', '/manufacturers', { name: 'Michelin', country: 'France' });
+  PM.supA = await ok('owner', 'post', '/suppliers', { name: 'Tyre Supplier A', currency: 'THB' });
+  PM.supB = await ok('owner', 'post', '/suppliers', { name: 'Tyre Supplier B', currency: 'THB' });
+  PM.supC = await ok('owner', 'post', '/suppliers', { name: 'Tyre Supplier C', currency: 'THB' });
+  const pmSvc = require('../src/services/productMasterService');
+  const ean = (d12) => d12 + pmSvc.ean13Check(d12);
+  PM.mfgBarcode = ean('352870123456');
+  const wrongCheck = PM.mfgBarcode.slice(0, 12) + String((Number(PM.mfgBarcode[12]) + 1) % 10);
+
+  await fail('sales', 'post', '/product-masters', { name: 'x' }, 403);
+  await fail('owner', 'post', '/product-masters', { name: 'x', variants: [{ sku: 'MY-SKU' }] }, 400, 'SKU_AUTO');
+  await fail('owner', 'post', '/product-masters', { name: 'x', variants: [{ barcodes: [{ code: wrongCheck }] }] }, 400, 'INVALID_BARCODE');
+  const before = { masters: await count('ProductMaster'), variants: await count('Product') };
+  const pm = await ok('owner', 'post', '/product-masters', {
+    name: 'Michelin Primacy 4', category_id: PM.tyr.id, description: 'ยางเงียบ',
+    variants: [
+      { variant_name: '205/55R16', unit: 'ເສັ້ນ', price_retail: 350000, price_wholesale: 320000, price_dealer: 300000, min_stock: 4, specs: { size: '205/55R16' },
+        part_numbers: [{ manufacturer_id: PM.mich.id, type: 'MPN', part_no: 'mi-205 55/16' }, { manufacturer: 'Toyota', type: 'OEM', part_no: '42611-0K010' }],
+        barcodes: [{ code: PM.mfgBarcode, source: 'manufacturer' }],
+        suppliers: [{ supplier_id: PM.supA.id, supplier_sku: 'A-MI-20555', purchase_unit: 'ແພັກ 4', conversion_factor: 4, moq: 1, pack_size: 4, lead_time_days: 7, is_preferred: true }] },
+      { variant_name: '225/45R17', unit: 'ເສັ້ນ', price_retail: 420000, part_numbers: [{ manufacturer_id: PM.mich.id, part_no: 'MI-225-45-17' }] },
+      { variant_name: '235/60R18', unit: 'ເສັ້ນ', price_retail: 480000 },
+    ],
+  });
+  // 1) สินค้าแม่ 1 + รุ่นย่อย 3
+  assert.equal(await count('ProductMaster'), before.masters + 1);
+  assert.equal(await count('Product'), before.variants + 3);
+  assert.equal(pm.variants.length, 3);
+  // 2) SKU อัตโนมัติ เลขต่อกันตาม prefix หมวด
+  const skus = pm.variants.map((v) => v.sku);
+  assert.ok(skus.every((s) => /^TK-TYR-[0-9]{6}$/.test(s)), skus.join());
+  const nums = skus.map((s) => Number(s.slice(-6)));
+  assert.deepEqual(nums, [nums[0], nums[0] + 1, nums[0] + 2]);
+  [PM.v1, PM.v2, PM.v3] = pm.variants;
+  assert.equal(PM.v1.name, 'Michelin Primacy 4 205/55R16');
+  assert.equal(PM.v1.category_id, PM.tyr.id);
+  // 3) เลขอะไหล่: เก็บตามที่พิมพ์, MPN หลัก sync ไปที่สินค้า, OEM แยกผู้ผลิต
+  const mpn = PM.v1.part_numbers.find((p) => p.type === 'MPN');
+  assert.equal(mpn.part_no, 'mi-205 55/16');
+  assert.equal(mpn.part_no_norm, 'MI2055516');
+  assert.equal(mpn.manufacturer.name, 'Michelin');
+  assert.equal(PM.v1.part_numbers.find((p) => p.type === 'OEM').manufacturer.name, 'Toyota');
+  assert.equal(PM.v1.mpn, 'mi-205 55/16');
+  // เลขเดียวกันคนละผู้ผลิตได้ · เลขอะไหล่ไม่ใช่ SKU
+  const other = await ok('owner', 'post', '/product-masters', { name: 'Other brand tyre', category_id: PM.tyr.id, variants: [{ part_numbers: [{ manufacturer: 'Generic', part_no: 'MI-205-55-16' }] }] });
+  assert.notEqual(other.variants[0].sku, 'MI-205-55-16');
+  const amb = await ok('sales', 'get', '/products/lookup?code=MI2055516');
+  assert.equal(amb.variant, null, 'เลขเดียวกัน 2 ผู้ผลิต → ไม่เดา');
+  assert.equal(amb.candidates.length, 2);
+  const byMan = await ok('sales', 'get', `/products/lookup?code=MI-205-55-16&manufacturer_id=${PM.mich.id}`);
+  assert.equal(byMan.variant.id, PM.v1.id);
+  // 4) บาร์โค้ดผู้ผลิต = ค่าหลัก (POS สแกนช่องเดิม)
+  assert.equal(PM.v1.barcode, PM.mfgBarcode);
+  assert.equal((await ok('sales', 'get', `/products/lookup?code=${PM.mfgBarcode}`)).match_by, 'barcode');
+  await fail('owner', 'put', `/product-masters/${other.id}`, { variants: [{ id: other.variants[0].id, barcodes: [{ code: PM.mfgBarcode }] }] }, 409, 'BARCODE_TAKEN');
+  // 5) บาร์โค้ดภายใน EAN-13 ขึ้นต้น 20 หลักตรวจสอบถูก · เรียกซ้ำได้ตัวเดิม
+  const ib = await ok('owner', 'post', `/variants/${PM.v2.id}/barcodes/internal`);
+  assert.match(ib.code, /^20[0-9]{11}$/);
+  assert.ok(pmSvc.validEan13(ib.code));
+  assert.equal(ib.source, 'internal');
+  assert.equal((await ok('owner', 'post', `/variants/${PM.v2.id}/barcodes/internal`)).code, ib.code);
+  assert.equal((await ok('owner', 'get', `/products/${PM.v2.id}`)).barcode, ib.code, 'ไม่มีบาร์โค้ดอื่น → ตัวภายในเป็นหลัก');
+  // 6) mapping supplier A + เงื่อนไขซื้อ
+  const sA = await ok('owner', 'get', `/variants/${PM.v1.id}/suppliers`);
+  assert.equal(sA.rows.length, 1);
+  assert.deepEqual([sA.rows[0].supplier_sku, sA.rows[0].conversion_factor, sA.rows[0].moq, sA.rows[0].lead_time_days, sA.rows[0].is_preferred], ['A-MI-20555', 4, 1, 7, true]);
+  // รหัสซ้ำใน supplier เดียวกัน (คนละรุ่น) ไม่ได้ · คนละ supplier ใช้รหัสเดียวกันได้
+  await fail('owner', 'post', `/variants/${PM.v2.id}/suppliers`, { supplier_id: PM.supA.id, supplier_sku: 'A-MI-20555' }, 409, 'SUPPLIER_CODE_TAKEN');
+  await ok('owner', 'post', `/variants/${PM.v2.id}/suppliers`, { supplier_id: PM.supC.id, supplier_sku: 'A-MI-20555' });
+  // SKU แก้ไม่ได้
+  await fail('owner', 'put', `/product-masters/${pm.id}`, { variants: [{ id: PM.v1.id, sku: 'TK-TYR-999999' }] }, 400, 'SKU_LOCKED');
+  await fail('owner', 'put', `/products/${PM.v1.id}`, { sku: 'NEW' }, 400, 'SKU_LOCKED');
+  // หมวดที่ไม่มี prefix สร้างสินค้าไม่ได้ · prefix ซ้ำ/ผิดรูปแบบไม่ได้
+  const noPrefix = await ok('owner', 'post', '/categories', { name: 'No prefix cat' });
+  await fail('owner', 'post', '/product-masters', { name: 'y', category_id: noPrefix.id }, 409, 'CATEGORY_NO_PREFIX');
+  await fail('owner', 'put', `/categories/${noPrefix.id}`, { sku_prefix: 'TYR' }, 409, 'DUPLICATE');
+  await fail('owner', 'put', `/categories/${noPrefix.id}`, { sku_prefix: 'TOO-LONG' }, 400, 'INVALID_VALUE');
+  PM.master = pm;
+});
+
+test('PM-SKU: บันทึกพร้อมกัน 8 คำขอ → SKU ไม่ชน เลขต่อกัน', async () => {
+  const res = await Promise.all(Array.from({ length: 8 }, (_, i) => call('owner', 'post', '/products', { name: `Brake pad ${i}`, category_id: PM.brk.id, price_retail: 100000 })));
+  assert.deepEqual(res.map((r) => r.status), Array(8).fill(200), JSON.stringify(res.map((r) => r.body.error).filter(Boolean)));
+  const skus = res.map((r) => r.body.sku);
+  assert.equal(new Set(skus).size, 8);
+  const nums = skus.map((s) => Number(s.slice(-6))).sort((a, b) => a - b);
+  assert.deepEqual(nums, Array.from({ length: 8 }, (_, i) => nums[0] + i));
+  assert.ok(skus.every((s) => s.startsWith('TK-BRK-')));
+  assert.equal(new Set(res.map((r) => r.body.master_id)).size, 8, 'แต่ละตัวได้สินค้าแม่ของตัวเอง');
+});
+
+test('PM-7,15,16: PO supplier A (หน่วยซื้อ ແພັກ 4, ส่วนลด, VAT 7%) → รับ 2 ครั้ง → ล็อต FIFO ต่อเส้น · สแนปช็อต PO ไม่เปลี่ยน', async () => {
+  // 2 แพ็ก × 8,000.00 = 16,000.00 − ส่วนลด 1,000.00 = 15,000.00 + VAT 7% 1,050.00 = 16,050.00 บาท
+  const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: PM.supA.id, items: [{ product_id: PM.v1.id, qty: 2, unit_price: '8000', discount_amount: '1000', tax_rate: '7' }] });
+  const it = po.items[0];
+  assert.equal(po.total_amount, '16050.00');
+  assert.deepEqual([it.sku, it.name, it.mpn, it.supplier_code, it.purchase_unit, it.conversion_factor, it.discount_amount, it.tax_amount, it.line_total],
+    [PM.v1.sku, 'Michelin Primacy 4 205/55R16', 'mi-205 55/16', 'A-MI-20555', 'ແພັກ 4', 4, '1000.00', '1050.00', '16050.00']);
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: PM.supA.id, items: [{ product_id: PM.v1.id, qty: 1, unit_price: '100', discount_amount: '100.01' }] }, 400, 'INVALID_NUMBER');
+  assert.equal(await qtyOf(PM.v1.id), 0, 'PO ไม่เปลี่ยน stock');
+  // รับ 1 แพ็ก = 4 เส้น · มูลค่า 16,050 × 1/2 = 8,025.00 → ต้นทุน/เส้น 2,006.25
+  await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: it.id, qty: 1, lot_code: 'DOT 0126' }] });
+  await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: it.id, qty: 1 }] });
+  assert.equal(await qtyOf(PM.v1.id), 8);
+  const lots = await m.StockLot.findAll({ where: { product_id: PM.v1.id }, order: [['id', 'ASC']] });
+  assert.deepEqual(lots.map((l) => [l.qty_in, l.unit_cost_thb]), [[4, 200625], [4, 200625]]);
+  const full = await ok('owner', 'get', `/purchase-orders/${po.id}`);
+  assert.equal(full.status, 'received');
+  assert.equal(full.received_amount, '16050.00');
+  assert.deepEqual(full.receipts.map((r) => [r.items[0].qty, r.items[0].stock_qty, r.items[0].conversion_factor, r.goods_thb]), [[1, 4, 4, 802500], [1, 4, 4, 802500]]);
+  assert.equal((await ok('owner', 'get', `/variants/${PM.v1.id}/suppliers`)).rows[0].last_purchase_price, '8000.00');
+  // เปลี่ยนชื่อ/ราคาสินค้าภายหลัง → PO เก่าและต้นทุนล็อตไม่เปลี่ยน
+  await ok('owner', 'put', `/product-masters/${PM.master.id}`, { name: 'Michelin Primacy 4 ST', variants: [{ id: PM.v1.id, price_retail: 370000, cost_price: 1 }] });
+  const again = await ok('owner', 'get', `/purchase-orders/${po.id}`);
+  assert.equal(again.items[0].name, 'Michelin Primacy 4 205/55R16');
+  assert.equal(again.items[0].product.name, 'Michelin Primacy 4 ST 205/55R16', 'สินค้าปัจจุบันเปลี่ยนแล้ว');
+  assert.deepEqual((await m.StockLot.findAll({ where: { product_id: PM.v1.id } })).map((l) => l.unit_cost_thb), [200625, 200625]);
+  // FIFO ขาย 5 เส้น → ต้นทุน 5 × 2,006.25 = 10,031.25
+  const o = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: PM.v1.id, qty: 5 }], deliver_now: true, payments: cashThb(1850000) });
+  const so = await ok('owner', 'get', `/sales-orders/${o.id}`);
+  assert.equal(so.items[0].cost_thb, 1003125);
+  assert.equal(await qtyOf(PM.v1.id), 3);
+  // คืน supplier อ้างล็อตของใบรับเดิม: ล็อตของ PO นี้เหลือ 3 เส้น คืน 1 แพ็ก (4 เส้น) ไม่ได้
+  await fail('manager', 'post', `/purchase-orders/${po.id}/return`, { items: [{ po_item_id: it.id, qty: 1 }] }, 409, 'RECEIPT_STOCK_USED');
+  PM.poA = po;
+});
+
+test('PM-8,9: ประวัติซื้อ → สั่งซ้ำจาก PO เก่า = PO ใหม่ ใช้รุ่นย่อยเดิม ไม่สร้างสินค้า/รุ่นซ้ำ · PO เก่าไม่ถูกแตะ', async () => {
+  const hist = await ok('manager', 'get', `/suppliers/${PM.supA.id}/purchase-history?group=variant`);
+  const h = hist.rows.find((r) => r.product_id === PM.v1.id);
+  assert.deepEqual([h.sku, h.mpn, h.supplier_code, h.unit_price, h.purchase_unit, h.qty, h.times], [PM.v1.sku, 'mi-205 55/16', 'A-MI-20555', '8000.00', 'ແພັກ 4', 2, 1]);
+  const draft = await ok('manager', 'get', `/purchase-orders/reorder/${PM.poA.id}`);
+  assert.equal(draft.items.length, 1);
+  assert.deepEqual([draft.items[0].product_id, draft.items[0].qty, draft.items[0].unit_price, draft.items[0].supplier_code, draft.items[0].conversion_factor, draft.items[0].moq],
+    [PM.v1.id, 2, '8000.00', 'A-MI-20555', 4, 1]);
+  const before = { masters: await count('ProductMaster'), variants: await count('Product'), codes: await count('SupplierProductCode'), poA: JSON.stringify((await ok('owner', 'get', `/purchase-orders/${PM.poA.id}`)).items) };
+  const re = await ok('manager', 'post', `/purchase-orders/${PM.poA.id}/reorder`, {});
+  assert.notEqual(re.id, PM.poA.id);
+  assert.equal(re.items[0].product_id, PM.v1.id);
+  assert.equal(re.items[0].name, 'Michelin Primacy 4 ST 205/55R16', 'สแนปช็อตใหม่ = ชื่อปัจจุบัน');
+  assert.equal(re.items[0].conversion_factor, 4);
+  assert.equal(re.total_amount, '16000.00');
+  assert.equal(await count('ProductMaster'), before.masters);
+  assert.equal(await count('Product'), before.variants);
+  assert.equal(await count('SupplierProductCode'), before.codes);
+  assert.equal(JSON.stringify((await ok('owner', 'get', `/purchase-orders/${PM.poA.id}`)).items), before.poA, 'PO เก่าไม่เปลี่ยน');
+  // ซื้อบ่อย (จากประวัติจริง)
+  const fq = await ok('manager', 'get', `/suppliers/${PM.supA.id}/purchase-history?frequent=1`);
+  assert.equal(fq.rows[0].id, PM.v1.id);
+  assert.equal(fq.rows[0].times, 2);
+  // รับของ PO ใหม่ แล้วคืนจากล็อตของ PO ใหม่ได้ ต้นทุนคืน = ต้นทุนล็อตที่รับ
+  await ok('warehouse', 'post', `/purchase-orders/${re.id}/receive`, { items: [{ po_item_id: re.items[0].id, qty: 2 }] });
+  const ret = await ok('manager', 'post', `/purchase-orders/${re.id}/return`, { items: [{ po_item_id: re.items[0].id, qty: 1 }] });
+  const ri = ret.returns[0].items;
+  assert.equal(ri.reduce((a, x) => a + x.stock_qty, 0), 4);
+  assert.ok(ri.every((x) => x.goods_receipt_item_id === ret.receipts[0].items[0].id), 'อ้างใบรับของ PO นี้');
+  assert.equal(ri.reduce((a, x) => a + x.cost_thb, 0), 4 * 200000, 'ต้นทุนคืน = 8,000 ÷ 4 ต่อเส้น');
+  assert.equal(ret.returns[0].amount, '8000.00');
+  assert.equal(await qtyOf(PM.v1.id), 3 + 8 - 4);
+  const griA = (await m.GoodsReceiptItem.findAll({ where: { po_item_id: PM.poA.items[0].id } })).map((x) => x.id);
+  const lotsA = await m.StockLot.findAll({ where: { goods_receipt_item_id: { [m.Op.in]: griA } } });
+  assert.equal(lotsA.reduce((a, l) => a + l.qty_remaining, 0), 3, 'ล็อตของ PO แรกไม่ถูกแตะ');
+  PM.poA2 = re;
+});
+
+test('PM-10..12: ซื้อรุ่นเดียวกันจาก supplier B — หาด้วย MPN, ถามรหัส B ครั้งเดียว, ไม่คัดลอกรหัส A, สั่งซ้ำจาก B', async () => {
+  const found = await ok('manager', 'get', `/products/lookup?code=${encodeURIComponent('MI 205-55-16')}&manufacturer=Michelin&supplier_id=${PM.supB.id}`);
+  assert.equal(found.variant.id, PM.v1.id);
+  assert.equal(found.variant.has_mapping, false);
+  assert.equal(found.variant.supplier_code, null, 'ไม่เอารหัสของ A มาใช้');
+  assert.equal(found.variant.conversion_factor, 1, 'เงื่อนไขของ A ไม่ติดมา');
+  const variantsBefore = await count('Product');
+  const poB = await ok('manager', 'post', '/purchase-orders', { supplier_id: PM.supB.id, items: [{ product_id: PM.v1.id, qty: 4, unit_price: '1950', supplier_code: 'B-778' }] });
+  assert.equal(poB.items[0].supplier_code, 'B-778');
+  assert.equal(poB.items[0].conversion_factor, 1);
+  assert.equal(await count('Product'), variantsBefore, 'ไม่สร้างรุ่นใหม่');
+  const s = await ok('manager', 'get', `/variants/${PM.v1.id}/suppliers`);
+  assert.deepEqual(s.rows.map((r) => [r.supplier_id, r.supplier_sku]).sort((a, b) => a[0] - b[0]), [[PM.supA.id, 'A-MI-20555'], [PM.supB.id, 'B-778']]);
+  // บันทึกแล้ว ครั้งต่อไปไม่ต้องถาม · ส่งรหัสอื่นมา = แจ้ง ไม่เขียนทับ
+  const look2 = await ok('manager', 'get', `/products/lookup?code=B-778&supplier_id=${PM.supB.id}`);
+  assert.deepEqual([look2.match_by, look2.variant.supplier_code, look2.variant.last_purchase_price], ['supplier_code', 'B-778', '1950.00']);
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: PM.supB.id, items: [{ product_id: PM.v1.id, qty: 1, unit_price: '1', supplier_code: 'B-999' }] }, 409, 'SUPPLIER_CODE_MISMATCH');
+  await fail('manager', 'get', `/products/lookup?code=A-MI-20555&supplier_id=${PM.supB.id}`, null, 404);
+  // สั่งซ้ำจาก B ใช้รหัส/ราคาของ B
+  const reB = await ok('manager', 'post', `/purchase-orders/${poB.id}/reorder`, {});
+  assert.deepEqual([reB.supplier_id, reB.items[0].supplier_code, reB.items[0].unit_price, reB.items[0].qty], [PM.supB.id, 'B-778', '1950.00', 4]);
+  const a = (await ok('manager', 'get', `/variants/${PM.v1.id}/suppliers`)).rows.find((r) => r.supplier_id === PM.supA.id);
+  assert.deepEqual([a.supplier_sku, a.conversion_factor, a.is_preferred], ['A-MI-20555', 4, true], 'supplier A ไม่ถูกแตะ');
+  // เพิ่มรายการใน PO ที่ยังไม่รับ
+  const added = await ok('manager', 'post', `/purchase-orders/${reB.id}/items`, { items: [{ product_id: PM.v3.id, qty: 2, unit_price: '2400', supplier_code: 'B-780' }] });
+  assert.equal(added.items.length, 2);
+  assert.equal(added.total_amount, '12600.00');
+  await fail('manager', 'post', `/purchase-orders/${reB.id}/items`, { items: [{ product_id: PM.v3.id, qty: 1, unit_price: '1' }] }, 400, 'DUPLICATE_ITEM');
+  const all = await ok('owner', 'get', `/purchase-history?product_id=${PM.v1.id}`);
+  assert.deepEqual([...new Set(all.rows.map((r) => r.supplier.id))].sort(), [PM.supA.id, PM.supB.id].sort());
+  await fail('sales', 'get', '/purchase-history', null, 403);
+});
+
+test('PM-13,14: นำเข้าไฟล์ Excel ของ supplier B 2 ครั้ง → จับคู่ตามลำดับ, บันทึก mapping, ครั้งที่ 2 ไม่สร้างซ้ำ', async () => {
+  const rows = [
+    { supplier_sku: 'B-778', name: 'MICHELIN 205/55R16', unit_price: '1,940', qty: '8' }, // 1) รหัส B ที่บันทึกไว้
+    { supplier_sku: 'B-779', part_no: 'MI 225 45 17', manufacturer: 'Michelin', unit_price: '2300', qty: '4' }, // 2) ผู้ผลิต + เลขอะไหล่
+    { supplier_sku: 'B-781', name: 'Michelin Primacy 4 ST 235/60R18', unit_price: '2400', qty: '2' }, // 3) ชื่อตรงในแคตตาล็อก
+    { supplier_sku: 'B-NEW-1', name: 'Valve cap chrome', part_no: 'VC-01', unit_price: '50', qty: '20' }, // 4) ไม่เจอ → สร้างเมื่อยืนยัน
+    { supplier_sku: 'B-NEW-2', name: 'Tyre bag', unit_price: '30', qty: '5' }, // 4) จับคู่เอง
+  ];
+  const dry = await ok('manager', 'post', `/suppliers/${PM.supB.id}/import`, { rows, dry_run: true });
+  assert.deepEqual(dry.rows.map((r) => r.match_by), ['supplier_code', 'part_number', 'name', null, null]);
+  assert.deepEqual(dry.rows.slice(0, 3).map((r) => r.variant_id), [PM.v1.id, PM.v2.id, PM.v3.id]);
+  assert.deepEqual([dry.summary.matched, dry.summary.unmatched], [3, 2]);
+  const before = { masters: await count('ProductMaster'), variants: await count('Product') };
+  await fail('warehouse', 'post', `/suppliers/${PM.supB.id}/import`, { rows, dry_run: true }, 403);
+  const mappings = [{ row: 4, create: { category_id: PM.acc.id } }, { row: 5, variant_id: PM.v3.id }];
+  const r1 = await ok('manager', 'post', `/suppliers/${PM.supB.id}/import`, { rows, dry_run: false, mappings, file_name: 'supplierB-2026-11.xlsx' });
+  assert.equal(r1.summary.created, 1);
+  assert.equal(await count('Product'), before.variants + 1);
+  assert.equal(await count('ProductMaster'), before.masters + 1);
+  const cap = r1.items.find((i) => i.row === 4);
+  assert.match(cap.sku, /^TK-ACC-/);
+  assert.equal(cap.supplier_code, 'B-NEW-1');
+  assert.equal(cap.mpn, 'VC-01');
+  assert.deepEqual(r1.items.map((i) => [i.row, i.qty, i.unit_price]), [[1, 8, '1940.00'], [2, 4, '2300.00'], [3, 2, '2400.00'], [4, 20, '50.00'], [5, 5, '30.00']]);
+  const codesAfter1 = await count('SupplierProductCode');
+  assert.equal((await m.SupplierProductCode.findOne({ where: { supplier_id: PM.supB.id, variant_id: PM.v2.id } })).supplier_sku, 'B-779');
+  assert.equal((await m.SupplierProductCode.findOne({ where: { supplier_id: PM.supB.id, variant_id: PM.v3.id } })).supplier_sku, 'B-780', 'รหัสเดิมไม่ถูกเขียนทับ');
+  assert.equal((await m.SupplierProductCode.findOne({ where: { supplier_id: PM.supA.id, variant_id: PM.v1.id } })).supplier_sku, 'A-MI-20555', 'ไม่แตะ supplier อื่น');
+  // นำเข้าไฟล์เดิมซ้ำ: แถวที่บันทึก mapping แล้วจับคู่ด้วยรหัส B → ไม่สร้างสินค้า/mapping ซ้ำ
+  const dry2 = await ok('manager', 'post', `/suppliers/${PM.supB.id}/import`, { rows, dry_run: true });
+  assert.deepEqual(dry2.rows.map((r) => r.match_by), ['supplier_code', 'supplier_code', 'name', 'supplier_code', null]);
+  const r2 = await ok('manager', 'post', `/suppliers/${PM.supB.id}/import`, { rows, dry_run: false, mappings: [{ row: 5, variant_id: PM.v3.id }] });
+  assert.equal(r2.summary.created, 0);
+  assert.equal(await count('Product'), before.variants + 1);
+  assert.equal(await count('ProductMaster'), before.masters + 1);
+  assert.equal(await count('SupplierProductCode'), codesAfter1);
+  assert.equal(await m.SupplierImport.count({ where: { supplier_id: PM.supB.id } }), 2);
+  // รายการที่ได้ใส่ PO ได้ทันที (รหัส supplier มาจาก mapping ของ B)
+  const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: PM.supB.id, items: r2.items.filter((i) => i.row !== 5).map((i) => ({ product_id: i.id, qty: i.qty, unit_price: i.unit_price })) });
+  assert.deepEqual(po.items.map((i) => i.supplier_code), ['B-778', 'B-779', 'B-780', 'B-NEW-1']);
+});
+
+test('PM: ค้นแคตตาล็อกด้วยเลขอะไหล่/รหัส supplier/บาร์โค้ด + ซ่อนราคาซื้อ + ความถูกต้องรวม', async () => {
+  const s1 = await ok('manager', 'get', `/products/search?q=2055516&supplier_id=${PM.supB.id}`);
+  assert.ok(s1.rows.some((r) => r.id === PM.v1.id && r.supplier_code === 'B-778' && r.last_purchase_price));
+  assert.ok((await ok('manager', 'get', '/products/search?q=A-MI-20555')).rows.some((r) => r.id === PM.v1.id));
+  assert.ok((await ok('manager', 'get', `/products/search?q=${PM.mfgBarcode}`)).rows.some((r) => r.id === PM.v1.id));
+  assert.ok((await ok('sales', 'get', '/products?q=42611-0K010')).rows.some((r) => r.id === PM.v1.id), 'ค้นหน้าขายด้วยเลข OEM');
+  const sales = await ok('sales', 'get', `/products/search?q=2055516&supplier_id=${PM.supB.id}`);
+  assert.equal(sales.rows.find((r) => r.id === PM.v1.id).last_purchase_price, undefined);
+  const mine = await ok('manager', 'get', `/suppliers/${PM.supB.id}/products`);
+  assert.ok(mine.count >= 4 && mine.rows.every((r) => r.has_mapping));
+  const q = (sql) => m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT });
+  assert.deepEqual(await q(`SELECT l.product_id FROM (SELECT product_id, SUM(qty_remaining) s FROM stock_lots GROUP BY product_id) l
+    JOIN (SELECT product_id, SUM(qty) s FROM stock_movements GROUP BY product_id) mv ON mv.product_id = l.product_id WHERE l.s <> mv.s`), []);
+  // ยอด PO = Σ line_total + ค่าขนส่ง (ทุก PO)
+  assert.deepEqual(await q(`SELECT p.id FROM purchase_orders p JOIN (SELECT po_id, SUM(line_total) s FROM purchase_order_items GROUP BY po_id) i ON i.po_id = p.id
+    WHERE p.total_amount <> i.s + p.shipping_amount`), []);
+  // ใบรับ: stock ที่เข้า = qty × ตัวคูณ
+  assert.deepEqual(await q('SELECT id FROM goods_receipt_items WHERE stock_qty <> qty * conversion_factor'), []);
+});

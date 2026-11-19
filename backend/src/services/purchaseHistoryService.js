@@ -13,10 +13,25 @@ const { normPart } = require('../migrations/011_product_master');
 const lineInclude = (poWhere) => [
   { model: m.PurchaseOrder, as: 'po', where: { status: { [Op.ne]: 'cancelled' }, ...poWhere }, attributes: ['id', 'number', 'order_date', 'currency', 'status', 'supplier_id'],
     include: [{ model: m.Supplier, as: 'supplier', attributes: ['id', 'code', 'name'] }] },
-  { model: m.Product, as: 'product', attributes: ['id', 'sku', 'name', 'unit', 'is_active', 'master_id'],
-    include: [{ model: m.ProductImage, as: 'images', attributes: ['id', 'path'] }, { model: m.ProductMaster, as: 'master', attributes: ['id'], include: [{ model: m.ProductImage, as: 'images', attributes: ['id', 'path'] }] }] },
+  { model: m.Product, as: 'product', attributes: ['id', 'sku', 'name', 'unit', 'is_active', 'master_id'] },
 ];
-const img = (p) => (p?.images?.[0] || p?.master?.images?.[0])?.path || null;
+/** รูปแรกของสินค้า (ของรุ่นย่อย ไม่มี → ของสินค้าแม่) โหลดแยก เพื่อไม่ให้การแบ่งหน้าเพี้ยน */
+async function imageMap(products) {
+  const ids = products.map((p) => p.id);
+  const mids = products.map((p) => p.master_id).filter(Boolean);
+  if (!ids.length) return new Map();
+  const imgs = await m.ProductImage.findAll({ where: { [Op.or]: [{ product_id: { [Op.in]: ids } }, ...(mids.length ? [{ master_id: { [Op.in]: mids } }] : [])] }, order: [['sort', 'ASC'], ['id', 'ASC']] });
+  const out = new Map();
+  for (const p of products) {
+    const own = imgs.find((i) => i.product_id === p.id) || imgs.find((i) => i.master_id && i.master_id === p.master_id);
+    out.set(p.id, own?.path || null);
+  }
+  return out;
+}
+const withImages = async (lines) => {
+  const map = await imageMap([...new Map(lines.filter((l) => l.product).map((l) => [l.product.id, l.product])).values()]);
+  return lines.map((l) => ({ ...shapeLine(l), image: map.get(l.product_id) || null }));
+};
 
 function dateRange(query) {
   const w = {};
@@ -31,7 +46,7 @@ function dateRange(query) {
 /** แถวประวัติ 1 แถว = 1 รายการ PO (ใช้สแนปช็อตตอนสั่ง ไม่ใช่ชื่อสินค้าปัจจุบัน) */
 const shapeLine = (i) => ({
   po_item_id: i.id, po_id: i.po.id, po_number: i.po.number, order_date: i.po.order_date, currency: i.po.currency, status: i.po.status,
-  supplier: i.po.supplier, product_id: i.product_id, image: img(i.product), current_name: i.product?.name, is_active: i.product?.is_active,
+  supplier: i.po.supplier, product_id: i.product_id, current_name: i.product?.name, is_active: i.product?.is_active,
   sku: i.sku || i.product?.sku, name: i.name || i.product?.name, mpn: i.mpn, supplier_code: i.supplier_code,
   purchase_unit: i.purchase_unit, conversion_factor: i.conversion_factor, qty: i.qty, received_qty: i.received_qty,
   unit_price: i.unit_price, discount_amount: i.discount_amount, tax_amount: i.tax_amount, line_total: i.line_total,
@@ -53,19 +68,21 @@ async function history(query) {
   }
   const order = [[{ model: m.PurchaseOrder, as: 'po' }, 'order_date', 'DESC'], [{ model: m.PurchaseOrder, as: 'po' }, 'id', 'DESC'], ['id', 'DESC']];
   if (query.group !== 'variant') {
-    const { rows, count } = await m.PurchaseOrderItem.findAndCountAll({ where, include: lineInclude(poWhere), order, limit, offset, distinct: true });
-    return { rows: rows.map(shapeLine), count, page, limit };
+    const { rows, count } = await m.PurchaseOrderItem.findAndCountAll({ where, include: lineInclude(poWhere), order, limit, offset, subQuery: false });
+    return { rows: await withImages(rows), count, page, limit };
   }
   // แถวละสินค้า: รายการล่าสุดของแต่ละสินค้า + จำนวน PO + จำนวนรวม
   const all = await m.PurchaseOrderItem.findAll({ where, include: lineInclude(poWhere), order });
   const by = new Map();
   for (const i of all) {
     const g = by.get(i.product_id);
-    if (!g) by.set(i.product_id, { ...shapeLine(i), times: 1, total_qty: i.qty });
+    if (!g) by.set(i.product_id, { ...shapeLine(i), _line: i, times: 1, total_qty: i.qty });
     else { g.times += 1; g.total_qty += i.qty; }
   }
   const rows = [...by.values()];
-  return { rows: rows.slice(offset, offset + limit), count: rows.length, page, limit };
+  const pageRows = rows.slice(offset, offset + limit);
+  const imgs = await imageMap(pageRows.map((r) => r._line.product).filter(Boolean));
+  return { rows: pageRows.map(({ _line, ...r }) => ({ ...r, image: imgs.get(r.product_id) || null })), count: rows.length, page, limit };
 }
 
 /** ซื้อบ่อยจาก supplier นี้ (คำนวณจากประวัติจริงเท่านั้น): เรียงตามจำนวน PO ที่มีสินค้านั้น → จำนวนรวม → ล่าสุด */
