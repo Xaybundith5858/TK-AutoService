@@ -12,4 +12,5 @@ module.exports = [
   require('./008_cash_counts'),
   require('./009_preorder_pickup'),
   require('./010_auditor_role'),
+  require('./011_product_master'),
 ];

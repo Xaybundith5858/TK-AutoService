@@ -95,12 +95,22 @@ const AuditLog = def('AuditLog', 'audit_logs', {
 const Category = def('Category', 'categories', {
   name: str(100, false), name_th: str(100), name_en: str(100),
   spec_schema: { type: T.JSON, allowNull: false, defaultValue: [] }, // [{key,label,label_th,label_en,unit}]
+  sku_prefix: { type: T.STRING(6), allowNull: true, unique: true }, // SKU = TK-{prefix}-000001 (เจ้าของ 2026-11-20) แก้ได้ที่ข้อมูลหลัก
   is_active: bool(),
 });
 
 const Brand = def('Brand', 'brands', { name: { type: T.STRING(100), allowNull: false, unique: true }, is_active: bool() });
 
+// สินค้าแม่ (Product Master): ชื่อ/หมวด/ยี่ห้อ/คำอธิบาย/รูป ร่วมกันของทุกรุ่นย่อย (variant)
+const ProductMaster = def('ProductMaster', 'product_masters', {
+  name: str(191, false), name_th: str(191), name_en: str(191),
+  category_id: fk(), brand_id: fk(), description: { type: T.TEXT }, is_active: bool(),
+}, { indexes: [{ fields: ['name'] }] });
+
+// products = VARIANT (ของที่ขายและเก็บ stock จริง) — ตารางอื่นทั้งหมดอ้าง product_id เหมือนเดิม
+// sku สร้างอัตโนมัติ TK-{prefix}-000001 แก้ไม่ได้ · mpn / barcode / supplier_sku = ค่าหลักที่ sync จาก part_numbers / barcodes / supplier_product_codes
 const Product = def('Product', 'products', {
+  master_id: fk(), variant_name: str(100),
   sku: { type: T.STRING(50), allowNull: false, unique: true },
   barcode: { type: T.STRING(50), allowNull: true, unique: true },
   name: str(191, false),
@@ -122,7 +132,42 @@ const Product = def('Product', 'products', {
   is_active: bool(),
 }, { indexes: [{ fields: ['mpn'] }] });
 
-const ProductImage = def('ProductImage', 'product_images', { product_id: fk(false), path: str(255, false), sort: qty() });
+// รูปของรุ่นย่อย (product_id) หรือของสินค้าแม่ (master_id) — รุ่นย่อยที่ไม่มีรูปของตัวเองใช้รูปของสินค้าแม่
+const ProductImage = def('ProductImage', 'product_images', { product_id: fk(), master_id: fk(), path: str(255, false), sort: qty() });
+
+// ผู้ผลิต (Bilstein, Michelin …) แยกจากยี่ห้อที่ขาย เพราะเลขอะไหล่ผูกกับผู้ผลิต
+const Manufacturer = def('Manufacturer', 'manufacturers', { name: { type: T.STRING(100), allowNull: false, unique: true }, country: str(60), is_active: bool() });
+// เลขอะไหล่: เลขเดียวกันคนละผู้ผลิตได้ · part_no เก็บตามที่พิมพ์ · part_no_norm (ตัวใหญ่ ไม่มีช่องว่าง/ขีด) ใช้ค้นหาและจับคู่ · ไม่ใช่ SKU
+const PartNumber = def('PartNumber', 'part_numbers', {
+  variant_id: fk(false), manufacturer_id: fk(),
+  type: { type: T.ENUM('MPN', 'OEM', 'AFTERMARKET'), allowNull: false, defaultValue: 'MPN' },
+  part_no: str(80, false), part_no_norm: str(80, false), is_primary: bool(false),
+}, { indexes: [{ fields: ['part_no_norm'] }, { unique: true, fields: ['variant_id', 'manufacturer_id', 'type', 'part_no_norm'], name: 'part_numbers_unique' }] });
+// บาร์โค้ด: ของผู้ผลิต หรือของร้าน (internal EAN-13 ขึ้นต้น 20) · code ไม่ซ้ำทั้งระบบ
+const Barcode = def('Barcode', 'barcodes', {
+  variant_id: fk(false), code: { type: T.STRING(50), allowNull: false, unique: true },
+  type: { type: T.ENUM('EAN13', 'UPC', 'CODE128', 'OTHER'), allowNull: false, defaultValue: 'EAN13' },
+  source: { type: T.ENUM('manufacturer', 'internal'), allowNull: false, defaultValue: 'manufacturer' },
+  is_primary: bool(false),
+}, { indexes: [{ fields: ['variant_id'] }] });
+// รหัสสินค้าของ supplier ต่อรุ่นย่อย: 1 แถวต่อ (supplier, variant) · รหัสซ้ำในร้านเดียวกันไม่ได้ · คนละร้านใช้รหัสเดียวกันได้
+const SupplierProductCode = def('SupplierProductCode', 'supplier_product_codes', {
+  supplier_id: fk(false), variant_id: fk(false),
+  supplier_sku: str(80), supplier_part_no: str(80),
+  currency_code: { type: T.CHAR(3), allowNull: true },
+  last_purchase_price: { type: T.DECIMAL(18, 2), allowNull: true }, // ราคาต่อหน่วยซื้อ สกุล currency_code (PO ล่าสุดที่ไม่ยกเลิก)
+  last_purchase_date: { type: T.DATEONLY, allowNull: true }, last_po_id: fk(),
+  is_preferred: bool(false),
+}, { indexes: [{ unique: true, fields: ['supplier_id', 'variant_id'], name: 'spc_supplier_variant' }, { unique: true, fields: ['supplier_id', 'supplier_sku'], name: 'spc_supplier_sku' }, { fields: ['variant_id'] }] });
+// เงื่อนไขซื้อต่อ supplier: หน่วยซื้อ + ตัวคูณเป็นหน่วย stock (1 ກ່ອງ = 4 ຊິ້ນ), สั่งขั้นต่ำ, ขนาดแพ็ก, ระยะรอของ (วัน)
+const SupplierVariantSetting = def('SupplierVariantSetting', 'supplier_variant_settings', {
+  supplier_id: fk(false), variant_id: fk(false),
+  purchase_unit: str(30), conversion_factor: qty(1), moq: qty(), pack_size: qty(), lead_time_days: qty(),
+}, { indexes: [{ unique: true, fields: ['supplier_id', 'variant_id'], name: 'svs_supplier_variant' }] });
+// บันทึกการนำเข้าไฟล์ Excel ของ supplier
+const SupplierImport = def('SupplierImport', 'supplier_imports', {
+  supplier_id: fk(false), file_name: str(191), file_hash: str(64), rows: qty(), matched: qty(), mapped: qty(), created_products: qty(), user_id: fk(),
+}, { updatedAt: false });
 
 // รถที่สินค้าใส่ได้ (fitment): สินค้า 1 ชิ้นใส่ได้หลายรถ · model ว่าง = ทุกรุ่นของยี่ห้อ · ปีว่าง = ไม่จำกัด
 const ProductFitment = def('ProductFitment', 'product_fitments', {
@@ -232,8 +277,13 @@ const PurchaseOrder = def('PurchaseOrder', 'purchase_orders', {
   total_amount: amt(), received_amount: amt(), paid_amount: amt(),
   sales_order_id: fk(), note: { type: T.TEXT }, user_id: fk(),
 });
+// qty / received_qty / returned_qty นับเป็น "หน่วยซื้อ" · stock = qty × conversion_factor
+// สแนปช็อต (sku, name, mpn, supplier_code, หน่วย, ตัวคูณ) ไม่เปลี่ยนเมื่อสินค้าเปลี่ยนภายหลัง
+// line_total = (qty × unit_price − discount_amount) + tax_amount · VAT ซื้อรวมเข้าต้นทุน (เจ้าของ 2026-11-20)
 const PurchaseOrderItem = def('PurchaseOrderItem', 'purchase_order_items', {
   po_id: fk(false), product_id: fk(false), qty: qty(), unit_price: amt(), received_qty: qty(), returned_qty: qty(),
+  sku: str(50), name: str(191), mpn: str(80), supplier_code: str(80), purchase_unit: str(30), conversion_factor: qty(1),
+  discount_amount: amt(), tax_rate: { type: T.DECIMAL(5, 2), allowNull: false, defaultValue: 0 }, tax_amount: amt(), line_total: amt(),
 });
 
 const GoodsReceipt = def('GoodsReceipt', 'goods_receipts', {
@@ -247,6 +297,7 @@ const GoodsReceiptItem = def('GoodsReceiptItem', 'goods_receipt_items', {
   receipt_id: fk(false), po_item_id: fk(false), product_id: fk(false), qty: qty(), unit_price: amt(),
   goods_thb: thb('goods_thb'), landed_thb: thb('landed_thb'), unit_cost_thb: thb('unit_cost_thb'),
   lot_code: str(40),
+  conversion_factor: qty(1), stock_qty: qty(), // qty หน่วยซื้อ × ตัวคูณ = stock_qty ที่เข้าล็อต · unit_cost_thb ต่อหน่วย stock
 });
 const LandedCost = def('LandedCost', 'landed_costs', {
   receipt_id: fk(false),
@@ -269,6 +320,7 @@ const SupplierReturn = def('SupplierReturn', 'supplier_returns', {
 });
 const SupplierReturnItem = def('SupplierReturnItem', 'supplier_return_items', {
   return_id: fk(false), po_item_id: fk(false), product_id: fk(false), qty: qty(), unit_price: amt(), cost_thb: thb('cost_thb'),
+  goods_receipt_item_id: fk(), stock_qty: qty(), amount: amt(), // 1 แถว = ส่วนที่ตัดคืนจากล็อตของใบรับเดิม (qty หน่วยซื้อ, stock_qty หน่วย stock, amount สกุล PO)
 });
 
 // ---------- sales ----------
@@ -440,6 +492,18 @@ const link = (Child, Parent, key, as, many) => {
   Child.belongsTo(Parent, { foreignKey: key, as });
   if (many) Parent.hasMany(Child, { foreignKey: key, as: many });
 };
+link(ProductMaster, Category, 'category_id', 'category');
+link(ProductMaster, Brand, 'brand_id', 'brand');
+link(Product, ProductMaster, 'master_id', 'master', 'variants');
+link(ProductImage, ProductMaster, 'master_id', 'master_ref', 'images');
+link(PartNumber, Product, 'variant_id', 'variant', 'part_numbers');
+link(PartNumber, Manufacturer, 'manufacturer_id', 'manufacturer');
+link(Barcode, Product, 'variant_id', 'variant', 'barcodes');
+link(SupplierProductCode, Product, 'variant_id', 'variant', 'supplier_codes');
+link(SupplierProductCode, Supplier, 'supplier_id', 'supplier');
+link(SupplierVariantSetting, Product, 'variant_id', 'variant', 'supplier_settings');
+link(SupplierVariantSetting, Supplier, 'supplier_id', 'supplier');
+link(SupplierImport, Supplier, 'supplier_id', 'supplier');
 link(Product, Category, 'category_id', 'category');
 link(Product, Brand, 'brand_id', 'brand');
 link(Product, Supplier, 'default_supplier_id', 'supplier');
@@ -473,6 +537,7 @@ link(SupplierPayment, Supplier, 'supplier_id', 'supplier');
 link(SupplierReturn, PurchaseOrder, 'po_id', 'po', 'returns');
 link(SupplierReturnItem, SupplierReturn, 'return_id', 'return', 'items');
 link(SupplierReturnItem, Product, 'product_id', 'product');
+link(SupplierReturnItem, GoodsReceiptItem, 'goods_receipt_item_id', 'receipt_item');
 link(Quotation, Customer, 'customer_id', 'customer');
 link(Quotation, Vehicle, 'vehicle_id', 'vehicle');
 link(Quotation, User, 'user_id', 'user');
@@ -543,6 +608,7 @@ const tx = (t, fn) => (t ? fn(t) : sequelize.transaction(fn));
 module.exports = {
   sequelize, Sequelize, Op, tx, CashCount, DepositForfeit, OrderContact,
   User, Setting, Currency, ExchangeRate, DocSequence, AuditLog, Unit,
+  ProductMaster, Manufacturer, PartNumber, Barcode, SupplierProductCode, SupplierVariantSetting, SupplierImport,
   Category, Brand, Product, ProductImage, ProductFitment, ProductSet, ProductSetItem, Service,
   Supplier, Customer, Vehicle,
   Warehouse, StockLot, StockMovement, StockAdjustment, StockAdjustmentItem, StockTransfer, StockTransferItem,

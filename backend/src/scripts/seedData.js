@@ -31,7 +31,22 @@ const categories = [
   { name: 'ອຸປະກອນແຕ່ງລົດກະບະ', name_th: 'อุปกรณ์แต่งรถกระบะ', name_en: 'Pickup accessories', spec_schema: [
     spec('fitment', 'ລຸ້ນລົດທີ່ໃສ່ໄດ້', 'รุ่นรถที่ใส่ได้', 'Fitment'), spec('material', 'ວັດສະດຸ', 'วัสดุ', 'Material'),
     spec('color', 'ສີ', 'สี', 'Color')] },
+  // หมวดเพิ่ม 2026-11-20 ตาม prefix SKU ที่เจ้าของกำหนด (AUD, CAM, BRK)
+  { name: 'ເຄື່ອງສຽງ', name_th: 'เครื่องเสียง', name_en: 'Audio', sku_prefix: 'AUD', spec_schema: [
+    spec('type', 'ປະເພດ', 'ประเภท', 'Type'), spec('watt', 'ກຳລັງໄຟ', 'กำลังไฟ', 'Power', 'W', { fmt: '{v}W' }),
+    spec('size', 'ຂະໜາດ', 'ขนาด', 'Size', 'inch', { fmt: '{v}"' })] },
+  { name: 'ກ້ອງໜ້າລົດ', name_th: 'กล้องหน้ารถ', name_en: 'Dash cams', sku_prefix: 'CAM', spec_schema: [
+    spec('resolution', 'ຄວາມລະອຽດ', 'ความละเอียด', 'Resolution'), spec('channels', 'ຈຳນວນກ້ອງ', 'จำนวนกล้อง', 'Channels', '', { fmt: '{v}CH' })] },
+  { name: 'ຜ້າເບກ', name_th: 'ผ้าเบรก', name_en: 'Brake pads', sku_prefix: 'BRK', spec_schema: [
+    spec('position', 'ຕຳແໜ່ງ', 'ตำแหน่ง', 'Position'), spec('material', 'ວັດສະດຸ', 'วัสดุ', 'Material'),
+    spec('fitment', 'ລຸ້ນລົດທີ່ໃສ່ໄດ້', 'รุ่นรถที่ใส่ได้', 'Fitment')] },
 ];
+// prefix ของ SKU ต่อหมวด (เจ้าของ 2026-11-20) — ใช้ทั้งตอนสร้างฐานใหม่และ migration 011 (จับคู่จากชื่ออังกฤษ)
+const SKU_PREFIX = {
+  'Alloy wheels': 'WHL', Tires: 'TYR', 'Body kits': 'BDK', Lighting: 'LED', Suspension: 'SUS',
+  'General parts': 'ACC', 'Off-road': 'OFR', 'Pickup accessories': 'PKP', Audio: 'AUD', 'Dash cams': 'CAM', 'Brake pads': 'BRK',
+};
+for (const c of categories) c.sku_prefix ||= SKU_PREFIX[c.name_en];
 
 const services = [
   { code: 'SV-WHEEL', name: 'ຕິດຕັ້ງລໍ້ແມັກ ແລະ ຢາງ', name_th: 'ติดตั้งล้อแม็กและยาง', name_en: 'Wheel & tire installation' },
@@ -59,4 +74,4 @@ const settings = {
   vat_enabled: 'false', vat_rate: '10',
 };
 
-module.exports = { categories, services, financeCategories, settings };
+module.exports = { categories, services, financeCategories, settings, SKU_PREFIX };
