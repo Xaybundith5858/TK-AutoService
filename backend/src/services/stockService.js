@@ -20,17 +20,20 @@ async function addLot({ product_id, warehouse_id, qty, unit_cost_thb, received_a
   return lot;
 }
 
-/** ตัดออกแบบ FIFO (ล็อตเก่าก่อน) คืนต้นทุนรวมและรายการล็อตที่ตัด — stock ไม่พอ = error */
-async function consumeFifo({ product_id, warehouse_id, qty, type, ref, user, note }, t) {
+/**
+ * ตัดออกแบบ FIFO (ล็อตเก่าก่อน) คืนต้นทุนรวมและรายการล็อตที่ตัด — stock ไม่พอ = error
+ * lot_where (ไม่บังคับ): จำกัดเฉพาะบางล็อต เช่น คืน supplier ตัดจากล็อตของใบรับ PO นั้นเท่านั้น
+ */
+async function consumeFifo({ product_id, warehouse_id, qty, type, ref, user, note, lot_where, short_code }, t) {
   const lots = await StockLot.findAll({
-    where: { product_id, warehouse_id, qty_remaining: { [Op.gt]: 0 } },
+    where: { product_id, warehouse_id, qty_remaining: { [Op.gt]: 0 }, ...(lot_where || {}) },
     order: [['received_at', 'ASC'], ['id', 'ASC']],
     transaction: t, lock: t.LOCK.UPDATE,
   });
   const available = lots.reduce((a, l) => a + l.qty_remaining, 0);
   if (available < qty) {
     const p = await Product.findByPk(product_id, { transaction: t });
-    throw conflict('INSUFFICIENT_STOCK', `Not enough stock for ${p?.sku || product_id}: need ${qty}, have ${available}`,
+    throw conflict(short_code || 'INSUFFICIENT_STOCK', `Not enough stock for ${p?.sku || product_id}: need ${qty}, have ${available}`,
       { product_id, sku: p?.sku, name: p?.name, need: qty, available });
   }
   let rest = qty;
@@ -46,7 +49,7 @@ async function consumeFifo({ product_id, warehouse_id, qty, type, ref, user, not
       ref_type: ref?.type, ref_id: ref?.id, ref_no: ref?.no, user_id: user?.id, note,
     }, { transaction: t });
     cost_thb += take * lot.unit_cost_thb;
-    parts.push({ lot_id: lot.id, qty: take, unit_cost_thb: lot.unit_cost_thb, received_at: lot.received_at, lot_code: lot.lot_code });
+    parts.push({ lot_id: lot.id, goods_receipt_item_id: lot.goods_receipt_item_id, qty: take, unit_cost_thb: lot.unit_cost_thb, received_at: lot.received_at, lot_code: lot.lot_code });
     rest -= take;
   }
   return { cost_thb, parts };

@@ -56,6 +56,25 @@ crudRoutes('/units', 'units', ['products.manage', 'purchase.view', 'stock.view']
 crudRoutes('/customers', 'customers', CUSTOMER_READ, ['customers.manage']);
 crudRoutes('/vehicles', 'vehicles', [...CUSTOMER_READ, 'jobs.work'], ['customers.manage']);
 
+// สินค้าแม่ + รุ่นย่อย (ฟอร์มใหม่) · ค้นหา/หาด้วยรหัส ต้องมาก่อน /products/:id
+r.get('/product-masters', h(mc.listMasters));
+r.get('/product-masters/:id', h(mc.getMaster));
+r.post('/product-masters', need('products.manage'), h(mc.createMaster));
+r.put('/product-masters/:id', need('products.manage'), h(mc.updateMaster));
+r.post('/product-masters/:id/images', need('products.manage'), upload, h(mc.addMasterImage));
+r.delete('/product-masters/:id/images/:imageId', need('products.manage'), h(mc.removeMasterImage));
+r.get('/products/search', h(mc.searchProducts));
+r.get('/products/lookup', h(mc.lookupProduct));
+r.get('/variants/:id/suppliers', need('products.manage', 'purchase.view'), h(mc.variantSuppliers));
+r.post('/variants/:id/suppliers', need('products.manage', 'purchase.manage'), h(mc.saveVariantSupplier));
+r.post('/variants/:id/barcodes/internal', need('products.manage'), h(mc.addInternalBarcode));
+{
+  const c = mc.manufacturers;
+  r.get('/manufacturers', h(c.list));
+  r.get('/manufacturers/:id', h(c.get));
+  r.post('/manufacturers', need('products.manage'), h(c.create));
+  r.put('/manufacturers/:id', need('products.manage'), h(c.update));
+}
 r.get('/products', h(mc.listProducts));
 r.get('/products/value-options', need('products.manage'), h(mc.valueOptions));
 r.get('/products/fitment-options', h(mc.fitmentOptions)); // ยี่ห้อ/รุ่นรถสำหรับค้นหาสินค้าตามรถ (ทุกบทบาทที่เห็นสินค้า)
@@ -83,9 +102,16 @@ r.post('/stock/transfers', need('stock.manage'), h(oc.createTransfer));
 
 // ----- purchasing -----
 r.get('/purchase-orders', need('purchase.view'), h(oc.listPO));
+r.get('/purchase-orders/reorder/:id', need('purchase.view'), h(oc.reorderDraft));
+r.get('/purchase-history', need('purchase.view'), h(oc.purchaseHistory));
+r.get('/suppliers/:id/purchase-history', need('purchase.view'), h(oc.supplierHistory));
+r.get('/suppliers/:id/products', need('purchase.view'), h(oc.supplierProducts));
+r.post('/suppliers/:id/import', need('purchase.manage'), h(oc.importSupplierFile));
 r.get('/purchase-orders/:id', need('purchase.view'), h(oc.getPO));
 r.post('/purchase-orders', need('purchase.manage'), h(oc.createPO));
 r.put('/purchase-orders/:id', need('purchase.manage'), h(oc.updatePO));
+r.post('/purchase-orders/:id/items', need('purchase.manage'), h(oc.addPOItems));
+r.post('/purchase-orders/:id/reorder', need('purchase.manage'), h(oc.reorderPO));
 r.post('/purchase-orders/:id/cancel', need('purchase.manage'), h(oc.cancelPO));
 r.post('/purchase-orders/:id/receive', need('purchase.receive'), h(oc.receivePO));
 r.post('/purchase-orders/:id/pay', need('purchase.pay'), h(oc.payPO));

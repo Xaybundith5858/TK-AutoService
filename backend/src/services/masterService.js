@@ -9,6 +9,7 @@ const { bad, conflict, notFound, AppError } = require('../utils/errors');
 const money = require('../utils/money');
 const common = require('./commonService');
 const stock = require('./stockService');
+const pms = () => require('./productMasterService'); // โหลดตอนใช้ (กันวน require)
 
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
 const text = (v, name, max = 191) => {
@@ -214,8 +215,13 @@ const satangFields = (row, keys) => {
 };
 
 const categories = crud(m.Category, {
-  fields: ['name', 'name_th', 'name_en', 'spec_schema', 'is_active'], order: [['id', 'ASC']],
+  fields: ['name', 'name_th', 'name_en', 'spec_schema', 'sku_prefix', 'is_active'], order: [['id', 'ASC']],
   clean: (row) => {
+    // prefix ของ SKU: ตัวใหญ่/ตัวเลข 2–6 ตัว ไม่ซ้ำหมวดอื่น (unique ในฐาน) · เปลี่ยนแล้วมีผลกับสินค้าใหม่เท่านั้น SKU เดิมคงเดิม
+    if (row.sku_prefix !== undefined && row.sku_prefix !== null) {
+      row.sku_prefix = String(row.sku_prefix).trim().toUpperCase();
+      if (!/^[A-Z0-9]{2,6}$/.test(row.sku_prefix)) throw bad('INVALID_VALUE', 'sku_prefix: 2-6 letters/digits', { field: 'sku_prefix' });
+    }
     if (row.spec_schema !== undefined) {
       if (!Array.isArray(row.spec_schema)) throw bad('INVALID_VALUE', 'spec_schema must be an array');
       row.spec_schema = row.spec_schema
@@ -266,7 +272,7 @@ const financeCategories = crud(m.FinanceCategory, {
 });
 
 // ---------- products ----------
-const PRODUCT_FIELDS = ['sku', 'barcode', 'name', 'category_id', 'brand_id', 'default_supplier_id', 'model', 'mpn', 'supplier_sku', 'unit', 'specs', 'description',
+const PRODUCT_FIELDS = ['barcode', 'name', 'category_id', 'brand_id', 'default_supplier_id', 'model', 'mpn', 'supplier_sku', 'unit', 'specs', 'description',
   'cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock', 'warranty_months', 'warranty_km', 'warranty_terms', 'is_stocked', 'is_active'];
 const productInclude = [
   { model: m.Category, as: 'category', attributes: ['id', 'name', 'name_th', 'name_en', 'spec_schema'] },
@@ -274,7 +280,10 @@ const productInclude = [
   { model: m.Supplier, as: 'supplier', attributes: ['id', 'code', 'name'] },
   { model: m.ProductImage, as: 'images', attributes: ['id', 'path', 'sort'] },
   { model: m.ProductFitment, as: 'fitments', attributes: ['id', 'make', 'model', 'chassis', 'year_from', 'year_to', 'engine', 'drive', 'position', 'note'] },
+  { model: m.ProductMaster, as: 'master', attributes: ['id', 'name'], include: [{ model: m.ProductImage, as: 'images', attributes: ['id', 'path', 'sort'] }] },
 ];
+// รุ่นย่อยที่ไม่มีรูปของตัวเอง ใช้รูปของสินค้าแม่
+const withMasterImages = (j) => ({ ...j, images: j.images?.length ? j.images : (j.master?.images || []) });
 
 // ---------- รถที่สินค้าใส่ได้ (fitment) ----------
 const FIT_TEXT = { make: 60, model: 60, chassis: 60, engine: 60, drive: 20, position: 40, note: 255 };
@@ -331,8 +340,9 @@ function fitsVehicleWhere({ make, model, year, position }) {
 }
 
 function prepProduct(data, isCreate) {
+  // SKU สร้างอัตโนมัติ (เจ้าของ 2026-11-20) — ส่งมาตอนสร้าง = ปฏิเสธ (ไม่เงียบทิ้ง)
+  if (isCreate && !(data.sku === undefined || data.sku === null || data.sku === '')) throw bad('SKU_AUTO', 'SKU is generated automatically', { field: 'sku' });
   const row = pick(data, PRODUCT_FIELDS);
-  if (isCreate || row.sku !== undefined) row.sku = text(row.sku, 'sku', 50);
   if (isCreate || row.name !== undefined) row.name = text(row.name, 'name');
   for (const k of ['barcode', 'category_id', 'brand_id', 'default_supplier_id', 'model', 'mpn', 'supplier_sku', 'unit', 'description', 'warranty_terms']) {
     if (typeof row[k] === 'string') row[k] = row[k].trim();
@@ -360,7 +370,11 @@ async function listProducts(query) {
       const brandIds = (await m.Brand.findAll({ where: { name: like }, attributes: ['id'], raw: true })).map((b) => b.id);
       const esc = m.sequelize.escape(`%${w}%`);
       and.push({ [Op.or]: [
-        { name: like }, { sku: like }, { barcode: like }, { model: like }, { mpn: like }, { supplier_sku: like },
+        { name: like }, { sku: like }, { barcode: like }, { model: like }, { mpn: like }, { supplier_sku: like }, { variant_name: like },
+        // เลขอะไหล่ทุกตัว (MPN/OEM/aftermarket), บาร์โค้ดทุกตัว, รหัสของทุก supplier
+        { id: { [Op.in]: m.sequelize.literal(`(SELECT variant_id FROM part_numbers WHERE part_no_norm LIKE ${m.sequelize.escape(`%${pms().normPart(w)}%`)})`) } },
+        { id: { [Op.in]: m.sequelize.literal(`(SELECT variant_id FROM barcodes WHERE code LIKE ${esc})`) } },
+        { id: { [Op.in]: m.sequelize.literal(`(SELECT variant_id FROM supplier_product_codes WHERE supplier_sku LIKE ${esc} OR supplier_part_no LIKE ${esc})`) } },
         // พิมพ์ชื่อรถ (เช่น "hilux revo") ก็เจอสินค้าที่ใส่ได้
         { id: { [Op.in]: m.sequelize.literal(`(SELECT f.product_id FROM product_fitments f WHERE f.make LIKE ${esc} OR f.model LIKE ${esc} OR f.chassis LIKE ${esc} OR f.position LIKE ${esc})`) } },
         m.sequelize.where(m.sequelize.cast(m.sequelize.col('Product.specs'), 'CHAR'), { [Op.like]: `%${w}%` }),
@@ -383,17 +397,21 @@ async function listProducts(query) {
     attributes: ['product_id', [m.sequelize.fn('SUM', m.sequelize.col('qty_remaining')), 'qty']], group: ['product_id'], raw: true,
   }) : [];
   const qtyById = new Map(sums.map((s) => [s.product_id, Number(s.qty)]));
-  return { rows: rows.map((r) => ({ ...r.toJSON(), stock_qty: qtyById.get(r.id) || 0 })), count, page, limit };
+  return { rows: rows.map((r) => ({ ...withMasterImages(r.toJSON()), stock_qty: qtyById.get(r.id) || 0 })), count, page, limit };
 }
 
 async function getProduct(id) {
-  const p = await m.Product.findByPk(id, { include: productInclude });
+  const p = await m.Product.findByPk(id, { include: [...productInclude,
+    { model: m.PartNumber, as: 'part_numbers', include: [{ model: m.Manufacturer, as: 'manufacturer', attributes: ['id', 'name'] }] },
+    { model: m.Barcode, as: 'barcodes' },
+    { model: m.SupplierProductCode, as: 'supplier_codes', include: [{ model: m.Supplier, as: 'supplier', attributes: ['id', 'code', 'name', 'currency'] }] },
+  ] });
   if (!p) throw notFound('Product');
   const byWarehouse = await m.StockLot.findAll({
     where: { product_id: p.id, qty_remaining: { [Op.gt]: 0 } },
     attributes: ['warehouse_id', [m.sequelize.fn('SUM', m.sequelize.col('qty_remaining')), 'qty']], group: ['warehouse_id'], raw: true,
   });
-  const json = p.toJSON();
+  const json = withMasterImages(p.toJSON());
   return { ...json, stock_qty: await stock.onHand(p.id), stock_by_warehouse: byWarehouse.map((x) => ({ warehouse_id: x.warehouse_id, qty: Number(x.qty) })) };
 }
 
@@ -401,7 +419,8 @@ async function createProduct(data, actor) {
   const row = prepProduct(data, true);
   const fits = data.fitments === undefined ? [] : prepFitments(data.fitments);
   const id = await tx(null, async (t) => {
-    const p = await m.Product.create(row, { transaction: t });
+    const p = await m.Product.create(row, { transaction: t }); // hook: สร้างสินค้าแม่ + SKU อัตโนมัติ
+    await pms().syncLegacy(p, data, t);
     await saveFitments(p.id, fits, t);
     await common.audit(actor, 'create', 'products', p.id, { sku: p.sku, ...(fits.length ? { fitments: fits.map(fitLabel) } : {}) }, t);
     return p.id;
@@ -414,8 +433,15 @@ async function updateProduct(id, data, actor) {
   await tx(null, async (t) => {
     const p = await m.Product.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE, include: [{ model: m.ProductFitment, as: 'fitments' }] });
     if (!p) throw notFound('Product');
+    if (data.sku !== undefined && data.sku !== p.sku) throw bad('SKU_LOCKED', 'SKU cannot be changed', { field: 'sku' });
     const before = pick(p.toJSON(), ['price_retail', 'price_wholesale', 'price_dealer', 'cost_price', 'warranty_months', 'warranty_km', 'mpn', 'supplier_sku']);
     await p.update(patch, { transaction: t });
+    await pms().syncLegacy(p, data, t);
+    // สินค้าแม่ที่มีรุ่นเดียว: ชื่อ/หมวด/ยี่ห้อ/คำอธิบาย แก้ตามรุ่นนั้น (ฟอร์มเก่า)
+    if (p.master_id && ['name', 'category_id', 'brand_id', 'description'].some((k) => patch[k] !== undefined)
+      && (await m.Product.count({ where: { master_id: p.master_id }, transaction: t })) === 1) {
+      await m.ProductMaster.update(pick(patch, ['name', 'category_id', 'brand_id', 'description']), { where: { id: p.master_id }, transaction: t });
+    }
     const detail = { before, after: pick(patch, Object.keys(before)) };
     if (fits) {
       const oldFits = p.fitments.map(fitLabel).sort();

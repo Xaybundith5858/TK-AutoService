@@ -1,6 +1,7 @@
 const { Sequelize, DataTypes: T, Op } = require('sequelize');
 const Decimal = require('decimal.js');
 const env = require('../config/env');
+const { AppError } = require('../utils/errors');
 
 const sequelize = new Sequelize(env.DB_NAME, env.DB_USER, env.DB_PASSWORD, {
   host: env.DB_HOST,
@@ -602,11 +603,54 @@ const ensureUnits = async (names, options) => {
 Product.addHook('afterSave', (p, o) => ensureUnits([p.unit], o));
 Category.addHook('afterSave', (c, o) => ensureUnits((c.spec_schema || []).map((s) => s.unit), o));
 
+// ---------- SKU อัตโนมัติ (เจ้าของ 2026-11-20): TK-{prefix หมวด}-000001 เลขแยกต่อ prefix ----------
+const SKU_FALLBACK_PREFIX = 'ACC'; // สินค้าไม่มีหมวด = อุปกรณ์ทั่วไป
+const SKU_RE = /^TK-[A-Z0-9]{2,6}-\d{6,}$/;
+/** prefix จากหมวด · หมวดที่ยังไม่ตั้ง prefix → ต้องตั้งก่อน */
+async function skuPrefixFor(categoryId, t) {
+  if (!categoryId) return SKU_FALLBACK_PREFIX;
+  const c = await Category.findByPk(categoryId, { attributes: ['id', 'name', 'sku_prefix'], transaction: t });
+  if (!c) throw new AppError(400, 'INVALID_CATEGORY', 'Category not found', { field: 'category_id' });
+  if (!c.sku_prefix) throw new AppError(409, 'CATEGORY_NO_PREFIX', `Category "${c.name}" has no SKU prefix`, { category: c.name, field: 'category_id' });
+  return c.sku_prefix;
+}
+/**
+ * เลข SKU ถัดไปของ prefix: แถวตัวนับ doc_sequences(prefix='SKU-XXX', year=0) ล็อก FOR UPDATE ใน transaction เดียวกับการสร้างสินค้า
+ * → สองคนบันทึกพร้อมกันได้คนละเลข · แถวตัวนับสร้างด้วย INSERT IGNORE นอก transaction (กัน deadlock ตอนสร้างครั้งแรกพร้อมกัน)
+ * ข้ามเลขที่มีอยู่แล้ว (เช่น SKU รูปแบบใหม่ที่นำเข้ามา)
+ */
+async function nextSku(prefix, t) {
+  if (!t) return sequelize.transaction((t2) => nextSku(prefix, t2));
+  const key = `SKU-${prefix}`;
+  // ตรวจนอก transaction (เห็นแถวล่าสุด) · สร้างเฉพาะครั้งแรก — ถ้า INSERT ทุกครั้ง จะรอล็อกที่ transaction ตัวเองถืออยู่ (สร้างหลายสินค้าในคำขอเดียว)
+  const [have] = await sequelize.query('SELECT 1 FROM doc_sequences WHERE prefix = ? AND year = 0', { replacements: [key] });
+  if (!have.length) await sequelize.query('INSERT IGNORE INTO doc_sequences (prefix, year, last_no, created_at, updated_at) VALUES (?, 0, 0, NOW(), NOW())', { replacements: [key] });
+  const row = await DocSequence.findOne({ where: { prefix: key, year: 0 }, transaction: t, lock: t.LOCK.UPDATE });
+  let sku;
+  do {
+    row.last_no += 1;
+    sku = `TK-${prefix}-${String(row.last_no).padStart(6, '0')}`;
+  } while (await Product.findOne({ where: { sku }, attributes: ['id'], transaction: t }));
+  await row.save({ transaction: t });
+  return sku;
+}
+// ทุกทางที่สร้างสินค้า (ฟอร์ม, นำเข้า Excel, นำเข้าไฟล์ supplier) ผ่าน hook นี้: ไม่มีสินค้าแม่ → สร้างให้ 1 ตัว · SKU ออกให้อัตโนมัติเสมอ
+Product.addHook('beforeValidate', async (p, o) => {
+  // Product.update แบบ static ก็ build instance ใหม่มาตรวจ (มี o.skip) → ไม่ใช่การสร้างสินค้า
+  if (!p.isNewRecord || o?.skip?.length) return;
+  const t = o?.transaction;
+  if (!p.master_id) {
+    const pm = await ProductMaster.create({ name: p.name, category_id: p.category_id, brand_id: p.brand_id, description: p.description, is_active: p.is_active ?? true }, { transaction: t });
+    p.master_id = pm.id;
+  }
+  if (!p.sku) p.sku = await nextSku(await skuPrefixFor(p.category_id, t), t);
+});
+
 /** ใช้ transaction ที่ส่งมา หรือเปิดใหม่ */
 const tx = (t, fn) => (t ? fn(t) : sequelize.transaction(fn));
 
 module.exports = {
-  sequelize, Sequelize, Op, tx, CashCount, DepositForfeit, OrderContact,
+  sequelize, Sequelize, Op, tx, nextSku, skuPrefixFor, SKU_RE, CashCount, DepositForfeit, OrderContact,
   User, Setting, Currency, ExchangeRate, DocSequence, AuditLog, Unit,
   ProductMaster, Manufacturer, PartNumber, Barcode, SupplierProductCode, SupplierVariantSetting, SupplierImport,
   Category, Brand, Product, ProductImage, ProductFitment, ProductSet, ProductSetItem, Service,

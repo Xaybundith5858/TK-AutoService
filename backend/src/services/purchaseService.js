@@ -1,6 +1,6 @@
 // จัดซื้อ: PO → รับสินค้า (ครบ/บางส่วน) + ค่าใช้จ่ายนำเข้า → ล็อต FIFO → จ่าย supplier → คืน supplier
 const {
-  Op, tx, Product, Supplier, Warehouse, User, StockLot, StockMovement,
+  Op, tx, Product, Supplier, Warehouse, User, StockLot, StockMovement, PartNumber, SupplierProductCode, SupplierVariantSetting, ProductImage,
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost,
   SupplierPayment, SupplierReturn, SupplierReturnItem,
 } = require('../models');
@@ -11,23 +11,91 @@ const stock = require('./stockService');
 
 const LANDED_TYPES = ['freight', 'import_tax', 'handling', 'bank_fee', 'other'];
 
-async function parsePoItems(items, t) {
+const HALF_UP = 4; // Decimal.ROUND_HALF_UP
+const r2 = (d) => money.dec(d).toDecimalPlaces(2, HALF_UP);
+/** มูลค่าสุทธิ (สกุล PO) ของ k หน่วยซื้อจากรายการ: round(line_total × k ÷ qty) — คิดสะสมเพื่อให้รับ/คืนหลายครั้งรวมกันเท่ายอดรายการพอดี */
+const lineValue = (item, k) => (k >= item.qty ? money.dec(item.line_total) : r2(money.dec(item.line_total).mul(k).div(item.qty)));
+const valueBetween = (item, from, to) => lineValue(item, to).minus(lineValue(item, from));
+
+/**
+ * รายการ PO + สแนปช็อต (เจ้าของ 2026-11-20):
+ * - qty เป็นหน่วยซื้อ · หน่วย/ตัวคูณ/รหัส supplier มาจากเงื่อนไขของ supplier นี้ (ไม่มี → หน่วยสินค้า × 1)
+ * - ส่วนลดเป็นจำนวนเงินต่อรายการ ≤ ยอดก่อนลด · VAT ซื้อ % ต่อรายการ รวมเข้าต้นทุน
+ * - รหัส supplier: ใช้ของ supplier นี้เท่านั้น · ยังไม่มี mapping และส่ง supplier_code มา → บันทึกให้ (ถามครั้งเดียว)
+ *   mapping มีรหัสแล้วแต่ส่งรหัสอื่นมา → SUPPLIER_CODE_MISMATCH (ไม่เขียนทับเงียบ ๆ)
+ */
+async function parsePoItems(items, supplier, t) {
   if (!Array.isArray(items) || items.length === 0) throw bad('NO_ITEMS', 'At least one item is required');
   const seen = new Set();
   const out = [];
   let total = money.dec(0);
   for (const [i, it] of items.entries()) {
-    const product_id = money.int(it.product_id, `items[${i}].product_id`, 1);
+    const f = (k) => `items[${i}].${k}`;
+    const product_id = money.int(it.product_id ?? it.variant_id, f('product_id'), 1);
     if (seen.has(product_id)) throw bad('DUPLICATE_ITEM', `Product ${product_id} appears twice`);
     seen.add(product_id);
-    if (!(await Product.findByPk(product_id, { transaction: t }))) throw bad('INVALID_PRODUCT', `Product ${product_id} not found`);
-    const qty = money.int(it.qty, `items[${i}].qty`, 1, 100000);
-    const unit_price = money.amount(it.unit_price, `items[${i}].unit_price`, { allowZero: true });
-    total = total.add(money.dec(unit_price).mul(qty));
-    out.push({ product_id, qty, unit_price });
+    const p = await Product.findByPk(product_id, { transaction: t, include: [{ model: PartNumber, as: 'part_numbers', attributes: ['type', 'part_no', 'is_primary'] }] });
+    if (!p) throw bad('INVALID_PRODUCT', `Product ${product_id} not found`);
+    const qty = money.int(it.qty, f('qty'), 1, 100000);
+    const unit_price = money.amount(it.unit_price, f('unit_price'), { allowZero: true });
+    const gross = money.dec(unit_price).mul(qty);
+    const discount_amount = it.discount_amount == null || it.discount_amount === '' ? '0.00' : money.amount(it.discount_amount, f('discount_amount'), { allowZero: true });
+    if (money.dec(discount_amount).gt(gross)) throw bad('INVALID_NUMBER', `${f('discount_amount')} is more than the line amount`, { field: f('discount_amount') });
+    let tax_rate = '0';
+    if (it.tax_rate != null && it.tax_rate !== '') {
+      const d = money.dec(money.amount(it.tax_rate, f('tax_rate'), { allowZero: true }));
+      if (d.gt(100)) throw bad('INVALID_NUMBER', `${f('tax_rate')} must be 0-100`, { field: f('tax_rate') });
+      tax_rate = d.toFixed(2);
+    }
+    const net = gross.minus(discount_amount);
+    const tax_amount = r2(net.mul(tax_rate).div(100));
+    const line_total = net.add(tax_amount);
+    total = total.add(line_total);
+
+    const code = await SupplierProductCode.findOne({ where: { supplier_id: supplier.id, variant_id: p.id }, transaction: t });
+    const st = await SupplierVariantSetting.findOne({ where: { supplier_id: supplier.id, variant_id: p.id }, transaction: t });
+    const givenCode = it.supplier_code == null ? '' : String(it.supplier_code).trim().slice(0, 80);
+    if (givenCode && code?.supplier_sku && code.supplier_sku !== givenCode) {
+      throw conflict('SUPPLIER_CODE_MISMATCH', `${p.sku}: ${supplier.name} code is ${code.supplier_sku}, not ${givenCode}`, { sku: p.sku, saved: code.supplier_sku, given: givenCode });
+    }
+    const conversion_factor = it.conversion_factor != null && it.conversion_factor !== '' ? money.int(it.conversion_factor, f('conversion_factor'), 1, 10000) : (st?.conversion_factor || 1);
+    const purchase_unit = (it.purchase_unit && String(it.purchase_unit).trim().slice(0, 30)) || st?.purchase_unit || p.unit || null;
+    const parts = p.part_numbers || [];
+    const mpn = (parts.find((x) => x.type === 'MPN' && x.is_primary) || parts.find((x) => x.type === 'MPN') || parts.find((x) => x.type === 'OEM'))?.part_no || p.mpn || null;
+    out.push({
+      product_id, qty, unit_price, discount_amount, tax_rate, tax_amount: tax_amount.toFixed(2), line_total: line_total.toFixed(2),
+      sku: p.sku, name: p.name, mpn, supplier_code: code?.supplier_sku || givenCode || null, purchase_unit, conversion_factor,
+      _newCode: !code?.supplier_sku && givenCode ? givenCode : null, _variant: p,
+    });
   }
   return { items: out, total: total.toFixed(2) };
 }
+
+/** หลังบันทึก PO: mapping ของ supplier นี้ (สร้างถ้ายังไม่มี + รหัสที่ถามครั้งเดียว) และราคาซื้อล่าสุด */
+async function rememberMappings(supplier, items, t) {
+  const pms = require('./productMasterService');
+  for (const it of items) {
+    if (it._newCode) await pms.upsertSupplier(it._variant, { supplier_id: supplier.id, supplier_sku: it._newCode, supplier_part_no: null, settings: {} }, t);
+    else if (!(await SupplierProductCode.findOne({ where: { supplier_id: supplier.id, variant_id: it.product_id }, transaction: t }))) {
+      await SupplierProductCode.create({ supplier_id: supplier.id, variant_id: it.product_id, currency_code: supplier.currency, is_preferred: false }, { transaction: t });
+    }
+    await refreshLastPrice(supplier.id, it.product_id, t);
+  }
+}
+
+/** ราคาซื้อล่าสุดของ (supplier, variant) = รายการ PO ล่าสุดที่ไม่ยกเลิก (คำนวณจากประวัติจริงทุกครั้ง) */
+async function refreshLastPrice(supplierId, variantId, t) {
+  const last = await PurchaseOrderItem.findOne({
+    where: { product_id: variantId }, transaction: t,
+    include: [{ model: PurchaseOrder, as: 'po', where: { supplier_id: supplierId, status: { [Op.ne]: 'cancelled' } }, attributes: ['id', 'order_date', 'currency'] }],
+    order: [[{ model: PurchaseOrder, as: 'po' }, 'order_date', 'DESC'], [{ model: PurchaseOrder, as: 'po' }, 'id', 'DESC'], ['id', 'DESC']],
+  });
+  await SupplierProductCode.update(last
+    ? { last_purchase_price: last.unit_price, last_purchase_date: last.po.order_date, last_po_id: last.po.id, currency_code: last.po.currency }
+    : { last_purchase_price: null, last_purchase_date: null, last_po_id: null },
+  { where: { supplier_id: supplierId, variant_id: variantId }, transaction: t });
+}
+const dbRow = ({ _newCode, _variant, ...rest }) => rest;
 
 /** ค่าขนส่งที่ผู้ขายเก็บรวมในใบเดียวกัน (สกุลของ PO) */
 const parseShipping = (v) => (v === undefined || v === null || v === '' ? '0.00' : money.amount(v, 'shipping_amount', { allowZero: true }));
@@ -54,7 +122,7 @@ function createPO(data, user, t0) {
     const currency = common.oneOf(data.currency || supplier.currency, common.CURRENCIES, 'currency');
     const order_date = common.docDate(data.order_date, user, 'order_date');
     const exchange_rate = await common.givenOrShopRate(currency, data.exchange_rate, order_date, t);
-    const { items, total: itemsTotal } = await parsePoItems(data.items, t);
+    const { items, total: itemsTotal } = await parsePoItems(data.items, supplier, t);
     const shipping_amount = parseShipping(data.shipping_amount);
     const total = money.dec(itemsTotal).add(shipping_amount).toFixed(2);
     const number = await common.nextNumber('PO', t);
@@ -64,8 +132,9 @@ function createPO(data, user, t0) {
       currency, exchange_rate, is_import: !!data.is_import, shipping_amount, total_amount: total,
       sales_order_id: data.sales_order_id || null, note: data.note || null, user_id: user.id,
     }, { transaction: t });
-    await PurchaseOrderItem.bulkCreate(items.map((it) => ({ ...it, po_id: po.id })), { transaction: t });
-    await common.audit(user, 'create', 'purchase_order', po.id, { number, total, shipping_amount, currency }, t);
+    await PurchaseOrderItem.bulkCreate(items.map((it) => ({ ...dbRow(it), po_id: po.id })), { transaction: t });
+    await rememberMappings(supplier, items, t);
+    await common.audit(user, 'create', 'purchase_order', po.id, { number, total, shipping_amount, currency, ...(data.reorder_of ? { reorder_of: data.reorder_of } : {}) }, t);
     return po.id;
   });
 }
@@ -81,11 +150,15 @@ function updatePO(id, data, user) {
   return tx(null, async (t) => {
     const po = await lockPO(id, t);
     if (po.status !== 'ordered' || Number(po.paid_amount) > 0) throw conflict('PO_LOCKED', 'PO already received or paid');
-    const { items, total: itemsTotal } = await parsePoItems(data.items, t);
+    const supplier = await Supplier.findByPk(po.supplier_id, { transaction: t });
+    const oldIds = (await PurchaseOrderItem.findAll({ where: { po_id: po.id }, attributes: ['product_id'], transaction: t })).map((x) => x.product_id);
+    const { items, total: itemsTotal } = await parsePoItems(data.items, supplier, t);
     const shipping_amount = data.shipping_amount === undefined ? po.shipping_amount : parseShipping(data.shipping_amount);
     const total = money.dec(itemsTotal).add(shipping_amount).toFixed(2);
     await PurchaseOrderItem.destroy({ where: { po_id: po.id }, transaction: t });
-    await PurchaseOrderItem.bulkCreate(items.map((it) => ({ ...it, po_id: po.id })), { transaction: t });
+    await PurchaseOrderItem.bulkCreate(items.map((it) => ({ ...dbRow(it), po_id: po.id })), { transaction: t });
+    await rememberMappings(supplier, items, t);
+    for (const pid of oldIds) if (!items.some((x) => x.product_id === pid)) await refreshLastPrice(supplier.id, pid, t);
     const patch = { total_amount: total, shipping_amount };
     if (data.expected_date !== undefined) patch.expected_date = data.expected_date ? money.dateOnly(data.expected_date) : null;
     if (data.note !== undefined) patch.note = data.note;
@@ -103,6 +176,7 @@ function cancelPO(id, user) {
     if (po.status !== 'ordered') throw conflict('PO_LOCKED', 'PO already received or cancelled');
     if (Number(po.paid_amount) > 0) throw conflict('PO_HAS_PAYMENT', 'Void supplier payments first');
     await po.update({ status: 'cancelled' }, { transaction: t });
+    for (const it of await PurchaseOrderItem.findAll({ where: { po_id: po.id }, attributes: ['product_id'], transaction: t })) await refreshLastPrice(po.supplier_id, it.product_id, t);
     await common.audit(user, 'cancel', 'purchase_order', po.id, { number: po.number }, t);
     return po.id;
   });
@@ -157,17 +231,19 @@ function receive(poId, data, user, t0) {
       const qty = money.int(it.qty, `items[${i}].qty`, 1);
       const open = poItem.qty - poItem.received_qty;
       if (qty > open) throw conflict('OVER_RECEIPT', `Receiving ${qty} but only ${open} outstanding`, { po_item_id: poItem.id, open });
-      const foreign = money.dec(poItem.unit_price).mul(qty);
+      // มูลค่าสุทธิของจำนวนที่รับ (หลังส่วนลด + VAT ซื้อ) สกุล PO · stock เข้า = qty หน่วยซื้อ × ตัวคูณ
+      const foreign = valueBetween(poItem, poItem.received_qty, poItem.received_qty + qty);
+      const stock_qty = qty * (poItem.conversion_factor || 1);
       // DOT/ล็อต (ไม่บังคับ): ตัวอักษร ตัวเลข ช่องว่าง - / . ยาวไม่เกิน 40
       const lot_code = it.lot_code == null ? '' : String(it.lot_code).trim();
       if (lot_code && !/^[\p{L}\p{N} ./-]{1,40}$/u.test(lot_code)) throw bad('INVALID_VALUE', `items[${i}].lot_code is invalid`, { field: 'lot_code' });
-      lines.push({ poItem, qty, foreign, lot_code: lot_code || null, goods_thb: money.toBase(foreign, po.currency, exchange_rate) });
+      lines.push({ poItem, qty, stock_qty, foreign, lot_code: lot_code || null, goods_thb: money.toBase(foreign, po.currency, exchange_rate) });
     }
 
     // ค่าขนส่งใน PO: กระจายตามมูลค่าที่รับสะสม (ผู้ขายเก็บรวมในยอด PO จึงไม่ลงเงินสดที่นี่ จ่ายผ่านการจ่าย supplier)
-    const itemsTotal = poItems.reduce((a, x) => a.add(money.dec(x.unit_price).mul(x.qty)), money.dec(0));
+    const itemsTotal = poItems.reduce((a, x) => a.add(x.line_total), money.dec(0));
     const receivingQty = new Map(lines.map((l) => [l.poItem.id, l.qty]));
-    const receivedAfter = poItems.reduce((a, x) => a.add(money.dec(x.unit_price).mul(x.received_qty + (receivingQty.get(x.id) || 0))), money.dec(0));
+    const receivedAfter = poItems.reduce((a, x) => a.add(lineValue(x, x.received_qty + (receivingQty.get(x.id) || 0))), money.dec(0));
     const complete = poItems.every((x) => x.received_qty + (receivingQty.get(x.id) || 0) >= x.qty);
     const allocatedBefore = (await GoodsReceipt.sum('shipping_amount', { where: { po_id: po.id }, transaction: t })) || 0;
     const shipping_amount = shippingShare(po.shipping_amount, itemsTotal, receivedAfter, allocatedBefore, complete);
@@ -186,13 +262,15 @@ function receive(poId, data, user, t0) {
 
     let receivedForeign = money.dec(0);
     for (const [i, l] of lines.entries()) {
-      const unit_cost_thb = money.mulDiv(l.goods_thb + shares[i], 1, l.qty);
+      // ต้นทุนต่อหน่วย stock = (มูลค่าสินค้าบาท + ค่าใช้จ่ายที่กระจายมา) ÷ จำนวนหน่วย stock ที่รับจริง
+      const unit_cost_thb = money.mulDiv(l.goods_thb + shares[i], 1, l.stock_qty);
       const gri = await GoodsReceiptItem.create({
         receipt_id: receipt.id, po_item_id: l.poItem.id, product_id: l.poItem.product_id, qty: l.qty,
         unit_price: l.poItem.unit_price, goods_thb: l.goods_thb, landed_thb: shares[i], unit_cost_thb, lot_code: l.lot_code,
+        conversion_factor: l.poItem.conversion_factor || 1, stock_qty: l.stock_qty,
       }, { transaction: t });
       await stock.addLot({
-        product_id: l.poItem.product_id, warehouse_id: warehouse.id, qty: l.qty, unit_cost_thb,
+        product_id: l.poItem.product_id, warehouse_id: warehouse.id, qty: l.stock_qty, unit_cost_thb,
         source_type: 'receipt', goods_receipt_item_id: gri.id, lot_code: l.lot_code, type: 'receipt', ref, user,
       }, t);
       await l.poItem.update({ received_qty: l.poItem.received_qty + l.qty }, { transaction: t });
@@ -208,6 +286,24 @@ function receive(poId, data, user, t0) {
     }, { transaction: t });
     await common.audit(user, 'create', 'goods_receipt', receipt.id, { number, po: po.number }, t);
     return receipt.id;
+  });
+}
+
+/** เพิ่มรายการใน PO ที่ยังไม่รับและยังไม่จ่าย (สินค้าซ้ำกับที่มีอยู่ไม่ได้) */
+function addItems(poId, data, user) {
+  return tx(null, async (t) => {
+    const po = await lockPO(poId, t);
+    if (po.status !== 'ordered' || Number(po.paid_amount) > 0) throw conflict('PO_LOCKED', 'PO already received or paid');
+    const supplier = await Supplier.findByPk(po.supplier_id, { transaction: t });
+    const existing = await PurchaseOrderItem.findAll({ where: { po_id: po.id }, transaction: t });
+    const { items, total } = await parsePoItems(data.items, supplier, t);
+    const dup = items.find((it) => existing.some((x) => x.product_id === it.product_id));
+    if (dup) throw bad('DUPLICATE_ITEM', `${dup.sku} is already in this PO`, { sku: dup.sku });
+    await PurchaseOrderItem.bulkCreate(items.map((it) => ({ ...dbRow(it), po_id: po.id })), { transaction: t });
+    await rememberMappings(supplier, items, t);
+    await po.update({ total_amount: money.dec(po.total_amount).add(total).toFixed(2) }, { transaction: t });
+    await common.audit(user, 'add_items', 'purchase_order', po.id, { skus: items.map((i) => i.sku), added: total }, t);
+    return po.id;
   });
 }
 
@@ -228,7 +324,7 @@ function addLandedCosts(receiptId, data, user) {
     const landedTotal = receipt.landed_thb + costs.reduce((a, c) => a + c.amount_thb, 0);
     const shares = money.allocate(landedTotal, items.map((x) => x.goods_thb));
     for (const [i, it] of items.entries()) {
-      const unit_cost_thb = money.mulDiv(it.goods_thb + shares[i], 1, it.qty);
+      const unit_cost_thb = money.mulDiv(it.goods_thb + shares[i], 1, it.stock_qty || it.qty);
       await it.update({ landed_thb: shares[i], unit_cost_thb }, { transaction: t });
       const lot = lots.find((l) => l.goods_receipt_item_id === it.id);
       await lot.update({ unit_cost_thb }, { transaction: t });
@@ -308,12 +404,25 @@ function returnToSupplier(poId, data, user) {
       const qty = money.int(it.qty, `items[${i}].qty`, 1);
       const max = poItem.received_qty - poItem.returned_qty;
       if (qty > max) throw conflict('OVER_RETURN', `Returning ${qty} but only ${max} received`, { po_item_id: poItem.id, max });
-      const r = await stock.consumeFifo({ product_id: poItem.product_id, warehouse_id: warehouse.id, qty, type: 'supplier_return', ref, user }, t);
+      // คืนจากล็อตของใบรับ PO นี้เท่านั้น (ต้นทุนตรงกับที่รับมา) — ล็อตถูกขาย/ย้ายไปแล้ว → RECEIPT_STOCK_USED
+      const griIds = (await GoodsReceiptItem.findAll({ where: { po_item_id: poItem.id }, attributes: ['id'], transaction: t })).map((x) => x.id);
+      const stockQty = qty * (poItem.conversion_factor || 1);
+      const r = await stock.consumeFifo({
+        product_id: poItem.product_id, warehouse_id: warehouse.id, qty: stockQty, type: 'supplier_return', ref, user,
+        lot_where: { goods_receipt_item_id: { [Op.in]: griIds.length ? griIds : [0] } }, short_code: 'RECEIPT_STOCK_USED',
+      }, t);
+      const amount = valueBetween(poItem, poItem.returned_qty, poItem.returned_qty + qty);
       await poItem.update({ returned_qty: poItem.returned_qty + qty }, { transaction: t });
-      await SupplierReturnItem.create({
-        return_id: doc.id, po_item_id: poItem.id, product_id: poItem.product_id, qty, unit_price: poItem.unit_price, cost_thb: r.cost_thb,
-      }, { transaction: t });
-      total = total.add(money.dec(poItem.unit_price).mul(qty));
+      // 1 แถวต่อล็อตที่ตัด: จำนวนหน่วยซื้อ/ยอดเงินแบ่งตามสัดส่วนหน่วย stock (ผลรวมเท่ายอดพอดี)
+      const qtyParts = money.allocate(qty, r.parts.map((p) => p.qty));
+      const amtParts = money.allocate(Math.round(amount.mul(100).toNumber()), r.parts.map((p) => p.qty));
+      for (const [k, p] of r.parts.entries()) {
+        await SupplierReturnItem.create({
+          return_id: doc.id, po_item_id: poItem.id, product_id: poItem.product_id, goods_receipt_item_id: p.goods_receipt_item_id,
+          qty: qtyParts[k], stock_qty: p.qty, unit_price: poItem.unit_price, amount: money.dec(amtParts[k]).div(100).toFixed(2), cost_thb: p.qty * p.unit_cost_thb,
+        }, { transaction: t });
+      }
+      total = total.add(amount);
     }
     await doc.update({ amount: total.toFixed(2) }, { transaction: t });
     await po.update({ received_amount: money.dec(po.received_amount).minus(total).toFixed(2) }, { transaction: t });
@@ -323,13 +432,13 @@ function returnToSupplier(poId, data, user) {
 }
 
 // ---------- queries ----------
-const productAttr = ['id', 'sku', 'name', 'unit'];
+const productAttr = ['id', 'sku', 'name', 'unit', 'variant_name'];
 async function getPO(id) {
   const po = await PurchaseOrder.findByPk(id, {
     include: [
       { model: Supplier, as: 'supplier' },
       { model: User, as: 'user', attributes: ['id', 'full_name'] },
-      { model: PurchaseOrderItem, as: 'items', include: [{ model: Product, as: 'product', attributes: productAttr }] },
+      { model: PurchaseOrderItem, as: 'items', include: [{ model: Product, as: 'product', attributes: productAttr, include: [{ model: ProductImage, as: 'images', attributes: ['id', 'path'] }] }] },
       { model: GoodsReceipt, as: 'receipts', include: [
         { model: GoodsReceiptItem, as: 'items', include: [{ model: Product, as: 'product', attributes: productAttr }] },
         { model: LandedCost, as: 'landed_costs' },
@@ -362,4 +471,4 @@ async function listPO(query) {
   return { rows, count, page, limit };
 }
 
-module.exports = { shippingShare, createPO, updatePO, cancelPO, receive, addLandedCosts, pay, voidPayment, returnToSupplier, getPO, listPO, LANDED_TYPES };
+module.exports = { shippingShare, lineValue, refreshLastPrice, addItems, createPO, updatePO, cancelPO, receive, addLandedCosts, pay, voidPayment, returnToSupplier, getPO, listPO, LANDED_TYPES };

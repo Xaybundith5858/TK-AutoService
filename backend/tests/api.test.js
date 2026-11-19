@@ -68,20 +68,22 @@ test('auth: ไม่มี token / รหัสผิด / ไม่มีส�
 
 test('ข้อมูลหลัก: supplier, สินค้า, ลูกค้า, เรต', async () => {
   const cats = await ok('owner', 'get', '/categories');
-  assert.equal(cats.count, 8);
+  assert.equal(cats.count, 11); // 8 หมวดเดิม + AUD, CAM, BRK (2026-11-20)
   assert.equal((await ok('owner', 'get', '/services')).count, 8);
 
   S.supUsd = await ok('owner', 'post', '/suppliers', { name: 'Import Co', currency: 'USD', country: 'Thailand' });
   S.supThb = await ok('owner', 'post', '/suppliers', { name: 'Local Co', currency: 'THB' });
   S.wheel = await ok('owner', 'post', '/products', {
-    sku: 'WH-001', barcode: '8850000000011', name: 'Wheel 18"', category_id: cats.rows[0].id,
+    barcode: '8850000000011', name: 'Wheel 18"', category_id: cats.rows[0].id,
     specs: { diameter: '18', pcd: '6x139.7' }, price_retail: 7000000, price_wholesale: 6500000, price_dealer: 6200000, min_stock: 4,
   });
-  S.led = await ok('owner', 'post', '/products', { sku: 'LED-001', name: 'LED set', price_retail: 2000000, min_stock: 2 });
-  S.partA = await ok('owner', 'post', '/products', { sku: 'A-001', name: 'Part A', price_retail: 1500000 });
-  await fail('owner', 'post', '/products', { sku: 'WH-001', name: 'dup' }, 409, 'DUPLICATE');
-  await fail('owner', 'post', '/products', { sku: 'X-1', name: 'float price', price_retail: 10.5 }, 400, 'INVALID_NUMBER');
-  await fail('sales', 'post', '/products', { sku: 'X-2', name: 'no perm' }, 403);
+  S.led = await ok('owner', 'post', '/products', { name: 'LED set', price_retail: 2000000, min_stock: 2 });
+  S.partA = await ok('owner', 'post', '/products', { name: 'Part A', price_retail: 1500000 });
+  await fail('owner', 'post', '/products', { sku: 'WH-001', name: 'manual sku' }, 400, 'SKU_AUTO'); // SKU สร้างอัตโนมัติ (2026-11-20)
+  assert.match(S.wheel.sku, /^TK-WHL-[0-9]{6}$/);
+  assert.match(S.led.sku, /^TK-ACC-[0-9]{6}$/, 'ไม่มีหมวด = ACC');
+  await fail('owner', 'post', '/products', { name: 'float price', price_retail: 10.5 }, 400, 'INVALID_NUMBER');
+  await fail('sales', 'post', '/products', { name: 'no perm' }, 403);
 
   S.cust = await ok('sales', 'post', '/customers', { name: 'Garage One', type: 'garage', price_level: 'dealer', phone: '020-555', credit_limit: 5000000, credit_days: 30 });
   assert.match(S.cust.code, /^CUS-/);
@@ -401,7 +403,7 @@ test('จ่าย supplier, เจ้าหนี้, คืน supplier, ค�
 });
 
 test('ค่าใช้จ่ายนำเข้าย้อนหลังบนล็อตที่ยังไม่ถูกใช้', async () => {
-  const p = await ok('owner', 'post', '/products', { sku: 'B-001', name: 'Part B', price_retail: 500000 });
+  const p = await ok('owner', 'post', '/products', { name: 'Part B', price_retail: 500000 });
   const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p.id, qty: 3, unit_price: 1000 }] });
   const r = await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 3 }] });
   await ok('manager', 'post', `/goods-receipts/${r.receipts[0].id}/landed-costs`, { landed_costs: [{ type: 'freight', amount: 1000 }] });
@@ -435,7 +437,7 @@ test('รายรับ-รายจ่าย + รายงานกำไร'
 
 test('VAT รวมในราคา: 1,100,000 → VAT 100,000', async () => {
   await ok('owner', 'put', '/settings', { vat_enabled: true, vat_rate: 10 });
-  const p = await ok('owner', 'post', '/products', { sku: 'V-001', name: 'VAT item', price_retail: 1100000, is_stocked: false });
+  const p = await ok('owner', 'post', '/products', { name: 'VAT item', price_retail: 1100000, is_stocked: false });
   const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p.id, qty: 1, unit_price: 7000 }] });
   await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 1 }] });
   const o = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 1 }], payments: cashThb(1100000), deliver_now: true });
@@ -610,7 +612,7 @@ test('ขายพร้อมกัน 2 รายการ แย่ง stock 
 // ---------- 2026-11-15: ข้อมูลจริงของร้าน (PI Turnkeen, Profender, ล้อ AVIRAX) ----------
 
 test('PO มีค่าขนส่งจากผู้ขาย (PI Turnkeen $2,865 + $75): รับ 3 ครั้ง ค่าขนส่งกระจายครบพอดี ไม่ลงเงินสดซ้ำ', async () => {
-  const mk = (sku, name) => ok('owner', 'post', '/products', { sku, name, price_retail: 20000000 });
+  const mk = (sku, name) => ok('owner', 'post', '/products', { name, price_retail: 20000000 });
   const rf = await mk('T-2277', 'Bahren Point Ford Ranger T9 Front Bumper');
   const rr = await mk('T-2278', 'Bahren Point Ford Ranger T9 Rear Bumper');
   const hf = await mk('T-2280', 'Bahren Point Hilux Rogue Front Bumper');
@@ -664,12 +666,12 @@ test('นำเข้าสินค้าจาก Excel: ตรวจทุก
   const wheelCat = cats.find((c) => c.name_en === 'Alloy wheels');
   assert.ok(wheelCat.spec_schema.some((s) => s.key === 'cb'), 'หมวดล้อมีช่อง CB');
   const rows = [
-    { sku: 'AVX-AX066-20-CB', name: 'AVIRAX AX066(YA061) 20x9.5 6x139.7 ET0 CB106 CANDY BLACK', category: 'Alloy wheels', brand: 'AVIRAX', model: 'AX066(YA061)',
+    { name: 'AVIRAX AX066(YA061) 20x9.5 6x139.7 ET0 CB106 CANDY BLACK', category: 'Alloy wheels', brand: 'AVIRAX', model: 'AX066(YA061)',
       unit: 'ວົງ', specs: { diameter: '20', width: '9.5', pcd: '6x139.7', offset: '0', cb: '106', color: 'CANDY BLACK' },
       price_retail: '45,000', opening_qty: '8', opening_cost: '30,000' },
-    { sku: 'PF-MT20-REVO-F', name: 'PROFENDER MONOTUBE 2.0 Toyota Revo — คู่หน้า', category: 'ລະບົບຊ່ວງລຸ່ມ', brand: 'PROFENDER', model: 'MONOTUBE 2.0',
+    { name: 'PROFENDER MONOTUBE 2.0 Toyota Revo — คู่หน้า', category: 'ລະບົບຊ່ວງລຸ່ມ', brand: 'PROFENDER', model: 'MONOTUBE 2.0',
       unit: 'ຄູ່', specs: { fitment: 'Toyota Revo', position: 'คู่หน้า' }, price_retail: 60000, opening_qty: 2, opening_cost: 40000 },
-    { sku: 'PF-MT20-REVO-R', name: 'PROFENDER MONOTUBE 2.0 Toyota Revo — คู่หลัง', category: 'ระบบช่วงล่าง', brand: 'Profender', model: 'MONOTUBE 2.0',
+    { name: 'PROFENDER MONOTUBE 2.0 Toyota Revo — คู่หลัง', category: 'ระบบช่วงล่าง', brand: 'Profender', model: 'MONOTUBE 2.0',
       unit: 'ຄູ່', specs: { fitment: 'Toyota Revo', position: 'คู่หลัง' }, price_retail: 60000, opening_qty: 3, opening_cost: 40000 },
   ];
   const countBefore = (await ok('owner', 'get', `/products?${new URLSearchParams({ limit: 1 })}`)).count;
@@ -677,15 +679,15 @@ test('นำเข้าสินค้าจาก Excel: ตรวจทุก
   // แถวผิด: ไม่มีต้นทุนยอดยกมา, หมวดไม่รู้จัก, SKU ซ้ำในไฟล์, SKU มีในระบบแล้ว, ราคามีทศนิยม
   const badRes = await ok('owner', 'post', '/products/import', { rows: [
     ...rows,
-    { sku: 'X-NOCOST', name: 'no cost', opening_qty: 1 },
-    { sku: 'X-CAT', name: 'bad cat', category: 'ບໍ່ມີ' },
-    { sku: 'X-CAT', name: 'dup sku' },
-    { sku: 'WH-001', name: 'exists' },
-    { sku: 'X-PRICE', name: 'float', price_retail: '10.555' },
+    { name: 'no cost', opening_qty: 1 },
+    { name: 'bad cat', category: 'ບໍ່ມີ' },
+    { sku: 'TK-ZZZ-000001', name: 'unknown sku' },
+    { sku: S.wheel.sku, name: 'exists' },
+    { name: 'float', price_retail: '10.555' },
   ] });
   assert.equal(badRes.ok, false);
   const codes = badRes.errors.map((e) => `${e.row}:${e.field}:${e.code}`);
-  for (const c of ['4:opening_cost:REQUIRED', '5:category:UNKNOWN_CATEGORY', '6:sku:DUPLICATE_IN_FILE', '7:sku:SKU_EXISTS', '8:price_retail:INVALID_NUMBER']) {
+  for (const c of ['4:opening_cost:REQUIRED', '5:category:UNKNOWN_CATEGORY', '6:sku:SKU_NOT_FOUND', '7:sku:SKU_EXISTS', '8:price_retail:INVALID_NUMBER']) {
     assert.ok(codes.includes(c), `missing error ${c} in ${codes}`);
   }
   assert.equal((await ok('owner', 'get', `/products?${new URLSearchParams({ limit: 1 })}`)).count, countBefore, 'มี error ต้องไม่บันทึกอะไรเลย');
@@ -706,10 +708,12 @@ test('นำเข้าสินค้าจาก Excel: ตรวจทุก
   const res = await ok('owner', 'post', '/products/import', { rows });
   assert.equal(res.ok, true);
   assert.match(res.adjustment.number, /^OPN-/);
-  const find = async (sku) => (await ok('owner', 'get', `/products?${new URLSearchParams({ q: sku })}`)).rows.find((p) => p.sku === sku);
-  S.avx = await find('AVX-AX066-20-CB');
-  S.pfF = await find('PF-MT20-REVO-F');
-  S.pfR = await find('PF-MT20-REVO-R');
+  const find = async (name) => (await ok('owner', 'get', `/products?${new URLSearchParams({ q: name })}`)).rows.find((p) => p.name === name);
+  S.avx = await find(rows[0].name);
+  S.pfF = await find(rows[1].name);
+  S.pfR = await find(rows[2].name);
+  assert.match(S.avx.sku, /^TK-WHL-/);
+  assert.match(S.pfF.sku, /^TK-SUS-/);
   assert.equal(S.avx.stock_qty, 8);
   assert.equal(S.avx.price_retail, 4500000);
   assert.equal(S.avx.cost_price, 3000000);
@@ -719,23 +723,23 @@ test('นำเข้าสินค้าจาก Excel: ตรวจทุก
   assert.deepEqual(lots.map((l) => [l.qty_in, l.unit_cost_thb]), [[8, 3000000]]);
 
   // นำเข้าซ้ำพร้อมยอดยกมา สินค้าที่มี stock แล้วไม่ได้ (กันยอดซ้ำ)
-  const again = await ok('owner', 'post', '/products/import', { rows: [rows[0]], update_existing: true });
+  const again = await ok('owner', 'post', '/products/import', { rows: [{ ...rows[0], sku: S.avx.sku }], update_existing: true });
   assert.equal(again.ok, false);
   assert.ok(again.errors.some((e) => e.code === 'HAS_STOCK_HISTORY'));
   // แก้ราคาโดยไม่ใส่ยอดยกมาได้
-  const upd = await ok('owner', 'post', '/products/import', { rows: [{ sku: 'AVX-AX066-20-CB', name: rows[0].name, price_retail: 46000 }], update_existing: true });
+  const upd = await ok('owner', 'post', '/products/import', { rows: [{ sku: S.avx.sku, name: rows[0].name, price_retail: 46000 }], update_existing: true });
   assert.equal(upd.summary.update, 1);
-  assert.equal((await find('AVX-AX066-20-CB')).price_retail, 4600000);
-  assert.equal((await find('AVX-AX066-20-CB')).specs.cb, '106', 'แก้ราคาแล้วสเปกเดิมไม่หาย');
+  assert.equal((await find(rows[0].name)).price_retail, 4600000);
+  assert.equal((await find(rows[0].name)).specs.cb, '106', 'แก้ราคาแล้วสเปกเดิมไม่หาย');
 });
 
 test('ค้นสินค้าด้วยหลายคำ + สเปก + ยี่ห้อ', async () => {
   const names = async (q) => (await ok('sales', 'get', `/products?${new URLSearchParams({ q })}`)).rows.map((p) => p.sku);
-  assert.deepEqual(await names('avirax 6x139.7'), ['AVX-AX066-20-CB']);
-  assert.deepEqual(await names('CB106'), ['AVX-AX066-20-CB']);
-  assert.ok((await names('106 candy')).includes('AVX-AX066-20-CB'));
-  assert.deepEqual((await names('profender revo')).sort(), ['PF-MT20-REVO-F', 'PF-MT20-REVO-R']);
-  assert.deepEqual(await names('revo คู่หลัง'), ['PF-MT20-REVO-R']);
+  assert.deepEqual(await names('avirax 6x139.7'), [S.avx.sku]);
+  assert.deepEqual(await names('CB106'), [S.avx.sku]);
+  assert.ok((await names('106 candy')).includes(S.avx.sku));
+  assert.deepEqual((await names('profender revo')).sort(), [S.pfF.sku, S.pfR.sku].sort());
+  assert.deepEqual(await names('revo คู่หลัง'), [S.pfR.sku]);
 });
 
 test('ชุดสินค้า: ขายโช้คทั้งชุด / ล้อ 4 วง ราคาชุด = ผลรวมราคาสินค้า stock ตัดรายตัว', async () => {
@@ -793,8 +797,8 @@ test('ความถูกต้องรวมหลังนำเข้า�
 // ---------- 2026-11-15: สกุลฐาน THB (กฎ E1–E13) ----------
 
 test('THB เป็นฐาน: ราคาบาทเก็บเป็น DECIMAL บาท, เรตเก็บประวัติ (ใคร เมื่อไร เดิม→ใหม่), สิทธิ์', async () => {
-  await ok('owner', 'post', '/products/import', { rows: [{ sku: 'PF-THB-1', name: 'Profender THB test', price_retail: '5700', price_dealer: '5000', opening_qty: '20', opening_cost: '2000' }] });
-  const p = (await ok('sales', 'get', `/products?${new URLSearchParams({ q: 'PF-THB-1' })}`)).rows[0];
+  await ok('owner', 'post', '/products/import', { rows: [{ name: 'Profender THB test', price_retail: '5700', price_dealer: '5000', opening_qty: '20', opening_cost: '2000' }] });
+  const p = (await ok('sales', 'get', `/products?${new URLSearchParams({ q: 'Profender THB test' })}`)).rows[0];
   assert.deepEqual([p.price_retail, p.price_dealer, p.price_wholesale], [570000, 500000, 0]);
   assert.equal(p.price_currency, undefined, 'ไม่มีราคาสกุลอื่นรายสินค้าแล้ว');
   S.thb = p;
@@ -1118,12 +1122,12 @@ test('หน่วยนับจัดการได้ + เพิ่มอ�
   await ok('warehouse', 'post', '/units', { name: 'ຊຸດ' });
   await fail('sales', 'post', '/units', { name: 'x' }, 403);
   // หมวดใหม่: ช่องสเปกหน่วยใหม่ → เพิ่มหน่วยให้เอง · ตัวเลือกสีเก็บไว้ (ตัดซ้ำ/ว่าง)
-  const cat = await ok('warehouse', 'post', '/categories', { name: 'ໄຟ LED', spec_schema: [
+  const cat = await ok('warehouse', 'post', '/categories', { name: 'ໄຟ LED', sku_prefix: 'lgt', spec_schema: [
     { key: 'watt', label: 'ກຳລັງໄຟ', unit: 'W' }, { key: 'color', label: 'ສີ', options: ['ຂາວ', 'ເຫຼືອງ', 'ຂາວ', ' '] },
   ] });
   const saved = await ok('warehouse', 'get', `/categories/${cat.id}`);
   assert.deepEqual(saved.spec_schema[1].options, ['ຂາວ', 'ເຫຼືອງ']);
-  const p = await ok('warehouse', 'post', '/products', { sku: 'LED-H4', name: 'LED H4', category_id: cat.id, unit: 'ແພັກ', specs: { color: 'ຂາວ' } });
+  const p = await ok('warehouse', 'post', '/products', { name: 'LED H4', category_id: cat.id, unit: 'ແພັກ', specs: { color: 'ຂາວ' } });
   assert.ok(p.id);
   const after = (await ok('owner', 'get', '/units?limit=200')).rows.map((u) => u.name);
   assert.ok(after.includes('W') && after.includes('ແພັກ') && after.includes('ຊຸດ'));
@@ -1223,7 +1227,7 @@ test('กฎ F9: ยอดบัญชีเงินห้ามติดลบ
 test('สินค้า: รถที่ใส่ได้ + ค้นตามรถ, รหัสผู้ผลิต/supplier, ประกันคัดลอกไปที่บิล, นำเข้าจาก Excel', async () => {
   const cats = await ok('owner', 'get', '/categories');
   const shock = await ok('owner', 'post', '/products', {
-    sku: 'BIL-T4430', name: 'Bilstein B6 front', category_id: cats.rows[1].id, mpn: 'T4430', supplier_sku: 'GW-778812', price_retail: 450000,
+    name: 'Bilstein B6 front', category_id: cats.rows[1].id, mpn: 'T4430', supplier_sku: 'GW-778812', price_retail: 450000,
     warranty_months: 24, warranty_km: 40000, warranty_terms: 'ຮົ່ວ/ແຕກ ປ່ຽນໃໝ່',
     fitments: [
       { make: 'Toyota', model: 'Hilux Revo', chassis: 'AN120', year_from: 2015, year_to: 2024, position: 'ໜ້າ' },
@@ -1232,16 +1236,17 @@ test('สินค้า: รถที่ใส่ได้ + ค้นตาม
   });
   assert.equal(shock.fitments.length, 2);
   assert.deepEqual([shock.mpn, shock.supplier_sku, shock.warranty_months, shock.warranty_km], ['T4430', 'GW-778812', 24, 40000]);
-  const bar = await ok('owner', 'post', '/products', { sku: 'ARB-3448620', name: 'ARB Summit bar', price_retail: 9000000, fitments: [{ make: 'Isuzu', model: 'MU-X', year_from: 2021, year_to: 2024 }] });
-  const anyToyota = await ok('owner', 'post', '/products', { sku: 'TOY-ALL', name: 'Toyota emblem', price_retail: 10000, fitments: [{ make: 'Toyota' }] });
+  const bar = await ok('owner', 'post', '/products', { name: 'ARB Summit bar', price_retail: 9000000, fitments: [{ make: 'Isuzu', model: 'MU-X', year_from: 2021, year_to: 2024 }] });
+  const anyToyota = await ok('owner', 'post', '/products', { name: 'Toyota emblem', price_retail: 10000, fitments: [{ make: 'Toyota' }] });
 
   // ปีผิด / ไม่มียี่ห้อ → 400 และสินค้าไม่ถูกสร้าง (ทั้งเอกสาร rollback)
-  await fail('owner', 'post', '/products', { sku: 'BAD-FIT', name: 'x', fitments: [{ make: 'Toyota', year_from: 2024, year_to: 2015 }] }, 400, 'INVALID_RANGE');
-  await fail('owner', 'post', '/products', { sku: 'BAD-FIT', name: 'x', fitments: [{ model: 'Hilux' }] }, 400, 'REQUIRED');
-  await fail('owner', 'post', '/products', { sku: 'BAD-FIT', name: 'x', fitments: [{ make: 'Toyota', year_from: 'abc' }] }, 400);
+  await fail('owner', 'post', '/products', { name: 'x', fitments: [{ make: 'Toyota', year_from: 2024, year_to: 2015 }] }, 400, 'INVALID_RANGE');
+  await fail('owner', 'post', '/products', { name: 'x', fitments: [{ model: 'Hilux' }] }, 400, 'REQUIRED');
+  await fail('owner', 'post', '/products', { name: 'x', fitments: [{ make: 'Toyota', year_from: 'abc' }] }, 400);
   assert.equal((await ok('owner', 'get', '/products?q=BAD-FIT')).count, 0);
 
-  const find = async (qs) => (await ok('sales', 'get', `/products?${new URLSearchParams(qs)}`)).rows.map((r) => r.sku).sort();
+  const NM = { 'Bilstein B6 front': 'BIL-T4430', 'Toyota emblem': 'TOY-ALL', 'ARB Summit bar': 'ARB-3448620' }; // SKU อัตโนมัติ → เทียบด้วยชื่อ
+  const find = async (qs) => (await ok('sales', 'get', `/products?${new URLSearchParams(qs)}`)).rows.map((r) => NM[r.name]).filter(Boolean).sort();
   assert.deepEqual(await find({ fit_make: 'Toyota', fit_model: 'Hilux Revo', fit_year: '2020' }), ['BIL-T4430', 'TOY-ALL']);
   assert.deepEqual(await find({ fit_make: 'Toyota', fit_model: 'Hilux Revo', fit_year: '2025' }), ['TOY-ALL'], 'นอกช่วงปี');
   assert.deepEqual(await find({ fit_make: 'Toyota', fit_model: 'Fortuner', fit_year: '2030' }), ['BIL-T4430', 'TOY-ALL'], 'ไม่มีปีสิ้นสุด');
@@ -1277,12 +1282,12 @@ test('สินค้า: รถที่ใส่ได้ + ค้นตาม
   await fail('owner', 'put', `/products/${shock.id}`, { warranty_months: -1 }, 400, 'INVALID_NUMBER');
 
   // นำเข้า: รหัสผู้ผลิต, ประกัน, รถหลายคัน "ยี่ห้อ|รุ่น|ปี|ตำแหน่ง; …" · รูปแบบรถผิด → แจ้งแถว ไม่บันทึก
-  const bad = await ok('owner', 'post', '/products/import', { rows: [{ sku: 'IMP-FIT-1', name: 'Import fit', fitment: 'Toyota|Hilux|20x5' }] });
+  const bad = await ok('owner', 'post', '/products/import', { rows: [{ name: 'Import fit', fitment: 'Toyota|Hilux|20x5' }] });
   assert.equal(bad.ok, false);
   assert.deepEqual(bad.errors.map((e) => e.field), ['fitment']);
-  const imp = await ok('owner', 'post', '/products/import', { rows: [{ sku: 'IMP-FIT-1', name: 'Import fit', mpn: 'KYB-339', warranty_months: '12', fitment: 'Toyota|Hilux Revo|2015-2024|ໜ້າ; Isuzu|D-Max|2020-; Ford||2018' }] });
+  const imp = await ok('owner', 'post', '/products/import', { rows: [{ name: 'Import fit', mpn: 'KYB-339', warranty_months: '12', fitment: 'Toyota|Hilux Revo|2015-2024|ໜ້າ; Isuzu|D-Max|2020-; Ford||2018' }] });
   assert.equal(imp.ok, true, JSON.stringify(imp));
-  const ip = (await ok('owner', 'get', '/products?q=IMP-FIT-1')).rows[0];
+  const ip = (await ok('owner', 'get', '/products?q=Import%20fit')).rows[0];
   assert.equal(ip.mpn, 'KYB-339'); assert.equal(ip.warranty_months, 12);
   assert.deepEqual(ip.fitments.map((f) => [f.make, f.model, f.year_from, f.year_to, f.position]).sort(),
     [['Ford', null, 2018, 2018, null], ['Isuzu', 'D-Max', 2020, null, null], ['Toyota', 'Hilux Revo', 2015, 2024, 'ໜ້າ']]);
@@ -1344,19 +1349,19 @@ test('อายุลูกหนี้: แยกช่วงวันเกิ
 
 test('ชุด B: DOT/ล็อตตอนรับ, อายุสต็อก, ประวัติราคาซื้อ, ปิดยอดประจำวัน, งานเกินกำหนด', async () => {
   // DOT/ล็อต: กรอกตอนรับ → เก็บที่ใบรับ + ล็อต + ยอดคงเหลือ · ค่าแปลกถูกปฏิเสธ
-  const tyre = await ok('owner', 'post', '/products', { sku: 'TYR-265', name: 'Tyre 265/65R17', price_retail: 350000 });
+  const tyre = await ok('owner', 'post', '/products', { name: 'Tyre 265/65R17', price_retail: 350000 });
   const po1 = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: tyre.id, qty: 4, unit_price: 2000 }] });
   await fail('warehouse', 'post', `/purchase-orders/${po1.id}/receive`, { items: [{ po_item_id: po1.items[0].id, qty: 4, lot_code: '<b>x</b>' }] }, 400, 'INVALID_VALUE');
   await ok('warehouse', 'post', `/purchase-orders/${po1.id}/receive`, { items: [{ po_item_id: po1.items[0].id, qty: 4, lot_code: ' DOT 2425 ' }] });
   const lots = await ok('warehouse', 'get', `/stock/lots?product_id=${tyre.id}`);
   assert.deepEqual(lots.map((l) => l.lot_code), ['DOT 2425']);
   assert.equal((await ok('owner', 'get', `/purchase-orders/${po1.id}`)).receipts[0].items[0].lot_code, 'DOT 2425');
-  assert.equal((await ok('warehouse', 'get', `/stock/balances?q=TYR-265`)).find((r) => r.product_id === tyre.id).lot_codes, 'DOT 2425');
+  assert.equal((await ok('warehouse', 'get', `/stock/balances?q=${tyre.sku}`)).find((r) => r.product_id === tyre.id).lot_codes, 'DOT 2425');
 
   // ประวัติราคาซื้อ: ล็อตที่ 2 แพงขึ้น 2,000 → 2,300 บาท = +15.00% (1,500 bp)
   const po2 = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: tyre.id, qty: 2, unit_price: 2300 }] });
   await ok('manager', 'post', `/purchase-orders/${po2.id}/receive`, { items: [{ po_item_id: po2.items[0].id, qty: 2, lot_code: 'DOT 3825' }] });
-  const pp = await ok('owner', 'get', `/reports/purchase-prices?from=2000-01-01&to=${today}&q=TYR-265`);
+  const pp = await ok('owner', 'get', `/reports/purchase-prices?from=2000-01-01&to=${today}&q=${tyre.sku}`);
   assert.deepEqual(pp.rows.map((r) => [r.qty, r.unit_cost_thb, r.prev_unit_cost_thb, r.change_bp, r.lot_code]),
     [[2, 230000, 200000, 1500, 'DOT 3825'], [4, 200000, null, null, 'DOT 2425']]);
   await fail('warehouse', 'get', '/reports/purchase-prices', null, 403);
@@ -1416,10 +1421,11 @@ test('ชุด B: DOT/ล็อตตอนรับ, อายุสต็อ�
 
 test('ชุด C: ค้นตามตำแหน่ง, กำไรต่อบิล = รายงานยอดขาย, สรุปส่วนลด, อะไหล่ในงาน, รายการยกเลิก', async () => {
   // ตำแหน่ง: ค้นอย่างเดียว / พร้อมรถ (สินค้าไม่ระบุตำแหน่ง = ทุกตำแหน่ง) / ค้นด้วยคำ
-  const front = await ok('owner', 'post', '/products', { sku: 'POS-F', name: 'Pad front', fitments: [{ make: 'Mazda', model: 'BT-50', position: 'ໜ້າຊ້າຍ' }] });
-  await ok('owner', 'post', '/products', { sku: 'POS-R', name: 'Pad rear', fitments: [{ make: 'Mazda', model: 'BT-50', position: 'ຫຼັງ' }] });
-  await ok('owner', 'post', '/products', { sku: 'POS-ANY', name: 'Mazda badge', fitments: [{ make: 'Mazda' }] });
-  const find = async (qs) => (await ok('sales', 'get', `/products?${new URLSearchParams(qs)}`)).rows.map((r) => r.sku).filter((s) => s.startsWith('POS-')).sort();
+  const front = await ok('owner', 'post', '/products', { name: 'Pad front', fitments: [{ make: 'Mazda', model: 'BT-50', position: 'ໜ້າຊ້າຍ' }] });
+  await ok('owner', 'post', '/products', { name: 'Pad rear', fitments: [{ make: 'Mazda', model: 'BT-50', position: 'ຫຼັງ' }] });
+  await ok('owner', 'post', '/products', { name: 'Mazda badge', fitments: [{ make: 'Mazda' }] });
+  const NM = { 'Pad front': 'POS-F', 'Pad rear': 'POS-R', 'Mazda badge': 'POS-ANY' };
+  const find = async (qs) => (await ok('sales', 'get', `/products?${new URLSearchParams(qs)}`)).rows.map((r) => NM[r.name]).filter(Boolean).sort();
   assert.deepEqual(await find({ fit_position: 'ໜ້າ' }), ['POS-F']);
   assert.deepEqual(await find({ fit_make: 'Mazda', fit_model: 'BT-50', fit_position: 'ຫຼັງ' }), ['POS-ANY', 'POS-R']);
   assert.deepEqual(await find({ q: 'ຫຼັງ' }), ['POS-R']);
@@ -1511,7 +1517,7 @@ test('ปิดขายติดหนี้ (D16) + ของพร้อม �
   await ok('owner', 'put', '/settings', { credit_enabled: false });
   assert.equal((await ok('sales', 'get', '/meta')).settings.credit_enabled, false);
   const w1 = (await ok('owner', 'get', '/warehouses')).rows[0];
-  const p = await ok('owner', 'post', '/products', { sku: 'RDY-001', name: 'Ready test', price_retail: 100000 });
+  const p = await ok('owner', 'post', '/products', { name: 'Ready test', price_retail: 100000 });
   await fail('manager', 'post', '/sales-orders', { customer_id: S.cust.id, payment_term: 'credit', items: [{ item_type: 'product', product_id: p.id, qty: 1 }] }, 400, 'CREDIT_DISABLED');
   await fail('manager', 'post', '/sales-orders', { customer_id: S.cust.id, payment_term: 'installment', items: [{ item_type: 'product', product_id: p.id, qty: 1 }], installments: [{ due_date: today, amount_thb: 100000 }] }, 400, 'CREDIT_DISABLED');
 
@@ -1534,7 +1540,7 @@ test('ปิดขายติดหนี้ (D16) + ของพร้อม �
 });
 
 test('สั่งจอง: บันทึกการโทร + วันกำหนดรับ (D18), ยกเลิกแล้วริบมัดจำเป็นรายได้ (D17)', async () => {
-  const p = await ok('owner', 'post', '/products', { sku: 'PRE-001', name: 'Preorder rim', price_retail: 7000000 });
+  const p = await ok('owner', 'post', '/products', { name: 'Preorder rim', price_retail: 7000000 });
   // สั่งจอง 70,000 มัดจำ 30% = 21,000
   const o = await ok('sales', 'post', '/sales-orders', { customer_id: S.cust.id, items: [{ item_type: 'product', product_id: p.id, qty: 1 }], deliver_now: false, payments: cashThb(2100000) });
   assert.equal(o.paid_thb, 2100000);
@@ -1587,7 +1593,7 @@ test('สั่งจอง: บันทึกการโทร + วันก
 
 
 test('สั่งจองต้องมีลูกค้าที่มีเบอร์ (D19) · ขายส่งของทันทีไม่ต้องมีลูกค้า', async () => {
-  const p = await ok('owner', 'post', '/products', { sku: 'D19-001', name: 'D19 rim', price_retail: 500000 });
+  const p = await ok('owner', 'post', '/products', { name: 'D19 rim', price_retail: 500000 });
   const items = [{ item_type: 'product', product_id: p.id, qty: 1 }];
   await fail('sales', 'post', '/sales-orders', { items, deliver_now: false, payments: cashThb(100000) }, 400, 'PREORDER_CUSTOMER_REQUIRED');
   const noPhone = await ok('sales', 'post', '/customers', { name: 'No phone', type: 'general', price_level: 'retail' });
@@ -1620,7 +1626,7 @@ test('ชุดข้อมูลบัญชี: ทุก sheet รวมแ�
   assert.equal(pk.stock.closing_value_thb, (await ok('owner', 'get', '/reports/stock')).total_value_thb);
 
   // รับสินค้าย้อนหลัง 5 วัน (ยังไม่จ่าย) → สต็อกและเจ้าหนี้ ณ เมื่อวานต้องเห็น ตามวันที่ในเอกสาร ไม่ใช่วันที่กดบันทึก
-  const p = await ok('owner', 'post', '/products', { sku: 'ACC-PACK-1', name: 'Accountant pack item', price_retail: 150000 });
+  const p = await ok('owner', 'post', '/products', { name: 'Accountant pack item', price_retail: 150000 });
   const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p.id, qty: 3, unit_price: 1000 }] });
   await ok('owner', 'post', `/purchase-orders/${po.id}/receive`, { receipt_date: past(5), items: [{ po_item_id: po.items[0].id, qty: 3 }] });
   const y = await ok('owner', 'get', url(past(30), past(1)));

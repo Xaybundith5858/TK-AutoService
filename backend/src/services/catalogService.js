@@ -178,7 +178,8 @@ function importProducts(data, user, { allowOpening }) {
       try {
         const sku = cleanText(r.sku, 50);
         const name = cleanText(r.name, 191);
-        if (!sku) err('sku', 'REQUIRED');
+        // SKU อัตโนมัติ (เจ้าของ 2026-11-20): ช่อง SKU ว่าง = สินค้าใหม่ · มี SKU = ใช้จับคู่สินค้าที่มีอยู่เท่านั้น
+        if (sku && !existing.has(sku)) err('sku', 'SKU_NOT_FOUND');
         if (!name) err('name', 'REQUIRED');
         if (sku && seenSku.has(sku)) err('sku', 'DUPLICATE_IN_FILE');
         if (sku) seenSku.add(sku);
@@ -189,6 +190,7 @@ function importProducts(data, user, { allowOpening }) {
         if (!blank(r.category)) {
           category = catByName.get(String(r.category).trim().toLowerCase()) || null;
           if (!category) err('category', 'UNKNOWN_CATEGORY');
+          else if (!category.sku_prefix && !(sku && existing.has(sku))) err('category', 'CATEGORY_NO_PREFIX');
         }
         const num = (k, max) => { try { return intCell(r[k], k, max); } catch { err(k, 'INVALID_NUMBER'); return null; } };
         // ราคาและต้นทุนในไฟล์เป็นบาท ทศนิยมได้ 2 ตำแหน่ง (กฎ E1) → เก็บเป็นสตางค์
@@ -266,8 +268,14 @@ function importProducts(data, user, { allowOpening }) {
         await p.prev.update(f, { transaction: t });
         product = p.prev;
       } else {
-        product = await m.Product.create(f, { transaction: t });
+        delete f.sku;
+        product = await m.Product.create(f, { transaction: t }); // hook: สินค้าแม่ + SKU อัตโนมัติ
       }
+      // เลขอะไหล่/บาร์โค้ดในไฟล์ → ตารางใหม่เป็นค่าหลัก (ค่าอื่นที่มีอยู่ไม่ถูกลบ)
+      const legacy = {};
+      if (p.fields.mpn) legacy.mpn = p.fields.mpn;
+      if (p.fields.barcode) legacy.barcode = p.fields.barcode;
+      if (Object.keys(legacy).length) await require('./productMasterService').syncLegacy(product, legacy, t);
       if (p.fitments) await master().saveFitments(product.id, p.fitments, t); // มีช่องรถในไฟล์ → แทนรายการรถเดิมของสินค้านั้น
       if (p.opening_qty) opening.push({ product, qty: p.opening_qty, unit: p.opening_cost });
     }

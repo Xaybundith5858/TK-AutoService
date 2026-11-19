@@ -1,5 +1,6 @@
 const master = require('../services/masterService');
 const catalog = require('../services/catalogService');
+const pms = require('../services/productMasterService');
 const common = require('../services/commonService');
 const { ROLES, ROLE_NAMES } = require('../config/permissions');
 const { AuditLog, User } = require('../models');
@@ -51,6 +52,28 @@ module.exports = {
     try { return await master.addProductImage(req.params.id, uploadUrl(req.file)); } catch (e) { removeUpload(req.file.path); throw e; }
   },
   removeProductImage: async (req) => { removeUpload(await master.removeProductImage(req.params.id, req.params.imageId)); },
+
+  // ----- สินค้าแม่ / รุ่นย่อย -----
+  listMasters: (req) => pms.listMasters(req.query),
+  getMaster: async (req) => hideCost(req, await pms.getMaster(req.params.id)),
+  createMaster: async (req) => hideCost(req, await pms.createMaster(req.body, req.user)),
+  updateMaster: async (req) => hideCost(req, await pms.updateMaster(req.params.id, req.body, req.user)),
+  addMasterImage: async (req) => {
+    if (!req.file) throw bad('INVALID_FILE', 'file is required');
+    try { return await pms.addMasterImage(req.params.id, uploadUrl(req.file)); } catch (e) { removeUpload(req.file.path); throw e; }
+  },
+  removeMasterImage: async (req) => { removeUpload(await pms.removeMasterImage(req.params.id, req.params.imageId)); },
+  searchProducts: async (req) => hideCost(req, await pms.search(req.query)),
+  lookupProduct: async (req) => hideCost(req, await pms.lookup(req.query)),
+  variantSuppliers: async (req) => hideCost(req, await pms.variantSuppliers(req.params.id)),
+  saveVariantSupplier: async (req) => hideCost(req, await pms.saveVariantSupplier(req.params.id, req.body, req.user)),
+  addInternalBarcode: (req) => pms.addInternalBarcode(req.params.id, req.user),
+  manufacturers: {
+    list: (req) => pms.manufacturers.list(req.query),
+    get: (req) => pms.manufacturers.get(req.params.id),
+    create: (req) => pms.manufacturers.create(req.body, req.user),
+    update: (req) => pms.manufacturers.update(req.params.id, req.body, req.user),
+  },
 
   listSets: (req) => catalog.listSets(req.query),
   getSet: (req) => catalog.getSet(req.params.id),

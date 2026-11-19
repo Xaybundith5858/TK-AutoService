@@ -1,6 +1,7 @@
 // controllers ของเอกสารธุรกรรม: คลัง, จัดซื้อ, ขาย, ใบงาน, การเงิน, รายงาน
 const stock = require('../services/stockService');
 const purchase = require('../services/purchaseService');
+const ph = require('../services/purchaseHistoryService');
 const sales = require('../services/salesService');
 const jobs = require('../services/jobService');
 const finance = require('../services/financeService');
@@ -27,6 +28,13 @@ module.exports = {
   listPO: async (req) => hideCost(req, await purchase.listPO(req.query), true),
   getPO: async (req) => hideCost(req, await purchase.getPO(id(req)), true),
   createPO: async (req) => purchase.getPO(await purchase.createPO(req.body, req.user)),
+  addPOItems: async (req) => purchase.getPO(await purchase.addItems(id(req), req.body, req.user)),
+  reorderDraft: async (req) => hideCost(req, await ph.reorderDraft(id(req)), true),
+  reorderPO: async (req) => purchase.getPO(await ph.reorder(id(req), req.body, req.user)),
+  purchaseHistory: async (req) => hideCost(req, await ph.history(req.query), true),
+  supplierHistory: async (req) => hideCost(req, req.query.frequent === '1' ? await ph.frequent(id(req), req.query) : await ph.history({ ...req.query, supplier_id: id(req) }), true),
+  supplierProducts: async (req) => hideCost(req, await ph.supplierProducts(id(req), req.query), true),
+  importSupplierFile: (req) => ph.importSupplierFile(id(req), req.body, req.user, { canCreate: req.can('products.manage') }),
   updatePO: async (req) => purchase.getPO(await purchase.updatePO(id(req), req.body, req.user)),
   cancelPO: async (req) => purchase.getPO(await purchase.cancelPO(id(req), req.user)),
   receivePO: async (req) => {
