@@ -25,8 +25,9 @@ const activeCol = () => ({ key: 'is_active', title: t('c.status') });
 const defs = computed(() => [
   {
     key: 'categories', perm: app.can('products.manage'), endpoint: '/categories', write: app.can('products.manage'),
-    headers: [nameCol(), { key: 'specs', title: t('m.specFields'), sortable: false }, activeCol()],
-    fields: [...names(), active(), { key: 'spec_schema', label: t('m.specFields'), cols: 12, default: [] }],
+    headers: [nameCol(), { key: 'sku_prefix', title: t('m.skuPrefix') }, { key: 'specs', title: t('m.specFields'), sortable: false }, activeCol()],
+    fields: [...names(), { key: 'sku_prefix', label: t('m.skuPrefix'), hint: t('m.skuPrefixHint'), required: true }, active(), { key: 'spec_schema', label: t('m.specFields'), cols: 12, default: [] }],
+    transform: (b) => ({ ...b, sku_prefix: (b.sku_prefix || '').trim().toUpperCase() }),
   },
   {
     key: 'units', perm: app.can('products.manage'), endpoint: '/units', write: app.can('products.manage'),
@@ -35,6 +36,11 @@ const defs = computed(() => [
   {
     key: 'brands', perm: app.can('products.manage'), endpoint: '/brands', write: app.can('products.manage'),
     headers: [nameCol(), activeCol()], fields: [{ key: 'name', label: t('c.name'), required: true }, active()],
+  },
+  {
+    key: 'manufacturers', perm: app.can('products.manage'), endpoint: '/manufacturers', write: app.can('products.manage'),
+    headers: [nameCol(), { key: 'country', title: t('m.country') }, activeCol()],
+    fields: [{ key: 'name', label: t('c.name'), required: true, hint: t('m.manufacturerHint') }, { key: 'country', label: t('m.country') }, active()],
   },
   {
     key: 'services', perm: app.can('products.manage'), endpoint: '/services', write: app.can('products.manage'),
@@ -80,11 +86,12 @@ onMounted(async () => {
       <v-tab v-for="d in defs" :key="d.key" :value="d.key">{{ $t(`m.${d.key}`) }}</v-tab>
     </v-tabs>
 
-    <CrudTable v-if="def" :key="def.key" :endpoint="def.endpoint" :headers="def.headers" :fields="def.fields" :can-write="def.write" :width="def.key === 'categories' ? 820 : 640">
+    <CrudTable v-if="def" :key="def.key" :endpoint="def.endpoint" :headers="def.headers" :fields="def.fields" :can-write="def.write" :transform="def.transform" :width="def.key === 'categories' ? 820 : 640">
       <template #item.name="{ item }">
         <span class="font-weight-medium">{{ locName(item, locale) }}</span>
         <span v-if="locale !== 'lo' && item.name !== locName(item, locale)" class="muted text-caption"> · {{ item.name }}</span>
       </template>
+      <template #item.sku_prefix="{ item }"><span v-if="item.sku_prefix" class="num font-weight-medium">TK-{{ item.sku_prefix }}</span><span v-else class="text-warning text-caption">{{ $t('m.noPrefix') }}</span></template>
       <template #item.specs="{ item }"><span class="muted text-caption">{{ (item.spec_schema || []).map((s) => s.label).join(', ') || '–' }}</span></template>
       <template #item.price="{ item }"><span class="num">{{ thb(item.price) }}</span></template>
       <template #item.warranty_days="{ item }"><span class="num">{{ item.warranty_days || '–' }}</span></template>

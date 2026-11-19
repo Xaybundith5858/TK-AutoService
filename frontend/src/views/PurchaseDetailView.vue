@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRouter } from 'vue-router';
 import api from '../api';
 import { useApp } from '../stores/app';
 import { thb, cur, date, rateLabel, rateUnit } from '../utils/format';
@@ -30,6 +31,19 @@ onMounted(async () => {
 });
 
 const canManage = app.can('purchase.manage');
+const router = useRouter();
+// ยอดรายการ = สแนปช็อต line_total (หลังส่วนลด + VAT) · PO เก่าที่ไม่มีค่า → ราคา × จำนวน
+const lineTotal = (i) => i.line_total ?? D.mulQty(i.unit_price, i.qty);
+const itemImage = (i) => i.product?.images?.[0]?.path || null;
+/** ล็อตที่คืน: ใบรับ + DOT/ล็อต ของ goods_receipt_item ที่คืนจากมัน */
+const lotOf = (ri) => {
+  if (!ri.goods_receipt_item_id) return null;
+  for (const r of po.value.receipts || []) {
+    const gi = r.items.find((x) => x.id === ri.goods_receipt_item_id);
+    if (gi) return { gr: r.number, lot: gi.lot_code };
+  }
+  return null;
+};
 const showMoney = computed(() => po.value?.total_amount !== undefined);
 const open = computed(() => ['ordered', 'partial'].includes(po.value?.status));
 const payable = computed(() => (showMoney.value ? Number(D.sub(po.value.received_amount, po.value.paid_amount)) : 0));
@@ -48,7 +62,7 @@ const rc = ref({ show: false, warehouse_id: null, exchange_rate: null, lines: []
 function openReceive() {
   rc.value = {
     show: true, warehouse_id: warehouses.value[0]?.id || null, exchange_rate: po.value.exchange_rate ? String(Number(po.value.exchange_rate)) : null, costs: [],
-    lines: po.value.items.filter((i) => i.received_qty < i.qty).map((i) => ({ id: i.id, name: i.product?.name, sku: i.product?.sku, left: i.qty - i.received_qty, qty: i.qty - i.received_qty, lot_code: '' })),
+    lines: po.value.items.filter((i) => i.received_qty < i.qty).map((i) => ({ id: i.id, name: i.name || i.product?.name, sku: i.sku || i.product?.sku, left: i.qty - i.received_qty, qty: i.qty - i.received_qty, lot_code: '', unit: i.purchase_unit, factor: i.conversion_factor || 1, stockUnit: i.product?.unit })),
   };
 }
 const addCost = (target) => target.push({ type: 'freight', currency: 'LAK', amount: null, method: 'cash', account_id: null });
@@ -77,7 +91,7 @@ const rt = ref({ show: false, warehouse_id: null, lines: [], note: '' });
 function openReturn() {
   rt.value = {
     show: true, warehouse_id: warehouses.value[0]?.id || null, note: '',
-    lines: po.value.items.filter((i) => i.received_qty - i.returned_qty > 0).map((i) => ({ id: i.id, name: i.product?.name, max: i.received_qty - i.returned_qty, qty: 0 })),
+    lines: po.value.items.filter((i) => i.received_qty - i.returned_qty > 0).map((i) => ({ id: i.id, name: i.name || i.product?.name, max: i.received_qty - i.returned_qty, qty: 0, unit: i.purchase_unit })),
   };
 }
 const doReturn = () => run(() => api.post(`/purchase-orders/${props.id}/return`, {
@@ -95,8 +109,13 @@ const doc = computed(() => po.value && showMoney.value && {
   title: t('doc.purchaseOrder'), number: po.value.number,
   meta: [[t('c.date'), date(po.value.order_date)], [t('po.expected'), po.value.expected_date && date(po.value.expected_date)], [t('c.currency'), po.value.currency], [t('c.by'), po.value.user?.full_name]],
   party: { label: t('po.supplier'), name: po.value.supplier?.name, lines: [po.value.supplier?.address, po.value.supplier?.phone, po.value.supplier?.email] },
-  columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'sku', title: 'SKU' }, { key: 'name', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' }, { key: 'price', title: t('po.unitPrice'), align: 'r' }, { key: 'total', title: t('c.total'), align: 'r' }],
-  rows: po.value.items.map((i, k) => ({ no: k + 1, sku: i.product?.sku, name: i.product?.name, qty: i.qty, price: cur(i.unit_price, po.value.currency), total: cur(D.mulQty(i.unit_price, i.qty), po.value.currency) })),
+  columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'code', title: t('spo.supplierCode') }, { key: 'sku', title: 'SKU' }, { key: 'name', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' }, { key: 'price', title: t('po.unitPrice'), align: 'r' }, { key: 'disc', title: t('spo.discount'), align: 'r' }, { key: 'total', title: t('c.total'), align: 'r' }],
+  rows: po.value.items.map((i, k) => ({
+    no: k + 1, code: i.supplier_code || '', sku: i.sku || i.product?.sku, name: [i.name || i.product?.name, i.mpn].filter(Boolean).join(' · '),
+    qty: `${i.qty} ${i.purchase_unit || ''}`.trim(), price: cur(i.unit_price, po.value.currency),
+    disc: [Number(i.discount_amount) ? `−${cur(i.discount_amount, po.value.currency)}` : '', Number(i.tax_amount) ? `VAT ${Number(i.tax_rate)}%` : ''].filter(Boolean).join(' '),
+    total: cur(lineTotal(i), po.value.currency),
+  })),
   totals: [
     ...(Number(po.value.shipping_amount) ? [[t('po.shipping'), cur(po.value.shipping_amount, po.value.currency)]] : []),
     [t('c.grandTotal'), cur(po.value.total_amount, po.value.currency), true],
@@ -118,6 +137,7 @@ const doPrint = () => window.print();
           <span v-if="po.is_import">· {{ $t('po.isImport') }}</span>
         </template>
         <v-btn v-if="showMoney" variant="outlined" prepend-icon="mdi-printer-outline" @click="print = true">{{ $t('c.print') }}</v-btn>
+        <v-btn v-if="canManage" variant="outlined" prepend-icon="mdi-repeat" @click="router.push(`/purchases?reorder=${po.id}`)">{{ $t('ph.reorder') }}</v-btn>
         <v-btn v-if="canManage && po.status === 'ordered'" variant="outlined" color="error" :disabled="busy" @click="cancelPO">{{ $t('po.cancel') }}</v-btn>
         <v-btn v-if="app.can('purchase.manage', 'purchase.receive') && po.items.some((i) => i.received_qty - i.returned_qty > 0)" variant="outlined" @click="openReturn">{{ $t('po.returnToSupplier') }}</v-btn>
         <v-btn v-if="app.can('purchase.pay') && po.status !== 'cancelled' && unpaid > 0" :variant="open ? 'outlined' : 'flat'" color="primary" prepend-icon="mdi-cash" @click="openPay">{{ $t('po.pay') }}</v-btn>
@@ -130,16 +150,32 @@ const doPrint = () => window.print();
             <v-table>
               <thead>
                 <tr>
-                  <th>{{ $t('c.item') }}</th><th class="num">{{ $t('po.ordered') }}</th><th class="num">{{ $t('po.received') }}</th>
+                  <th>{{ $t('c.item') }}</th><th>{{ $t('spo.supplierCode') }}</th><th class="num">{{ $t('po.ordered') }}</th><th class="num">{{ $t('po.received') }}</th>
                   <template v-if="showMoney"><th class="num">{{ $t('po.unitPrice') }}</th><th class="num">{{ $t('c.total') }}</th></template>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="i in po.items" :key="i.id">
-                  <td><div class="font-weight-medium">{{ i.product?.name }}</div><div class="small muted">{{ i.product?.sku }}</div></td>
-                  <td class="num">{{ i.qty }}</td>
+                  <td>
+                    <div class="d-flex align-center ga-2">
+                      <img v-if="itemImage(i)" :src="itemImage(i)" alt="" class="thumb" loading="lazy">
+                      <div>
+                        <div class="font-weight-medium">{{ i.name || i.product?.name }}</div>
+                        <div class="small muted"><span class="num">{{ i.sku || i.product?.sku }}</span><template v-if="i.mpn"> · {{ i.mpn }}</template></div>
+                        <div v-if="i.product && i.name && i.product.name !== i.name" class="small muted">{{ $t('ph.nowNamed', { name: i.product.name }) }}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="num small">{{ i.supplier_code || '–' }}</td>
+                  <td class="num">{{ i.qty }} <span class="small muted">{{ i.purchase_unit }}</span><div v-if="i.conversion_factor > 1" class="small muted">= {{ i.qty * i.conversion_factor }} {{ i.product?.unit }}</div></td>
                   <td class="num" :class="i.received_qty >= i.qty ? 'text-success' : ''">{{ i.received_qty }}<span v-if="i.returned_qty" class="text-warning"> (−{{ i.returned_qty }})</span></td>
-                  <template v-if="showMoney"><td class="num">{{ cur(i.unit_price, po.currency) }}</td><td class="num font-weight-medium">{{ cur(D.mulQty(i.unit_price, i.qty), po.currency) }}</td></template>
+                  <template v-if="showMoney">
+                    <td class="num">{{ cur(i.unit_price, po.currency) }}
+                      <div v-if="Number(i.discount_amount)" class="small muted">{{ $t('spo.discount') }} −{{ cur(i.discount_amount, po.currency) }}</div>
+                      <div v-if="Number(i.tax_amount)" class="small muted">{{ $t('spo.vat') }} {{ Number(i.tax_rate) }}% +{{ cur(i.tax_amount, po.currency) }}</div>
+                    </td>
+                    <td class="num font-weight-medium">{{ cur(lineTotal(i), po.currency) }}</td>
+                  </template>
                 </tr>
               </tbody>
             </v-table>
@@ -155,7 +191,7 @@ const doPrint = () => window.print();
               <thead><tr><th>{{ $t('c.item') }}</th><th class="num">{{ $t('c.qty') }}</th><template v-if="showMoney"><th class="num">{{ $t('po.goodsLak') }}</th><th class="num">{{ $t('po.landedShare') }}</th><th class="num">{{ $t('po.unitCost') }}</th></template></tr></thead>
               <tbody>
                 <tr v-for="i in r.items" :key="i.id">
-                  <td>{{ i.product?.name }}<div v-if="i.lot_code" class="small muted">{{ $t('po.lotCode') }}: {{ i.lot_code }}</div></td><td class="num">{{ i.qty }}</td>
+                  <td>{{ i.product?.name }}<div v-if="i.lot_code" class="small muted">{{ $t('po.lotCode') }}: {{ i.lot_code }}</div></td><td class="num">{{ i.qty }}<div v-if="i.conversion_factor > 1" class="small muted">= {{ i.stock_qty }} {{ i.product?.unit }}</div></td>
                   <template v-if="showMoney"><td class="num">{{ thb(i.goods_thb) }}</td><td class="num">{{ thb(i.landed_thb) }}</td><td class="num font-weight-medium">{{ thb(i.unit_cost_thb) }}</td></template>
                 </tr>
               </tbody>
@@ -192,7 +228,10 @@ const doPrint = () => window.print();
             <div class="section-title">{{ $t('po.returns') }}</div>
             <div v-for="r in po.returns" :key="r.id" class="mb-2">
               <div>{{ r.number }} · {{ date(r.return_date) }}</div>
-              <div class="small muted">{{ r.items.map((i) => `${i.product?.name} × ${i.qty}`).join(', ') }}</div>
+              <div v-for="i in r.items" :key="i.id" class="small muted">
+                {{ i.product?.name }} × {{ i.qty }}<template v-if="lotOf(i)"> · {{ $t('ph.fromLot', { gr: lotOf(i).gr, lot: lotOf(i).lot || '–' }) }}</template>
+                <template v-if="showMoney && i.amount"> · {{ cur(i.amount, po.currency) }}</template>
+              </div>
             </div>
           </div>
           <div v-if="po.note" class="card card-pad"><div class="kpi-label">{{ $t('c.note') }}</div>{{ po.note }}</div>
@@ -210,7 +249,7 @@ const doPrint = () => window.print();
             <v-col v-if="canManage && po.currency !== 'THB'" cols="12" sm="6"><MoneyInput v-model="rc.exchange_rate" :decimals="4" :label="$t('po.rateAtReceipt')" :suffix="rateUnit(po.currency)" /></v-col>
           </v-row>
           <div v-for="l in rc.lines" :key="l.id" class="dlg-line">
-            <div><div>{{ l.name }}</div><div class="small muted">{{ l.sku }} · {{ $t('po.outstanding', { n: l.left }) }}</div></div>
+            <div><div>{{ l.name }}</div><div class="small muted">{{ l.sku }} · {{ $t('po.outstanding', { n: l.left }) }} {{ l.unit }}<template v-if="l.factor > 1"> · {{ $t('ph.inStockUnits', { n: (Number(l.qty) || 0) * l.factor, u: l.stockUnit || '' }) }}</template></div></div>
             <div class="d-flex ga-2">
               <v-text-field v-model="l.lot_code" :label="$t('po.lotCode')" :placeholder="$t('po.lotHint')" maxlength="40" style="width: 150px" />
               <MoneyInput v-model="l.qty" style="max-width: 110px" :aria-label="$t('c.qty')" :label="$t('c.qty')" />
@@ -288,7 +327,7 @@ const doPrint = () => window.print();
         <v-card-text class="px-5">
           <v-select v-model="rt.warehouse_id" :items="warehouses" item-title="name" item-value="id" :label="$t('stock.warehouse')" class="mb-2" />
           <div v-for="l in rt.lines" :key="l.id" class="dlg-line">
-            <div><div>{{ l.name }}</div><div class="small muted">{{ $t('sale.canReturn', { n: l.max }) }}</div></div>
+            <div><div>{{ l.name }}</div><div class="small muted">{{ $t('sale.canReturn', { n: l.max }) }} {{ l.unit }} · {{ $t('ph.returnLotHint') }}</div></div>
             <MoneyInput v-model="l.qty" style="max-width: 110px" :aria-label="$t('c.qty')" />
           </div>
           <v-textarea v-model="rt.note" :label="$t('c.reason')" class="mt-3" />
@@ -316,6 +355,7 @@ const doPrint = () => window.print();
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--sp-4); align-items: start; }
 @media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } }
 .small { font-size: var(--fs-xs); }
+.thumb { width: 36px; height: 36px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--c-border); flex: 0 0 36px; }
 .sum-row { display: flex; justify-content: space-between; padding: var(--sp-1) 0; }
 .sum-row.bal { font-weight: 700; border-top: 1px solid var(--c-border); margin-top: var(--sp-1); padding-top: var(--sp-2); }
 .pay-row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); }

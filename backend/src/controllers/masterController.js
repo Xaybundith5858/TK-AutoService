@@ -7,6 +7,10 @@ const { AuditLog, User } = require('../models');
 const { uploadUrl, removeUpload, hideCost } = require('../middleware');
 const { bad } = require('../utils/errors');
 
+/** ผู้ไม่มีสิทธิ์ดูต้นทุน แก้ต้นทุนอ้างอิงของรุ่นย่อยไม่ได้ (เหมือน PUT /products) */
+const noCostInput = (req) => (req.can('cost.view') || !Array.isArray(req.body.variants) ? req.body
+  : { ...req.body, variants: req.body.variants.map(({ cost_price, ...v }) => v) }); // eslint-disable-line no-unused-vars
+
 module.exports = {
   login: (req) => master.login(req.body.username, req.body.password),
   me: (req) => master.publicUser(req.user),
@@ -56,8 +60,8 @@ module.exports = {
   // ----- สินค้าแม่ / รุ่นย่อย -----
   listMasters: (req) => pms.listMasters(req.query),
   getMaster: async (req) => hideCost(req, await pms.getMaster(req.params.id)),
-  createMaster: async (req) => hideCost(req, await pms.createMaster(req.body, req.user)),
-  updateMaster: async (req) => hideCost(req, await pms.updateMaster(req.params.id, req.body, req.user)),
+  createMaster: async (req) => hideCost(req, await pms.createMaster(noCostInput(req), req.user)),
+  updateMaster: async (req) => hideCost(req, await pms.updateMaster(req.params.id, noCostInput(req), req.user)),
   addMasterImage: async (req) => {
     if (!req.file) throw bad('INVALID_FILE', 'file is required');
     try { return await pms.addMasterImage(req.params.id, uploadUrl(req.file)); } catch (e) { removeUpload(req.file.path); throw e; }

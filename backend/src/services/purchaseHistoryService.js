@@ -223,6 +223,10 @@ function importSupplierFile(supplierId, data, user, { canCreate }) {
       r.candidates = ids.length ? (await m.Product.findAll({ where: { id: { [Op.in]: ids.slice(0, 5) } }, attributes: ['id', 'sku', 'name', 'mpn'] })).map((v) => v.toJSON()) : [];
       delete r.candidate_ids;
     }
+    // แถวที่จับคู่ได้: แนบ SKU/ชื่อ ให้ผู้ใช้เห็นว่าคู่กับสินค้าไหน
+    const hitIds = [...new Set(result.filter((x) => x.variant_id).map((x) => x.variant_id))];
+    const hits = new Map(hitIds.length ? (await m.Product.findAll({ where: { id: { [Op.in]: hitIds } }, attributes: ['id', 'sku', 'name'], transaction: t })).map((v) => [v.id, v.toJSON()]) : []);
+    for (const r of result) if (r.variant_id) r.variant = hits.get(r.variant_id) || null;
     const summary = {
       rows: rows.length, matched: result.filter((x) => x.variant_id && x.match_by !== 'manual').length,
       manual: result.filter((x) => x.match_by === 'manual').length, create: result.filter((x) => !x.variant_id && x.create).length,
