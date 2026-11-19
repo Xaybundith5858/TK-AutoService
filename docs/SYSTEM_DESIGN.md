@@ -124,3 +124,9 @@ PO: ล้อแม็ก 4 วง × 250 USD = 1,000 USD   เรต 21,500 →
 | 9 | ใครเห็นต้นทุนและกำไร | เจ้าของ, ผู้จัดการ, บัญชี (ตารางหัวข้อ 5) |
 | 10 | ระยะรับประกันงานติดตั้ง | กำหนดเป็นจำนวนวันต่อบริการ แก้ได้ในใบงาน |
 | 11 | โลโก้ สีประจำร้าน ที่อยู่ เบอร์โทร เลขผู้เสียภาษี สำหรับหัวเอกสาร | ขอไฟล์/ข้อมูลจากเจ้าของ ระหว่างนี้ใช้ชื่อร้านอย่างเดียว |
+
+## 8. ข้อมูลสินค้าหลัก + สั่งซื้ออัจฉริยะ (2026-11-20, migration 011)
+- `product_masters` (แม่) → `products` (รุ่นย่อย/SKU ที่ขายและนับสต็อก) · `categories.sku_prefix` + ตัวนับ SKU ล็อกแถว
+- `manufacturers`, `product_part_numbers` (ประเภท/ผู้ผลิต/เลข/หลัก), `product_barcodes` (ไม่ซ้ำ, EAN-13 ร้าน "20")
+- `supplier_product_codes` (รหัส/ชื่อของ supplier, หน่วยซื้อ, ตัวคูณ, MOQ, ราคาล่าสุด) · `purchase_order_items` เก็บสแนปช็อต name/sku/mpn/supplier_code/purchase_unit/conversion_factor + discount/tax/line_total
+- รับของ: stock_qty = qty × ตัวคูณ · คืนของอ้าง `goods_receipt_item_id` (ล็อตเดิม) · กฎ D22–D30 ใน `BUSINESS_RULES.md`

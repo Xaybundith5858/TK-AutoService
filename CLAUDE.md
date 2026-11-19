@@ -36,7 +36,7 @@
 
 ## คำสั่ง
 - สร้างฐาน: `cd backend && npm run db:init` (จริง) / `npm run db:init:test` (ทดสอบ ล้างแล้วสร้างใหม่)
-- เทสต์ backend: `cd backend && npm test` (รันบนฐาน `_test` เท่านั้น 47 เทสต์ ล้างฐานทดสอบทุกครั้ง — ถ้าเจ้าของมีข้อมูลลองระบบอยู่ ให้ `npm run db:backup:test` ก่อน แล้วคืนด้วย mysql หลังรัน · ตารางที่สร้างหลัง backup ไม่อยู่ในไฟล์ dump ต้องล้างเอง เช่น `product_fitments`)
+- เทสต์ backend: `cd backend && npm test` (รันบนฐาน `_test` เท่านั้น 54 เทสต์ ล้างฐานทดสอบทุกครั้ง — ถ้าเจ้าของมีข้อมูลลองระบบอยู่ ให้ `npm run db:backup:test` ก่อน แล้วคืนด้วย mysql หลังรัน · ตารางที่สร้างหลัง backup ไม่อยู่ในไฟล์ dump ต้องล้างเอง เช่น `product_fitments`)
 - สำรองฐาน: `npm run db:backup` (จริง) → `backups/` · migration: `npm run db:migrate` (สำรองก่อนเสมอ) ไฟล์ใน `backend/src/migrations/` ต้องรันซ้ำได้
 - ชุดตรวจแยกเมื่อ 4101/5181 ถูกใช้: `backend-test` จะได้ 4102 อัตโนมัติ + `frontend-verify` (5182 อ่าน `frontend/.env.verify` → `API_PORT=4102`)
 - รัน: ดู `.claude/launch.json` (backend, frontend, backend-test, frontend-test)
@@ -70,4 +70,5 @@
 - 2026-11-17 (4): หน้ารายงานมีกราฟครบ 17 แท็บ (`components/charts/`: KpiCard, BarChart, Waterfall, HBars, StackBar, Spark) · ยอดลูกหนี้ซ่อนเมื่อปิดขายติดหนี้ · GET ลองซ้ำเมื่อ backend ยังไม่พร้อม + หน้า "ລະບົບຍັງບໍ່ພ້ອມ" ไม่หลุดออกจากระบบ · หน้าจอเท่านั้น · `docs/REPORTS_VISUAL_AUDIT.md`
 - 2026-11-17 (5): หน้ากำไร-ขาดทุนแบบ A — การ์ด 4 ใบ, แถบ "เงินจากการขาย ไปไหนบ้าง" (ต้นทุน/ค่าใช้จ่าย/กำไร 100%, ขาดทุนแสดงเส้นรายรับ+ส่วนเกิน), กราฟแนวโน้ม, ค่าใช้จ่ายแยกประเภท · API `/reports/profit` เพิ่ม `trend` (อ่านอย่างเดียว ยอดรวมเดิมไม่เปลี่ยน) · ลบ Waterfall · เทสต์ 46 · `docs/REPORTS_VISUAL_AUDIT.md`
 - 2026-11-17 (6): ชุดข้อมูลบัญชี `/accountant-pack` (Excel ไฟล์เดียว 12 แผ่น, ตรวจยอดกับรายงานกำไร R1–R9, `GET /reports/accountant-pack` อ่านอย่างเดียว) + บทบาท `auditor` ดูอย่างเดียว (migration 010 รันแล้วเฉพาะฐานทดสอบ — ฐานจริงต้อง `npm run db:backup` แล้ว `npm run db:migrate`) · กฎ D20–D21 · เทสต์ 47 · branch `accountant-pack` · QA_REPORT ข้อ 22, `docs/ACCOUNTANT_PACK.md`
+- 2026-11-20: ข้อมูลสินค้าหลัก (master → รุ่นย่อย, SKU `TK-{PREFIX}-000001`, part number, บาร์โค้ด + ฉลาก 50×30, รหัส supplier) + ใบสั่งซื้ออัจฉริยะ (4 แท็บ, นำเข้าไฟล์ supplier ไม่ซ้ำ, ส่วนลด/VAT ต่อบรรทัด, หน่วยซื้อ, สั่งซ้ำ = PO ใหม่, คืนตามล็อต) · migration 011 รันแล้วเฉพาะฐานทดสอบ — ฐานจริงต้อง `npm run db:backup` แล้ว `npm run db:migrate` · กฎ D22–D30 · เทสต์ 54 · branch `product-master` · QA_REPORT ข้อ 23
 - ขั้นถัดไป: ให้เจ้าของลองใช้ชุดทดสอบ (4101/5181) แล้วเก็บข้อแก้ไข จากนั้นทำ Phase 8

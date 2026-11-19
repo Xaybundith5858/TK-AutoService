@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
-import { useRouter, useRoute } from 'vue-router';
+import { useRouter } from 'vue-router';
 import { syncQuery } from '../utils/routeQuery';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
@@ -16,7 +16,6 @@ import D from '../utils/decimal';
 
 const app = useApp();
 const router = useRouter();
-const route = useRoute();
 const { t } = useI18n();
 const canManage = app.can('purchase.manage');
 const showMoney = app.can('cost.view');
@@ -28,8 +27,12 @@ const suppliers = ref([]);
 
 onMounted(async () => {
   try { suppliers.value = (await api.get('/suppliers', { active: 1, limit: 500 })).rows; } catch (e) { app.fail(e); }
-  // ปุ่ม "สั่งซ้ำ" จากหน้ารายละเอียด PO → /purchases?reorder=<id>
-  if (canManage && route.query.reorder) { reorder(Number(route.query.reorder)); router.replace({ query: { ...route.query, reorder: undefined } }); }
+  // ปุ่ม "สั่งซ้ำ" จากหน้ารายละเอียด PO → ส่งเลข PO มาทาง history.state (ไม่ใส่ในลิงก์ — แก้ลิงก์แล้วหน้าโหลดใหม่ dialog หาย)
+  const rid = window.history.state?.reorder;
+  if (canManage && rid) {
+    window.history.replaceState({ ...window.history.state, reorder: undefined }, '');
+    reorder(Number(rid));
+  }
 });
 
 const headers = computed(() => [

@@ -31,12 +31,20 @@ const ALIASES = {
   sku: ['tk sku', 'tk_sku', 'our sku'],
 };
 const norm = (h) => String(h || '').toLowerCase().replace(/[.:]/g, '').replace(/\s+/g, ' ').trim();
+/** เดาช่องจากชื่อคอลัมน์: ตรงทั้งคำก่อน · ไม่ตรง → คำย่อยตรงทั้งคำ / ชื่อยาวที่อยู่ในหัวคอลัมน์ (ยาวสุดชนะ เช่น "PRICE/UNIT" = ราคา ไม่ใช่หน่วย) */
 function guessField(h) {
   const n = norm(h);
   if (!n) return null;
   for (const f of FIELDS) if (ALIASES[f].includes(n)) return f;
-  for (const f of FIELDS) if (ALIASES[f].some((a) => a.length >= 4 && n.includes(a))) return f;
-  return null;
+  const words = n.split(/[^a-z0-9฀-໿']+/).filter(Boolean); // คำไทย/ลาวนับเป็นตัวอักษร
+  let best = null; let score = 0;
+  for (const f of FIELDS) {
+    for (const a of ALIASES[f]) {
+      const hit = words.includes(a) || (a.length >= 4 && n.includes(a));
+      if (hit && a.length > score) { best = f; score = a.length; }
+    }
+  }
+  return best;
 }
 
 const step = ref('file'); // file → map → check
@@ -96,9 +104,12 @@ const bodyRows = computed(() => raw.value.slice(headerRow.value + 1));
 const fieldItems = computed(() => [{ value: null, title: t('sim.ignore') }, ...FIELDS.map((f) => ({ value: f, title: t(`sim.f.${f}`) }))]);
 const mappedOk = computed(() => colMap.value.some((f) => ['supplier_sku', 'part_no', 'name', 'barcode', 'sku'].includes(f)));
 
+// ตัวเลขจากไฟล์: ตัดคอมมา/สกุลเงิน · Excel เก็บทศนิยมแบบ float (5303.7399999) → ปัดเป็น 2 ตำแหน่งตามที่ผู้ขายเห็นในไฟล์
 const cleanNum = (v) => {
   const s = String(v ?? '').replace(/[^\d.-]/g, '');
-  return /^\d+\.0+$/.test(s) ? s.split('.')[0] : s;
+  if (/^\d+\.0+$/.test(s)) return s.split('.')[0];
+  if (/^\d+\.\d{3,}$/.test(s)) return Number(s).toFixed(2);
+  return s;
 };
 const payloadRows = computed(() => bodyRows.value.map((cells) => {
   const r = {};

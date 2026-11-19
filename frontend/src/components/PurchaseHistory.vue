@@ -76,7 +76,7 @@ const filtered = computed(() => !!(supplierId.value || product.value || from.val
 
     <ListTable endpoint="/purchase-history" :headers="headers" :params="params" :empty-text="$t('ph.empty')" clickable @row="(r) => router.push(`/purchases/${r.po_id}`)">
       <template #filters>
-        <v-autocomplete v-model="supplierId" :items="suppliers" item-title="name" item-value="id" clearable :label="$t('po.supplier')" style="max-width: 220px" />
+        <v-autocomplete v-model="supplierId" :items="suppliers" item-title="name" item-value="id" clearable :label="$t('po.supplier')" style="min-width: 200px; max-width: 240px" />
         <div style="min-width: 240px; max-width: 320px; flex: 1">
           <v-chip v-if="product" closable class="mt-2" @click:close="product = null">{{ product.sku }} · {{ product.name }}</v-chip>
           <ProductPicker v-else :label="$t('ph.product')" @pick="product = $event" />

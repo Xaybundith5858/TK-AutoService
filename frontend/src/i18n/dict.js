@@ -1390,7 +1390,7 @@ export default {
   'pm.leadTime': ['ລໍຖ້າສິນຄ້າ', 'รอสินค้า', 'Lead time'],
   'pm.days': ['ມື້', 'วัน', 'days'],
   'pm.lastBought': ['ຊື້ຄັ້ງລ່າສຸດ', 'ซื้อครั้งล่าสุด', 'Last bought'],
-  'pm.lastPrice': ['ລາຄາຊື້ລ່າສຸດ', 'ราคาซื้อล่าสุด', 'Last purchase price'],
+  'pm.lastPrice': ['ລາຄາຜູ້ສະໜອງລ່າສຸດ', 'ราคา supplier ล่าสุด', 'Latest supplier price'],
   'pm.lastPriceNone': ['ຍັງບໍ່ເຄີຍສັ່ງຊື້', 'ยังไม่เคยสั่งซื้อ', 'Never purchased yet'],
   'pm.reorderLevel': ['ເຕືອນເມື່ອເຫຼືອ', 'เตือนเมื่อเหลือ', 'Reorder level'],
   'pm.reorderHint': ['ເຫຼືອເທົ່ານີ້ຫຼືໜ້ອຍກວ່າ = ໃກ້ໝົດ', 'เหลือเท่านี้หรือน้อยกว่า = ใกล้หมด', 'At or below this = running low'],

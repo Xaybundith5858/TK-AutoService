@@ -207,7 +207,7 @@ const canSave = computed(() => !missing.value.length);
           <div class="step-n" :class="{ done: f.supplier_id }">1</div>
           <div class="flex-grow-1 min-w-0">
             <v-row dense>
-              <v-col cols="12" md="5">
+              <v-col cols="12" md="4">
                 <v-autocomplete
                   v-model="f.supplier_id" :items="suppliers" item-title="name" item-value="id" :label="$t('po.supplier') + ' *'" :disabled="!!source"
                   :hint="supplier ? `${supplier.code || ''} · ${supplier.currency}${supplier.phone ? ` · ${supplier.phone}` : ''}` : $t('spo.pickSupplier')" persistent-hint autofocus
@@ -216,7 +216,7 @@ const canSave = computed(() => !missing.value.length);
               <template v-if="f.supplier_id">
                 <v-col cols="6" md="2"><DateField v-model="f.order_date" :label="$t('c.date')" /></v-col>
                 <v-col cols="6" md="2"><DateField v-model="f.expected_date" :label="$t('po.expected')" /></v-col>
-                <v-col cols="6" md="1"><v-select v-model="f.currency" :items="app.currencies.map((c) => c.code)" :label="$t('c.currency')" @update:model-value="applyRate" /></v-col>
+                <v-col cols="6" md="2"><v-select v-model="f.currency" :items="app.currencies.map((c) => c.code)" :label="$t('c.currency')" @update:model-value="applyRate" /></v-col>
                 <v-col v-if="f.currency !== 'THB'" cols="6" md="2"><MoneyInput v-model="f.exchange_rate" :decimals="4" :label="$t('pay.rate') + ' *'" :suffix="rateUnit(f.currency)" @update:model-value="f.exchange_rate = $event === null ? null : String($event)" /></v-col>
                 <v-col cols="12" :md="f.currency !== 'THB' ? 12 : 2" class="d-flex align-center"><v-switch v-model="f.is_import" :label="$t('po.isImport')" hide-details density="compact" /></v-col>
               </template>
@@ -289,7 +289,7 @@ const canSave = computed(() => !missing.value.length);
             </div>
             <div v-if="!lines.length" class="empty">{{ $t('sale.emptyItems') }}</div>
             <div v-else class="lines">
-              <div class="line head d-none d-lg-grid">
+              <div class="line head">
                 <span /><span>{{ $t('c.item') }}</span><span>{{ $t('spo.supplierCode') }}</span><span>{{ $t('spo.unitConv') }}</span>
                 <span class="r">{{ $t('c.qty') }}</span><span class="r">{{ $t('po.unitPrice') }}</span><span class="r">{{ $t('spo.discount') }}</span><span class="r">{{ $t('spo.vat') }}</span><span class="r">{{ $t('c.total') }}</span><span />
               </div>
@@ -336,7 +336,7 @@ const canSave = computed(() => !missing.value.length);
               <div class="sums">
                 <div><span>{{ $t('spo.subtotal') }}</span><span class="num">{{ money(totals.gross) }}</span></div>
                 <div v-if="totals.disc"><span>{{ $t('spo.discount') }}</span><span class="num">− {{ money(totals.disc) }}</span></div>
-                <div v-if="totals.tax"><span>{{ $t('spo.vat') }}</span><span class="num">{{ money(totals.tax) }}</span></div>
+                <div v-if="totals.tax"><span>VAT</span><span class="num">{{ money(totals.tax) }}</span></div>
                 <div class="ship">
                   <span>{{ $t('po.shipping') }}</span>
                   <MoneyInput v-model="f.shipping_amount" :decimals="decimals" density="compact" hide-details :suffix="f.currency" style="max-width: 170px" :title="$t('po.shippingHint')" @update:model-value="f.shipping_amount = $event === null ? null : String($event)" />
@@ -382,8 +382,8 @@ const canSave = computed(() => !missing.value.length);
 .pick-foot { display: flex; align-items: center; gap: var(--sp-2); padding-top: var(--sp-2); }
 .thumb { width: 36px; height: 36px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--c-border); display: block; flex: 0 0 36px; }
 .thumb.ph { display: grid; place-items: center; color: var(--c-muted); background: var(--c-bg); }
-.lines { border: 1px solid var(--c-border); border-radius: var(--r-sm); }
-.line { display: grid; grid-template-columns: 40px minmax(160px, 1.6fr) 140px 170px 110px 130px 115px 85px 120px 36px; gap: var(--sp-2); align-items: start; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--c-border); }
+.lines { border: 1px solid var(--c-border); border-radius: var(--r-sm); container-type: inline-size; }
+.line { display: grid; grid-template-columns: 40px minmax(140px, 1.6fr) 130px 160px 100px 120px 105px 80px 115px 36px; gap: var(--sp-2); align-items: start; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--c-border); }
 .line:last-child { border-bottom: 0; }
 .line.head { font-size: var(--fs-xs); color: var(--c-muted); font-weight: 600; padding-top: var(--sp-2); padding-bottom: var(--sp-2); background: var(--c-bg); }
 .line .r { text-align: right; }
@@ -397,7 +397,8 @@ const canSave = computed(() => !missing.value.length);
 .sums > div { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); }
 .sums .grand { font-size: var(--fs-md, 15px); font-weight: 700; border-top: 1px solid var(--c-border); padding-top: var(--sp-2); }
 .spo-actions { border-top: 1px solid var(--c-border); padding: var(--sp-3) var(--sp-5) !important; gap: var(--sp-2); }
-@media (max-width: 1279px) {
+@container (max-width: 1130px) {
+    .line.head { display: none; }
   .line { grid-template-columns: 40px 1fr 1fr 1fr 36px; grid-template-areas: 'img item item item x' 'img code unit unit .' 'img qty price disc .' 'img vat total total .'; }
   .c-img { grid-area: img; } .c-item { grid-area: item; } .c-code { grid-area: code; } .c-unit { grid-area: unit; } .c-qty { grid-area: qty; }
   .c-price { grid-area: price; } .c-disc { grid-area: disc; } .c-vat { grid-area: vat; } .c-total { grid-area: total; } .c-x { grid-area: x; }

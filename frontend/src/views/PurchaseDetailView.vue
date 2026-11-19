@@ -137,7 +137,7 @@ const doPrint = () => window.print();
           <span v-if="po.is_import">· {{ $t('po.isImport') }}</span>
         </template>
         <v-btn v-if="showMoney" variant="outlined" prepend-icon="mdi-printer-outline" @click="print = true">{{ $t('c.print') }}</v-btn>
-        <v-btn v-if="canManage" variant="outlined" prepend-icon="mdi-repeat" @click="router.push(`/purchases?reorder=${po.id}`)">{{ $t('ph.reorder') }}</v-btn>
+        <v-btn v-if="canManage" variant="outlined" prepend-icon="mdi-repeat" @click="router.push({ path: '/purchases', state: { reorder: po.id } })">{{ $t('ph.reorder') }}</v-btn>
         <v-btn v-if="canManage && po.status === 'ordered'" variant="outlined" color="error" :disabled="busy" @click="cancelPO">{{ $t('po.cancel') }}</v-btn>
         <v-btn v-if="app.can('purchase.manage', 'purchase.receive') && po.items.some((i) => i.received_qty - i.returned_qty > 0)" variant="outlined" @click="openReturn">{{ $t('po.returnToSupplier') }}</v-btn>
         <v-btn v-if="app.can('purchase.pay') && po.status !== 'cancelled' && unpaid > 0" :variant="open ? 'outlined' : 'flat'" color="primary" prepend-icon="mdi-cash" @click="openPay">{{ $t('po.pay') }}</v-btn>
@@ -172,7 +172,7 @@ const doPrint = () => window.print();
                   <template v-if="showMoney">
                     <td class="num">{{ cur(i.unit_price, po.currency) }}
                       <div v-if="Number(i.discount_amount)" class="small muted">{{ $t('spo.discount') }} −{{ cur(i.discount_amount, po.currency) }}</div>
-                      <div v-if="Number(i.tax_amount)" class="small muted">{{ $t('spo.vat') }} {{ Number(i.tax_rate) }}% +{{ cur(i.tax_amount, po.currency) }}</div>
+                      <div v-if="Number(i.tax_amount)" class="small muted">VAT {{ Number(i.tax_rate) }}% +{{ cur(i.tax_amount, po.currency) }}</div>
                     </td>
                     <td class="num font-weight-medium">{{ cur(lineTotal(i), po.currency) }}</td>
                   </template>

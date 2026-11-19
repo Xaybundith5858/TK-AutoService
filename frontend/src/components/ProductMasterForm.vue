@@ -291,7 +291,7 @@ function onScroll() {
   const el = bodyEl();
   if (!el) return;
   const secs = [...el.querySelectorAll('[data-section]')];
-  const top = el.scrollTop + 40;
+  const top = el.scrollTop + 90; // เผื่อแถบเลือกรุ่นย่อยที่ติดด้านบน
   let curSec = 'a';
   for (const s of secs) if (s.offsetTop <= top) curSec = s.dataset.section;
   if (el.scrollTop + el.clientHeight >= el.scrollHeight - 4) curSec = secs.at(-1)?.dataset.section || curSec;
