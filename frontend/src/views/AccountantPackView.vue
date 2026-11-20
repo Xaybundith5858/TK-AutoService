@@ -1,4 +1,5 @@
 <script setup>
+import { LOGO } from '../utils/brand';
 // ชุดข้อมูลบัญชี: เลือกช่วง → สรุป + ตรวจยอด → ดาวน์โหลด Excel ไฟล์เดียวหลายแผ่น (docs/ACCOUNTANT_PACK.md)
 import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -113,7 +114,7 @@ const ICON = {
 
     <div v-if="data" class="print-area">
       <div class="print-title">
-        <div class="font-weight-bold">{{ app.settings?.shop_name }} — {{ $t('ap.title') }}</div>
+        <div class="font-weight-bold d-flex align-center ga-2"><img :src="LOGO" class="print-logo" alt="" />{{ app.settings?.shop_name }} — {{ $t('ap.title') }}</div>
         <div class="text-caption">{{ date(data.from) }} – {{ date(data.to) }} · {{ $t('ap.reportCur') }}</div>
       </div>
 
@@ -226,5 +227,6 @@ const ICON = {
 .badge.bad { background: var(--c-error-soft); color: var(--c-error); }
 .notes { padding-left: 1.2em; margin: 0; display: grid; gap: var(--sp-1); font-size: var(--fs-sm); }
 .print-title { display: none; margin-bottom: 12px; }
+.print-logo { width: 14mm; height: 14mm; object-fit: contain; }
 @media print { .print-title { display: block; } .grid { display: block; } .kpis { grid-template-columns: repeat(4, 1fr); } }
 </style>

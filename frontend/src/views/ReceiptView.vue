@@ -10,6 +10,7 @@ import { useApp } from '../stores/app';
 import { thb, cur, dateTime, rateLabel } from '../utils/format';
 import D from '../utils/decimal';
 import { hwConfig } from '../utils/hwConfig';
+import { LOGO_RECEIPT } from '../utils/brand';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const route = useRoute();
@@ -79,6 +80,7 @@ async function doPrint() {
     <v-progress-linear v-else-if="!o" indeterminate color="primary" class="no-print rc-err" />
 
     <div v-if="o && !error" class="print-area rc" :class="{ copy: isCopy }" :style="{ '--rc-w': `${hw.printWidthMm}mm` }">
+      <img :src="LOGO_RECEIPT" class="logo" alt="" />
       <div class="c shop">{{ app.settings.shop_name }}</div>
       <div v-if="app.settings.shop_address" class="c">{{ app.settings.shop_address }}</div>
       <div v-if="app.settings.shop_phone" class="c">{{ rt('rc.phone') }} {{ app.settings.shop_phone }}</div>
@@ -136,6 +138,7 @@ async function doPrint() {
   font-size: 12px; line-height: 1.5; box-shadow: 0 1px 4px rgba(0, 0, 0, .25);
 }
 .rc .c { text-align: center; }
+.rc .logo { display: block; width: 26mm; height: 26mm; object-fit: contain; margin: 0 auto 1mm; }
 .rc .shop { font-size: 15px; font-weight: 700; }
 .rc .title { font-size: 14px; font-weight: 700; margin-top: 2mm; }
 .rc .copy-mark { font-weight: 700; margin-top: 1mm; }

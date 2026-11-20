@@ -1,4 +1,5 @@
 <script setup>
+import { LOGO } from '../utils/brand';
 import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
@@ -326,7 +327,7 @@ function exportExcel() {
 
     <div v-if="data" ref="area" class="print-area">
       <div class="print-title">
-        <div class="font-weight-bold">{{ app.settings.shop_name }} — {{ tabName(tab) }}</div>
+        <div class="font-weight-bold d-flex align-center ga-2"><img :src="LOGO" class="print-logo" alt="" />{{ app.settings.shop_name }} — {{ tabName(tab) }}</div>
         <div v-if="current.range" class="text-caption">{{ date(from) }} – {{ date(to) }}</div>
         <div v-else-if="tab === 'dailyClose'" class="text-caption">{{ date(dcDate) }}</div>
       </div>
@@ -982,6 +983,7 @@ function exportExcel() {
 .pl .row.strong { font-weight: 600; }
 .pl .row.total { font-weight: 700; font-size: var(--fs-md); border-bottom: 0; border-top: 2px solid var(--c-text); margin-top: var(--sp-2); }
 .print-title { display: none; margin-bottom: 12px; }
+.print-logo { width: 14mm; height: 14mm; object-fit: contain; }
 @media print { .print-title { display: block; } .dc-detail { min-width: 210px !important; } }
 .cur-toggle { height: 40px; }
 .lak { font-size: 12px; color: var(--c-muted); font-weight: 400; }

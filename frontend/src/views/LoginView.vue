@@ -1,4 +1,5 @@
 <script setup>
+import { LOGO } from '../utils/brand';
 import { ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
@@ -33,7 +34,7 @@ async function submit() {
   <div class="wrap">
     <div class="panel">
       <div class="brand">
-        <div class="mark">TK</div>
+        <img class="mark" :src="LOGO" alt="TK Offroad" width="128" height="128" />
         <div>
           <div class="name">TK Auto Service</div>
           <div class="muted sub">{{ $t('auth.tagline') }}</div>
@@ -60,11 +61,8 @@ async function submit() {
 <style scoped>
 .wrap { min-height: 100vh; display: grid; place-items: center; padding: var(--sp-4); background: radial-gradient(1200px 600px at 50% -10%, rgba(240, 122, 51, 0.10), transparent 60%), var(--c-bg); }
 .panel { width: 100%; max-width: 400px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 16px; padding: var(--sp-8); box-shadow: var(--shadow-overlay); }
-.brand { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-6); }
-.mark {
-  width: 44px; height: 44px; border-radius: var(--r-sm); background: var(--c-primary); color: #fff; display: grid; place-items: center;
-  font-weight: 700; font-size: var(--fs-md); border-radius: 12px;
-}
+.brand { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-2); margin-bottom: var(--sp-6); }
+.mark { width: 128px; height: 128px; object-fit: contain; }
 .name { font-size: var(--fs-lg); font-weight: 700; line-height: 1.2; }
 .sub { font-size: var(--fs-xs); }
 .langs { display: flex; justify-content: center; gap: var(--sp-4); margin-top: var(--sp-6); }

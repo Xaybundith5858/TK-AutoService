@@ -1,6 +1,7 @@
 <script setup>
 // แบบพิมพ์เอกสาร A4 ใช้ร่วมทุกเอกสาร (ใบเสนอราคา, ใบสั่งขาย, ใบส่งสินค้า, ใบเสร็จ, ใบกำกับภาษี, ใบมัดจำ, ใบคืนสินค้า, PO)
 import { useApp } from '../stores/app';
+import { LOGO } from '../utils/brand';
 
 defineProps({
   title: { type: String, required: true },
@@ -19,11 +20,14 @@ const app = useApp();
 <template>
   <div class="print-area doc">
     <div class="head">
-      <div>
+      <div class="shop-box">
+        <img :src="LOGO" class="logo" alt="" />
+        <div>
         <div class="shop">{{ app.settings.shop_name }}</div>
         <div v-if="app.settings.shop_address" class="small">{{ app.settings.shop_address }}</div>
         <div v-if="app.settings.shop_phone" class="small">{{ $t('c.phone') }}: {{ app.settings.shop_phone }}</div>
         <div v-if="app.settings.shop_tax_id" class="small">{{ $t('doc.taxId') }}: {{ app.settings.shop_tax_id }}</div>
+        </div>
       </div>
       <div class="right">
         <div class="title">{{ title }}</div>
@@ -67,6 +71,8 @@ const app = useApp();
 .doc { background: #fff; color: #111; padding: 32px; border: 1px solid var(--c-border); border-radius: var(--r-md); font-size: 13px; max-width: 820px; margin: 0 auto; }
 .head { display: flex; justify-content: space-between; gap: 24px; border-bottom: 2px solid #111; padding-bottom: 12px; }
 .shop { font-size: 17px; font-weight: 700; }
+.shop-box { display: flex; align-items: center; gap: 12px; }
+.logo { width: 22mm; height: 22mm; object-fit: contain; flex-shrink: 0; }
 .title { font-size: 20px; font-weight: 700; }
 .right { text-align: right; }
 .no { font-variant-numeric: tabular-nums; }

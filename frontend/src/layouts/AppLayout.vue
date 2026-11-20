@@ -1,4 +1,5 @@
 <script setup>
+import { LOGO_SMALL } from '../utils/brand';
 import { lak } from '../utils/format';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -77,7 +78,7 @@ async function changePassword() {
 <template>
   <v-navigation-drawer v-model="drawer" :permanent="mdAndUp" width="244" class="side" border="0">
     <div class="brand">
-      <div class="brand-mark">TK</div>
+      <img class="brand-mark" :src="LOGO_SMALL" alt="TK Offroad" width="40" height="40" />
       <div class="brand-txt">
         <div class="brand-name">TK Auto Service</div>
         <div class="brand-sub">{{ app.settings.shop_name }}</div>
@@ -157,7 +158,7 @@ async function changePassword() {
 <style scoped>
 .side { background: var(--c-side) !important; border-right: 1px solid var(--c-border) !important; }
 .brand { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-5); height: 60px; }
-.brand-mark { width: 36px; height: 36px; border-radius: 10px; background: var(--c-primary); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: var(--fs-sm); flex-shrink: 0; }
+.brand-mark { width: 40px; height: 40px; object-fit: contain; flex-shrink: 0; }
 .brand-txt { min-width: 0; }
 .brand-name { font-weight: 700; font-size: 15px; line-height: 1.2; color: var(--c-text); }
 .brand-sub { font-size: 12px; color: var(--c-faint); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

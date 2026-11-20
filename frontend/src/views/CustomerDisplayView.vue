@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
 import { thb, cur } from '../utils/format';
 import { subscribeDisplay } from '../utils/customerDisplay';
+import { LOGO, LOGO_SMALL } from '../utils/brand';
 
 const { t } = useI18n();
 const app = useApp();
@@ -38,12 +39,13 @@ watch(() => lines.value.length, async () => { await nextTick(); listEl.value?.sc
 <template>
   <div class="cd">
     <header class="cd-head">
+      <img :src="LOGO_SMALL" class="cd-logo" alt="" />
       <span class="cd-shop">{{ shop }}</span>
     </header>
 
     <!-- ยังไม่มีหน้าขายส่งข้อมูลมา -->
     <div v-if="mode === 'waiting' || mode === 'idle'" class="cd-idle">
-      <v-icon icon="mdi-storefront-outline" size="72" class="muted" />
+      <img :src="LOGO" class="cd-logo-big" alt="TK Offroad" />
       <div class="cd-welcome">{{ $t('cd.welcome') }}</div>
       <div class="cd-shop-big">{{ shop }}</div>
       <div v-if="mode === 'waiting'" class="muted small mt-4">{{ $t('cd.waiting') }}</div>
@@ -112,9 +114,11 @@ watch(() => lines.value.length, async () => { await nextTick(); listEl.value?.sc
 <style scoped>
 /* ลูกค้าดูจากระยะ 1–2 เมตร: ตัวใหญ่กว่าหน้าจอพนักงาน (คูณจาก token) */
 .cd { height: 100vh; display: flex; flex-direction: column; background: var(--c-bg); color: var(--c-text); overflow: hidden; }
-.cd-head { padding: var(--sp-4) var(--sp-6); border-bottom: 1px solid var(--c-border); background: var(--c-surface); }
+.cd-head { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-6); border-bottom: 1px solid var(--c-border); background: var(--c-surface); }
 .cd-shop { font-size: var(--fs-lg); font-weight: 700; }
 .cd-idle { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); text-align: center; padding: var(--sp-6); }
+.cd-logo { width: 44px; height: 44px; object-fit: contain; }
+.cd-logo-big { width: min(42vh, 360px); height: min(42vh, 360px); object-fit: contain; }
 .cd-welcome { font-size: calc(var(--fs-xl) * 1.6); font-weight: 700; line-height: 1.4; }
 .cd-shop-big { font-size: var(--fs-xl); color: var(--c-muted); }
 .cd-done-grid { display: grid; grid-template-columns: auto auto; gap: var(--sp-2) var(--sp-6); font-size: var(--fs-lg); margin-top: var(--sp-4); }
