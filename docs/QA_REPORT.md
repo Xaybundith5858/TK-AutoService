@@ -515,3 +515,11 @@
 - เทสต์ backend **55/55 ผ่าน** (ล้างแบบใหม่) · Playwright E2E **3/3 ผ่าน** — เพิ่ม: supplier USD + ภาษาไทย + จอ 375: ราคา 12.50 USD ป้าย "รับของแล้ว" ไม่โผล่ 15.00 ที่ยังไม่รับ, ไม่ล้นจอ, บันทึกได้ USD 12.50 · ดูภาพจริงแล้ว
 - ฐานทดสอบ: สำรอง `backups/tk_autoservice_test-20261120-0954.sql` / `-0957.sql` ก่อนเทสต์ แล้วคืน (64 ตาราง, products 18, PO 10, บัญชีเงิน 8)
 - ข้อมูลจริง: ไม่ได้แตะ (products 0, PO 0, lots 0, movements 0, SO 0, suppliers 1, categories 8, cash 0, audit 10, 57 ตาราง)
+
+## 26. รัน migration 010–012 บนฐานจริง (2026-11-20)
+
+- สำรองก่อน: `backups/tk_autoservice-20261120-1121.sql` (89 KB) · ไม่มี backend ต่อพอร์ต 4100 ระหว่างรัน
+- รันแล้ว: `010_auditor_role`, `011_product_master`, `012_last_price_source` · `schema_migrations` 9 → 12
+- หลังรัน: 57 → 64 ตาราง, ไม่มีตารางขาด (`missingTables` ว่าง), คอลัมน์ตรงฐานทดสอบ 720/720
+- จำนวนแถว: ทุกตารางเดิมเท่าเดิม ยกเว้น categories 8 → 11 (หมวดตั้งต้นตามกฎ D22: เครื่องเสียง AUD, กล้องหน้ารถ CAM, ผ้าเบรก BRK) · หมวดเดิมได้ `sku_prefix` (WHL, TYR, BDK, LED, SUS, ACC, OFR, PKP)
+- ตารางใหม่ 7 ตารางว่าง · users 1 เท่าเดิม (ไม่มีผู้ใช้ auditor ในฐานจริง)
