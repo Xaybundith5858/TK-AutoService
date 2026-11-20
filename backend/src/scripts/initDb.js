@@ -8,8 +8,23 @@ const env = require('../config/env');
 async function initDb({ reset = false } = {}) {
   if (reset && !env.isTestDb) throw new Error(`--reset refused: ${env.DB_NAME} is not a *_test database`);
   const conn = await mysql.createConnection({ host: env.DB_HOST, port: env.DB_PORT, user: env.DB_USER, password: env.DB_PASSWORD });
-  await conn.query(`CREATE DATABASE IF NOT EXISTS \`${env.DB_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
-  await conn.end();
+  try {
+    if (reset) {
+      // ล้างฐานทดสอบ: ห้ามมีโปรแกรมอื่นต่อฐานนี้อยู่ (เช่น backend-test ที่เจ้าของเปิดลองระบบ หรือเทสต์อีกชุด)
+      // เคยเกิด: ล้างพร้อมกับมีคนใช้ฐาน → ลบตารางไป 5 ตัวแล้วค้าง (2026-11-20) · ALLOW_RESET_WITH_CONNECTIONS=1 = ข้ามการตรวจ
+      const [others] = await conn.query(
+        'SELECT ID, USER, HOST, COMMAND, TIME FROM information_schema.PROCESSLIST WHERE DB = ? AND ID <> CONNECTION_ID()', [env.DB_NAME]);
+      if (others.length && process.env.ALLOW_RESET_WITH_CONNECTIONS !== '1') {
+        throw new Error(`--reset refused: ${others.length} other connection(s) are using ${env.DB_NAME} `
+          + `(${others.map((o) => `${o.HOST} ${o.COMMAND}`).join(', ')}). Stop backend-test / other test runs first.`);
+      }
+      // ลบทั้งฐานด้วยคำสั่งเดียว แทนการลบทีละตาราง (sync force) ที่ค้างครึ่งทางได้
+      await conn.query(`DROP DATABASE IF EXISTS \`${env.DB_NAME}\``);
+    }
+    await conn.query(`CREATE DATABASE IF NOT EXISTS \`${env.DB_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
+  } finally {
+    await conn.end();
+  }
 
   const m = require('../models');
   const seed = require('./seedData');

@@ -11,6 +11,19 @@
       "port": 4101
     },
     {
+      "name": "backend-verify",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "backend/src/server.js",
+        "--env=.env.test"
+      ],
+      "env": {
+        "PORT": "4102"
+      },
+      "port": 4102,
+      "autoPort": false
+    },
+    {
       "name": "frontend-test",
       "runtimeExecutable": "npm",
       "runtimeArgs": [

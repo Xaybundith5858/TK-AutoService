@@ -418,7 +418,9 @@ const canSave = computed(() => !missing.value.length);
   .step-n { display: none; }
   .line { grid-template-columns: 1fr 1fr 36px; grid-template-areas: 'item item x' 'code code .' 'unit unit unit' 'qty price price' 'disc vat vat' 'total total total'; }
   .c-img { display: none; }
-  .pick-meta { display: none; }
+  /* มือถือ: ข้อมูลซื้อล่าสุด (ครั้ง, ราคา, ป้ายรับแล้ว/ยังไม่รับ) ลงไปบรรทัดล่างใต้ชื่อ ไม่ซ่อน */
+  .pick { flex-wrap: wrap; }
+  .pick-meta { order: 5; flex: 1 1 100%; text-align: left; padding-left: 80px; display: flex; flex-wrap: wrap; column-gap: var(--sp-2); }
   .pick-qty { flex-basis: 110px; }
   .sums { flex: 1 1 100%; }
 }

@@ -18,6 +18,7 @@ async function api(request, method, url, body) {
 test.beforeAll(async ({ request }) => {
   const health = await (await request.get('/api/health')).json();
   if (!health.test) throw new Error(`E2E runs only on the test DB — backend is using ${health.db}`);
+  if (health.missing_tables?.length) throw new Error(`test DB is missing tables: ${health.missing_tables.join(', ')}`);
   if (!PASSWORD) throw new Error('TEST_PASSWORD not found (backend/.env.test or E2E_PASSWORD)');
   D.token = (await (await request.post('/api/auth/login', { data: { username: 'owner', password: PASSWORD } })).json()).token;
   D.sup = await api(request, 'POST', '/suppliers', { name: `E2E Supplier ${stamp}`, currency: 'THB' });
@@ -88,4 +89,37 @@ test('reorder selected lines from an old PO creates a new PO and leaves the old 
   expect(po.id).not.toBe(D.po2.id);
   expect(po.items.map((i) => [i.product_id, i.qty])).toEqual([[D.b.id, 3]]);
   expect(JSON.stringify((await api(request, 'GET', `/purchase-orders/${D.po2.id}`)).items)).toBe(before);
+});
+
+test('USD supplier · Thai · phone width: latest received USD price and badge are visible and used', async ({ page, request }) => {
+  const sup = await api(request, 'POST', '/suppliers', { name: `E2E USD ${stamp}`, currency: 'USD' });
+  const p = await api(request, 'POST', '/products', { name: `E2E Rim ${stamp}`, unit: 'ຊິ້ນ', price_retail: 900000 });
+  const po1 = await api(request, 'POST', '/purchase-orders', { supplier_id: sup.id, currency: 'USD', exchange_rate: '33.5', items: [{ product_id: p.id, qty: 4, unit_price: '12.50' }] });
+  await api(request, 'POST', `/purchase-orders/${po1.id}/receive`, { items: [{ po_item_id: po1.items[0].id, qty: 4 }] });
+  await api(request, 'POST', '/purchase-orders', { supplier_id: sup.id, currency: 'USD', exchange_rate: '33.5', items: [{ product_id: p.id, qty: 1, unit_price: '15' }] });
+
+  await page.addInitScript(() => localStorage.setItem('tk_locale', 'th'));
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/purchases');
+  await page.getByRole('button', { name: 'สร้างใบสั่งซื้อ' }).click();
+  const dlg = dialog(page);
+  await dlg.getByRole('combobox', { name: 'Supplier *' }).fill(`E2E USD ${stamp}`);
+  await page.getByRole('option', { name: `E2E USD ${stamp}` }).click();
+  await dlg.getByRole('tab', { name: 'ประวัติซื้อ' }).click();
+  const row = dlg.locator('.pick', { hasText: `E2E Rim ${stamp}` });
+  await expect(row.locator('.pick-meta')).toBeVisible();
+  await expect(row).toContainText('12.50');
+  await expect(row).toContainText('USD');
+  await expect(row).toContainText('รับของแล้ว');
+  await expect(row).not.toContainText('15.00');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+
+  await row.click();
+  await dlg.getByRole('button', { name: 'เพิ่ม 1 รายการ' }).click();
+  const line = dlg.locator('.line:not(.head)', { hasText: `E2E Rim ${stamp}` });
+  await expect(line.getByLabel('ราคาซื้อ')).toHaveValue(/^12\.50$/);
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/purchase-orders') && r.request().method() === 'POST');
+  await dlg.getByRole('button', { name: 'บันทึกใบสั่งซื้อ' }).click();
+  const po = await (await saved).json();
+  expect([po.currency, po.items[0].unit_price]).toEqual(['USD', '12.50']);
 });

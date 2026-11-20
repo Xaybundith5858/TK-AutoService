@@ -655,7 +655,15 @@ Product.addHook('beforeValidate', async (p, o) => {
 /** ใช้ transaction ที่ส่งมา หรือเปิดใหม่ */
 const tx = (t, fn) => (t ? fn(t) : sequelize.transaction(fn));
 
+/** ตารางของ model ที่ไม่มีในฐาน (ว่าง = ครบ) */
+async function missingTables() {
+  const [rows] = await sequelize.query('SELECT TABLE_NAME AS t FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()');
+  const have = new Set(rows.map((r) => r.t));
+  return [...new Set(Object.values(sequelize.models).map((mo) => mo.getTableName()))].filter((t) => !have.has(t)).sort();
+}
+
 module.exports = {
+  missingTables,
   sequelize, Sequelize, Op, tx, nextSku, skuPrefixFor, SKU_RE, CashCount, DepositForfeit, OrderContact,
   User, Setting, Currency, ExchangeRate, DocSequence, AuditLog, Unit,
   ProductMaster, Manufacturer, PartNumber, Barcode, SupplierProductCode, SupplierVariantSetting, SupplierImport,
