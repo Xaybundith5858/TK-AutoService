@@ -1889,9 +1889,14 @@ test('PM-13,14: นำเข้าไฟล์ Excel ของ supplier B 2 ค�
   assert.deepEqual([dry.summary.matched, dry.summary.unmatched], [3, 2]);
   const before = { masters: await count('ProductMaster'), variants: await count('Product') };
   await fail('warehouse', 'post', `/suppliers/${PM.supB.id}/import`, { rows, dry_run: true }, 403);
-  const mappings = [{ row: 4, create: { category_id: PM.acc.id } }, { row: 5, variant_id: PM.v3.id }];
+  // สร้างสินค้าใหม่ต้องมีหน่วยนับ → ไม่มีหน่วย = ไม่บันทึกอะไรเลย
+  await fail('manager', 'post', `/suppliers/${PM.supB.id}/import`, { rows, dry_run: false, mappings: [{ row: 4, create: { category_id: PM.acc.id } }] }, 400, 'REQUIRED');
+  assert.equal(await count('Product'), before.variants);
+  const mappings = [{ row: 4, create: { category_id: PM.acc.id, unit: ' ອັນ ' } }, { row: 5, variant_id: PM.v3.id }];
   const r1 = await ok('manager', 'post', `/suppliers/${PM.supB.id}/import`, { rows, dry_run: false, mappings, file_name: 'supplierB-2026-11.xlsx' });
   assert.equal(r1.summary.created, 1);
+  assert.equal((await m.Product.findByPk(r1.items.find((i) => i.row === 4).id)).unit, 'ອັນ', 'หน่วยนับตามที่เลือก (ตัดช่องว่าง)');
+  assert.ok(await m.Unit.findOne({ where: { name: 'ອັນ' } }), 'หน่วยใหม่ถูกเพิ่มในตารางหน่วย');
   assert.equal(await count('Product'), before.variants + 1);
   assert.equal(await count('ProductMaster'), before.masters + 1);
   const cap = r1.items.find((i) => i.row === 4);

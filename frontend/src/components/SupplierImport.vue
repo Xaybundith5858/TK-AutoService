@@ -1,7 +1,7 @@
 <script setup>
 // แท็บ "นำเข้าไฟล์ supplier" ใน Smart PO: เลือกไฟล์ .xlsx/.csv หรือวางจาก Excel → จับคู่คอลัมน์ → ตรวจ (ไม่บันทึก) → เลือกสินค้าให้แถวที่ไม่เจอ → ใส่ใบสั่งซื้อ
 // ลำดับจับคู่ที่ server: รหัสของ supplier นี้ → ผู้ผลิต+เลขอะไหล่ → แคตตาล็อก → เลือกเอง · นำเข้าไฟล์เดิมซ้ำไม่สร้างสินค้า/รหัสซ้ำ
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
@@ -16,6 +16,9 @@ const emit = defineEmits(['add']);
 const app = useApp();
 const { t, locale } = useI18n();
 const canCreate = app.can('products.manage');
+// หน่วยนับของสินค้าที่สร้างใหม่: ตัวเลือกจากหน่วยที่ใช้จริง/ที่ตั้งไว้ (พิมพ์หน่วยใหม่ได้ ระบบบันทึกให้เอง)
+const unitItems = ref([]);
+onMounted(async () => { if (canCreate) try { unitItems.value = (await api.get('/products/value-options')).units || []; } catch { unitItems.value = []; } });
 
 const FIELDS = ['supplier_sku', 'part_no', 'manufacturer', 'name', 'barcode', 'purchase_unit', 'conversion_factor', 'qty', 'unit_price', 'sku'];
 const ALIASES = {
@@ -126,7 +129,7 @@ async function check() {
   try {
     result.value = await api.post(`/suppliers/${props.supplier.id}/import`, { rows: payloadRows.value, dry_run: true, file_name: fileName.value || undefined });
     const c = {};
-    for (const r of result.value.rows) if (!r.variant_id) c[r.row] = { mode: r.candidates?.length === 1 ? 'pick' : 'skip', variant_id: r.candidates?.length === 1 ? r.candidates[0].id : null, category_id: null, name: r.name || '' };
+    for (const r of result.value.rows) if (!r.variant_id) c[r.row] = { mode: r.candidates?.length === 1 ? 'pick' : 'skip', variant_id: r.candidates?.length === 1 ? r.candidates[0].id : null, category_id: null, unit: r.purchase_unit || null, name: r.name || '' };
     choice.value = c;
     step.value = 'check';
   } catch (e) { app.fail(e); } finally { busy.value = false; }
@@ -134,11 +137,26 @@ async function check() {
 
 const rows = computed(() => result.value?.rows || []);
 const toAdd = computed(() => rows.value.filter((r) => !r.errors.length && (r.variant_id || ['pick', 'create'].includes(choice.value[r.row]?.mode))).length);
-const createBad = computed(() => Object.values(choice.value).some((c) => (c.mode === 'create' && !c.name?.trim()) || (c.mode === 'pick' && !c.variant_id)));
+const createBad = computed(() => Object.values(choice.value).some((c) => (c.mode === 'create' && (!c.name?.trim() || !String(c.unit || '').trim())) || (c.mode === 'pick' && !c.variant_id)));
+
+// สร้างใหม่ทั้งหมด: ใช้กับแถวที่ยังไม่พบ ไม่มีข้อมูลผิด มีชื่อ และมีจำนวนหรือราคา (ข้ามแถวหัวกลุ่ม เช่น "SHOCK ABSORBER")
+const bulk = ref({ category_id: null, unit: null });
+const bulkRows = computed(() => rows.value.filter((r) => !r.variant_id && !r.errors.length && choice.value[r.row] && r.name && (r.qty || r.unit_price)));
+const bulkReady = computed(() => bulkRows.value.length && String(bulk.value.unit || '').trim());
+function createAll() {
+  for (const r of bulkRows.value) {
+    const c = choice.value[r.row];
+    c.mode = 'create';
+    if (bulk.value.category_id) c.category_id = bulk.value.category_id;
+    c.unit = String(bulk.value.unit).trim();
+    if (!c.name?.trim()) c.name = r.name;
+  }
+  app.ok(t('sim.bulkDone', { n: bulkRows.value.length }));
+}
 async function commit() {
   const mappings = Object.entries(choice.value).flatMap(([row, c]) => {
     if (c.mode === 'pick' && c.variant_id) return [{ row: Number(row), variant_id: c.variant_id }];
-    if (c.mode === 'create') return [{ row: Number(row), create: { category_id: c.category_id, name: c.name } }];
+    if (c.mode === 'create') return [{ row: Number(row), create: { category_id: c.category_id, name: c.name, unit: String(c.unit || '').trim() } }];
     return [];
   });
   if (mappings.some((x) => x.create) && !(await app.confirm(t('sim.createTitle', { n: mappings.filter((x) => x.create).length }), t('sim.createText')))) return;
@@ -150,7 +168,7 @@ async function commit() {
     reset();
   } catch (e) { app.fail(e); } finally { busy.value = false; }
 }
-function reset() { step.value = 'file'; raw.value = []; result.value = null; choice.value = {}; pasteText.value = ''; }
+function reset() { step.value = 'file'; raw.value = []; result.value = null; choice.value = {}; pasteText.value = ''; bulk.value = { category_id: null, unit: null }; }
 
 const BY = { supplier_code: 'mdi-truck-check-outline', part_number: 'mdi-factory', sku: 'mdi-tag-outline', barcode: 'mdi-barcode', name: 'mdi-format-text', manual: 'mdi-hand-pointing-right' };
 const fileText = (r) => [r.supplier_sku, r.part_no || r.supplier_part_no, r.manufacturer].filter(Boolean).join(' · ');
@@ -218,6 +236,12 @@ function template() {
         <span v-if="result.summary.unmatched" class="warn"><v-icon icon="mdi-help-circle" size="15" /> <b class="num">{{ result.summary.unmatched }}</b> {{ $t('sim.sUnmatched') }}</span>
         <span v-if="result.summary.errors" class="err"><v-icon icon="mdi-alert-circle" size="15" /> <b class="num">{{ result.summary.errors }}</b> {{ $t('sim.sErrors') }}</span>
       </div>
+      <div v-if="canCreate && bulkRows.length" class="bulk">
+        <div class="bulk-txt text-body-2"><v-icon icon="mdi-plus-box-multiple-outline" size="18" /> {{ $t('sim.bulkText', { n: bulkRows.length }) }}</div>
+        <v-select v-model="bulk.category_id" :items="catItems" :label="$t('prod.category')" density="compact" hide-details clearable class="bulk-f" />
+        <v-combobox v-model="bulk.unit" :items="unitItems" :label="$t('prod.unit') + ' *'" density="compact" hide-details :return-object="false" hide-no-data class="bulk-u" />
+        <v-btn variant="tonal" color="primary" :disabled="!bulkReady" @click="createAll">{{ $t('sim.bulkBtn', { n: bulkRows.length }) }}</v-btn>
+      </div>
       <div class="res">
         <div v-for="r in rows" :key="r.row" class="res-row" :class="{ bad: r.errors.length, miss: !r.variant_id && !r.errors.length }">
           <span class="text-caption muted num rn">{{ r.row }}</span>
@@ -250,6 +274,7 @@ function template() {
               <div v-if="choice[r.row].mode === 'create'" class="d-flex ga-1 mt-1 flex-wrap">
                 <v-text-field v-model="choice[r.row].name" :label="$t('c.name') + ' *'" density="compact" hide-details style="min-width: 180px" />
                 <v-select v-model="choice[r.row].category_id" :items="catItems" :label="$t('prod.category')" density="compact" hide-details clearable style="min-width: 160px" />
+                <v-combobox v-model="choice[r.row].unit" :items="unitItems" :label="$t('prod.unit') + ' *'" density="compact" hide-details :return-object="false" hide-no-data :error="!String(choice[r.row].unit || '').trim()" style="min-width: 110px; max-width: 140px" />
               </div>
             </template>
           </div>
@@ -283,6 +308,9 @@ function template() {
 .dst { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .hit { display: flex; gap: var(--sp-2); align-items: center; width: 100%; min-width: 0; }
 .hit-txt { min-width: 0; flex: 1; }
+.bulk { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); border: 1px solid var(--c-border); border-radius: var(--r-sm); background: rgba(var(--v-theme-primary), .04); }
+.bulk-txt { flex: 1 1 220px; display: flex; align-items: center; gap: var(--sp-1); }
+.bulk-f { flex: 0 1 220px; min-width: 160px; } .bulk-u { flex: 0 1 140px; min-width: 110px; }
 .mode :deep(.v-btn) { text-transform: none; letter-spacing: 0; }
 @media (max-width: 700px) { .res-row { grid-template-columns: 28px minmax(0, 1fr); } .dst { grid-column: 2; } }
 </style>

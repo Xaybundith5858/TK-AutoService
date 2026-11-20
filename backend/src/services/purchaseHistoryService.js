@@ -255,7 +255,10 @@ function importSupplierFile(supplierId, data, user, { canCreate }) {
         const name = cell(r.create.name, 191) || r.name;
         if (!name) throw bad('REQUIRED', `row ${r.row}: name is required to create a product`, { row: r.row });
         const category_id = r.create.category_id ? money.int(r.create.category_id, 'category_id', 1) : null;
-        variant = await m.Product.create({ name, category_id, unit: r.create.unit || null, is_active: true }, { transaction: t }); // hook: สินค้าแม่ + SKU
+        // หน่วยนับต้องมี (สินค้าไม่มีหน่วย = ขาย/นับสต็อกไม่ได้ชัด) · หน่วยใหม่ถูกเพิ่มในตารางหน่วยโดย hook ของ Product
+        const unit = cell(r.create.unit, 30) || r.purchase_unit;
+        if (!unit) throw bad('REQUIRED', `row ${r.row}: unit is required to create a product`, { row: r.row, field: 'unit' });
+        variant = await m.Product.create({ name, category_id, unit, is_active: true }, { transaction: t }); // hook: สินค้าแม่ + SKU
         if (r.part_no || r.supplier_part_no) await pms.saveParts(variant, [{ part_no: r.part_no || r.supplier_part_no, manufacturer: r.manufacturer, type: 'MPN', is_primary: true }], t);
         created += 1;
       }
