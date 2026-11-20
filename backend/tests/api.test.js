@@ -1119,7 +1119,7 @@ test('หน่วยนับจัดการได้ + เพิ่มอ�
   // หน่วยจากหมวดตั้งต้น (inch, mm …) และสินค้า (ຄູ່) อยู่ในตารางหน่วย
   const units = (await ok('owner', 'get', '/units?limit=200')).rows.map((u) => u.name);
   assert.ok(units.includes('inch') && units.includes('mm'), JSON.stringify(units));
-  await ok('warehouse', 'post', '/units', { name: 'ຊຸດ' });
+  await ok('warehouse', 'post', '/units', { name: 'ກ່ອງ' });
   await fail('sales', 'post', '/units', { name: 'x' }, 403);
   // หมวดใหม่: ช่องสเปกหน่วยใหม่ → เพิ่มหน่วยให้เอง · ตัวเลือกสีเก็บไว้ (ตัดซ้ำ/ว่าง)
   const cat = await ok('warehouse', 'post', '/categories', { name: 'ໄຟ LED', sku_prefix: 'lgt', spec_schema: [
@@ -1130,7 +1130,7 @@ test('หน่วยนับจัดการได้ + เพิ่มอ�
   const p = await ok('warehouse', 'post', '/products', { name: 'LED H4', category_id: cat.id, unit: 'ແພັກ', specs: { color: 'ຂາວ' } });
   assert.ok(p.id);
   const after = (await ok('owner', 'get', '/units?limit=200')).rows.map((u) => u.name);
-  assert.ok(after.includes('W') && after.includes('ແພັກ') && after.includes('ຊຸດ'));
+  assert.ok(after.includes('W') && after.includes('ແພັກ') && after.includes('ກ່ອງ') && after.includes('ຊຸດ'));
   const vo = await ok('warehouse', 'get', '/products/value-options');
   assert.deepEqual(vo.specs[`${cat.id}:color`], ['ຂາວ', 'ເຫຼືອງ']);
   assert.ok(vo.units.includes('ແພັກ'));

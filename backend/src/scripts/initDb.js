@@ -36,6 +36,7 @@ async function initDb({ reset = false } = {}) {
   for (const s of seed.services) await m.Service.findOrCreate({ where: { code: s.code }, defaults: s });
   for (const c of require('../migrations/003_thb_base').CURRENCIES) await m.Currency.findOrCreate({ where: { code: c.code }, defaults: c });
   for (const f of seed.financeCategories) await m.FinanceCategory.findOrCreate({ where: { name: f.name, kind: f.kind }, defaults: f });
+  for (const name of require('../migrations/013_count_units').COUNT_UNITS) await m.Unit.findOrCreate({ where: { name }, defaults: { name } });
   await m.Warehouse.findOrCreate({ where: { code: 'MAIN' }, defaults: { name: 'ສາງຫຼັກ (ໜ້າຮ້ານ)' } });
   // บัญชีเงินตั้งต้น 6 บัญชี (ฐานทดสอบที่ล้างใหม่ ไม่รัน migration ซ้ำจึงต้องสร้างที่นี่) แล้วผูกแถว ledger ที่ยังไม่มีบัญชี
   const accounts = require('../migrations/004_financial_accounts');
