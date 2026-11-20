@@ -99,8 +99,7 @@ async function purchasesLedger(rep) {
   const lakAt = await lakRateFinder();
   const receipts = await q(`
     SELECT g.id, g.number, g.receipt_date, po.number AS po_no, s.code AS supplier_code, s.name AS supplier_name, po.currency, g.exchange_rate,
-           (SELECT SUM(gi.unit_price * gi.qty) FROM goods_receipt_items gi WHERE gi.receipt_id = g.id) AS goods_amount,
-           g.shipping_amount, ${satang('g.goods_thb')} AS goods_thb, ${satang('g.shipping_thb')} AS shipping_thb, ${satang('g.landed_thb')} AS landed_thb
+           g.goods_amount, g.shipping_amount, g.charge_amount, ${satang('g.goods_thb')} AS goods_thb, ${satang('g.shipping_thb')} AS shipping_thb, ${satang('g.charge_thb')} AS charge_thb, ${satang('g.landed_thb')} AS landed_thb
     FROM goods_receipts g JOIN purchase_orders po ON po.id = g.po_id JOIN suppliers s ON s.id = po.supplier_id
     WHERE g.receipt_date BETWEEN :from AND :to ORDER BY g.receipt_date, g.id`, rep);
   const landed = receipts.length ? await q(`
@@ -115,7 +114,7 @@ async function purchasesLedger(rep) {
     return {
       id: r.id, number: r.number, receipt_date: r.receipt_date, po_no: r.po_no, supplier_code: r.supplier_code, supplier_name: r.supplier_name,
       currency: r.currency, exchange_rate: r.exchange_rate, goods_amount: money.dec(r.goods_amount || 0).toFixed(2), shipping_amount: money.dec(r.shipping_amount || 0).toFixed(2),
-      goods_thb: n(r.goods_thb), shipping_thb: n(r.shipping_thb), landed: by, landed_thb: n(r.landed_thb), total_thb: total,
+      charge_amount: money.dec(r.charge_amount || 0).toFixed(2), goods_thb: n(r.goods_thb), shipping_thb: n(r.shipping_thb), charge_thb: n(r.charge_thb), landed: by, landed_thb: n(r.landed_thb), total_thb: total,
       rate_lak: rate ? rate.toString() : null, total_lak: rate ? Number(rate.mul(total).div(100).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toString()) : null,
     };
   });
@@ -242,8 +241,7 @@ async function balancesAt(rep) {
   const advances = bills.filter((b) => b.balance < 0).map((b) => ({ ...b, balance: -b.balance }));
   const pos = await q(`
     SELECT po.id, po.number, po.order_date, po.currency, s.code AS supplier_code, s.name AS supplier_name,
-           COALESCE((SELECT SUM(gi.unit_price * gi.qty) FROM goods_receipt_items gi JOIN goods_receipts g ON g.id = gi.receipt_id WHERE g.po_id = po.id AND g.receipt_date <= :to), 0)
-           + COALESCE((SELECT SUM(g.shipping_amount) FROM goods_receipts g WHERE g.po_id = po.id AND g.receipt_date <= :to), 0) AS received,
+           COALESCE((SELECT SUM(g.goods_amount + g.shipping_amount + g.charge_amount) FROM goods_receipts g WHERE g.po_id = po.id AND g.receipt_date <= :to), 0) AS received,
            COALESCE((SELECT SUM(sr.amount) FROM supplier_returns sr WHERE sr.po_id = po.id AND sr.return_date <= :to), 0) AS returned,
            COALESCE((SELECT SUM(sp.amount) FROM supplier_payments sp WHERE sp.po_id = po.id AND sp.status = 'posted' AND sp.pay_date <= :to), 0) AS paid
     FROM purchase_orders po JOIN suppliers s ON s.id = po.supplier_id

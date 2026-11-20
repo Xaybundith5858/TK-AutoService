@@ -27,7 +27,7 @@ const skipped = ref([]);
 const tab = ref('catalog');
 
 const supplier = computed(() => props.suppliers.find((s) => s.id === f.value.supplier_id) || null);
-const blankHead = () => ({ supplier_id: null, order_date: today(), expected_date: '', currency: 'THB', exchange_rate: null, is_import: false, shipping_amount: null, note: '' });
+const blankHead = () => ({ supplier_id: null, order_date: today(), expected_date: '', currency: 'THB', exchange_rate: null, is_import: false, shipping_amount: null, supplier_charge_amount: null, supplier_charge_note: '', note: '' });
 
 function open() {
   f.value = blankHead(); lines.value = []; source.value = null; skipped.value = []; tab.value = 'catalog';
@@ -80,8 +80,22 @@ function calc(l) {
 }
 const totals = computed(() => {
   const s = lines.value.reduce((a, l) => { const c = calc(l); return { gross: a.gross + c.gross, disc: a.disc + c.disc, tax: a.tax + c.tax, total: a.total + c.total }; }, { gross: 0n, disc: 0n, tax: 0n, total: 0n });
-  return { ...s, ship: toC(f.value.shipping_amount), grand: s.total + toC(f.value.shipping_amount) };
+  const ship = toC(f.value.shipping_amount); const charge = toC(f.value.supplier_charge_amount);
+  return { ...s, ship, charge, grand: s.total + ship + charge };
 });
+// ส่วนลด % ทุกรายการ (เช่น supplier ลด 25% ทั้งใบ) → ใส่ยอดส่วนลดต่อรายการ ปัดทีละรายการ (ปัดครึ่งขึ้น)
+const discPct = ref(null);
+function applyDiscPct() {
+  const pct = toC(discPct.value); // ×100
+  if (pct < 0n || pct > 10000n) return;
+  for (const l of lines.value) {
+    const gross = calc(l).gross;
+    // กีบไม่มีทศนิยม → ปัดเป็นกีบเต็ม
+    const d = f.value.currency === 'LAK' ? roundDiv(gross * pct, 1000000n) * 100n : roundDiv(gross * pct, 10000n);
+    l.discount_amount = pct ? fromC(d) : null;
+  }
+  app.ok(t('spo.discPctDone', { n: lines.value.length }));
+}
 const discBad = (l) => calc(l).disc > calc(l).gross;
 const money = (c) => cur(fromC(c), f.value.currency);
 
@@ -181,6 +195,7 @@ async function save() {
     const head = {
       order_date: f.value.order_date, expected_date: f.value.expected_date || null, currency: f.value.currency, is_import: f.value.is_import,
       exchange_rate: f.value.currency === 'LAK' ? undefined : f.value.exchange_rate || undefined, shipping_amount: f.value.shipping_amount || 0, note: f.value.note || undefined,
+      supplier_charge_amount: f.value.supplier_charge_amount || 0, supplier_charge_note: f.value.supplier_charge_note?.trim() || undefined,
     };
     const po = source.value
       ? await api.post(`/purchase-orders/${source.value.id}/reorder`, { ...head, items })
@@ -341,12 +356,25 @@ const canSave = computed(() => !missing.value.length);
               <v-textarea v-model="f.note" :label="$t('c.note')" rows="2" auto-grow hide-details class="foot-note" />
               <div class="sums">
                 <div><span>{{ $t('spo.subtotal') }}</span><span class="num">{{ money(totals.gross) }}</span></div>
+                <div class="disc-all">
+                  <span>{{ $t('spo.discPct') }}</span>
+                  <span class="disc-all-f">
+                    <v-text-field v-model="discPct" type="number" min="0" max="100" density="compact" hide-details suffix="%" style="max-width: 96px" :aria-label="$t('spo.discPct')" @keydown.enter.prevent="applyDiscPct" />
+                    <v-btn size="small" variant="tonal" :disabled="discPct === null || discPct === '' || Number(discPct) < 0 || Number(discPct) > 100" @click="applyDiscPct">{{ $t('spo.discPctBtn') }}</v-btn>
+                  </span>
+                </div>
                 <div v-if="totals.disc"><span>{{ $t('spo.discount') }}</span><span class="num">− {{ money(totals.disc) }}</span></div>
+                <div v-if="totals.disc"><span>{{ $t('spo.afterDisc') }}</span><span class="num">{{ money(totals.gross - totals.disc) }}</span></div>
                 <div v-if="totals.tax"><span>VAT</span><span class="num">{{ money(totals.tax) }}</span></div>
                 <div class="ship">
                   <span>{{ $t('po.shipping') }}</span>
                   <MoneyInput v-model="f.shipping_amount" :decimals="decimals" density="compact" hide-details :suffix="f.currency" style="max-width: 170px" :title="$t('po.shippingHint')" @update:model-value="f.shipping_amount = $event === null ? null : String($event)" />
                 </div>
+                <div class="ship">
+                  <span :title="$t('po.chargeHint')">{{ $t('po.charge') }}</span>
+                  <MoneyInput v-model="f.supplier_charge_amount" :decimals="decimals" density="compact" hide-details :suffix="f.currency" style="max-width: 170px" :title="$t('po.chargeHint')" @update:model-value="f.supplier_charge_amount = $event === null ? null : String($event)" />
+                </div>
+                <v-text-field v-if="totals.charge" v-model="f.supplier_charge_note" class="charge-note" :label="$t('po.chargeNote')" density="compact" hide-details maxlength="200" />
                 <div class="grand"><span>{{ $t('c.grandTotal') }}</span><span class="num">{{ money(totals.grand) }}</span></div>
               </div>
             </div>
@@ -404,6 +432,8 @@ const canSave = computed(() => !missing.value.length);
 .foot-note { flex: 1 1 280px; }
 .sums { flex: 0 0 340px; display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm, 13px); }
 .sums > div { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); }
+.sums > .charge-note { display: block; flex: 0 0 auto; }
+.disc-all-f { display: flex; align-items: center; gap: var(--sp-2); }
 .sums .grand { font-size: var(--fs-md, 15px); font-weight: 700; border-top: 1px solid var(--c-border); padding-top: var(--sp-2); }
 .spo-actions { border-top: 1px solid var(--c-border); padding: var(--sp-3) var(--sp-5) !important; gap: var(--sp-2); }
 @container (max-width: 1130px) {

@@ -126,6 +126,9 @@ const dbRow = ({ _newCode, _variant, ...rest }) => rest;
 
 /** ค่าขนส่งที่ผู้ขายเก็บรวมในใบเดียวกัน (สกุลของ PO) */
 const parseShipping = (v) => (v === undefined || v === null || v === '' ? '0.00' : money.amount(v, 'shipping_amount', { allowZero: true }));
+/** ค่าใช้จ่ายอื่นจาก supplier (กฎ D34) เช่น ยอดที่ใบเสนอราคาเขียนว่า VAT แต่ไม่เท่า 7% — ยึดยอดที่ supplier ยืนยัน ไม่คำนวณใหม่ */
+const parseCharge = (v) => (v === undefined || v === null || v === '' ? '0.00' : money.amount(v, 'supplier_charge_amount', { allowZero: true }));
+const chargeNote = (v) => (v == null || String(v).trim() === '' ? null : String(v).trim().slice(0, 200));
 
 /**
  * ส่วนของค่าขนส่งที่ตกกับใบรับนี้ คิดแบบสะสม เพื่อให้ผลรวมทุกใบรับเท่ากับค่าขนส่งพอดี:
@@ -151,17 +154,19 @@ function createPO(data, user, t0) {
     const exchange_rate = await common.givenOrShopRate(currency, data.exchange_rate, order_date, t);
     const { items, total: itemsTotal } = await parsePoItems(data.items, supplier, t);
     const shipping_amount = parseShipping(data.shipping_amount);
-    const total = money.dec(itemsTotal).add(shipping_amount).toFixed(2);
+    const supplier_charge_amount = parseCharge(data.supplier_charge_amount);
+    const supplier_charge_note = chargeNote(data.supplier_charge_note);
+    const total = money.dec(itemsTotal).add(shipping_amount).add(supplier_charge_amount).toFixed(2);
     const number = await common.nextNumber('PO', t);
     const po = await PurchaseOrder.create({
       number, supplier_id: supplier.id, order_date,
       expected_date: data.expected_date ? money.dateOnly(data.expected_date, 'expected_date') : null,
-      currency, exchange_rate, is_import: !!data.is_import, shipping_amount, total_amount: total,
+      currency, exchange_rate, is_import: !!data.is_import, shipping_amount, supplier_charge_amount, supplier_charge_note, total_amount: total,
       sales_order_id: data.sales_order_id || null, note: data.note || null, user_id: user.id,
     }, { transaction: t });
     await PurchaseOrderItem.bulkCreate(items.map((it) => ({ ...dbRow(it), po_id: po.id })), { transaction: t });
     await rememberMappings(supplier, items, t);
-    await common.audit(user, 'create', 'purchase_order', po.id, { number, total, shipping_amount, currency, ...(data.reorder_of ? { reorder_of: data.reorder_of } : {}) }, t);
+    await common.audit(user, 'create', 'purchase_order', po.id, { number, total, shipping_amount, supplier_charge_amount, currency, ...(data.reorder_of ? { reorder_of: data.reorder_of } : {}) }, t);
     return po.id;
   });
 }
@@ -181,18 +186,20 @@ function updatePO(id, data, user) {
     const oldIds = (await PurchaseOrderItem.findAll({ where: { po_id: po.id }, attributes: ['product_id'], transaction: t })).map((x) => x.product_id);
     const { items, total: itemsTotal } = await parsePoItems(data.items, supplier, t);
     const shipping_amount = data.shipping_amount === undefined ? po.shipping_amount : parseShipping(data.shipping_amount);
-    const total = money.dec(itemsTotal).add(shipping_amount).toFixed(2);
+    const supplier_charge_amount = data.supplier_charge_amount === undefined ? po.supplier_charge_amount : parseCharge(data.supplier_charge_amount);
+    const total = money.dec(itemsTotal).add(shipping_amount).add(supplier_charge_amount).toFixed(2);
     await PurchaseOrderItem.destroy({ where: { po_id: po.id }, transaction: t });
     await PurchaseOrderItem.bulkCreate(items.map((it) => ({ ...dbRow(it), po_id: po.id })), { transaction: t });
     await rememberMappings(supplier, items, t);
     for (const pid of oldIds) if (!items.some((x) => x.product_id === pid)) await refreshLastPrice(supplier.id, pid, t);
-    const patch = { total_amount: total, shipping_amount };
+    const patch = { total_amount: total, shipping_amount, supplier_charge_amount };
+    if (data.supplier_charge_note !== undefined) patch.supplier_charge_note = chargeNote(data.supplier_charge_note);
     if (data.expected_date !== undefined) patch.expected_date = data.expected_date ? money.dateOnly(data.expected_date) : null;
     if (data.note !== undefined) patch.note = data.note;
     if (data.is_import !== undefined) patch.is_import = !!data.is_import;
     if (data.exchange_rate && po.currency !== 'THB') patch.exchange_rate = money.rate(data.exchange_rate);
     await po.update(patch, { transaction: t });
-    await common.audit(user, 'update', 'purchase_order', po.id, { total, shipping_amount }, t);
+    await common.audit(user, 'update', 'purchase_order', po.id, { total, shipping_amount, supplier_charge_amount }, t);
     return po.id;
   });
 }
@@ -275,14 +282,19 @@ function receive(poId, data, user, t0) {
     const allocatedBefore = (await GoodsReceipt.sum('shipping_amount', { where: { po_id: po.id }, transaction: t })) || 0;
     const shipping_amount = shippingShare(po.shipping_amount, itemsTotal, receivedAfter, allocatedBefore, complete);
     const shipping_thb = money.toBase(shipping_amount, po.currency, exchange_rate);
+    // ค่าใช้จ่ายอื่นจาก supplier (D34): กระจายแบบเดียวกับค่าขนส่งใน PO · จ่ายผ่านการจ่าย supplier
+    const chargeBefore = (await GoodsReceipt.sum('charge_amount', { where: { po_id: po.id }, transaction: t })) || 0;
+    const charge_amount = shippingShare(po.supplier_charge_amount, itemsTotal, receivedAfter, chargeBefore, complete);
+    const charge_thb = money.toBase(charge_amount, po.currency, exchange_rate);
 
     const costs = await parseLanded(data.landed_costs, receipt_date, t);
-    const landedTotal = shipping_thb + costs.reduce((a, c) => a + c.amount_thb, 0);
+    const landedTotal = shipping_thb + charge_thb + costs.reduce((a, c) => a + c.amount_thb, 0);
+    const goods_amount = lines.reduce((a, l) => a.add(l.foreign), money.dec(0)).toFixed(2);
     const shares = money.allocate(landedTotal, lines.map((l) => l.goods_thb));
 
     const number = await common.nextNumber('GR', t);
     const receipt = await GoodsReceipt.create({
-      number, po_id: po.id, warehouse_id: warehouse.id, receipt_date, exchange_rate, shipping_amount, shipping_thb,
+      number, po_id: po.id, warehouse_id: warehouse.id, receipt_date, exchange_rate, shipping_amount, shipping_thb, charge_amount, charge_thb, goods_amount,
       goods_thb: lines.reduce((a, l) => a + l.goods_thb, 0), landed_thb: landedTotal, note: data.note || null, user_id: user.id,
     }, { transaction: t });
     const ref = { type: 'goods_receipt', id: receipt.id, no: number };
@@ -309,7 +321,7 @@ function receive(poId, data, user, t0) {
 
     const allIn = poItems.every((x) => x.received_qty >= x.qty);
     await po.update({
-      received_amount: money.dec(po.received_amount).add(receivedForeign).add(shipping_amount).toFixed(2),
+      received_amount: money.dec(po.received_amount).add(receivedForeign).add(shipping_amount).add(charge_amount).toFixed(2),
       status: allIn ? 'received' : 'partial',
     }, { transaction: t });
     await common.audit(user, 'create', 'goods_receipt', receipt.id, { number, po: po.number }, t);

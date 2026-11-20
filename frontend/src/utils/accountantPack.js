@@ -116,11 +116,11 @@ export function buildPackSheets(data, { t, te, locName, locale, shopName }) {
   const pu = data.purchases; const rc = pu.receipts;
   const LT = ['freight', 'import_tax', 'handling', 'bank_fee', 'other'];
   sheets.push(sheet('purchases',
-    [t('ap.c.date'), t('ap.c.docNo'), t('ap.c.poNo'), t('ap.c.supplier'), t('ap.c.currency'), t('ap.c.rate'), t('ap.c.goodsAmount'), t('ap.c.shippingAmount'),
-      T('ap.c.goods'), T('ap.c.shipping'), ...LT.map((k) => T(`landed.${k}`)), T('ap.c.landed'), T('ap.c.stockCost'), t('ap.c.rateLak'), L('ap.c.stockCost')],
-    rc.map((r) => [d(r.receipt_date), r.number, r.po_no, r.supplier_name, r.currency, dec(r.exchange_rate), dec(r.goods_amount), dec(r.shipping_amount),
-      baht(r.goods_thb), baht(r.shipping_thb), ...LT.map((k) => baht(r.landed[k])), baht(r.landed_thb), baht(r.total_thb), dec(r.rate_lak), kip(r.total_lak)]),
-    [t('ap.c.total'), '', '', '', '', '', '', '', baht(sum(rc, 'goods_thb')), baht(sum(rc, 'shipping_thb')), ...LT.map((k) => baht(rc.reduce((a, r) => a + r.landed[k], 0))), baht(sum(rc, 'landed_thb')), baht(sum(rc, 'total_thb')), '', sum(rc, 'total_lak')],
+    [t('ap.c.date'), t('ap.c.docNo'), t('ap.c.poNo'), t('ap.c.supplier'), t('ap.c.currency'), t('ap.c.rate'), t('ap.c.goodsAmount'), t('ap.c.shippingAmount'), t('ap.c.chargeAmount'),
+      T('ap.c.goods'), T('ap.c.shipping'), T('ap.c.charge'), ...LT.map((k) => T(`landed.${k}`)), T('ap.c.landed'), T('ap.c.stockCost'), t('ap.c.rateLak'), L('ap.c.stockCost')],
+    rc.map((r) => [d(r.receipt_date), r.number, r.po_no, r.supplier_name, r.currency, dec(r.exchange_rate), dec(r.goods_amount), dec(r.shipping_amount), dec(r.charge_amount),
+      baht(r.goods_thb), baht(r.shipping_thb), baht(r.charge_thb), ...LT.map((k) => baht(r.landed[k])), baht(r.landed_thb), baht(r.total_thb), dec(r.rate_lak), kip(r.total_lak)]),
+    [t('ap.c.total'), '', '', '', '', '', '', '', '', baht(sum(rc, 'goods_thb')), baht(sum(rc, 'shipping_thb')), baht(sum(rc, 'charge_thb')), ...LT.map((k) => baht(rc.reduce((a, r) => a + r.landed[k], 0))), baht(sum(rc, 'landed_thb')), baht(sum(rc, 'total_thb')), '', sum(rc, 'total_lak')],
     [
       { title: t('ap.c.supplierReturns'), header: [t('ap.c.date'), t('ap.c.docNo'), t('ap.c.poNo'), t('ap.c.supplier'), t('ap.c.currency'), t('ap.c.amount'), T('ap.c.costOut')],
         rows: pu.supplier_returns.map((r) => [d(r.return_date), r.number, r.po_no, r.supplier_name, r.currency, dec(r.amount), baht(r.cost_thb)]),

@@ -783,13 +783,13 @@ test('ความถูกต้องรวมหลังนำเข้า�
     SELECT g.id FROM goods_receipts g
       LEFT JOIN (SELECT receipt_id, SUM(amount_thb) s FROM landed_costs GROUP BY receipt_id) lc ON lc.receipt_id = g.id
       JOIN (SELECT receipt_id, SUM(landed_thb) s FROM goods_receipt_items GROUP BY receipt_id) gi ON gi.receipt_id = g.id
-    WHERE g.landed_thb <> g.shipping_thb + COALESCE(lc.s, 0) OR gi.s <> g.landed_thb`);
+    WHERE g.landed_thb <> g.shipping_thb + g.charge_thb + COALESCE(lc.s, 0) OR gi.s <> g.landed_thb`);
   assert.deepEqual(gr, []);
   // เจ้าหนี้: received_amount ของ PO = มูลค่าสินค้าที่รับ − คืน + ค่าขนส่งที่กระจายแล้ว
   const po = await q(`
     SELECT p.id FROM purchase_orders p
       JOIN (SELECT po_id, SUM(unit_price * (received_qty - returned_qty)) s FROM purchase_order_items GROUP BY po_id) i ON i.po_id = p.id
-      LEFT JOIN (SELECT po_id, SUM(shipping_amount) s FROM goods_receipts GROUP BY po_id) g ON g.po_id = p.id
+      LEFT JOIN (SELECT po_id, SUM(shipping_amount + charge_amount) s FROM goods_receipts GROUP BY po_id) g ON g.po_id = p.id
     WHERE p.received_amount <> i.s + COALESCE(g.s, 0)`);
   assert.deepEqual(po, []);
 });
@@ -1937,7 +1937,10 @@ test('PM: ค้นแคตตาล็อกด้วยเลขอะไห�
     JOIN (SELECT product_id, SUM(qty) s FROM stock_movements GROUP BY product_id) mv ON mv.product_id = l.product_id WHERE l.s <> mv.s`), []);
   // ยอด PO = Σ line_total + ค่าขนส่ง (ทุก PO)
   assert.deepEqual(await q(`SELECT p.id FROM purchase_orders p JOIN (SELECT po_id, SUM(line_total) s FROM purchase_order_items GROUP BY po_id) i ON i.po_id = p.id
-    WHERE p.total_amount <> i.s + p.shipping_amount`), []);
+    WHERE p.total_amount <> i.s + p.shipping_amount + p.supplier_charge_amount`), []);
+  // ใบรับ: goods_amount = Σ มูลค่าสุทธิของรายการ (สกุล PO) · PO รับครบ: ค่าขนส่ง/ค่าใช้จ่ายอื่นกระจายครบ
+  assert.deepEqual(await q(`SELECT p.id FROM purchase_orders p JOIN (SELECT po_id, SUM(shipping_amount) sh, SUM(charge_amount) ch FROM goods_receipts GROUP BY po_id) g ON g.po_id = p.id
+    WHERE p.status = 'received' AND (g.sh <> p.shipping_amount OR g.ch <> p.supplier_charge_amount)`), []);
   // ใบรับ: stock ที่เข้า = qty × ตัวคูณ
   assert.deepEqual(await q('SELECT id FROM goods_receipt_items WHERE stock_qty <> qty * conversion_factor'), []);
 });
@@ -1996,4 +1999,51 @@ test('D31: ราคาล่าสุด = รับจริงก่อน �
   const costBefore = (await m.Product.findByPk(PM.v1.id)).cost_price;
   await ok('warehouse', 'put', `/product-masters/${PM.master.id}`, { variants: [{ id: PM.v1.id, cost_price: 1 }] });
   assert.equal((await m.Product.findByPk(PM.v1.id)).cost_price, costBefore, 'คลังส่ง cost_price มา → ไม่เปลี่ยน');
+});
+
+test('D34: ใบเสนอราคา Profender — ส่วนลด 25% ทุกรายการ, ค่าใช้จ่ายอื่นจาก supplier ตามยอดยืนยัน (ไม่คิด VAT ซ้ำ), รับ 2 ครั้ง, ต้นทุนอัตโนมัติ, เจ้าหนี้หลังส่วนลด', async () => {
+  const sup = await ok('owner', 'post', '/suppliers', { name: 'Profender test', currency: 'THB' });
+  const mk = (name) => ok('owner', 'post', '/products', { name, unit: 'ຊິ້ນ', price_retail: 6000 });
+  const [a, b, c] = [await mk('Shock MG4-4680A50'), await mk('Shock MG4-4680A51'), await mk('Bush 598')];
+  // ราคาในใบ (ไม่รวม VAT) · ส่วนลด 25% ต่อรายการ ปัดทีละรายการ · ไม่ใส่ VAT ต่อรายการ
+  const lines = [[a, 2, '5303.74', '2651.87'], [b, 4, '3644.86', '3644.86'], [c, 1, '598.13', '149.53']];
+  const body = {
+    supplier_id: sup.id, supplier_charge_amount: '1222.50', supplier_charge_note: 'ใบเสนอราคาเขียน VAT 7% (ยอดยืนยันจาก supplier)',
+    items: lines.map(([p, qty, unit_price, discount_amount]) => ({ product_id: p.id, qty, unit_price, discount_amount })),
+  };
+  await fail('manager', 'post', '/purchase-orders', { ...body, supplier_charge_amount: -1 }, 400, 'INVALID_NUMBER');
+  const po = await ok('manager', 'post', '/purchase-orders', body);
+  // สินค้าหลังลด 7,955.61 + 10,934.58 + 448.60 = 19,338.79 + ค่าใช้จ่ายอื่น 1,222.50
+  assert.equal(po.total_amount, '20561.29');
+  assert.equal(po.supplier_charge_amount, '1222.50');
+  assert.ok(po.items.every((i) => i.tax_amount === '0.00'), 'ไม่คิด VAT ซ้ำ');
+  assert.equal((await ok('warehouse', 'get', `/purchase-orders/${po.id}`)).supplier_charge_amount, undefined, 'คลังไม่เห็นยอดซื้อ');
+
+  // จ่ายบางส่วนก่อน (ยอดจ่ายได้ไม่เกินยอด PO)
+  await fail('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: '20561.30', method: 'transfer' }, 409, 'OVER_PAYMENT');
+  await ok('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: '10000', method: 'transfer' });
+
+  const item = (p) => po.items.find((i) => i.product_id === p.id);
+  // รับครั้งที่ 1: A ครบ 2 ชิ้น → ค่าใช้จ่ายอื่น round(1,222.50 × 7,955.61 / 19,338.79) = 502.91
+  let r = await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item(a).id, qty: 2 }] });
+  let gr = r.receipts.at(-1);
+  assert.equal(gr.charge_amount, '502.91');
+  assert.equal(gr.goods_amount, '7955.61');
+  assert.equal(gr.landed_thb, 50291);
+  // ต้นทุนต่อชิ้น = (7,955.61 + 502.91) / 2 = 4,229.26 — คำนวณเอง
+  assert.equal(gr.items[0].unit_cost_thb, 422926);
+  assert.equal(r.received_amount, '8458.52');
+  // รับครั้งที่ 2 (ครบ PO): ได้ส่วนที่เหลือ 1,222.50 − 502.91 = 719.59
+  r = await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item(b).id, qty: 4 }, { po_item_id: item(c).id, qty: 1 }] });
+  gr = r.receipts.at(-1);
+  assert.equal(gr.charge_amount, '719.59');
+  assert.equal(gr.items.reduce((s, i) => s + i.landed_thb, 0), 71959, 'กระจายครบทุกสตางค์');
+  assert.equal(r.received_amount, '20561.29');
+  // เจ้าหนี้ = ยอดหลังส่วนลด + ค่าใช้จ่ายอื่น − จ่ายแล้ว (ทั้งหน้าเจ้าหนี้และชุดข้อมูลบัญชี)
+  const ap = await ok('accountant', 'get', '/finance/payables');
+  assert.equal(ap.rows.find((x) => x.id === po.id).balance, '10561.29');
+  const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  const pack = await ok('accountant', 'get', `/reports/accountant-pack?from=${today}&to=${today}`);
+  assert.equal(pack.balances.payables.find((x) => x.id === po.id).balance, '10561.29');
+  assert.ok(pack.checks.filter((x) => x.key === 'payables_now').every((x) => x.ok), 'เจ้าหนี้ในชุดข้อมูลบัญชี = หน้าเจ้าหนี้');
 });

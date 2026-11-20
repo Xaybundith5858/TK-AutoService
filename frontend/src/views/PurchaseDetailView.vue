@@ -52,6 +52,13 @@ const open = computed(() => ['ordered', 'partial'].includes(po.value?.status));
 const payable = computed(() => (showMoney.value ? Number(D.sub(po.value.received_amount, po.value.paid_amount)) : 0));
 const unpaid = computed(() => (showMoney.value ? Number(D.sub(po.value.total_amount, po.value.paid_amount)) : 0));
 const methods = computed(() => (app.meta?.methods || []).map((m) => ({ value: m, title: t(`method.${m}`) })));
+// ราคาก่อนลด / ส่วนลดรวม (สตางค์จำนวนเต็ม) — แสดงคู่กับยอดหลังลด
+const discSum = computed(() => {
+  const items = po.value?.items || [];
+  const gross = items.reduce((a, i) => a + D.cents(i.unit_price || 0) * i.qty, 0);
+  const disc = items.reduce((a, i) => a + D.cents(i.discount_amount || 0), 0);
+  return { gross: D.fromCents(gross), disc: D.fromCents(disc), any: disc !== 0 };
+});
 const LANDED = ['freight', 'import_tax', 'handling', 'bank_fee', 'other'];
 const landedTypes = computed(() => LANDED.map((v) => ({ value: v, title: t(`landed.${v}`) })));
 
@@ -121,6 +128,7 @@ const doc = computed(() => po.value && showMoney.value && {
   })),
   totals: [
     ...(Number(po.value.shipping_amount) ? [[t('po.shipping'), cur(po.value.shipping_amount, po.value.currency)]] : []),
+    ...(Number(po.value.supplier_charge_amount) ? [[t('po.charge'), cur(po.value.supplier_charge_amount, po.value.currency)]] : []),
     [t('c.grandTotal'), cur(po.value.total_amount, po.value.currency), true],
   ],
   note: po.value.note || '', signatures: [t('doc.signBuyer'), t('doc.signApprover')],
@@ -201,9 +209,10 @@ const doPrint = () => window.print();
                 </tr>
               </tbody>
             </v-table>
-            <div v-if="r.landed_costs?.length || Number(r.shipping_amount)" class="card-pad small">
+            <div v-if="r.landed_costs?.length || Number(r.shipping_amount) || Number(r.charge_amount)" class="card-pad small">
               <span class="muted">{{ $t('po.landed') }}:</span>
               <span v-if="Number(r.shipping_amount)" class="ml-3">{{ $t('po.shipping') }} {{ cur(r.shipping_amount, po.currency) }}</span>
+              <span v-if="Number(r.charge_amount)" class="ml-3">{{ $t('po.charge') }} {{ cur(r.charge_amount, po.currency) }}</span>
               <span v-for="c in r.landed_costs" :key="c.id" class="ml-3">{{ $t(`landed.${c.type}`) }} {{ cur(c.amount, c.currency) }}</span>
             </div>
           </div>
@@ -211,6 +220,12 @@ const doPrint = () => window.print();
 
         <div class="d-flex flex-column ga-4">
           <div v-if="showMoney" class="card card-pad">
+            <template v-if="discSum.any">
+              <div class="sum-row"><span class="muted">{{ $t('spo.subtotal') }}</span><span class="num">{{ cur(discSum.gross, po.currency) }}</span></div>
+              <div class="sum-row"><span class="muted">{{ $t('spo.discount') }}</span><span class="num">− {{ cur(discSum.disc, po.currency) }}</span></div>
+            </template>
+            <div v-if="Number(po.supplier_charge_amount)" class="sum-row" :title="po.supplier_charge_note || ''"><span class="muted">{{ $t('po.charge') }}</span><span class="num">{{ cur(po.supplier_charge_amount, po.currency) }}</span></div>
+            <div v-if="po.supplier_charge_note && Number(po.supplier_charge_amount)" class="small muted">{{ po.supplier_charge_note }}</div>
             <div v-if="Number(po.shipping_amount)" class="sum-row"><span class="muted">{{ $t('po.shipping') }}</span><span class="num">{{ cur(po.shipping_amount, po.currency) }}</span></div>
             <div class="sum-row"><span class="muted">{{ $t('po.total') }}</span><span class="num">{{ cur(po.total_amount, po.currency) }}</span></div>
             <div class="sum-row"><span class="muted">{{ $t('po.receivedValue') }}</span><span class="num">{{ cur(po.received_amount, po.currency) }}</span></div>

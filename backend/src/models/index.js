@@ -280,6 +280,8 @@ const PurchaseOrder = def('PurchaseOrder', 'purchase_orders', {
   status: { type: T.ENUM('ordered', 'partial', 'received', 'cancelled'), allowNull: false, defaultValue: 'ordered' },
   // ค่าขนส่งที่ผู้ขายเก็บรวมในใบเดียวกัน (สกุลของ PO) รวมอยู่ใน total_amount แล้ว
   shipping_amount: amt(),
+  // ค่าใช้จ่ายอื่นจาก supplier (กฎ D34) รวมอยู่ใน total_amount แล้ว กระจายเข้าต้นทุนตามมูลค่าเหมือนค่าขนส่ง
+  supplier_charge_amount: amt(), supplier_charge_note: str(200),
   total_amount: amt(), received_amount: amt(), paid_amount: amt(),
   sales_order_id: fk(), note: { type: T.TEXT }, user_id: fk(),
 });
@@ -297,6 +299,8 @@ const GoodsReceipt = def('GoodsReceipt', 'goods_receipts', {
   receipt_date: { type: T.DATEONLY, allowNull: false }, exchange_rate: rate(),
   // shipping_* = ส่วนของค่าขนส่งใน PO ที่ตกกับใบรับนี้ (จ่ายผ่าน supplier ไม่ลงเงินสด) รวมอยู่ใน landed_thb แล้ว
   shipping_amount: amt(), shipping_thb: thb('shipping_thb'),
+  charge_amount: amt(), charge_thb: thb('charge_thb'), // ส่วนของค่าใช้จ่ายอื่นจาก supplier (D34) รวมอยู่ใน landed_thb แล้ว
+  goods_amount: amt(), // มูลค่าสินค้าที่รับ สกุล PO หลังส่วนลด + VAT
   goods_thb: thb('goods_thb'), landed_thb: thb('landed_thb'), note: str(255), user_id: fk(),
 });
 const GoodsReceiptItem = def('GoodsReceiptItem', 'goods_receipt_items', {
