@@ -117,6 +117,9 @@ r.post('/purchase-orders/:id/receive', need('purchase.receive'), h(oc.receivePO)
 r.post('/purchase-orders/:id/pay', need('purchase.pay'), h(oc.payPO));
 r.post('/purchase-orders/:id/return', need('purchase.manage', 'purchase.receive'), h(oc.returnPO));
 r.post('/goods-receipts/:id/landed-costs', need('purchase.manage'), h(oc.addLandedCosts));
+// ฉลากบาร์โค้ดของใบรับ: ดู (คลัง/จัดซื้อ) · สร้างบาร์โค้ดร้านให้ตัวที่ยังไม่มี (ต้องจัดการสินค้าได้)
+r.get('/goods-receipts/:id/labels', need('purchase.receive', 'products.manage'), h(mc.receiptLabels));
+r.post('/goods-receipts/:id/labels', need('products.manage'), h(mc.createReceiptBarcodes));
 r.post('/supplier-payments/:id/void', need('purchase.pay'), h(oc.voidSupplierPayment));
 
 // ----- sales -----

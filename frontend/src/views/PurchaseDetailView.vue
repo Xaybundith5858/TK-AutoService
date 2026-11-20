@@ -10,6 +10,7 @@ import StatusChip from '../components/StatusChip.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
+import ReceiptLabelsDialog from '../components/ReceiptLabelsDialog.vue';
 import D from '../utils/decimal';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
@@ -31,6 +32,7 @@ onMounted(async () => {
 });
 
 const canManage = app.can('purchase.manage');
+const labels = ref(null); // หน้าต่างพิมพ์ฉลากบาร์โค้ดของใบรับ
 // เลือกบางรายการเพื่อสั่งซ้ำ (ไม่เลือก = ทั้งใบ) — สร้าง PO ใหม่เสมอ ใบนี้ไม่ถูกแก้
 const sel = ref([]);
 const reorderPO = () => router.push({ path: '/purchases', state: { reorder: po.value.id, only: sel.value.length ? [...sel.value] : undefined } });
@@ -198,6 +200,7 @@ const doPrint = () => window.print();
             <div class="card-pad d-flex align-center flex-wrap ga-2">
               <div><span class="font-weight-bold">{{ $t('po.receipt') }} {{ r.number }}</span> <span class="muted">· {{ date(r.receipt_date) }} · {{ r.warehouse?.name }}</span></div>
               <v-spacer />
+              <v-btn v-if="app.can('purchase.receive', 'products.manage')" variant="tonal" size="small" color="primary" prepend-icon="mdi-barcode" @click="labels.open(r)">{{ $t('lbl.btn') }}</v-btn>
               <v-btn v-if="canManage" variant="text" size="small" color="primary" prepend-icon="mdi-plus" @click="openLanded(r)">{{ $t('po.addLanded') }}</v-btn>
             </div>
             <v-table>
@@ -359,6 +362,7 @@ const doPrint = () => window.print();
       </v-card>
     </v-dialog>
 
+    <ReceiptLabelsDialog ref="labels" />
     <v-dialog v-model="print" max-width="900" :persistent="false" class="dlg-view">
       <v-card>
         <v-card-text class="pa-4"><PrintDoc v-if="doc" v-bind="doc" /></v-card-text>

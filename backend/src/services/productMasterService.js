@@ -120,6 +120,44 @@ function addInternalBarcode(variantId, user) {
   });
 }
 
+/**
+ * ฉลากของใบรับสินค้า: รายการที่รับ (รวมตามสินค้า) + บาร์โค้ดหลัก + ราคาขาย + จำนวนหน่วย stock ที่รับ (= จำนวนฉลากตั้งต้น)
+ * has_barcode = มีบาร์โค้ดแล้ว (ผู้ผลิตหรือร้าน) · ไม่มี → ต้องสร้างบาร์โค้ดร้านก่อนพิมพ์
+ */
+async function receiptLabels(receiptId) {
+  const receipt = await m.GoodsReceipt.findByPk(receiptId, { attributes: ['id', 'number'] });
+  if (!receipt) throw notFound('Goods receipt');
+  const items = await m.GoodsReceiptItem.findAll({ where: { receipt_id: receipt.id }, attributes: ['id', 'product_id', 'stock_qty'], order: [['id', 'ASC']] });
+  const ids = [...new Set(items.map((i) => i.product_id))];
+  const products = await m.Product.findAll({ where: { id: { [Op.in]: ids.length ? ids : [0] } }, attributes: ['id', 'sku', 'name', 'variant_name', 'unit', 'price_retail', 'barcode'] });
+  const codes = await m.Barcode.findAll({ where: { variant_id: { [Op.in]: ids.length ? ids : [0] } }, attributes: ['variant_id', 'code', 'source', 'is_primary'], order: [['is_primary', 'DESC'], ['id', 'ASC']] });
+  const pmap = new Map(products.map((p) => [p.id, p]));
+  const rows = [];
+  for (const id of ids) {
+    const p = pmap.get(id);
+    const mine = codes.filter((c) => c.variant_id === id);
+    const main = mine[0] || null;
+    const code = main?.code || p.barcode || null;
+    rows.push({
+      product_id: id, sku: p.sku, name: p.variant_name ? `${p.name} ${p.variant_name}` : p.name, unit: p.unit, price_retail: p.price_retail,
+      code, source: main?.source || (p.barcode ? 'manufacturer' : null), has_barcode: !!code,
+      qty: items.filter((i) => i.product_id === id).reduce((a, i) => a + i.stock_qty, 0),
+    });
+  }
+  return { receipt_id: receipt.id, number: receipt.number, rows };
+}
+
+/** สร้างบาร์โค้ดร้านให้สินค้าในใบรับที่ยังไม่มีบาร์โค้ดเลย (มีแล้วข้าม ไม่สร้างซ้ำ) แล้วคืนข้อมูลฉลาก */
+async function createReceiptBarcodes(receiptId, data, user) {
+  const before = await receiptLabels(receiptId);
+  const inReceipt = new Map(before.rows.map((r) => [r.product_id, r]));
+  const want = Array.isArray(data?.product_ids) ? data.product_ids.map((x, i) => money.int(x, `product_ids[${i}]`, 1)) : [];
+  if (!want.length) throw bad('NO_ITEMS', 'product_ids is required');
+  for (const id of want) if (!inReceipt.has(id)) throw bad('INVALID_PRODUCT', `Product ${id} is not in this receipt`, { product_id: id });
+  for (const id of want) if (!inReceipt.get(id).has_barcode) await addInternalBarcode(id, user);
+  return receiptLabels(receiptId);
+}
+
 // ---------- supplier ต่อรุ่นย่อย ----------
 const SETTING_FIELDS = ['purchase_unit', 'conversion_factor', 'moq', 'pack_size', 'lead_time_days'];
 function prepSupplierRow(s, i = 0) {
@@ -567,6 +605,6 @@ module.exports = {
   lastPriceInfo,
   internalBarcode, ean13Check, validEan13, normPart,
   listMasters, getMaster, createMaster, updateMaster, addMasterImage, removeMasterImage,
-  saveParts, saveBarcodes, addInternalBarcode, upsertSupplier, saveSuppliers, syncLegacy,
+  saveParts, saveBarcodes, addInternalBarcode, receiptLabels, createReceiptBarcodes, upsertSupplier, saveSuppliers, syncLegacy,
   search, lookup, shapeVariant, variantInclude, variantSuppliers, saveVariantSupplier, manufacturers, prepSupplierRow,
 };

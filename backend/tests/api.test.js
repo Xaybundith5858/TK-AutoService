@@ -2047,3 +2047,36 @@ test('D34: ใบเสนอราคา Profender — ส่วนลด 25% �
   assert.equal(pack.balances.payables.find((x) => x.id === po.id).balance, '10561.29');
   assert.ok(pack.checks.filter((x) => x.key === 'payables_now').every((x) => x.ok), 'เจ้าหนี้ในชุดข้อมูลบัญชี = หน้าเจ้าหนี้');
 });
+
+test('ฉลากใบรับ: รายการ + จำนวนตามที่รับ, สร้างบาร์โค้ดร้านเฉพาะตัวที่ยังไม่มี (ไม่ทับบาร์โค้ดผู้ผลิต, กดซ้ำไม่สร้างซ้ำ), สิทธิ์', async () => {
+  const sup = await ok('owner', 'post', '/suppliers', { name: 'Label test', currency: 'THB' });
+  const plain = await ok('owner', 'post', '/products', { name: 'Label shock', unit: 'ຊິ້ນ', price_retail: 450000 });
+  const mfg = await ok('owner', 'post', '/products', { name: 'Label bush', unit: 'ຊິ້ນ', price_retail: 0, barcode: 'MFG-LBL-001' });
+  const other = await ok('owner', 'post', '/products', { name: 'Label other', unit: 'ຊິ້ນ' });
+  const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: sup.id, items: [{ product_id: plain.id, qty: 8, unit_price: 100 }, { product_id: mfg.id, qty: 2, unit_price: 50 }] });
+  const r = await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: po.items.map((i) => ({ po_item_id: i.id, qty: i.qty })) });
+  const grId = r.receipts.at(-1).id;
+
+  let lb = await ok('warehouse', 'get', `/goods-receipts/${grId}/labels`);
+  const row = (id) => lb.rows.find((x) => x.product_id === id);
+  assert.equal(lb.rows.length, 2);
+  assert.deepEqual([row(plain.id).qty, row(plain.id).has_barcode, row(plain.id).price_retail], [8, false, 450000]);
+  assert.deepEqual([row(mfg.id).qty, row(mfg.id).has_barcode, row(mfg.id).code], [2, true, 'MFG-LBL-001']);
+  await fail('sales', 'get', `/goods-receipts/${grId}/labels`, undefined, 403);
+  await fail('accountant', 'post', `/goods-receipts/${grId}/labels`, { product_ids: [plain.id] }, 403);
+  await fail('warehouse', 'post', `/goods-receipts/${grId}/labels`, { product_ids: [other.id] }, 400, 'INVALID_PRODUCT');
+  await fail('warehouse', 'post', `/goods-receipts/${grId}/labels`, { product_ids: [] }, 400, 'NO_ITEMS');
+
+  lb = await ok('warehouse', 'post', `/goods-receipts/${grId}/labels`, { product_ids: [plain.id, mfg.id] });
+  const code = row(plain.id).code;
+  assert.ok(/^20\d{11}$/.test(code), 'บาร์โค้ดร้าน EAN-13 ขึ้นต้น 20');
+  assert.equal(row(plain.id).source, 'internal');
+  assert.equal(row(mfg.id).code, 'MFG-LBL-001', 'บาร์โค้ดผู้ผลิตไม่ถูกทับ');
+  lb = await ok('warehouse', 'post', `/goods-receipts/${grId}/labels`, { product_ids: [plain.id] });
+  assert.equal(row(plain.id).code, code, 'กดซ้ำได้รหัสเดิม');
+  assert.equal(await m.Barcode.count({ where: { variant_id: plain.id } }), 1);
+  assert.equal(await m.Barcode.count({ where: { variant_id: mfg.id, source: 'internal' } }), 0);
+  // POS ยิงบาร์โค้ดร้านเจอสินค้า
+  const found = await ok('sales', 'get', `/products/lookup?code=${code}`);
+  assert.deepEqual([found.match_by, found.variant.id], ['barcode', plain.id]);
+});

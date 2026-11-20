@@ -72,6 +72,8 @@ module.exports = {
   variantSuppliers: async (req) => hideCost(req, await pms.variantSuppliers(req.params.id)),
   saveVariantSupplier: async (req) => hideCost(req, await pms.saveVariantSupplier(req.params.id, req.body, req.user)),
   addInternalBarcode: (req) => pms.addInternalBarcode(req.params.id, req.user),
+  receiptLabels: (req) => pms.receiptLabels(req.params.id),
+  createReceiptBarcodes: (req) => pms.createReceiptBarcodes(req.params.id, req.body, req.user),
   manufacturers: {
     list: (req) => pms.manufacturers.list(req.query),
     get: (req) => pms.manufacturers.get(req.params.id),
