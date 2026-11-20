@@ -130,3 +130,4 @@ PO: ล้อแม็ก 4 วง × 250 USD = 1,000 USD   เรต 21,500 →
 - `manufacturers`, `product_part_numbers` (ประเภท/ผู้ผลิต/เลข/หลัก), `product_barcodes` (ไม่ซ้ำ, EAN-13 ร้าน "20")
 - `supplier_product_codes` (รหัส/ชื่อของ supplier, หน่วยซื้อ, ตัวคูณ, MOQ, ราคาล่าสุด) · `purchase_order_items` เก็บสแนปช็อต name/sku/mpn/supplier_code/purchase_unit/conversion_factor + discount/tax/line_total
 - รับของ: stock_qty = qty × ตัวคูณ · คืนของอ้าง `goods_receipt_item_id` (ล็อตเดิม) · กฎ D22–D30 ใน `BUSINESS_RULES.md`
+- migration 012: `supplier_product_codes.last_price_source/last_purchase_unit/last_exchange_rate/last_tax_rate/last_discount_amount/last_qty`, index `purchase_orders(supplier_id, order_date)`, FK ใบรับ→รายการ PO และคืนของ→รายการใบรับ · ราคาล่าสุดตามกฎ D31

@@ -160,7 +160,10 @@ async function upsertSupplier(variant, input, t) {
   else code = await m.SupplierProductCode.create({ supplier_id: supplier.id, variant_id: variant.id, currency_code: supplier.currency, ...patch, is_preferred: !!patch.is_preferred }, { transaction: t });
   if (Object.keys(r.settings).length) {
     const [st] = await m.SupplierVariantSetting.findOrCreate({ where: { supplier_id: supplier.id, variant_id: variant.id }, defaults: {}, transaction: t });
+    const unitChanged = r.settings.purchase_unit !== undefined && (r.settings.purchase_unit || null) !== (st.purchase_unit || null);
     await st.update(r.settings, { transaction: t });
+    // เปลี่ยนหน่วยซื้อ → ราคาล่าสุดต้องเป็นของหน่วยใหม่ (กฎ D31)
+    if (unitChanged) await require('./purchaseService').refreshLastPrice(supplier.id, variant.id, t);
   }
   if (code.is_preferred) {
     await m.SupplierProductCode.update({ is_preferred: false }, { where: { variant_id: variant.id, id: { [Op.ne]: code.id } }, transaction: t });
@@ -420,6 +423,12 @@ const variantInclude = (supplierId) => [
  * รุ่นย่อยในรูปที่หน้า PO ใช้: SKU, ชื่อ, MPN, รูป + (เมื่อระบุ supplier) รหัส/หน่วยซื้อ/ตัวคูณ/ราคาล่าสุด/MOQ ของ supplier นั้นเท่านั้น
  * ไม่มี mapping ของ supplier นี้ → has_mapping = false (หน้าจอถามรหัส supplier ครั้งเดียวแล้วบันทึก) · ไม่คัดลอกรหัสของร้านอื่น
  */
+/** รายละเอียดราคาล่าสุด (กฎ D31): ที่มา received/ordered + หน่วย/เรต/VAT/ส่วนลด/จำนวน ของรายการนั้น */
+const lastPriceInfo = (code) => ({
+  last_price_source: code?.last_price_source || null, last_purchase_unit: code?.last_purchase_unit || null, last_po_id: code?.last_po_id || null,
+  last_exchange_rate: code?.last_exchange_rate ?? null, last_tax_rate: code?.last_tax_rate ?? null, last_discount_amount: code?.last_discount_amount ?? null, last_qty: code?.last_qty ?? null,
+});
+
 function shapeVariant(v, supplierId) {
   const j = v.toJSON ? v.toJSON() : v;
   const code = (j.supplier_codes || [])[0] || null;
@@ -433,6 +442,7 @@ function shapeVariant(v, supplierId) {
     ...(supplierId ? {
       has_mapping: !!code, supplier_code: code?.supplier_sku || null, supplier_part_no: code?.supplier_part_no || null,
       last_purchase_price: code?.last_purchase_price ?? null, last_purchase_date: code?.last_purchase_date || null, currency_code: code?.currency_code || null,
+      ...lastPriceInfo(code),
       purchase_unit: st?.purchase_unit || j.unit || null, conversion_factor: st?.conversion_factor || 1, moq: st?.moq || 0, pack_size: st?.pack_size || 0, lead_time_days: st?.lead_time_days || 0,
     } : {}),
   };
@@ -554,6 +564,7 @@ const manufacturers = {
 };
 
 module.exports = {
+  lastPriceInfo,
   internalBarcode, ean13Check, validEan13, normPart,
   listMasters, getMaster, createMaster, updateMaster, addMasterImage, removeMasterImage,
   saveParts, saveBarcodes, addInternalBarcode, upsertSupplier, saveSuppliers, syncLegacy,

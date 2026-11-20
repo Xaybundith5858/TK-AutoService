@@ -1936,3 +1936,59 @@ test('PM: ค้นแคตตาล็อกด้วยเลขอะไห�
   // ใบรับ: stock ที่เข้า = qty × ตัวคูณ
   assert.deepEqual(await q('SELECT id FROM goods_receipt_items WHERE stock_qty <> qty * conversion_factor'), []);
 });
+
+test('D31: ราคาล่าสุด = รับจริงก่อน → สั่งแล้วยังไม่รับ · ยกเลิกไม่นับ · แยกหน่วยซื้อ · แยก supplier · สั่งซ้ำบางรายการ · ซ่อนราคา', async () => {
+  const sup = await ok('owner', 'post', '/suppliers', { name: 'Price Rule Co', currency: 'THB' });
+  const other = await ok('owner', 'post', '/suppliers', { name: 'Other Price Co', currency: 'THB' });
+  const a = await ok('owner', 'post', '/products', { name: 'Price rule A', unit: 'ຊິ້ນ', price_retail: 50000 });
+  const b = await ok('owner', 'post', '/products', { name: 'Price rule B', unit: 'ຊິ້ນ', price_retail: 50000 });
+  const last = async (sid, vid) => (await ok('owner', 'get', `/variants/${vid}/suppliers`)).rows.find((r) => r.supplier_id === sid);
+  const pick = (r) => [r?.last_purchase_price ?? null, r?.last_price_source ?? null];
+
+  // 1) PO ที่ 100 (VAT 7%, ส่วนลด 10) → ยังไม่รับ = ordered
+  const po1 = await ok('manager', 'post', '/purchase-orders', { supplier_id: sup.id, items: [{ product_id: a.id, qty: 2, unit_price: '100', discount_amount: '10', tax_rate: '7' }] });
+  assert.deepEqual(pick(await last(sup.id, a.id)), ['100.00', 'ordered']);
+  // 2) รับของ → received พร้อม VAT/ส่วนลด/หน่วย/จำนวน
+  await ok('warehouse', 'post', `/purchase-orders/${po1.id}/receive`, { items: [{ po_item_id: po1.items[0].id, qty: 2 }] });
+  const r1 = await last(sup.id, a.id);
+  assert.deepEqual([...pick(r1), r1.last_tax_rate, r1.last_discount_amount, r1.last_purchase_unit, r1.last_qty, r1.last_po_id], ['100.00', 'received', '7.00', '10.00', 'ຊິ້ນ', 2, po1.id]);
+  // 3) PO ใหม่ที่ 120 ยังไม่รับ → ราคาที่ใช้ยังเป็น 100 ที่รับจริง
+  const po2 = await ok('manager', 'post', '/purchase-orders', { supplier_id: sup.id, items: [{ product_id: a.id, qty: 1, unit_price: '120' }, { product_id: b.id, qty: 3, unit_price: '50' }] });
+  assert.deepEqual(pick(await last(sup.id, a.id)), ['100.00', 'received']);
+  assert.deepEqual(pick(await last(sup.id, b.id)), ['50.00', 'ordered'], 'ไม่เคยรับ → ใช้ราคา PO ที่สั่งแล้ว');
+  // 4) supplier อื่นซื้อ A ที่ 999 → ไม่กระทบราคา/ประวัติของ supplier นี้
+  await ok('manager', 'post', '/purchase-orders', { supplier_id: other.id, items: [{ product_id: a.id, qty: 1, unit_price: '999' }] });
+  assert.deepEqual(pick(await last(sup.id, a.id)), ['100.00', 'received']);
+  assert.deepEqual(pick(await last(other.id, a.id)), ['999.00', 'ordered']);
+  const hist = await ok('manager', 'get', `/suppliers/${sup.id}/purchase-history?group=variant`);
+  assert.ok(hist.rows.every((r) => r.supplier.id === sup.id), 'ประวัติเฉพาะ supplier ที่เลือก');
+  const ha = hist.rows.find((r) => r.product_id === a.id);
+  assert.deepEqual([ha.unit_price, ha.last_purchase_price, ha.last_price_source, ha.times], ['120.00', '100.00', 'received', 2], 'แถวล่าสุด 120 แต่ราคาที่ใช้สั่ง = 100 ที่รับจริง');
+  // 5) สั่งซ้ำบางรายการจาก PO2 → PO ใหม่มีเฉพาะ B ราคา 50 · PO2 ไม่เปลี่ยน
+  const po2Before = JSON.stringify((await ok('owner', 'get', `/purchase-orders/${po2.id}`)).items);
+  const draft = await ok('manager', 'get', `/purchase-orders/reorder/${po2.id}`);
+  assert.deepEqual(draft.items.map((i) => [i.product_id, i.unit_price]), [[a.id, '100.00'], [b.id, '50.00']], 'ร่างสั่งซ้ำใช้ราคาที่รับจริง');
+  const re = await ok('manager', 'post', `/purchase-orders/${po2.id}/reorder`, { items: [{ product_id: b.id, qty: 4, unit_price: '50' }] });
+  assert.deepEqual(re.items.map((i) => [i.product_id, i.qty]), [[b.id, 4]]);
+  assert.equal(JSON.stringify((await ok('owner', 'get', `/purchase-orders/${po2.id}`)).items), po2Before, 'PO เก่าไม่เปลี่ยน');
+  // 6) ยกเลิก PO ที่ยังไม่รับ → ราคาของ B ถอยไป PO ที่เหลือ (ใบสั่งซ้ำ) · ยกเลิกทุกใบ → ไม่มีราคา
+  await ok('manager', 'post', `/purchase-orders/${re.id}/cancel`, {});
+  assert.deepEqual(pick(await last(sup.id, b.id)), ['50.00', 'ordered']);
+  await ok('manager', 'post', `/purchase-orders/${po2.id}/cancel`, {});
+  assert.deepEqual(pick(await last(sup.id, b.id)), [null, null], 'PO ยกเลิกไม่นับเป็นราคา');
+  assert.deepEqual(pick(await last(sup.id, a.id)), ['100.00', 'received']);
+  // 7) เปลี่ยนหน่วยซื้อเป็น ກ່ອງ ×4 → ราคาของหน่วย ຊິ້ນ ใช้ไม่ได้ · PO ใหม่เป็นกล่อง → ราคากล่อง
+  await ok('owner', 'post', `/variants/${a.id}/suppliers`, { supplier_id: sup.id, purchase_unit: 'ກ່ອງ', conversion_factor: 4 });
+  assert.deepEqual(pick(await last(sup.id, a.id)), [null, null], 'ราคาคนละหน่วยไม่นำมาใช้');
+  await ok('manager', 'post', '/purchase-orders', { supplier_id: sup.id, items: [{ product_id: a.id, qty: 1, unit_price: '380' }] });
+  const box = await last(sup.id, a.id);
+  assert.deepEqual([...pick(box), box.last_purchase_unit], ['380.00', 'ordered', 'ກ່ອງ']);
+  // 8) ผู้ไม่มีสิทธิ์ดูต้นทุน: ไม่เห็นราคา/ส่วนลด/เรต แต่เห็นที่มาและหน่วย
+  const wh = await ok('warehouse', 'get', `/suppliers/${sup.id}/purchase-history?group=variant`);
+  const wa = wh.rows.find((r) => r.product_id === a.id);
+  assert.deepEqual([wa.last_purchase_price, wa.last_discount_amount, wa.last_exchange_rate, wa.unit_price], [undefined, undefined, undefined, undefined]);
+  // 9) noCostInput: คลังแก้สินค้าได้ แต่ส่งต้นทุนมาไม่ถูกบันทึก
+  const costBefore = (await m.Product.findByPk(PM.v1.id)).cost_price;
+  await ok('warehouse', 'put', `/product-masters/${PM.master.id}`, { variants: [{ id: PM.v1.id, cost_price: 1 }] });
+  assert.equal((await m.Product.findByPk(PM.v1.id)).cost_price, costBefore, 'คลังส่ง cost_price มา → ไม่เปลี่ยน');
+});

@@ -82,7 +82,16 @@ async function history(query) {
   const rows = [...by.values()];
   const pageRows = rows.slice(offset, offset + limit);
   const imgs = await imageMap(pageRows.map((r) => r._line.product).filter(Boolean));
-  return { rows: pageRows.map(({ _line, ...r }) => ({ ...r, image: imgs.get(r.product_id) || null })), count: rows.length, page, limit };
+  // ราคาที่จะใช้สั่ง = ราคาล่าสุดตามกฎ D31 ของ supplier นี้ (รับจริงก่อน) ไม่ใช่ราคาของ PO ล่าสุดที่อาจยังไม่รับ
+  const codes = poWhere.supplier_id && pageRows.length
+    ? new Map((await m.SupplierProductCode.findAll({ where: { supplier_id: poWhere.supplier_id, variant_id: { [Op.in]: pageRows.map((r) => r.product_id) } } })).map((c) => [c.variant_id, c]))
+    : null;
+  const price = (pid) => {
+    if (!codes) return {};
+    const c = codes.get(pid);
+    return { last_purchase_price: c?.last_purchase_price ?? null, last_purchase_date: c?.last_purchase_date || null, currency_code: c?.currency_code || null, ...pms.lastPriceInfo(c) };
+  };
+  return { rows: pageRows.map(({ _line, ...r }) => ({ ...r, ...price(r.product_id), image: imgs.get(r.product_id) || null })), count: rows.length, page, limit };
 }
 
 /** ซื้อบ่อยจาก supplier นี้ (คำนวณจากประวัติจริงเท่านั้น): เรียงตามจำนวน PO ที่มีสินค้านั้น → จำนวนรวม → ล่าสุด */

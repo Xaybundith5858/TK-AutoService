@@ -83,16 +83,43 @@ async function rememberMappings(supplier, items, t) {
   }
 }
 
-/** ราคาซื้อล่าสุดของ (supplier, variant) = รายการ PO ล่าสุดที่ไม่ยกเลิก (คำนวณจากประวัติจริงทุกครั้ง) */
+/**
+ * ราคาซื้อล่าสุดของ (supplier, variant, หน่วยซื้อปัจจุบัน) — กฎ D31 (คำนวณจากประวัติจริงทุกครั้ง):
+ *   1) ราคาที่รับของจริงล่าสุด (ใบรับล่าสุดของ PO ที่ไม่ยกเลิก) → source = 'received'
+ *   2) ยังไม่เคยรับ → รายการ PO ล่าสุดที่ไม่ยกเลิก → source = 'ordered'
+ *   หน่วยซื้อต้องตรงกับหน่วยปัจจุบันของ supplier นี้ (ไม่มีเงื่อนไข → หน่วยสินค้า) ราคาคนละหน่วยไม่นำมาใช้
+ *   เก็บสกุล, เรต, หน่วย, ส่วนลดของรายการ, VAT %, จำนวน ของรายการนั้นไว้ด้วย
+ */
 async function refreshLastPrice(supplierId, variantId, t) {
-  const last = await PurchaseOrderItem.findOne({
+  const p = await Product.findByPk(variantId, { attributes: ['id', 'unit'], transaction: t });
+  const st = await SupplierVariantSetting.findOne({ where: { supplier_id: supplierId, variant_id: variantId }, transaction: t });
+  const unit = st?.purchase_unit || p?.unit || null;
+  const poInc = () => ({ model: PurchaseOrder, as: 'po', where: { supplier_id: supplierId, status: { [Op.ne]: 'cancelled' } }, attributes: ['id', 'order_date', 'currency', 'exchange_rate'] });
+  const itemWhere = { product_id: variantId, purchase_unit: unit };
+  const gri = await GoodsReceiptItem.findOne({
     where: { product_id: variantId }, transaction: t,
-    include: [{ model: PurchaseOrder, as: 'po', where: { supplier_id: supplierId, status: { [Op.ne]: 'cancelled' } }, attributes: ['id', 'order_date', 'currency'] }],
-    order: [[{ model: PurchaseOrder, as: 'po' }, 'order_date', 'DESC'], [{ model: PurchaseOrder, as: 'po' }, 'id', 'DESC'], ['id', 'DESC']],
+    include: [
+      { model: GoodsReceipt, as: 'receipt', attributes: ['id', 'receipt_date', 'exchange_rate'] },
+      { model: PurchaseOrderItem, as: 'po_item', where: itemWhere, include: [poInc()] },
+    ],
+    order: [[{ model: GoodsReceipt, as: 'receipt' }, 'receipt_date', 'DESC'], [{ model: GoodsReceipt, as: 'receipt' }, 'id', 'DESC'], ['id', 'DESC']],
   });
-  await SupplierProductCode.update(last
-    ? { last_purchase_price: last.unit_price, last_purchase_date: last.po.order_date, last_po_id: last.po.id, currency_code: last.po.currency }
-    : { last_purchase_price: null, last_purchase_date: null, last_po_id: null },
+  let line = null;
+  if (gri) line = { item: gri.po_item, source: 'received', date: gri.receipt.receipt_date, rate: gri.receipt.exchange_rate };
+  else {
+    const last = await PurchaseOrderItem.findOne({
+      where: itemWhere, transaction: t, include: [poInc()],
+      order: [[{ model: PurchaseOrder, as: 'po' }, 'order_date', 'DESC'], [{ model: PurchaseOrder, as: 'po' }, 'id', 'DESC'], ['id', 'DESC']],
+    });
+    if (last) line = { item: last, source: 'ordered', date: last.po.order_date, rate: last.po.exchange_rate };
+  }
+  const i = line?.item;
+  await SupplierProductCode.update(i
+    ? {
+      last_purchase_price: i.unit_price, last_purchase_date: line.date, last_po_id: i.po.id, currency_code: i.po.currency, last_price_source: line.source,
+      last_purchase_unit: i.purchase_unit, last_exchange_rate: line.rate, last_tax_rate: i.tax_rate, last_discount_amount: i.discount_amount, last_qty: i.qty,
+    }
+    : { last_purchase_price: null, last_purchase_date: null, last_po_id: null, last_price_source: null, last_purchase_unit: null, last_exchange_rate: null, last_tax_rate: null, last_discount_amount: null, last_qty: null },
   { where: { supplier_id: supplierId, variant_id: variantId }, transaction: t });
 }
 const dbRow = ({ _newCode, _variant, ...rest }) => rest;
@@ -278,6 +305,7 @@ function receive(poId, data, user, t0) {
       receivedForeign = receivedForeign.add(l.foreign);
     }
     await saveLanded(receipt, costs, user, t);
+    for (const pid of new Set(lines.map((l) => l.poItem.product_id))) await refreshLastPrice(po.supplier_id, pid, t);
 
     const allIn = poItems.every((x) => x.received_qty >= x.qty);
     await po.update({

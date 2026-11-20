@@ -156,8 +156,13 @@ const SupplierProductCode = def('SupplierProductCode', 'supplier_product_codes',
   supplier_id: fk(false), variant_id: fk(false),
   supplier_sku: str(80), supplier_part_no: str(80),
   currency_code: { type: T.CHAR(3), allowNull: true },
-  last_purchase_price: { type: T.DECIMAL(18, 2), allowNull: true }, // ราคาต่อหน่วยซื้อ สกุล currency_code (PO ล่าสุดที่ไม่ยกเลิก)
+  // ราคาล่าสุดต่อหน่วยซื้อ สกุล currency_code (กฎ D31): รับของจริงล่าสุด → ไม่มี: PO ล่าสุดที่ไม่ยกเลิก · หน่วยซื้อต้องตรงกับหน่วยปัจจุบัน
+  last_purchase_price: { type: T.DECIMAL(18, 2), allowNull: true },
   last_purchase_date: { type: T.DATEONLY, allowNull: true }, last_po_id: fk(),
+  last_price_source: { type: T.ENUM('received', 'ordered'), allowNull: true },
+  last_purchase_unit: str(30), last_exchange_rate: { type: T.DECIMAL(18, 6), allowNull: true },
+  last_tax_rate: { type: T.DECIMAL(5, 2), allowNull: true }, last_discount_amount: { type: T.DECIMAL(18, 2), allowNull: true },
+  last_qty: { type: T.INTEGER, allowNull: true },
   is_preferred: bool(false),
 }, { indexes: [{ unique: true, fields: ['supplier_id', 'variant_id'], name: 'spc_supplier_variant' }, { unique: true, fields: ['supplier_id', 'supplier_sku'], name: 'spc_supplier_sku' }, { fields: ['variant_id'] }] });
 // เงื่อนไขซื้อต่อ supplier: หน่วยซื้อ + ตัวคูณเป็นหน่วย stock (1 ກ່ອງ = 4 ຊິ້ນ), สั่งขั้นต่ำ, ขนาดแพ็ก, ระยะรอของ (วัน)
@@ -531,6 +536,7 @@ link(PurchaseOrderItem, Product, 'product_id', 'product');
 link(GoodsReceipt, PurchaseOrder, 'po_id', 'po', 'receipts');
 link(GoodsReceipt, Warehouse, 'warehouse_id', 'warehouse');
 link(GoodsReceiptItem, GoodsReceipt, 'receipt_id', 'receipt', 'items');
+link(GoodsReceiptItem, PurchaseOrderItem, 'po_item_id', 'po_item');
 link(GoodsReceiptItem, Product, 'product_id', 'product');
 link(LandedCost, GoodsReceipt, 'receipt_id', 'receipt', 'landed_costs');
 link(SupplierPayment, PurchaseOrder, 'po_id', 'po', 'payments');

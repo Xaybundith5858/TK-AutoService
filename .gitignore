@@ -11,3 +11,5 @@ backups/
 Thumbs.db
 ~$*.xlsx
 .vite/
+test-results/
+playwright-report/

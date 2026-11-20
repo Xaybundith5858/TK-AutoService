@@ -35,9 +35,11 @@ function open() {
   show.value = true;
 }
 /** สั่งซ้ำจาก PO เก่า: ใช้สินค้าเดิม + รหัส/หน่วย/ราคาล่าสุดปัจจุบันของ supplier */
-async function openReorder(poId) {
+/** only = รายการ product_id ที่เลือกจากหน้า PO (ไม่ส่ง = ทั้งใบ) */
+async function openReorder(poId, only = null) {
   try {
     const d = await api.get(`/purchase-orders/reorder/${poId}`);
+    if (Array.isArray(only) && only.length) d.items = d.items.filter((i) => only.includes(i.product_id));
     f.value = { ...blankHead(), supplier_id: d.supplier_id, currency: d.currency, is_import: d.currency !== 'THB', note: '' };
     applyRate();
     source.value = d.source; skipped.value = d.skipped || [];
@@ -91,9 +93,11 @@ function toLine(v, over = {}) {
   return {
     product_id: v.product_id || v.id, sku: v.sku, name: v.name, mpn: v.mpn || null, image: v.image || v.images?.[0]?.path || null, unit: v.unit || '',
     supplier_code: v.supplier_code || null, new_code: '', purchase_unit: v.purchase_unit || v.unit || '', conversion_factor: Number(v.conversion_factor) || 1, moq,
-    last_price: v.last_purchase_price ?? null, last_date: v.last_purchase_date || null, last_cur: v.currency_code || null,
+    last_price: v.last_purchase_price ?? null, last_date: v.last_purchase_date || null, last_cur: v.currency_code || null, last_source: v.last_price_source || null,
     qty: over.qty || Math.max(1, moq), unit_price: over.unit_price != null && over.unit_price !== '' ? String(over.unit_price) : (sameCur ? String(v.last_purchase_price) : null),
-    discount_amount: null, tax_rate: null,
+    // VAT % ตามรายการล่าสุดของ supplier นี้ (ส่วนลดเป็นจำนวนเงินต่อรายการ ไม่คัดลอก — แสดงให้ดูเท่านั้น)
+    discount_amount: null, tax_rate: over.tax_rate ?? (sameCur && Number(v.last_tax_rate) ? String(Number(v.last_tax_rate)) : null),
+    last_disc: Number(v.last_discount_amount) ? v.last_discount_amount : null, last_qty: v.last_qty || null,
   };
 }
 const inCart = (id) => lines.value.some((l) => l.product_id === id);
@@ -130,9 +134,8 @@ async function loadTab() {
   try {
     if (tab.value === 'catalog') list.value = (await api.get('/products/search', { supplier_id: sid, q: q.value || undefined, mapped: onlyMapped.value ? 1 : undefined, limit: 30 })).rows;
     else if (tab.value === 'history') {
-      list.value = (await api.get(`/suppliers/${sid}/purchase-history`, { group: 'variant', q: q.value || undefined, limit: 50 })).rows.map((r) => ({
-        ...r, id: r.product_id, last_purchase_price: r.unit_price, last_purchase_date: r.order_date, currency_code: r.currency,
-      }));
+      // ราคาที่ใช้ = ราคาล่าสุดของ supplier นี้ตามกฎ D31 (server ส่งมา) ไม่ใช่ราคาของรายการล่าสุดที่อาจยังไม่รับ
+      list.value = (await api.get(`/suppliers/${sid}/purchase-history`, { group: 'variant', q: q.value || undefined, limit: 50 })).rows.map(({ unit_price, ...r }) => ({ ...r, id: r.product_id })); // ตัดราคาของแถวล่าสุดออก ไม่ให้ทับราคาตามกฎ
     } else list.value = (await api.get(`/suppliers/${sid}/purchase-history`, { frequent: 1 })).rows;
   } catch (e) { listErr.value = app.errText(e); list.value = []; } finally { listBusy.value = false; }
 }
@@ -262,7 +265,8 @@ const canSave = computed(() => !missing.value.length);
                   </div>
                   <div class="pick-meta text-caption">
                     <template v-if="tab === 'frequent' || tab === 'history'"><div><b class="num">{{ v.times }}</b> {{ $t('spo.times') }}</div></template>
-                    <div v-if="v.last_purchase_price != null" class="muted"><span class="num">{{ cur(v.last_purchase_price, v.currency_code || f.currency) }}</span><template v-if="v.last_purchase_date"> · {{ date(v.last_purchase_date) }}</template></div>
+                    <div v-if="v.last_purchase_price != null" class="muted"><span class="num">{{ cur(v.last_purchase_price, v.currency_code || f.currency) }}</span><template v-if="v.last_purchase_date"> · {{ date(v.last_purchase_date) }}</template>
+                      <span v-if="v.last_price_source" class="src" :class="v.last_price_source">{{ $t(`spo.src.${v.last_price_source}`) }}</span></div>
                     <div v-if="v.conversion_factor > 1" class="muted">1 {{ v.purchase_unit }} = {{ v.conversion_factor }} {{ v.unit }}</div>
                   </div>
                   <div v-if="picked[v.id] !== undefined" class="pick-qty" @click.stop>
@@ -301,7 +305,9 @@ const canSave = computed(() => !missing.value.length);
                 <div class="c-item">
                   <div class="text-body-2 font-weight-medium">{{ l.name }}</div>
                   <div class="text-caption muted"><span class="num">{{ l.sku }}</span><template v-if="l.mpn"> · {{ l.mpn }}</template></div>
-                  <div v-if="l.last_price != null" class="text-caption muted">{{ $t('spo.last') }} <span class="num">{{ cur(l.last_price, l.last_cur || f.currency) }}</span><template v-if="l.last_date"> · {{ date(l.last_date) }}</template></div>
+                  <div v-if="l.last_price != null" class="text-caption muted">{{ $t('spo.last') }} <span class="num">{{ cur(l.last_price, l.last_cur || f.currency) }}</span><template v-if="l.last_date"> · {{ date(l.last_date) }}</template>
+                    <span v-if="l.last_source" class="src" :class="l.last_source">{{ $t(`spo.src.${l.last_source}`) }}</span>
+                    <template v-if="l.last_disc"> · {{ $t('spo.lastDisc', { a: cur(l.last_disc, l.last_cur || f.currency), q: l.last_qty }) }}</template></div>
                 </div>
                 <div class="c-code">
                   <div v-if="l.supplier_code" class="code num" :title="$t('spo.supplierCode')"><v-icon icon="mdi-truck-outline" size="13" /> {{ l.supplier_code }}</div>
@@ -359,6 +365,9 @@ const canSave = computed(() => !missing.value.length);
 </template>
 
 <style scoped>
+.src { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: var(--r-sm); font-size: var(--fs-xs); line-height: 18px; white-space: nowrap; }
+.src.received { background: var(--c-success-soft); color: var(--c-success); }
+.src.ordered { background: var(--c-warning-soft); color: var(--c-warning); }
 .spo-head { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5) var(--sp-3); border-bottom: 1px solid var(--c-border); }
 .spo-body { padding: var(--sp-4) var(--sp-5) !important; }
 .step { display: flex; gap: var(--sp-3); padding-bottom: var(--sp-4); margin-bottom: var(--sp-4); border-bottom: 1px solid var(--c-border); }

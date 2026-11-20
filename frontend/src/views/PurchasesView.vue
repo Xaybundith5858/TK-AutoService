@@ -29,9 +29,10 @@ onMounted(async () => {
   try { suppliers.value = (await api.get('/suppliers', { active: 1, limit: 500 })).rows; } catch (e) { app.fail(e); }
   // ปุ่ม "สั่งซ้ำ" จากหน้ารายละเอียด PO → ส่งเลข PO มาทาง history.state (ไม่ใส่ในลิงก์ — แก้ลิงก์แล้วหน้าโหลดใหม่ dialog หาย)
   const rid = window.history.state?.reorder;
+  const only = window.history.state?.only;
   if (canManage && rid) {
-    window.history.replaceState({ ...window.history.state, reorder: undefined }, '');
-    reorder(Number(rid));
+    window.history.replaceState({ ...window.history.state, reorder: undefined, only: undefined }, '');
+    spo.value?.openReorder(Number(rid), Array.isArray(only) ? only.map(Number) : null);
   }
 });
 

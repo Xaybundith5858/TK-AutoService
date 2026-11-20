@@ -13,4 +13,5 @@ module.exports = [
   require('./009_preorder_pickup'),
   require('./010_auditor_role'),
   require('./011_product_master'),
+  require('./012_last_price_source'),
 ];

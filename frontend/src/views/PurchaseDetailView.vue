@@ -31,6 +31,9 @@ onMounted(async () => {
 });
 
 const canManage = app.can('purchase.manage');
+// เลือกบางรายการเพื่อสั่งซ้ำ (ไม่เลือก = ทั้งใบ) — สร้าง PO ใหม่เสมอ ใบนี้ไม่ถูกแก้
+const sel = ref([]);
+const reorderPO = () => router.push({ path: '/purchases', state: { reorder: po.value.id, only: sel.value.length ? [...sel.value] : undefined } });
 const router = useRouter();
 // ยอดรายการ = สแนปช็อต line_total (หลังส่วนลด + VAT) · PO เก่าที่ไม่มีค่า → ราคา × จำนวน
 const lineTotal = (i) => i.line_total ?? D.mulQty(i.unit_price, i.qty);
@@ -137,7 +140,7 @@ const doPrint = () => window.print();
           <span v-if="po.is_import">· {{ $t('po.isImport') }}</span>
         </template>
         <v-btn v-if="showMoney" variant="outlined" prepend-icon="mdi-printer-outline" @click="print = true">{{ $t('c.print') }}</v-btn>
-        <v-btn v-if="canManage" variant="outlined" prepend-icon="mdi-repeat" @click="router.push({ path: '/purchases', state: { reorder: po.id } })">{{ $t('ph.reorder') }}</v-btn>
+        <v-btn v-if="canManage" variant="outlined" prepend-icon="mdi-repeat" @click="reorderPO">{{ sel.length ? $t('po.reorderSelected', { n: sel.length }) : $t('ph.reorder') }}</v-btn>
         <v-btn v-if="canManage && po.status === 'ordered'" variant="outlined" color="error" :disabled="busy" @click="cancelPO">{{ $t('po.cancel') }}</v-btn>
         <v-btn v-if="app.can('purchase.manage', 'purchase.receive') && po.items.some((i) => i.received_qty - i.returned_qty > 0)" variant="outlined" @click="openReturn">{{ $t('po.returnToSupplier') }}</v-btn>
         <v-btn v-if="app.can('purchase.pay') && po.status !== 'cancelled' && unpaid > 0" :variant="open ? 'outlined' : 'flat'" color="primary" prepend-icon="mdi-cash" @click="openPay">{{ $t('po.pay') }}</v-btn>
@@ -150,12 +153,14 @@ const doPrint = () => window.print();
             <v-table>
               <thead>
                 <tr>
+                  <th v-if="canManage" class="pick"><v-checkbox-btn :model-value="sel.length === po.items.length" :indeterminate="sel.length > 0 && sel.length < po.items.length" :aria-label="$t('ph.reorder')" density="compact" @update:model-value="(v) => (sel = v ? po.items.map((i) => i.product_id) : [])" /></th>
                   <th>{{ $t('c.item') }}</th><th>{{ $t('spo.supplierCode') }}</th><th class="num">{{ $t('po.ordered') }}</th><th class="num">{{ $t('po.received') }}</th>
                   <template v-if="showMoney"><th class="num">{{ $t('po.unitPrice') }}</th><th class="num">{{ $t('c.total') }}</th></template>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="i in po.items" :key="i.id">
+                  <td v-if="canManage" class="pick"><v-checkbox-btn v-model="sel" :value="i.product_id" :aria-label="i.name || i.product?.name" density="compact" /></td>
                   <td>
                     <div class="d-flex align-center ga-2">
                       <img v-if="itemImage(i)" :src="itemImage(i)" alt="" class="thumb" loading="lazy">
@@ -355,6 +360,7 @@ const doPrint = () => window.print();
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--sp-4); align-items: start; }
 @media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } }
 .small { font-size: var(--fs-xs); }
+.pick { width: 40px; padding-right: 0 !important; }
 .thumb { width: 36px; height: 36px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--c-border); flex: 0 0 36px; }
 .sum-row { display: flex; justify-content: space-between; padding: var(--sp-1) 0; }
 .sum-row.bal { font-weight: 700; border-top: 1px solid var(--c-border); margin-top: var(--sp-1); padding-top: var(--sp-2); }

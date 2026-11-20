@@ -83,7 +83,7 @@ function errorHandler(err, req, res, next) {
 }
 
 // ---------- ซ่อนต้นทุน/ราคาซื้อ ----------
-const COST_KEYS = ['cost_price', 'last_purchase_price', 'unit_cost_thb', 'cost_thb', 'value_thb', 'total_value_thb', 'cost', 'gross_profit', 'product_profit', 'profit', 'profit_today', 'profit_month', 'margin_bp'];
+const COST_KEYS = ['cost_price', 'last_purchase_price', 'last_discount_amount', 'last_exchange_rate', 'unit_cost_thb', 'cost_thb', 'value_thb', 'total_value_thb', 'cost', 'gross_profit', 'product_profit', 'profit', 'profit_today', 'profit_month', 'margin_bp'];
 const PURCHASE_KEYS = [...COST_KEYS, 'unit_price', 'line_total', 'discount_amount', 'tax_amount', 'total_amount', 'received_amount', 'paid_amount', 'amount', 'amount_thb', 'goods_thb', 'landed_thb', 'shipping_amount', 'shipping_thb', 'exchange_rate', 'payments', 'landed_costs'];
 
 function omitDeep(value, keys) {
