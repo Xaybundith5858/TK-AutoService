@@ -42,6 +42,11 @@ onMounted(async () => {
 });
 
 const active = computed(() => o.value && o.value.status !== 'cancelled');
+const can80 = app.can('sales.manage', 'sales.pay');
+/** ใบเสร็จ 80mm (H3) — พิมพ์ซ้ำจากหน้านี้ระบบนับครั้งและพิมพ์คำว่า "ສຳເນົາ" */
+function print80() {
+  if (!window.open(`/receipt/${o.value.id}?auto=1`, `receipt-${o.value.id}`, 'popup,width=420,height=760')) app.warn(t('cd.blocked'));
+}
 const lastPayment = computed(() => [...(o.value?.payments || [])].reverse().find((x) => x.status === 'posted' && x.type === 'payment'));
 const canDeliver = computed(() => app.can('sales.manage') && ['open', 'partial'].includes(o.value?.status));
 const canPay = computed(() => app.can('sales.pay') && active.value && o.value.balance_thb > 0);
@@ -256,6 +261,7 @@ const doPrint = () => window.print();
           <v-list density="compact">
             <v-list-item :title="$t('doc.salesOrder')" @click="printDoc('order')" />
             <v-list-item v-if="lastPayment" :title="$t('doc.saleReceipt')" @click="printDoc('sale', lastPayment)" />
+            <v-list-item v-if="active && lastPayment && can80" :title="$t('rc.printBtn')" :subtitle="o.receipt_prints ? $t('rc.printed', { n: o.receipt_prints }) : ''" @click="print80" />
             <v-list-item v-if="o.tax_invoice_no" :title="$t('doc.taxInvoice')" @click="printDoc('tax')" />
           </v-list>
         </v-menu>

@@ -35,6 +35,9 @@ const routes = [
       page('settings', 'settings', () => import('./views/SettingsView.vue'), ['settings.manage', 'rates.manage', 'users.manage']),
     ],
   },
+  // หน้าเต็มจอ ไม่มีเมนู (ต้องล็อกอิน): ใบเสร็จ 80mm และจอลูกค้า (H3, H4)
+  { path: '/receipt/:id', name: 'receipt', component: () => import('./views/ReceiptView.vue'), meta: { perms: ['sales.view'] }, props: true },
+  { path: '/customer-display', name: 'customer-display', component: () => import('./views/CustomerDisplayView.vue'), meta: { perms: ['sales.manage'] } },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 

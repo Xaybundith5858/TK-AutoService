@@ -69,6 +69,7 @@ module.exports = {
   returnOrder: async (req) => { await sales.returnItems(id(req), req.body, req.user); return hideCost(req, await sales.getOrder(id(req))); },
   cancelOrder: async (req) => hideCost(req, await sales.getOrder(await sales.cancelOrder(id(req), req.body, req.user))),
   addOrderContact: async (req) => hideCost(req, await sales.getOrder(await sales.addContact(id(req), req.body, req.user))),
+  markReceiptPrinted: (req) => sales.markReceiptPrinted(id(req), req.user),
   setPickupDeadline: async (req) => hideCost(req, await sales.getOrder(await sales.setPickupDeadline(id(req), req.body, req.user))),
   getPayment: (req) => sales.getPayment(id(req)),
   voidPayment: async (req) => ({ id: await sales.voidPayment(id(req), req.user) }),

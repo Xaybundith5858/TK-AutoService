@@ -579,6 +579,18 @@ function setPickupDeadline(orderId, data, user) {
   });
 }
 
+/** พิมพ์ใบเสร็จ 80mm (H3): นับครั้ง — ครั้งที่ 2 ขึ้นไปหน้าใบเสร็จพิมพ์ "ສຳເນົາ" · บิลยกเลิกพิมพ์ไม่ได้ */
+function markReceiptPrinted(orderId, user) {
+  return tx(null, async (t) => {
+    const order = await lockOrder(orderId, t);
+    if (order.status === 'cancelled') throw conflict('ORDER_CLOSED', 'Order is cancelled');
+    const n = (order.receipt_prints || 0) + 1;
+    await order.update({ receipt_prints: n }, { transaction: t });
+    await common.audit(user, 'print', 'receipt', order.id, { number: order.number, copy: n }, t);
+    return { id: order.id, number: order.number, receipt_prints: n, copy: n > 1 };
+  });
+}
+
 // ---------- queries ----------
 async function getOrder(id) {
   const o = await SalesOrder.findByPk(id, {
@@ -664,6 +676,6 @@ async function getPayment(id) {
 
 module.exports = {
   createQuotation, getQuotation, listQuotations, cancelQuotation, convertQuotation,
-  createOrder, deliver, deliverInner, lockOrder, pay, voidPayment, returnItems, cancelOrder, addContact, setPickupDeadline,
+  createOrder, deliver, deliverInner, lockOrder, pay, voidPayment, returnItems, cancelOrder, addContact, setPickupDeadline, markReceiptPrinted,
   getOrder, listOrders, getPayment, customerExposure, balanceOf, CHANNELS, TERMS,
 };

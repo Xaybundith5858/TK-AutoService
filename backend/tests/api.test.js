@@ -2080,3 +2080,24 @@ test('ฉลากใบรับ: รายการ + จำนวนตาม
   const found = await ok('sales', 'get', `/products/lookup?code=${code}`);
   assert.deepEqual([found.match_by, found.variant.id], ['barcode', plain.id]);
 });
+
+test('ใบเสร็จ 80mm (H3): นับครั้งที่พิมพ์ ครั้งที่ 2+ = สำเนา, บิลยกเลิกพิมพ์ไม่ได้, สิทธิ์', async () => {
+  const sup = await ok('owner', 'post', '/suppliers', { name: 'Receipt test', currency: 'THB' });
+  const p = await ok('owner', 'post', '/products', { name: 'Receipt item', unit: 'ຊິ້ນ', price_retail: 50000 });
+  const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: sup.id, items: [{ product_id: p.id, qty: 3, unit_price: 200 }] });
+  await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: po.items.map((i) => ({ po_item_id: i.id, qty: i.qty })) });
+  const o = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 1 }], payments: cashThb(50000), deliver_now: true });
+  assert.equal(o.receipt_prints, 0);
+  const first = await ok('sales', 'post', `/sales-orders/${o.id}/receipt-print`, {});
+  assert.deepEqual([first.receipt_prints, first.copy], [1, false]);
+  const second = await ok('manager', 'post', `/sales-orders/${o.id}/receipt-print`, {});
+  assert.deepEqual([second.receipt_prints, second.copy], [2, true]);
+  assert.equal((await ok('owner', 'get', `/sales-orders/${o.id}`)).receipt_prints, 2);
+  assert.equal(await m.AuditLog.count({ where: { action: 'print', entity: 'receipt', entity_id: o.id } }), 2);
+  await fail('auditor', 'post', `/sales-orders/${o.id}/receipt-print`, {}, 403);
+  await fail('warehouse', 'post', `/sales-orders/${o.id}/receipt-print`, {}, 403);
+  const pending = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 1 }] });
+  await ok('sales', 'post', `/sales-orders/${pending.id}/cancel`, {});
+  await fail('sales', 'post', `/sales-orders/${pending.id}/receipt-print`, {}, 409, 'ORDER_CLOSED');
+  assert.equal((await ok('owner', 'get', `/sales-orders/${pending.id}`)).receipt_prints, 0);
+});

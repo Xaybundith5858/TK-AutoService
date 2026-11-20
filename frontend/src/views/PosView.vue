@@ -16,6 +16,8 @@ import AccountSelect from '../components/AccountSelect.vue';
 import VehicleFilter from '../components/VehicleFilter.vue';
 import CustomerQuickAdd from '../components/CustomerQuickAdd.vue';
 import { fitParams, vehicleText } from '../utils/fitment';
+import { listenScanner, beep } from '../utils/scanner';
+import { publishDisplay, openDisplay } from '../utils/customerDisplay';
 
 const app = useApp();
 const router = useRouter();
@@ -155,17 +157,49 @@ async function loadAll() {
   loadProducts();
 }
 
-/** Enter ในช่องค้นหา: ตรงบาร์โค้ด/SKU → ใส่ตะกร้าทันที (ใช้กับเครื่องสแกน) */
+/**
+ * หาสินค้าจากรหัส (บาร์โค้ดทุกตัวในตาราง barcodes → SKU → เลขอะไหล่) แล้วใส่ตะกร้า · ยิงซ้ำ = เพิ่มจำนวน
+ * คืน true เมื่อใส่ได้ · scan = มาจากเครื่องยิง (ไม่พบ → เสียงเตือน)
+ */
+async function addByCode(code, { scan = false } = {}) {
+  let r;
+  try { r = await api.get('/products/lookup', { code }); } catch (e) {
+    if (e.status === 404 || e.code === 'NOT_FOUND') { if (scan) { beep(); app.warn(t('scan.notFound', { code })); } return false; }
+    app.fail(e); return false;
+  }
+  if (!r.variant) { // เลขอะไหล่ตรงหลายรุ่น: ให้เลือกจากรายการค้นหา
+    if (scan) beep(660, 120);
+    app.warn(t('scan.many', { code, n: r.candidates.length }));
+    q.value = code;
+    return false;
+  }
+  if (r.variant.is_active === false) { beep(); app.warn(t('scan.inactive', { name: r.variant.name })); return false; }
+  try {
+    // ข้อมูลขาย (ราคา/คงเหลือ) มาจากรายการสินค้าเดียวกับการ์ด
+    const list = await api.get('/products', { active: 1, limit: 10, q: r.variant.sku });
+    const p = list.rows.find((x) => x.id === r.variant.id);
+    if (!p) { beep(); app.warn(t('scan.inactive', { name: r.variant.name })); return false; }
+    if (done.value) done.value = null; // ยิงสินค้าหลังจบบิล = เริ่มบิลใหม่
+    return addProduct(p);
+  } catch (e) { app.fail(e); return false; }
+}
+/** Enter ในช่องค้นหา (พิมพ์เอง): ตรงรหัส → ใส่ตะกร้า · ไม่ตรงแต่ผลค้นหามีรายการเดียว → ใส่รายการนั้น */
 async function onEnter() {
   const code = q.value.trim();
   if (!code) return;
+  if (await addByCode(code)) { q.value = ''; return; }
+  if (q.value.trim() !== code) return;
   try {
     const r = await api.get('/products', { active: 1, limit: 5, q: code });
-    const hit = r.rows.find((p) => p.barcode === code || p.sku.toLowerCase() === code.toLowerCase());
-    if (hit) { addProduct(hit); q.value = ''; return; }
-    if (r.rows.length === 1) { addProduct(r.rows[0]); q.value = ''; }
+    if (r.rows.length === 1 && addProduct(r.rows[0])) q.value = '';
   } catch (e) { app.fail(e); }
 }
+/** เครื่องยิงบาร์โค้ด: ทำงานทั้งหน้า ไม่ต้องคลิกช่องค้นหา · หยุดฟังเมื่อมีหน้าต่าง (dialog) เปิดอยู่ */
+const scanBusy = ref(false);
+const stopScan = listenScanner(async (code) => {
+  scanBusy.value = true;
+  try { await addByCode(code, { scan: true }); } finally { scanBusy.value = false; }
+}, { enabled: () => !document.querySelector('.v-dialog.v-overlay--active') });
 
 const catIcon = (id) => ({ 'Alloy wheels': 'mdi-tire', Tires: 'mdi-circle-double', Suspension: 'mdi-car-brake-abs', Lighting: 'mdi-car-light-high',
   'Body kits': 'mdi-car-side', 'Off-road': 'mdi-terrain', 'Pickup accessories': 'mdi-truck-outline' }[categories.value.find((c) => c.id === id)?.name_en] || 'mdi-package-variant-closed');
@@ -411,11 +445,35 @@ async function submit(approve = false) {
   } finally { busy.value = false; }
 }
 function newSale() { done.value = null; cartOpen.value = false; nextTick(() => searchEl.value?.focus()); }
-/** ใบเสร็จเปิดในแท็บใหม่ — หน้า POS อยู่ที่เดิมพร้อมขายบิลต่อไป */
+/** ใบเสร็จ 80mm เปิดในหน้าต่างใหม่แล้วสั่งพิมพ์ทันที — หน้า POS อยู่ที่เดิมพร้อมขายบิลต่อไป (A4 ยังพิมพ์ได้จากหน้ารายละเอียดบิล) */
 function printReceipt() {
-  const href = router.resolve({ name: 'order', params: { id: done.value.id }, query: { print: 'receipt' } }).href;
-  window.open(href, '_blank', 'noopener');
+  const href = router.resolve({ name: 'receipt', params: { id: done.value.id }, query: { auto: 1 } }).href;
+  if (!window.open(href, `receipt-${done.value.id}`, 'popup,width=420,height=760')) app.warn(t('cd.blocked'));
 }
+
+// ---------- จอลูกค้า (H4): ส่งสถานะผ่าน BroadcastChannel ทุกครั้งที่ตะกร้า/การรับเงินเปลี่ยน ----------
+function openCustomerDisplay() {
+  if (!openDisplay(router.resolve({ name: 'customer-display' }).href)) app.warn(t('cd.blocked'));
+}
+const displayState = computed(() => {
+  const qr = method.value === 'transfer' && !isSplit.value ? qrAccount.value : null;
+  return {
+    shop: app.settings.shop_name || '',
+    lines: cart.value.map((i) => ({ key: i.key, name: i.description, sku: i.sku || '', qty: i.qty, unit: i.unit || '', price: i.unit_price_thb || 0, discount: i.discount_thb || 0, total: lineTotal(i) })),
+    count: count.value, subtotal: subtotal.value, discount: discount.value || 0, total: total.value,
+    vat: vat.value, vatRate: app.settings.vat_enabled ? app.settings.vat_rate : 0,
+    fx: totalFx.value.filter((x) => x.v !== null),
+    payCur: isSplit.value ? 'THB' : payCur.value,
+    dueInCur: isSplit.value ? null : dueIn(payCur.value),
+    method: isSplit.value ? 'split' : method.value,
+    received: payState.value && payState.value !== 'unpaid' ? received.value : 0,
+    receivedText: payState.value && payState.value !== 'unpaid' ? payments.value.map((l) => cur(l.amount, l.currency)).join(' + ') : '',
+    change: plan.value.change > 0 ? plan.value.text : '',
+    qr: qr ? { name: qr.name, bank: qr.bank_name || '', no: qr.account_no || '' } : null,
+    done: done.value ? { number: done.value.number, total: done.value.total, change: done.value.change, received: done.value.received.map((r) => r.text) } : null,
+  };
+});
+watch(displayState, (v) => publishDisplay(v), { deep: true, immediate: true });
 
 // ---------- คีย์ลัด: F2 ค้นหา, F4 ช่องรับเงิน, F8 แบ่งจ่าย, F9 ยืนยัน/บิลใหม่ ----------
 function onKey(e) {
@@ -435,7 +493,7 @@ onMounted(() => {
   app.loadMeta().catch(() => {}); // เรตอาจถูกแก้หลังเข้าระบบ
   rateTimer = setInterval(() => { if (!busy.value) app.loadMeta().catch(() => {}); }, 5 * 60 * 1000);
 });
-onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInterval(rateTimer); chipObs?.disconnect(); });
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInterval(rateTimer); chipObs?.disconnect(); stopScan(); });
 
 // ---------- ร่างตะกร้า (FORM_FLOW_AUDIT H3) ----------
 // ออกจากหน้า/รีเฟรช/ไฟดับ แล้วกลับมา → ตะกร้าเดิมคืนมา (เก็บในเครื่องนี้ แยกตามผู้ใช้ ไม่เกิน 12 ชั่วโมง)
@@ -473,11 +531,12 @@ onMounted(() => {
       <div class="bar">
         <v-text-field
           ref="searchEl" v-model="q" :placeholder="$t('pos.search')" prepend-inner-icon="mdi-barcode-scan" clearable autofocus hide-details
-          :aria-label="$t('pos.search')" class="search" @keydown.enter.prevent="onEnter"
+          :aria-label="$t('pos.search')" :title="$t('scan.hint')" :loading="scanBusy" class="search" @keydown.enter.prevent="onEnter"
         >
           <template #append-inner><kbd class="kbd">F2</kbd></template>
         </v-text-field>
         <VehicleFilter v-model="vehicle" :quick="custCars" />
+        <v-btn variant="outlined" icon="mdi-monitor-account" class="cd-btn" :title="`${$t('cd.open')} — ${$t('cd.openHint')}`" :aria-label="$t('cd.open')" @click="openCustomerDisplay" />
         <v-btn variant="outlined" prepend-icon="mdi-calendar-clock" :to="{ name: 'sell-order' }" class="more" :title="$t(app.settings.credit_enabled ? 'sale.orderWhen' : 'sale.preorderWhen')">{{ $t(app.settings.credit_enabled ? 'pos.fullForm' : 'pos.preorder') }}</v-btn>
       </div>
 
@@ -837,6 +896,7 @@ onMounted(() => {
 .search { flex: 1; }
 .search :deep(.v-field) { background: var(--c-surface); }
 .kbd { font: 600 11px/1 var(--font); color: var(--c-muted); border: 1px solid var(--c-border); border-radius: 4px; padding: 3px 5px; }
+.cd-btn { flex: none; border-radius: var(--r-sm); height: 40px; width: 40px; border-color: var(--c-border-strong); }
 @media (max-width: 700px) { .more { display: none; } }
 
 .chips { display: flex; flex-wrap: nowrap; gap: var(--sp-2); padding: var(--sp-3) 0; min-width: 0; overflow: hidden; } /* แถวเดียวเสมอ ที่ล้นอยู่ในเมนู ເພີ່ມເຕີມ */

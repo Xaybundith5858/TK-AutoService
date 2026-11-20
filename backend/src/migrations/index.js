@@ -16,4 +16,5 @@ module.exports = [
   require('./012_last_price_source'),
   require('./013_count_units'),
   require('./014_supplier_charge'),
+  require('./015_receipt_prints'),
 ];
