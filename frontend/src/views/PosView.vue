@@ -17,6 +17,7 @@ import VehicleFilter from '../components/VehicleFilter.vue';
 import CustomerQuickAdd from '../components/CustomerQuickAdd.vue';
 import { fitParams, vehicleText } from '../utils/fitment';
 import { listenScanner, beep } from '../utils/scanner';
+import { hwConfig } from '../utils/hwConfig';
 import { publishDisplay, openDisplay } from '../utils/customerDisplay';
 
 const app = useApp();
@@ -432,6 +433,7 @@ async function submit(approve = false) {
     };
     cart.value = []; discount.value = 0; customer.value = null; showDisc.value = false;
     resetPay();
+    if (hwConfig(app.settings).autoPrint) printReceipt(); // ค่าตั้ง "พิมพ์ทันทีหลังรับเงิน" (รอเจ้าของตัดสิน PD-4)
     loadAll(); // ยอดคงเหลือใหม่
     app.loadMeta().catch(() => {}); // เรตล่าสุดสำหรับบิลถัดไป
   } catch (e) {
@@ -456,7 +458,7 @@ function openCustomerDisplay() {
   if (!openDisplay(router.resolve({ name: 'customer-display' }).href)) app.warn(t('cd.blocked'));
 }
 const displayState = computed(() => {
-  const qr = method.value === 'transfer' && !isSplit.value ? qrAccount.value : null;
+  const qr = method.value === 'transfer' && !isSplit.value && hwConfig(app.settings).showAccount ? qrAccount.value : null; // ค่าตั้ง PD-3
   return {
     shop: app.settings.shop_name || '',
     lines: cart.value.map((i) => ({ key: i.key, name: i.description, sku: i.sku || '', qty: i.qty, unit: i.unit || '', price: i.unit_price_thb || 0, discount: i.discount_thb || 0, total: lineTotal(i) })),

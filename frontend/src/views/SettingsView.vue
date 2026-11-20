@@ -54,11 +54,15 @@ onMounted(() => { if (tabs.some((x) => x.key === 'rates')) loadRates(); });
 
 // ----- ร้าน -----
 const shop = ref({ ...app.settings, busy: false });
+// ค่าตั้งอุปกรณ์หน้าร้าน: ตัวเลือกมาจาก backend (config/hardware.js) · ทุกข้อยังรอเจ้าของตัดสิน (PD-1…5)
+const hwKeys = computed(() => Object.keys(app.meta?.hardware || {}));
+const hwItems = (k) => (app.meta?.hardware?.[k]?.options || []).map((v) => ({ value: v, title: t(`hw.opt.${k}.${v}`) }));
 async function saveShop() {
   shop.value.busy = true;
   try {
     const { shop_name, shop_address, shop_phone, shop_tax_id, vat_enabled, vat_rate, credit_enabled } = shop.value;
-    await api.put('/settings', { shop_name, shop_address, shop_phone, shop_tax_id, vat_enabled, vat_rate, credit_enabled: !!credit_enabled });
+    const hw = Object.fromEntries(hwKeys.value.map((k) => [k, shop.value[k]]));
+    await api.put('/settings', { shop_name, shop_address, shop_phone, shop_tax_id, vat_enabled, vat_rate, credit_enabled: !!credit_enabled, ...hw });
     await app.loadMeta(); app.ok();
   } catch (e) { app.fail(e); } finally { shop.value.busy = false; }
 }
@@ -166,6 +170,11 @@ const auditHeaders = computed(() => [
       <div class="section-title mt-6">{{ $t('set.salesRules') }}</div>
       <v-switch v-model="shop.credit_enabled" :label="$t('set.creditEnabled')" />
       <div class="text-caption muted mt-1">{{ $t('set.creditHint') }}</div>
+      <div class="section-title mt-6">{{ $t('hw.title') }}</div>
+      <div class="text-caption muted mb-3">{{ $t('hw.hint') }}</div>
+      <div class="hw-grid">
+        <v-select v-for="k in hwKeys" :key="k" v-model="shop[k]" :items="hwItems(k)" :label="$t(`hw.k.${k}`)" :hint="$t('hw.pending', { id: app.meta.hardware[k].pending })" persistent-hint />
+      </div>
       <div class="d-flex justify-end mt-4"><v-btn variant="flat" color="primary" :loading="shop.busy" @click="saveShop">{{ $t('c.save') }}</v-btn></div>
     </div>
 
@@ -184,6 +193,7 @@ const auditHeaders = computed(() => [
 
 <style scoped>
 .narrow { max-width: 760px; }
+.hw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-4); }
 .rate-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--sp-4); }
 .now { font-size: var(--fs-lg); font-weight: 600; margin-top: var(--sp-2); }
 .detail { display: inline-block; max-width: 560px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }

@@ -55,11 +55,16 @@ async function givenOrShopRate(currency, given, date, t) {
   return shopRate(currency, date, t);
 }
 
+const { hwValues } = require('../config/hardware');
+
 async function getSettings(t) {
   const rows = await Setting.findAll({ transaction: t });
   const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   // credit_enabled: ร้านเปิดขายติดหนี้/ผ่อนหรือไม่ (กฎ D16) ไม่มีค่า = ปิด
-  return { ...s, vat_enabled: s.vat_enabled === 'true', vat_rate: Number(s.vat_rate || 0), credit_enabled: s.credit_enabled === 'true' };
+  return {
+    ...s, vat_enabled: s.vat_enabled === 'true', vat_rate: Number(s.vat_rate || 0), credit_enabled: s.credit_enabled === 'true',
+    ...hwValues(s), // ค่าตั้งอุปกรณ์หน้าร้าน (config/hardware.js)
+  };
 }
 
 const audit = (user, action, entity, entity_id, detail, t) =>

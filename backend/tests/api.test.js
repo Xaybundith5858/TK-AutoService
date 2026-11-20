@@ -2101,3 +2101,18 @@ test('ใบเสร็จ 80mm (H3): นับครั้งที่พิ�
   await fail('sales', 'post', `/sales-orders/${pending.id}/receipt-print`, {}, 409, 'ORDER_CLOSED');
   assert.equal((await ok('owner', 'get', `/sales-orders/${pending.id}`)).receipt_prints, 0);
 });
+
+test('ค่าตั้งอุปกรณ์หน้าร้าน: ค่าตั้งต้น = พฤติกรรมเดิม, รับเฉพาะตัวเลือกที่กำหนด, เฉพาะผู้ตั้งค่าได้', async () => {
+  const meta = await ok('sales', 'get', '/meta');
+  assert.deepEqual(
+    ['receipt_print_mode', 'receipt_paper_mm', 'receipt_language', 'receipt_show_fx', 'display_show_account'].map((k) => meta.settings[k]),
+    ['button', '80', 'ui', 'true', 'true'],
+  );
+  assert.deepEqual(meta.hardware.receipt_paper_mm.options, ['80', '58']);
+  assert.equal(meta.hardware.receipt_print_mode.pending, 'PD-4');
+  await fail('owner', 'put', '/settings', { receipt_paper_mm: '72' }, 400, 'INVALID_OPTION');
+  await fail('manager', 'put', '/settings', { receipt_paper_mm: '58' }, 403);
+  const s = await ok('owner', 'put', '/settings', { receipt_paper_mm: '58', receipt_language: 'en', receipt_print_mode: 'auto' });
+  assert.deepEqual([s.receipt_paper_mm, s.receipt_language, s.receipt_print_mode, s.shop_name], ['58', 'en', 'auto', (await ok('owner', 'get', '/settings')).shop_name]);
+  await ok('owner', 'put', '/settings', { receipt_paper_mm: '80', receipt_language: 'ui', receipt_print_mode: 'button' });
+});

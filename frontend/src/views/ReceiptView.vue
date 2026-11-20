@@ -1,6 +1,6 @@
 <script setup>
 // ใบเสร็จ 80mm สำหรับเครื่องพิมพ์ใบเสร็จ (H3) — หน้าเต็มจอ ไม่มีเมนู เปิดจาก POS / หน้ารายละเอียดบิล
-// พิมพ์จาก browser เพื่อให้ฟอนต์ลาว (Phetsarath OT) ออกถูกต้อง · ขนาดกระดาษตั้งที่ไดรเวอร์เครื่องพิมพ์ (80mm) หน้านี้กว้าง 72mm = พื้นที่พิมพ์จริง
+// พิมพ์จาก browser เพื่อให้ฟอนต์ลาว (Phetsarath OT) ออกถูกต้อง · ขนาดกระดาษตั้งที่ไดรเวอร์เครื่องพิมพ์ · ความกว้างหน้านี้ = พื้นที่พิมพ์จริงตามค่าตั้ง (80mm → 72mm, 58mm → 48mm)
 // นับครั้งที่พิมพ์ที่ server: ครั้งที่ 2 ขึ้นไปมีคำว่า "ສຳເນົາ"
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { useRoute } from 'vue-router';
@@ -9,12 +9,17 @@ import api from '../api';
 import { useApp } from '../stores/app';
 import { thb, cur, dateTime, rateLabel } from '../utils/format';
 import D from '../utils/decimal';
+import { hwConfig } from '../utils/hwConfig';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const route = useRoute();
 const { t } = useI18n();
 const app = useApp();
 const canPrint = app.can('sales.manage', 'sales.pay');
+// ค่าตั้งอุปกรณ์ (หน้าตั้งค่า › ร้าน): ขนาดกระดาษ, ภาษาใบเสร็จ, แสดงยอดเทียบสกุลอื่น
+const hw = computed(() => hwConfig(app.settings));
+/** คำบนใบเสร็จ: ใช้ภาษาที่ตั้งไว้สำหรับใบเสร็จ (ไม่ตั้ง = ภาษาที่ใช้อยู่) · แถบปุ่มด้านบนยังเป็นภาษาของพนักงาน */
+const rt = (k, p = {}) => (hw.value.receiptLocale ? t(k, p, { locale: hw.value.receiptLocale }) : t(k, p));
 
 const o = ref(null);
 const error = ref('');
@@ -65,7 +70,7 @@ async function doPrint() {
 <template>
   <div class="rc-page">
     <div class="rc-tools no-print">
-      <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" :loading="busy" :disabled="!o || !!error || !canPrint" @click="doPrint">{{ $t('rc.printBtn') }}</v-btn>
+      <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" :loading="busy" :disabled="!o || !!error || !canPrint" @click="doPrint">{{ $t('rc.printBtn', { mm: hw.paperMm }) }}</v-btn>
       <v-btn v-if="o" variant="text" :href="`/orders/${o.id}?print=receipt`" target="_blank">{{ $t('rc.a4') }}</v-btn>
       <span v-if="o && o.receipt_prints" class="small muted">{{ $t('rc.printed', { n: o.receipt_prints }) }}</span>
     </div>
@@ -73,50 +78,50 @@ async function doPrint() {
     <v-alert v-if="error" type="error" variant="tonal" class="no-print rc-err">{{ error }}</v-alert>
     <v-progress-linear v-else-if="!o" indeterminate color="primary" class="no-print rc-err" />
 
-    <div v-if="o && !error" class="print-area rc" :class="{ copy: isCopy }">
+    <div v-if="o && !error" class="print-area rc" :class="{ copy: isCopy }" :style="{ '--rc-w': `${hw.printWidthMm}mm` }">
       <div class="c shop">{{ app.settings.shop_name }}</div>
       <div v-if="app.settings.shop_address" class="c">{{ app.settings.shop_address }}</div>
-      <div v-if="app.settings.shop_phone" class="c">{{ $t('rc.phone') }} {{ app.settings.shop_phone }}</div>
-      <div v-if="app.settings.shop_tax_id" class="c">{{ $t('rc.taxId') }} {{ app.settings.shop_tax_id }}</div>
+      <div v-if="app.settings.shop_phone" class="c">{{ rt('rc.phone') }} {{ app.settings.shop_phone }}</div>
+      <div v-if="app.settings.shop_tax_id" class="c">{{ rt('rc.taxId') }} {{ app.settings.shop_tax_id }}</div>
 
-      <div class="c title">{{ $t('rc.title') }}</div>
-      <div v-if="isCopy" class="c copy-mark">*** {{ $t('rc.copy') }} · {{ $t('rc.printNo', { n: shownNo }) }} ***</div>
+      <div class="c title">{{ rt('rc.title') }}</div>
+      <div v-if="isCopy" class="c copy-mark">*** {{ rt('rc.copy') }} · {{ rt('rc.printNo', { n: shownNo }) }} ***</div>
 
       <div class="hr" />
-      <div class="kv"><span>{{ $t('rc.no') }}</span><span>{{ o.number }}</span></div>
-      <div class="kv"><span>{{ $t('c.date') }}</span><span>{{ dateTime(pay?.createdAt || o.createdAt) }}</span></div>
-      <div v-if="cashier" class="kv"><span>{{ $t('rc.cashier') }}</span><span>{{ cashier }}</span></div>
-      <div v-if="o.customer" class="kv"><span>{{ $t('c.customer') }}</span><span>{{ o.customer.name }}</span></div>
+      <div class="kv"><span>{{ rt('rc.no') }}</span><span>{{ o.number }}</span></div>
+      <div class="kv"><span>{{ rt('c.date') }}</span><span>{{ dateTime(pay?.createdAt || o.createdAt) }}</span></div>
+      <div v-if="cashier" class="kv"><span>{{ rt('rc.cashier') }}</span><span>{{ cashier }}</span></div>
+      <div v-if="o.customer" class="kv"><span>{{ rt('c.customer') }}</span><span>{{ o.customer.name }}</span></div>
       <div class="hr" />
 
       <div v-for="i in o.items" :key="i.id" class="item">
         <div class="name">{{ i.description }}</div>
         <div v-if="i.product?.sku" class="sku">{{ i.product.sku }}</div>
         <div class="kv"><span>{{ qtyText(i) }} × {{ thb(i.unit_price_thb) }}</span><span>{{ thb(i.line_total_thb) }}</span></div>
-        <div v-if="Number(i.discount_thb)" class="kv sub"><span>{{ $t('c.discount') }}</span><span>-{{ thb(i.discount_thb) }}</span></div>
+        <div v-if="Number(i.discount_thb)" class="kv sub"><span>{{ rt('c.discount') }}</span><span>-{{ thb(i.discount_thb) }}</span></div>
       </div>
 
       <div class="hr" />
       <template v-if="Number(o.discount_thb)">
-        <div class="kv"><span>{{ $t('c.subtotal') }}</span><span>{{ thb(o.subtotal_thb) }}</span></div>
-        <div class="kv"><span>{{ $t('c.discount') }}</span><span>-{{ thb(o.discount_thb) }}</span></div>
+        <div class="kv"><span>{{ rt('c.subtotal') }}</span><span>{{ thb(o.subtotal_thb) }}</span></div>
+        <div class="kv"><span>{{ rt('c.discount') }}</span><span>-{{ thb(o.discount_thb) }}</span></div>
       </template>
-      <div class="kv total"><span>{{ $t('c.total') }}</span><span>฿{{ thb(o.total_thb) }}</span></div>
-      <div v-if="Number(o.vat_thb)" class="kv sub"><span>{{ $t('rc.vatIncl', { r: app.settings.vat_rate }) }}</span><span>{{ thb(o.vat_thb) }}</span></div>
-      <div v-for="x in fx" :key="x.c" class="kv sub"><span>{{ $t('rc.inLak') }} ({{ rateLabel(x.c, x.r) }})</span><span>{{ cur(x.v, x.c) }}</span></div>
+      <div class="kv total"><span>{{ rt('c.total') }}</span><span>฿{{ thb(o.total_thb) }}</span></div>
+      <div v-if="Number(o.vat_thb)" class="kv sub"><span>{{ rt('rc.vatIncl', { r: app.settings.vat_rate }) }}</span><span>{{ thb(o.vat_thb) }}</span></div>
+      <div v-for="x in (hw.showFx ? fx : [])" :key="x.c" class="kv sub"><span>{{ rt('rc.inLak') }} ({{ rateLabel(x.c, x.r) }})</span><span>{{ cur(x.v, x.c) }}</span></div>
 
       <template v-if="pay">
         <div class="hr" />
         <div v-for="l in ins" :key="l.id" class="kv">
-          <span>{{ $t('rc.received') }} · {{ $t(`method.${l.method}`) }}</span><span>{{ cur(l.amount, l.currency) }}</span>
+          <span>{{ rt('rc.received') }} · {{ rt(`method.${l.method}`) }}</span><span>{{ cur(l.amount, l.currency) }}</span>
         </div>
-        <div v-for="l in outs" :key="l.id" class="kv"><span>{{ $t('rc.change') }}</span><span>{{ cur(String(l.amount).replace('-', ''), l.currency) }}</span></div>
-        <div v-if="Number(pay.rounding_thb)" class="kv sub"><span>{{ $t('rc.rounding') }}</span><span>{{ thb(pay.rounding_thb) }}</span></div>
+        <div v-for="l in outs" :key="l.id" class="kv"><span>{{ rt('rc.change') }}</span><span>{{ cur(String(l.amount).replace('-', ''), l.currency) }}</span></div>
+        <div v-if="Number(pay.rounding_thb)" class="kv sub"><span>{{ rt('rc.rounding') }}</span><span>{{ thb(pay.rounding_thb) }}</span></div>
       </template>
-      <div v-if="Number(o.balance_thb)" class="kv"><span>{{ $t('rc.balance') }}</span><span>{{ thb(o.balance_thb) }}</span></div>
+      <div v-if="Number(o.balance_thb)" class="kv"><span>{{ rt('rc.balance') }}</span><span>{{ thb(o.balance_thb) }}</span></div>
 
       <div class="hr" />
-      <div class="c thanks">{{ $t('rc.thanks') }}</div>
+      <div class="c thanks">{{ rt('rc.thanks') }}</div>
     </div>
   </div>
 </template>
@@ -127,7 +132,7 @@ async function doPrint() {
 .rc-err { max-width: 420px; margin: 0 auto; }
 /* กระดาษใบเสร็จ: ขาว-ดำเสมอ ไม่ตามธีมมืด (เครื่องพิมพ์ความร้อนพิมพ์สีดำอย่างเดียว) */
 .rc {
-  width: 72mm; margin: 0 auto; padding: 4mm 3mm; background: #fff; color: #000;
+  width: var(--rc-w, 72mm); margin: 0 auto; padding: 4mm 3mm; background: #fff; color: #000;
   font-size: 12px; line-height: 1.5; box-shadow: 0 1px 4px rgba(0, 0, 0, .25);
 }
 .rc .c { text-align: center; }
@@ -147,6 +152,6 @@ async function doPrint() {
 @media print {
   .rc-page { padding: 0; background: #fff; min-height: 0; }
   .no-print { display: none !important; }
-  .rc { box-shadow: none; padding: 0 2mm; position: static !important; width: 72mm !important; }
+  .rc { box-shadow: none; padding: 0 2mm; position: static !important; width: var(--rc-w, 72mm) !important; }
 }
 </style>

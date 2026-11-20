@@ -1,0 +1,16 @@
+// ค่าตั้งอุปกรณ์หน้าร้าน (backend/src/config/hardware.js) → ค่าที่หน้าจอใช้
+// หน้าจอไม่ตัดสินใจเอง: อ่านจากค่าตั้งเท่านั้น ค่าตั้งต้นเท่ากับพฤติกรรมเดิม
+/** พื้นที่พิมพ์จริงของกระดาษแต่ละขนาด (มม.) */
+const PRINT_WIDTH = { 80: 72, 58: 48 };
+
+export function hwConfig(settings = {}) {
+  const paper = Number(settings.receipt_paper_mm) === 58 ? 58 : 80;
+  return {
+    autoPrint: settings.receipt_print_mode === 'auto',
+    paperMm: paper,
+    printWidthMm: PRINT_WIDTH[paper],
+    receiptLocale: ['lo', 'th', 'en'].includes(settings.receipt_language) ? settings.receipt_language : null, // null = ภาษาที่ใช้อยู่
+    showFx: settings.receipt_show_fx !== 'false',
+    showAccount: settings.display_show_account !== 'false',
+  };
+}

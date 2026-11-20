@@ -5,6 +5,7 @@ import { useRouter, useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
+import { hwConfig } from '../utils/hwConfig';
 import { thb, cur, date, dateTime, today, fromLocalInput, rateLabel, newRef } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import StatusChip from '../components/StatusChip.vue';
@@ -261,7 +262,7 @@ const doPrint = () => window.print();
           <v-list density="compact">
             <v-list-item :title="$t('doc.salesOrder')" @click="printDoc('order')" />
             <v-list-item v-if="lastPayment" :title="$t('doc.saleReceipt')" @click="printDoc('sale', lastPayment)" />
-            <v-list-item v-if="active && lastPayment && can80" :title="$t('rc.printBtn')" :subtitle="o.receipt_prints ? $t('rc.printed', { n: o.receipt_prints }) : ''" @click="print80" />
+            <v-list-item v-if="active && lastPayment && can80" :title="$t('rc.printBtn', { mm: hwConfig(app.settings).paperMm })" :subtitle="o.receipt_prints ? $t('rc.printed', { n: o.receipt_prints }) : ''" @click="print80" />
             <v-list-item v-if="o.tax_invoice_no" :title="$t('doc.taxInvoice')" @click="printDoc('tax')" />
           </v-list>
         </v-menu>

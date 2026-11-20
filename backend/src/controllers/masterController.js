@@ -3,6 +3,7 @@ const catalog = require('../services/catalogService');
 const pms = require('../services/productMasterService');
 const common = require('../services/commonService');
 const { ROLES, ROLE_NAMES } = require('../config/permissions');
+const { HW_SETTINGS } = require('../config/hardware');
 const { AuditLog, User } = require('../models');
 const { uploadUrl, removeUpload, hideCost } = require('../middleware');
 const { bad } = require('../utils/errors');
@@ -18,6 +19,7 @@ module.exports = {
   meta: async () => ({
     roles: ROLE_NAMES, permissions: ROLES, currencies: await master.listCurrencies(), methods: common.METHODS,
     settings: await common.getSettings(), rates: await master.currentRates(),
+    hardware: HW_SETTINGS, // ตัวเลือก + ค่าตั้งต้น + ข้อที่รอเจ้าของ ของค่าตั้งอุปกรณ์หน้าร้าน
   }),
 
   listUsers: (req) => master.listUsers(req.query),

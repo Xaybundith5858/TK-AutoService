@@ -76,6 +76,7 @@ const staffOptions = (query) => m.User.findAll({
 });
 
 // ---------- settings & rates ----------
+const { HW_SETTINGS, HW_KEYS } = require('../config/hardware');
 const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled'];
 async function updateSettings(data, actor) {
   for (const k of SETTING_KEYS) {
@@ -89,7 +90,14 @@ async function updateSettings(data, actor) {
     }
     await m.Setting.upsert({ key: k, value });
   }
-  await common.audit(actor, 'update', 'settings', null, pick(data, SETTING_KEYS));
+  // ค่าตั้งอุปกรณ์หน้าร้าน: รับเฉพาะตัวเลือกที่กำหนดใน config/hardware.js
+  for (const k of HW_KEYS) {
+    if (data[k] === undefined) continue;
+    const value = String(data[k]);
+    if (!HW_SETTINGS[k].options.includes(value)) throw bad('INVALID_OPTION', `${k} must be one of ${HW_SETTINGS[k].options.join(', ')}`, { field: k });
+    await m.Setting.upsert({ key: k, value });
+  }
+  await common.audit(actor, 'update', 'settings', null, pick(data, [...SETTING_KEYS, ...HW_KEYS]));
   return common.getSettings();
 }
 
