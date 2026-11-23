@@ -187,6 +187,40 @@ ITEMS = [
 ]
 
 
+# รุ่นตัวอย่างที่ตรงสเปก + ราคาจากหน้าร้านออนไลน์ในไทย (เปิดดูหน้าเว็บจริง 2026-11-23) — ลำดับตรงกับ ITEMS
+# (ไฟล์รูปใน img/, รุ่น, ราคาบาท/หน่วย หรือ None, ไม่รวม VAT?, จำนวนที่ใช้คิดยอด, ร้าน, ลิงก์, หมายเหตุ)
+CHECKED = '23/11/2026'
+PICKS = [
+    ('scanner.jpg', 'Zebra DS2208 (USB + ขาตั้ง, รับประกัน 4 ปี)', 3700, True, 1, 'PS Solution',
+     'https://pssolution.co.th/product/zebra-ds2208-%E0%B9%80%E0%B8%84%E0%B8%A3%E0%B8%B7%E0%B9%88%E0%B8%AD%E0%B8%87%E0%B8%AA%E0%B9%81%E0%B8%81%E0%B8%99%E0%B8%9A%E0%B8%B2%E0%B8%A3%E0%B9%8C%E0%B9%82%E0%B8%84%E0%B9%89%E0%B8%94/', ''),
+    ('receipt_printer.jpg', 'Xprinter XP-N160II (USB + LAN)', 2200, False, 1, 'Xprinter Thailand',
+     'https://www.xprinter.co.th/th/products/853560-xprinter-thermal-receipt-printer-80-mm-model-:-xp-n160ii', 'ราคาปกติ 3,500 · ร้าน PBA ขายรุ่น XP-N160II-UL 1,790'),
+    ('label_printer.jpg', 'Xprinter XP-420B (USB, Direct Thermal)', 2200, False, 1, 'Xprinter Thailand',
+     'https://www.xprinter.co.th/th/products/852669-xprinter-label-printer-model-%3A-xp-420b-usb', 'รุ่น USB เริ่ม 2,200 · รุ่นเพิ่ม LAN/Bluetooth ถึง 4,000'),
+    ('a4_printer.jpg', 'Canon PIXMA G3010 (อิงค์แทงก์, USB + Wi-Fi)', 3990, False, 1, 'JIB',
+     'https://www.jib.co.th/web/product/readProduct/72153', 'ทางเลือกเลเซอร์: Brother HL-L2375DW ~9,450 (JIB)'),
+    ('monitor.jpg', 'Dell SE2225HM 21.5" FHD (HDMI)', 2400, False, 1, 'JIB',
+     'https://www.jib.co.th/web/product/readProduct/78295', ''),
+    ('cash_drawer.jpg', 'Maken SK460 (RJ11, 5 ช่องแบงก์ 8 ช่องเหรียญ)', 2400, True, 1, 'ESS Syntech',
+     'https://www.esssyntech.com/product/maken-sk460-rj11-%E0%B8%A5%E0%B8%B4%E0%B9%89%E0%B8%99%E0%B8%8A%E0%B8%B1%E0%B8%81%E0%B9%80%E0%B8%81%E0%B9%87%E0%B8%9A%E0%B9%80%E0%B8%87%E0%B8%B4%E0%B8%99', 'ซื้อทีหลังได้ ไม่รวมในยอดที่ต้องซื้อตอนนี้'),
+    ('thermal_paper.jpg', 'EasyPrint 80×80 มม. (มีแกน)', 28, False, 10, 'EasyPrint',
+     'https://easyprinterthailand.com/thermal-paper-easyprint/', 'ราคาต่อม้วน · ไม่มีแกน 30'),
+    ('label_roll.jpg', 'สติกเกอร์ Direct Thermal 50×30 มม.', None, False, 2, '—', '',
+     'ไม่พบราคาขนาด 50×30 ที่ยืนยันได้ — ถามร้านที่ซื้อเครื่องพิมพ์ฉลาก (รูปเป็นสติกเกอร์ความร้อนขนาดอื่น)'),
+    ('lan_cable.jpg', 'UNITEK Cat6 UTP 3 ม. (C1811GBK)', 109, False, 1, 'JIB',
+     'https://www.jib.co.th/web/product/readProduct/85965', ''),
+]
+
+
+def with_vat(p, ex):
+    """ราคารวม VAT 7% เป็นบาทเต็ม (ปัดขึ้นเมื่อมีเศษ) — คำนวณด้วยจำนวนเต็ม ไม่ใช้ float"""
+    return -(-p * 107 // 100) if ex else p
+
+
+def img_b64(name):
+    return base64.b64encode(open(os.path.join(ROOT, 'img', name), 'rb').read()).decode()
+
+
 def barcode_svgs():
     js = """
 import('file:///%s/frontend/src/utils/barcode.js').then((m) => {
@@ -199,11 +233,25 @@ import('file:///%s/frontend/src/utils/barcode.js').then((m) => {
 
 def build(path):
     esc = lambda s: (s or '').replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-    cards = []
-    for i, (draw, name, qty, need, spec, use, ask) in enumerate(ITEMS, 1):
+    money = lambda n: f'{n:,}'
+    cards, rows = [], []
+    tot_now = tot_all = 0
+    for i, ((draw, name, qty, need, spec, use, ask), pk) in enumerate(zip(ITEMS, PICKS), 1):
         label, cls = NEED[need]
-        cards.append(f'''<div class="card"><img src="data:image/png;base64,{png_b64(draw())}" alt="">
+        photo, model, price, ex, n, store, url, note = pk
+        if price is None:
+            ptxt, line = 'สอบถามร้าน', None
+        else:
+            ptxt = f'฿{money(price)}' + (' (ยังไม่รวม VAT 7%)' if ex else '') + (' / ม้วน' if n > 1 else '')
+            line = with_vat(price, ex) * n
+            tot_all += line
+            if need != 'later': tot_now += line
+        src = f'<a href="{esc(url)}">{esc(store)}</a>' if url else esc(store)
+        rows.append(f'<tr><td>{i}</td><td>{esc(model)}</td><td class="r">{n}</td><td class="r">{money(line) if line is not None else "สอบถาม"}</td><td>{label}</td><td>{src}</td></tr>')
+        cards.append(f'''<div class="card"><img src="data:image/jpeg;base64,{img_b64(photo)}" alt="">
 <div><div class="t"><span>{i}. {esc(name)} × {esc(qty)}</span><span class="need {cls}">{label}</span></div>
+<div class="pick">รุ่นตัวอย่าง: <b>{esc(model)}</b> · <span class="price">{ptxt}</span></div>
+<div class="srcl">ร้าน: {src} · เช็ค {CHECKED}{(' · ' + esc(note)) if note else ''}</div>
 <ul>{''.join(f'<li>{esc(s)}</li>' for s in spec)}</ul>
 <div class="use"><b>ทดสอบ:</b> {esc(use)}</div>
 {''.join(f'<div class="ask">✔ {esc(a)}</div>' for a in ask)}</div></div>''')
@@ -223,7 +271,14 @@ h1 {{ font-size: 20px; margin: 0; }}
 .chip {{ display: inline-block; background: #e7f4ec; color: #2e7d4f; border-radius: 99px; padding: 1px 10px; font-size: 10.5px; font-weight: 600; margin-top: 3px; }}
 .intro {{ background: #f6f7f9; border-radius: 8px; padding: 8px 12px; margin-bottom: 6px; }}
 .card {{ display: grid; grid-template-columns: 120px 1fr; gap: 14px; padding: 10px 2px; border-bottom: 1px solid #eef0f3; break-inside: avoid; }}
-.card img {{ width: 120px; height: 120px; border-radius: 14px; }}
+.card img {{ width: 120px; height: 120px; border-radius: 10px; object-fit: contain; background: #fff; border: 1px solid #eef0f3; }}
+.pick {{ margin-top: 2px; }} .price {{ color: #b42318; font-weight: 700; }}
+.srcl {{ color: #667085; font-size: 10px; }} a {{ color: #1f5fbf; text-decoration: none; }}
+table.sum {{ width: 100%; border-collapse: collapse; margin: 6px 0; }}
+table.sum th, table.sum td {{ border-bottom: 1px solid #eef0f3; padding: 4px 6px; text-align: left; }}
+table.sum th {{ background: #f6f7f9; }} .r {{ text-align: right !important; font-variant-numeric: tabular-nums; }}
+table.sum tfoot td {{ font-weight: 700; border-top: 2px solid #1d2433; }}
+.warn {{ background: #fff6e5; color: #7a4b00; border-radius: 8px; padding: 6px 10px; font-size: 10.8px; }}
 .t {{ font-weight: 700; font-size: 14px; display: flex; justify-content: space-between; gap: 8px; }}
 .need {{ font-size: 10px; font-weight: 600; border-radius: 99px; padding: 1px 8px; white-space: nowrap; align-self: flex-start; }}
 .need.must {{ background: #fde8e7; color: #b42318; }} .need.rec {{ background: #e7f4ec; color: #2e7d4f; }} .need.later {{ background: #eef0f3; color: #475467; }}
@@ -241,8 +296,15 @@ footer {{ color: #98a2b3; font-size: 10px; margin-top: 8px; }}
 <header><img src="{logo}" alt=""><div><h1>อุปกรณ์สำหรับทดสอบระบบ (Local Testing)</h1>
 <div class="sub">TK Auto Service POS · ซื้อเฉพาะที่ต้องใช้ทดสอบตอนนี้ ต่อกับคอมเครื่องที่พัฒนาระบบ (Windows 10)</div>
 <span class="chip">ทดสอบ: หน้าขาย POS · สแกนบาร์โค้ด · พิมพ์ใบเสร็จ 80mm · พิมพ์ฉลาก 50×30 · พิมพ์ PO / ใบรับเงิน A4 · จอลูกค้า</span></div></header>
-<div class="intro">ใช้คอมที่มีอยู่แล้ว ไม่ต้องซื้อเครื่องแม่ข่าย/เครือข่าย/แท็บเล็ตในรอบนี้ · ไม่ระบุยี่ห้อ เลือกรุ่นที่ตรงสเปก · รูปเป็นภาพตัวอย่างลักษณะอุปกรณ์ · ข้อ "✔" คือสิ่งที่ต้องถามหรือลองที่ร้านก่อนจ่ายเงิน</div>
+<div class="intro">ใช้คอมที่มีอยู่แล้ว ไม่ต้องซื้อเครื่องแม่ข่าย/เครือข่าย/แท็บเล็ตในรอบนี้ · รุ่นและรูปเป็นสินค้าจริงที่ตรงสเปก ใช้เป็นตัวอย่างตอนไปซื้อ — รุ่นอื่นที่สเปกตรงกันใช้แทนได้ · ราคาจากหน้าร้านออนไลน์ในไทย (บาท) เช็ควันที่ {CHECKED} · ข้อ "✔" คือสิ่งที่ต้องถามหรือลองที่ร้านก่อนจ่ายเงิน</div>
 {''.join(cards)}
+<section class="page"><h2>สรุปราคา (บาท)</h2>
+<table class="sum"><thead><tr><th>#</th><th>รุ่นตัวอย่าง</th><th class="r">จำนวน</th><th class="r">รวม (รวม VAT)</th><th>ความจำเป็น</th><th>ร้าน</th></tr></thead>
+<tbody>{''.join(rows)}</tbody>
+<tfoot><tr><td></td><td colspan="2">ต้องซื้อตอนนี้ (ไม่รวมลิ้นชักเงิน และสติกเกอร์ที่ยังไม่มีราคา)</td><td class="r">{money(tot_now)}</td><td colspan="2"></td></tr>
+<tr><td></td><td colspan="2">รวมทุกรายการที่มีราคา</td><td class="r">{money(tot_all)}</td><td colspan="2"></td></tr></tfoot></table>
+<div class="warn">ราคาเป็นราคาหน้าร้านออนไลน์ในประเทศไทย ณ วันที่ {CHECKED} เปลี่ยนได้ตามโปรโมชันและสต็อก ไม่รวมค่าส่ง/ภาษีนำเข้าลาว · ร้านที่ระบุ "ยังไม่รวม VAT 7%" คิด VAT เพิ่มในยอดรวมแล้ว (ปัดขึ้นเป็นบาท) · ซื้อในลาวราคาอาจต่างจากนี้ ใช้สเปกและรุ่นในเอกสารนี้เทียบราคา</div>
+</section>
 <section class="page"><h2>บาร์โค้ดสำหรับลองเครื่องสแกนที่ร้าน</h2>
 <ol class="steps"><li>เปิด Notepad บนคอมของร้าน แล้วเสียบเครื่องสแกน</li><li>ยิงบาร์โค้ดด้านล่างทีละอัน (เปิดไฟล์นี้บนมือถือก็ได้ หรือพิมพ์ออกมา)</li>
 <li>ต้องได้ตัวเลข/ตัวอักษรตรงกับที่เขียนใต้บาร์โค้ด และเคอร์เซอร์ขึ้นบรรทัดใหม่เอง (แปลว่าส่ง Enter) — ถ้าไม่ขึ้นบรรทัดใหม่ ให้ร้านตั้งค่า Enter ให้</li>
