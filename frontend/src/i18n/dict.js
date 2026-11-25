@@ -421,6 +421,7 @@ export default {
   'pos.state_paid': ['ຈ່າຍຄົບ', 'จ่ายครบ', 'Fully paid'],
   'pos.stateCredit': ['ຄ້າງຈ່າຍ (ເຊື່ອ)', 'ค้างจ่าย (เชื่อ)', 'Owed (credit)'],
   'pos.exactPlaceholder': ['ວ່າງ = ຮັບພໍດີ', 'ว่าง = รับพอดี', 'Empty = exact amount'],
+  'pos.splitShort': ['ແບ່ງຈ່າຍ', 'แบ่งจ่าย', 'Split'],
   'pos.rateUsed': ['ເລດທີ່ໃຊ້', 'เรตที่ใช้', 'Rate used'],
   'pos.qrDetails': ['ສະແດງຍອດ QR', 'แสดงยอด QR', 'Show QR details'],
   'pos.useSplit': ['ໃຊ້ການແບ່ງຈ່າຍນີ້', 'ใช้การแบ่งจ่ายนี้', 'Use this split'],
