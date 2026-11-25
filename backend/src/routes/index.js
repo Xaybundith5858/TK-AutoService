@@ -160,6 +160,10 @@ r.put('/jobs/:id/estimate-lines/:lineId', need('jobs.manage'), h(oc.updateEstima
 r.delete('/jobs/:id/estimate-lines/:lineId', need('jobs.manage'), h(oc.removeEstimateLine));
 r.post('/jobs/:id/estimate-approvals', need('jobs.manage'), upload, h(oc.approveEstimate));
 r.post('/jobs/:id/deposit-waiver', need('jobs.approve'), h(oc.waiveDeposit));
+// R-3: เบิกอะไหล่ = ช่างที่ได้รับงาน/คลัง/ผู้จัดการ (RQ-10) · ปิดบิล = ผู้จัดการใบงาน · ส่งรถ+รับเงิน = ผู้จัดการใบงานหรือฝ่ายขาย
+r.post('/jobs/:id/part-issues', need('jobs.approve', 'jobs.work', 'stock.manage'), h(oc.issueParts));
+r.post('/jobs/:id/repair-close', need('jobs.manage'), h(oc.closeRepair));
+r.post('/jobs/:id/handover', need('jobs.manage', 'sales.manage'), h(oc.handover));
 crudRoutes('/deposit-rules', 'depositRules', ['jobs.view', 'products.manage'], ['settings.manage']);
 r.post('/jobs/:id/photos', need(...JOB_WORK), upload, h(oc.addJobPhoto));
 r.delete('/jobs/:id/photos/:photoId', need(...JOB_WORK), h(oc.removeJobPhoto));

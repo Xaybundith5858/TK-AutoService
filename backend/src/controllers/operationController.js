@@ -5,6 +5,7 @@ const ph = require('../services/purchaseHistoryService');
 const sales = require('../services/salesService');
 const jobs = require('../services/jobService');
 const estimate = require('../services/repairEstimateService');
+const repairClose = require('../services/repairCloseService');
 const finance = require('../services/financeService');
 const accounts = require('../services/accountService');
 const reports = require('../services/reportService');
@@ -98,6 +99,10 @@ module.exports = {
     } catch (e) { if (req.file) removeUpload(req.file.path); throw e; }
   },
   waiveDeposit: async (req) => hidePrices(req, await jobs.get(await estimate.waiveDeposit(id(req), req.body, req.user), req.user)),
+  // R-3: เบิก/คืนอะไหล่ · ปิดงาน/ออกบิล · ส่งรถ/รับเงิน
+  issueParts: async (req) => hidePrices(req, await jobs.get(await repairClose.issueParts(id(req), req.body, req.user), req.user)),
+  closeRepair: async (req) => hidePrices(req, await jobs.get(await repairClose.close(id(req), req.body, req.user), req.user)),
+  handover: async (req) => hidePrices(req, await jobs.get(await repairClose.handover(id(req), req.body, req.user), req.user)),
   createRepair: async (req) => hidePrices(req, await jobs.get(await jobs.createRepair(req.body, req.user), req.user)),
   setRepairStatus: async (req) => hidePrices(req, await jobs.get(await jobs.setRepairStatus(id(req), req.body, req.user), req.user)),
   addJobPhoto: async (req) => {

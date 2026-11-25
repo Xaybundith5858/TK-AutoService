@@ -14,7 +14,7 @@ const ROLES = {
   owner: ALL,
   manager: ALL.filter((p) => !['users.manage', 'settings.manage'].includes(p)),
   sales: ['customers.manage', 'sales.view', 'sales.manage', 'sales.pay', 'stock.view', 'jobs.view', 'jobs.manage'],
-  warehouse: ['products.manage', 'purchase.view', 'purchase.receive', 'stock.view', 'stock.manage'],
+  warehouse: ['products.manage', 'purchase.view', 'purchase.receive', 'stock.view', 'stock.manage', 'jobs.view'], // jobs.view: เปิดงานซ่อมเพื่อเบิกอะไหล่ (RQ-10) ไม่เห็นราคา
   technician: ['stock.view', 'jobs.work'],
   accountant: [
     'rates.manage', 'sales.view', 'sales.pay', 'purchase.view', 'purchase.pay', 'stock.view', 'jobs.view',

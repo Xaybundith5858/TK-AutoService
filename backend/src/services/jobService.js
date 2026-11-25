@@ -1,9 +1,10 @@
 // ใบงานบริการ: นัดหมาย → มอบหมายช่าง → เริ่มงาน → จบงาน (ตัด stock อะไหล่ + เริ่มรับประกัน)
 const {
   Op, tx, JobOrder, JobTechnician, JobPhoto, Warranty, SalesOrder, SalesOrderItem, Service, Customer, Vehicle, User, Product, RepairSystem,
-  JobEstimateLine, JobApproval,
+  JobEstimateLine, JobApproval, JobPartIssue, Warehouse, StockLot,
 } = require('../models');
 const estimate = require('./repairEstimateService');
+const repairClose = require('./repairCloseService');
 const { bad, conflict, notFound, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
 const money = require('../utils/money');
@@ -136,6 +137,9 @@ function setRepairStatus(id, data, user) {
     if (REPAIR_CLOSED.includes(job.repair_status)) throw conflict('JOB_CLOSED', `Job is ${job.repair_status}`);
     const to = data.status;
     if (to === 'delivered') throw conflict('REPAIR_NEEDS_BILL', 'Bill and payment are required before handing the car back');
+    // R-3: ปิดบิลแล้วย้ายขั้นไม่ได้ (C34 งานเพิ่ม = ใบงานใหม่) · "ซ่อมเสร็จ" ต้องผ่านปิดงาน/ออกบิล
+    if (job.closed_at) throw conflict('BILL_CLOSED', 'The bill is closed; hand the car back or open a new job');
+    if (to === 'ready') throw conflict('REPAIR_NEEDS_CLOSE', 'Use “Repair done · close bill” to finish the job');
     if (!REPAIR_MANUAL.includes(to)) throw bad('INVALID_STATUS', 'Unknown repair status', { field: 'status' });
     if (to === job.repair_status) return job.id;
     const from = job.repair_status;
@@ -144,8 +148,6 @@ function setRepairStatus(id, data, user) {
     if (to === 'repairing' && !job.started_at) await estimate.assertCanStart(job, t);
     const patch = { repair_status: to, status: legacyStatus(to) };
     if (to === 'repairing' && !job.started_at) patch.started_at = new Date();
-    // RQ-7: ไม่คิดค่าฝากรถ — เก็บเวลาที่พร้อมรับไว้นับวันรอรับบนกระดาน
-    patch.ready_at = to === 'ready' ? new Date() : null;
     await job.update(patch, { transaction: t });
     await common.audit(user, 'repair_status', 'job_order', job.id, { from, to }, t);
     return job.id;
@@ -224,6 +226,9 @@ function cancel(id, data, user) {
   return tx(null, async (t) => {
     const job = await lockJob(id, t);
     if (!['scheduled', 'in_progress'].includes(job.status)) throw conflict('JOB_STATE', `Job is ${job.status}`);
+    // R-3: ปิดบิลแล้วยกเลิกไม่ได้ ใช้คืนสินค้า/คืนเงินของบิล · เบิกอะไหล่แล้ว คืนเข้าล็อตเดิมก่อน (C36)
+    if (job.closed_at) throw conflict('BILL_CLOSED', 'The bill is closed; use a sales return instead');
+    if (job.job_type === 'repair') await repairClose.returnAllParts(job, user, t);
     // C31: งานซ่อมที่มีบิลแล้ว ยกเลิกบิลด้วย — รับมัดจำแล้วต้องเลือกริบ (D17) หรือคืนเงิน เหมือนยกเลิกสั่งจอง
     if (job.job_type === 'repair' && job.order_id) {
       const order = await SalesOrder.findByPk(job.order_id, { transaction: t });
@@ -275,12 +280,13 @@ const jobInclude = (full) => [
   { model: Vehicle, as: 'vehicle' },
   { model: JobTechnician, as: 'technicians', include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] },
   { model: SalesOrder, as: 'order', attributes: ['id', 'number', 'status', 'total_thb', 'paid_thb', 'returned_thb', 'payment_term'],
-    ...(full ? { include: [{ model: SalesOrderItem, as: 'items', attributes: ['id', 'item_type', 'product_id', 'service_id', 'description', 'qty', 'unit_price_thb', 'line_total_thb', 'delivered_qty'],
+    ...(full ? { include: [{ model: SalesOrderItem, as: 'items', attributes: ['id', 'item_type', 'product_id', 'service_id', 'description', 'qty', 'unit_price_thb', 'line_total_thb', 'delivered_qty', 'warranty_months', 'warranty_km'],
       include: [{ model: Product, as: 'product', attributes: ['id', 'sku', 'unit'] }] }] } : {}) },
   ...(full ? [{ model: JobPhoto, as: 'photos' }, { model: Warranty, as: 'warranties' },
     { model: JobEstimateLine, as: 'estimate_lines', include: [{ model: Product, as: 'product', attributes: ['id', 'sku', 'unit'] }, { model: Service, as: 'service', attributes: ['id', 'code', 'pricing'] }] },
     { model: JobApproval, as: 'approvals', include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] },
-    { model: User, as: 'waived_by', attributes: ['id', 'full_name'] }] : []),
+    { model: User, as: 'waived_by', attributes: ['id', 'full_name'] },
+    { model: JobPartIssue, as: 'part_issues', include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }, { model: Warehouse, as: 'warehouse', attributes: ['id', 'name'] }] }] : []),
 ];
 
 async function get(id, user) {
@@ -289,6 +295,15 @@ async function get(id, user) {
   if (!can(user.role, 'jobs.view') && !job.technicians.some((x) => x.user_id === user.id)) throw forbidden('NOT_ASSIGNED', 'You are not assigned to this job');
   if (job.job_type === 'repair') {
     for (const [k, v] of Object.entries(await estimate.meta(job))) job.setDataValue(k, v);
+    job.setDataValue('vehicle_warranties', await repairClose.vehicleWarranties(job));
+    // คงเหลือในคลังของอะไหล่ในใบประเมิน (หน้าเบิก) — จำนวนอย่างเดียว ไม่มีต้นทุน
+    const pids = [...new Set(job.estimate_lines.filter((l) => l.product_id).map((l) => l.product_id))];
+    const onHand = {};
+    if (pids.length) {
+      const rows = await StockLot.findAll({ where: { product_id: { [Op.in]: pids } }, attributes: ['product_id', [StockLot.sequelize.fn('SUM', StockLot.sequelize.col('qty_remaining')), 'qty']], group: ['product_id'], raw: true });
+      for (const r of rows) onHand[r.product_id] = Number(r.qty) || 0;
+    }
+    job.setDataValue('parts_on_hand', onHand);
   }
   return job;
 }
@@ -327,8 +342,9 @@ async function list(query, user) {
   // งานซ่อม: รถคันนี้มีประกันอื่นที่ยังไม่หมด (ตามวันที่) → ป้าย "ໃນປະກັນ" บนกระดาน
   const vIds = [...new Set(rows.filter((r) => r.job_type === 'repair' && r.vehicle_id).map((r) => r.vehicle_id))];
   if (vIds.length) {
-    const ws = await Warranty.findAll({ where: { vehicle_id: { [Op.in]: vIds }, end_date: { [Op.gte]: money.today() } }, attributes: ['vehicle_id', 'job_id'], raw: true });
-    for (const r of rows) r.setDataValue('active_warranty', ws.some((w) => w.vehicle_id === r.vehicle_id && w.job_id !== r.id));
+    // R-3: ดูทั้งวันและ กม. (C37) เทียบเลขไมล์ตอนรับรถของงานนั้น
+    const ws = await Warranty.findAll({ where: { vehicle_id: { [Op.in]: vIds }, [Op.or]: [{ end_date: null }, { end_date: { [Op.gte]: money.today() } }] }, attributes: ['vehicle_id', 'job_id', 'end_date', 'end_km'], raw: true });
+    for (const r of rows) r.setDataValue('active_warranty', ws.some((w) => w.vehicle_id === r.vehicle_id && w.job_id !== r.id && repairClose.warrantyActive(w, r.odometer_in)));
   }
   return { rows, count, page, limit };
 }
@@ -337,7 +353,7 @@ async function warranties(query) {
   const where = {};
   if (query.customer_id) where.customer_id = query.customer_id;
   if (query.vehicle_id) where.vehicle_id = query.vehicle_id;
-  if (query.active === '1') where.end_date = { [Op.gte]: money.today() };
+  if (query.active === '1') where[Op.or] = [{ end_date: null }, { end_date: { [Op.gte]: money.today() } }];
   return Warranty.findAll({
     where, order: [['end_date', 'DESC']], limit: 500,
     include: [

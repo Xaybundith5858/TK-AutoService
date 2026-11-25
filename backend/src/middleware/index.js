@@ -97,7 +97,7 @@ function omitDeep(value, keys) {
 }
 const plain = (data) => JSON.parse(JSON.stringify(data));
 const PRICE_KEYS = ['unit_price_thb', 'line_total_thb', 'total_thb', 'paid_thb', 'returned_thb', 'payment_term', 'rounding_thb',
-  'discount_thb', 'approved_thb', 'declined_thb', 'deposit', 'estimate_meta']; // ใบประเมินงานซ่อม (R-2)
+  'discount_thb', 'approved_thb', 'declined_thb', 'deposit', 'estimate_meta', 'issued_cost_thb', 'unit_cost_thb']; // ใบประเมินงานซ่อม (R-2)
 /** ผู้ไม่มีสิทธิ์ sales.view (เช่น ช่าง) จะไม่ได้รับราคาและยอดเงินของบิล */
 const hidePrices = (req, data) => (req.can('sales.view') ? data : omitDeep(plain(data), PRICE_KEYS));
 /** ผู้ไม่มีสิทธิ์ cost.view จะไม่ได้รับ field ต้นทุน/กำไร */

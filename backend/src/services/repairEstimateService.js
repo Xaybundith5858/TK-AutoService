@@ -2,7 +2,7 @@
 // docs/REPAIR_R2_DESIGN.md · กฎ R2–R5, R7, RQ-1…RQ-7 (BUSINESS_RULES หมวด J)
 const Decimal = require('decimal.js');
 const {
-  Op, tx, JobOrder, JobEstimateLine, JobApproval, DepositRule, Service, Product, SalesOrder,
+  Op, tx, JobOrder, JobEstimateLine, JobApproval, DepositRule, Service, Product, SalesOrder, Warranty,
 } = require('../models');
 const { bad, conflict, notFound, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
@@ -19,6 +19,7 @@ async function lockRepair(id, t) {
   if (!job) throw notFound('Job order');
   if (job.job_type !== 'repair') throw conflict('JOB_TYPE', 'Not a repair job');
   if (CLOSED.includes(job.repair_status)) throw conflict('JOB_CLOSED', `Job is ${job.repair_status}`);
+  if (job.closed_at) throw conflict('BILL_CLOSED', 'The bill is closed; open a new job for extra work'); // C34 / RQ-15
   return job;
 }
 
@@ -81,6 +82,16 @@ async function buildLine(input, job, user, t) {
     row.warranty_days = input.warranty_days == null || input.warranty_days === '' ? (s?.warranty_days || 0) : money.int(input.warranty_days, 'warranty_days', 0, 3650);
     row.warranty_km = input.warranty_km == null || input.warranty_km === '' ? (s?.warranty_km || 0) : money.int(input.warranty_km, 'warranty_km', 0, 1000000);
   }
+  // R-3 / RQ-13: เคลมประกัน — ค่าแรงและอะไหล่ราคา 0 (ร้านรับต้นทุนอะไหล่) ไม่ออกประกันใหม่ · ยังต้องให้ลูกค้าตอบ (C27)
+  if (input.warranty_id != null && input.warranty_id !== '') {
+    const w = await Warranty.findByPk(money.int(input.warranty_id, 'warranty_id', 1), { transaction: t });
+    if (!w || w.vehicle_id !== job.vehicle_id) throw bad('INVALID_WARRANTY', 'Warranty not found for this car', { field: 'warranty_id' });
+    if (w.end_date && w.end_date < money.today()) throw conflict('WARRANTY_EXPIRED', 'This warranty has ended', { field: 'warranty_id' });
+    if (w.end_km != null && job.odometer_in != null && job.odometer_in > w.end_km) throw conflict('WARRANTY_EXPIRED', 'This warranty has ended (km)', { field: 'warranty_id' });
+    Object.assign(row, { unit_price_thb: 0, discount_thb: 0, line_total_thb: 0, warranty_days: 0, warranty_km: 0, warranty_id: w.id });
+    return row;
+  }
+  row.warranty_id = null;
   row.unit_price_thb = input.unit_price_thb == null || input.unit_price_thb === '' ? (list ?? 0) : money.int(input.unit_price_thb, 'unit_price_thb', 0, 1e10);
   row.discount_thb = input.discount_thb == null || input.discount_thb === '' ? 0 : money.int(input.discount_thb, 'discount_thb', 0, 1e10);
   if (list != null && (row.unit_price_thb < list || row.discount_thb > 0) && !mayOverride) {
@@ -119,7 +130,7 @@ function updateLine(jobId, lineId, data, user) {
     const merged = {
       line_type: line.line_type, service_id: line.service_id, product_id: line.product_id, pricing: line.pricing,
       description: line.description, qty: line.qty, unit_price_thb: line.unit_price_thb, discount_thb: line.discount_thb,
-      warranty_days: line.warranty_days, warranty_km: line.warranty_km, ...data,
+      warranty_days: line.warranty_days, warranty_km: line.warranty_km, warranty_id: line.warranty_id, ...data,
     };
     const row = await buildLine(merged, job, user, t);
     const before = { qty: line.qty, unit_price_thb: line.unit_price_thb, discount_thb: line.discount_thb, total_thb: line.line_total_thb };

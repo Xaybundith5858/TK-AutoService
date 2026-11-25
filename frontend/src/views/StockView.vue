@@ -38,7 +38,7 @@ const moveHeaders = computed(() => [
   { key: 'qty', title: t('c.qty'), align: 'end' }, ...(showCost ? [{ key: 'unit_cost_thb', title: t('c.cost'), align: 'end' }] : []),
   { key: 'ref_no', title: t('c.docNo') }, { key: 'warehouse', title: t('stock.warehouse'), sortable: false }, { key: 'user', title: t('c.by'), sortable: false },
 ]);
-const MOVE_TYPES = ['receipt', 'sale', 'sale_return', 'supplier_return', 'adjust_in', 'adjust_out', 'damage', 'transfer_in', 'transfer_out'];
+const MOVE_TYPES = ['receipt', 'sale', 'sale_return', 'supplier_return', 'adjust_in', 'adjust_out', 'damage', 'transfer_in', 'transfer_out', 'repair_issue', 'repair_return'];
 const docHeaders = computed(() => [
   { key: 'number', title: t('c.docNo') }, { key: 'adjust_date', title: t('c.date') }, { key: 'type', title: t('c.type') },
   { key: 'warehouse', title: t('stock.warehouse'), sortable: false }, { key: 'note', title: t('c.note') }, { key: 'user', title: t('c.by'), sortable: false },

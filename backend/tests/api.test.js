@@ -2358,11 +2358,8 @@ test('งานซ่อม R-2: ใบประเมิน (ค่าแรง
   assert.equal((await ok('owner', 'get', `/sales-orders/${r.order_id}`)).total_thb, billed + 80000 + 150000);
   await ok('owner', 'put', '/settings', { repair_extra_auto_approve_thb: 0 });
 
-  // RQ-7: พร้อมรับ = เก็บเวลา · ย้ายออก = ล้าง
-  r = await ok('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'ready' });
-  assert.ok(r.ready_at);
-  r = await ok('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' });
-  assert.equal(r.ready_at, null);
+  // R-3: "ซ่อมเสร็จ" ต้องผ่านปิดงาน/ออกบิล (ready_at ตั้งตอนปิดบิล — ดูเทสต์ R-3)
+  await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'ready' }, 409, 'REPAIR_NEEDS_CLOSE');
 
   // RQ-1: งานที่ 2 มัดจำไม่ครบ → พนักงานขายอนุญาตไม่ได้ · ผู้จัดการต้องมีเหตุผล · อนุญาตแล้วเริ่มได้ + audit
   const j2 = await newJob({ system_ids: [] });
@@ -2403,4 +2400,199 @@ test('งานซ่อม R-2: ใบประเมิน (ค่าแรง
   // ปิดกฎมัดจำทั้งหมด (เทสต์อื่นไม่ได้รับผล)
   await m.DepositRule.update({ is_active: false }, { where: {} });
   assert.equal(await stockCount(), stockBefore, 'R-2 ไม่ตัด stock');
+});
+
+test('งานซ่อม R-3: เบิก/คืนอะไหล่ (FIFO, สิทธิ์, เกินอนุมัติ), ปิดงาน/ออกบิล (ชั่วโมงจริงไม่เกินอนุมัติ, ใช้ไม่หมดคืนคลัง), ส่งรถ+รับเงินครบ, ประกันวัน+กม., ยกเลิกคืนอะไหล่, เคลมประกัน', async () => {
+  const q = (sql) => m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT });
+  const stockSvc = require('../src/services/stockService');
+  const tech = await m.User.findOne({ where: { username: 'technician' } });
+  const wh = (await ok('owner', 'get', '/warehouses')).rows[0];
+  const wh2 = await ok('owner', 'post', '/warehouses', { code: 'WHR3', name: 'ສາງ R3' });
+  // สินค้า: น้ำยาแอร์ 450 บาท (ล็อต A 2 ชิ้น ทุน 280 · ล็อต B 5 ชิ้น ทุน 300) · ฟิวเตอร์ 350 ประกัน 1 เดือน (3 ชิ้น ทุน 200) · ของไม่มีในคลัง
+  const gas = await ok('owner', 'post', '/products', { name: 'ນ້ຳຢາແອ R3', price_retail: 45000 });
+  const filter = await ok('owner', 'post', '/products', { name: 'ຟິວເຕີແອ R3', price_retail: 35000, warranty_months: 1 });
+  const none = await ok('owner', 'post', '/products', { name: 'ອາໄຫຼ່ບໍ່ມີ R3', price_retail: 10000 });
+  await m.sequelize.transaction(async (t) => {
+    const base = { warehouse_id: wh.id, source_type: 'adjust', type: 'adjust_in', ref: { type: 'test', id: 0, no: 'R3' } };
+    await stockSvc.addLot({ ...base, product_id: gas.id, qty: 2, unit_cost_thb: 28000, received_at: new Date('2026-01-01') }, t);
+    await stockSvc.addLot({ ...base, product_id: gas.id, qty: 5, unit_cost_thb: 30000, received_at: new Date('2026-02-01') }, t);
+    await stockSvc.addLot({ ...base, product_id: filter.id, qty: 3, unit_cost_thb: 20000 }, t);
+  });
+  const svcFlat = await ok('owner', 'post', '/services', { name: 'ປ່ຽນຄອມແອ R3', price: 200000, pricing: 'flat', warranty_days: 90, warranty_km: 5000 });
+  const svcHour = await ok('owner', 'post', '/services', { name: 'ກວດໄຟແອ R3', price: 0, pricing: 'hourly', hourly_rate_thb: 40000 });
+  const newJob = (odometer_in = 90000) => ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: S.vehicle.id, odometer_in, symptom: 'ແອບໍ່ເຢັນ R3', technician_ids: [tech.id] });
+  const add = (j, body) => ok('manager', 'post', `/jobs/${j.id}/estimate-lines`, body);
+  const approveAll = (j, lines) => ok('manager', 'post', `/jobs/${j.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: lines.filter((x) => x.status === 'pending').map((x) => x.id) });
+  const byDesc = (r, d) => r.estimate_lines.find((x) => x.description.startsWith(d));
+  const issue = (role, j, line, qty, extra = {}) => call(role, 'post', `/jobs/${j.id}/part-issues`, { estimate_line_id: line.id, qty, ...extra });
+
+  // ----- งาน A: อนุมัติ 1.5 ชม. × 400 = 600 · เหมา 2,000 · น้ำยา 2 × 450 · ฟิวเตอร์ 1 × 350 · ของไม่มี 1 × 100 · อะไหล่ลูกค้า = 3,950 -----
+  const A = await newJob();
+  await add(A, { line_type: 'labor', service_id: svcHour.id, qty: 1.5 });
+  await add(A, { line_type: 'labor', service_id: svcFlat.id });
+  await add(A, { line_type: 'part', product_id: gas.id, qty: 2 });
+  await add(A, { line_type: 'part', product_id: filter.id, qty: 1 });
+  await add(A, { line_type: 'part', product_id: none.id, qty: 1 });
+  let r = await add(A, { line_type: 'customer_part', description: 'ຄອມແອລູກຄ້າ R3' });
+  r = await approveAll(A, r.estimate_lines);
+  const L = { hour: byDesc(r, 'ກວດໄຟແອ'), flat: byDesc(r, 'ປ່ຽນຄອມແອ'), gas: byDesc(r, 'ນ້ຳຢາແອ'), filter: byDesc(r, 'ຟິວເຕີແອ'), none: byDesc(r, 'ອາໄຫຼ່ບໍ່ມີ'), cust: byDesc(r, 'ຄອມແອລູກຄ້າ') };
+  const orderId = r.order_id;
+  assert.equal((await ok('owner', 'get', `/sales-orders/${orderId}`)).total_thb, 395000);
+  await ok('sales', 'post', `/sales-orders/${orderId}/pay`, { lines: cashThb(158000) }); // มัดจำ 40%
+  await ok('technician', 'post', `/jobs/${A.id}/repair-status`, { status: 'repairing' });
+
+  // ① เบิก: ช่างคนอื่น 403 · ฝ่ายขายไม่มีสิทธิ์ 403 · เกินที่อนุมัติ 409 · ของไม่พอ 409 · บรรทัดค่าแรง/อะไหล่ลูกค้าเบิกไม่ได้
+  const gasBefore = await qtyOf(gas.id);
+  assert.equal((await issue('technician2', A, L.gas, 1)).status, 403);
+  assert.equal((await issue('sales', A, L.gas, 1)).status, 403);
+  let x = await issue('technician', A, L.gas, 3);
+  assert.deepEqual([x.status, x.body.error.code], [409, 'OVER_APPROVED']);
+  x = await issue('technician', A, L.none, 1);
+  assert.deepEqual([x.status, x.body.error.code], [409, 'INSUFFICIENT_STOCK']);
+  x = await issue('technician', A, L.hour, 1);
+  assert.deepEqual([x.status, x.body.error.code], [409, 'NOT_ISSUABLE']);
+  x = await issue('technician', A, L.cust, 1);
+  assert.deepEqual([x.status, x.body.error.code], [409, 'NOT_ISSUABLE']);
+  x = await issue('technician', A, L.gas, 0);
+  assert.deepEqual([x.status, x.body.error.code], [400, 'INVALID_NUMBER']);
+  // ช่างเบิก 2 จากล็อต A (ทุน 280) · ช่างไม่เห็นต้นทุน
+  x = await issue('technician', A, L.gas, 2);
+  assert.equal(x.status, 200, JSON.stringify(x.body));
+  assert.equal(x.body.estimate_lines.find((l) => l.id === L.gas.id).issued_qty, 2);
+  assert.ok(!JSON.stringify(x.body).includes('issued_cost_thb') && !JSON.stringify(x.body).includes('unit_cost_thb'), 'ช่างไม่เห็นต้นทุน');
+  assert.equal(await qtyOf(gas.id), gasBefore - 2);
+  r = await ok('manager', 'get', `/jobs/${A.id}`);
+  assert.equal(r.estimate_lines.find((l) => l.id === L.gas.id).issued_cost_thb, 56000);
+  // คืน 1 → กลับล็อตเดิม · คืนเกินที่เบิก 409 · เบิกอีก 1 → ล็อต A อีกครั้ง (ทุน 280)
+  x = await issue('technician', A, L.gas, -3);
+  assert.deepEqual([x.status, x.body.error.code], [409, 'OVER_RETURN']);
+  await ok('technician', 'post', `/jobs/${A.id}/part-issues`, { estimate_line_id: L.gas.id, qty: -1 });
+  await ok('technician', 'post', `/jobs/${A.id}/part-issues`, { estimate_line_id: L.gas.id, qty: 1 });
+  r = await ok('manager', 'get', `/jobs/${A.id}`);
+  assert.deepEqual([r.estimate_lines.find((l) => l.id === L.gas.id).issued_qty, r.estimate_lines.find((l) => l.id === L.gas.id).issued_cost_thb], [2, 56000]);
+  assert.equal(r.part_issues.length, 3); // เบิก 2 (ล็อต A แถวเดียว) · คืน 1 · เบิก 1
+  assert.equal(r.parts_on_hand[gas.id], gasBefore - 2);
+  // งานเดียวเบิกจากคลังเดียว · คลังเบิกได้ (RQ-10)
+  x = await issue('warehouse', A, L.filter, 1, { warehouse_id: wh2.id });
+  assert.deepEqual([x.status, x.body.error.code], [409, 'WAREHOUSE_MISMATCH']);
+  // ย้ายไป "ซ่อมเสร็จ" เองไม่ได้ ต้องปิดบิล
+  await fail('technician', 'post', `/jobs/${A.id}/repair-status`, { status: 'ready' }, 409, 'REPAIR_NEEDS_CLOSE');
+
+  // ② ปิดงาน: ช่างปิดไม่ได้ · มีบรรทัดรอลูกค้า = ปิดไม่ได้ · จำนวนใช้เกินที่อนุมัติ 400 (ไม่เปลี่ยนอะไร)
+  await fail('technician', 'post', `/jobs/${A.id}/repair-close`, {}, 403);
+  r = await add(A, { line_type: 'labor', description: 'ລໍຖ້າ R3', unit_price_thb: 1000 });
+  await fail('manager', 'post', `/jobs/${A.id}/repair-close`, {}, 409, 'PENDING_LINES');
+  await ok('manager', 'delete', `/jobs/${A.id}/estimate-lines/${r.estimate_lines.find((l) => l.status === 'pending').id}`);
+  await fail('manager', 'post', `/jobs/${A.id}/repair-close`, { lines: [{ id: L.gas.id, used_qty: 3 }] }, 400, 'INVALID_NUMBER');
+  await fail('manager', 'post', `/jobs/${A.id}/repair-close`, { lines: [{ id: L.hour.id, actual_hours: 1.234 }] }, 400, 'INVALID_NUMBER');
+  await fail('manager', 'post', `/jobs/${A.id}/repair-close`, { lines: [{ id: 999999 }] }, 400, 'INVALID_LINE');
+  assert.equal(await qtyOf(gas.id), gasBefore - 2, 'ปิดไม่ผ่าน = stock ไม่เปลี่ยน');
+  // ชั่วโมงจริง 1.25 → 500 · น้ำยาใช้ 1 (คืน 1) · ฟิวเตอร์ใช้ 1 (ยังไม่เบิก → ตัดตอนปิด) · ของไม่มีไม่ได้ใช้ → ออกจากบิล
+  const filterBefore = await qtyOf(filter.id);
+  r = await ok('manager', 'post', `/jobs/${A.id}/repair-close`, { lines: [
+    { id: L.hour.id, actual_hours: 1.25 }, { id: L.gas.id, used_qty: 1 }, { id: L.filter.id, used_qty: 1 },
+  ] });
+  assert.deepEqual([r.repair_status, !!r.closed_at, !!r.ready_at, r.closed_by], ['ready', true, true, S.managerId]);
+  let o = await ok('owner', 'get', `/sales-orders/${orderId}`);
+  assert.deepEqual([o.status, o.total_thb, o.paid_thb], ['delivered', 50000 + 200000 + 45000 + 35000, 158000]);
+  assert.equal(o.items.find((i) => i.id === L.hour.order_item_id).description, 'ກວດໄຟແອ R3 · 1.25 h');
+  assert.equal(o.items.find((i) => i.id === L.none.order_item_id).qty, 0);
+  assert.equal(await qtyOf(gas.id), gasBefore - 1);
+  assert.equal(await qtyOf(filter.id), filterBefore - 1);
+  // ต้นทุนในบิล = ล็อตที่เบิก: น้ำยา 280 · ฟิวเตอร์ 200 · ค่าแรงไม่มีต้นทุน
+  const items = await m.SalesOrderItem.findAll({ where: { order_id: orderId } });
+  const cost = (id) => items.find((i) => i.id === id).cost_thb;
+  assert.deepEqual([cost(L.gas.order_item_id), cost(L.filter.order_item_id), cost(L.hour.order_item_id)], [28000, 20000, 0]);
+  const mv = await q(`SELECT type, SUM(qty) q FROM stock_movements WHERE product_id = ${gas.id} AND (ref_type = 'job_order' OR ref_type = 'delivery') GROUP BY type ORDER BY type`);
+  assert.deepEqual(mv.map((v) => [v.type, Number(v.q)]).sort((a, b) => a[0].localeCompare(b[0])), [['repair_issue', -3], ['repair_return', 3], ['sale', -1]]);
+  // ชุดข้อมูลบัญชี: ต้นทุนขาย = ยอด stock ที่ขาย และยอด stock ยกไปตรงทุกข้อ
+  const pk = await ok('accountant', 'get', `/reports/accountant-pack?from=${today}&to=${today}`);
+  for (const c of pk.checks) assert.ok(c.ok, `check ${c.key} ${c.account || ''}: pack ${c.pack} ≠ report ${c.report}`);
+  // ปิดแล้ว: ปิดซ้ำ / เบิก / แก้ใบประเมิน / ย้ายขั้น / ยกเลิก ไม่ได้ (C34)
+  await fail('manager', 'post', `/jobs/${A.id}/repair-close`, {}, 409, 'BILL_CLOSED');
+  x = await issue('technician', A, L.gas, -1);
+  assert.deepEqual([x.status, x.body.error.code], [409, 'BILL_CLOSED']);
+  await fail('manager', 'post', `/jobs/${A.id}/estimate-lines`, { line_type: 'customer_part', description: 'x' }, 409, 'BILL_CLOSED');
+  await fail('technician', 'post', `/jobs/${A.id}/repair-status`, { status: 'repairing' }, 409, 'BILL_CLOSED');
+  await fail('sales', 'post', `/jobs/${A.id}/cancel`, {}, 409, 'BILL_CLOSED');
+
+  // ③ ส่งรถ: ค้าง 3,300 − 1,580 = 1,720 · ไม่จ่าย / จ่ายไม่ครบ 409 (ไม่บันทึกเงิน) · เลขไมล์ต่ำกว่าตอนรับ 400 · ช่างทำไม่ได้
+  await fail('technician', 'post', `/jobs/${A.id}/handover`, {}, 403);
+  await fail('sales', 'post', `/jobs/${A.id}/handover`, {}, 409, 'PAYMENT_REQUIRED');
+  await fail('sales', 'post', `/jobs/${A.id}/handover`, { payments: cashThb(100000) }, 409, 'PAYMENT_REQUIRED');
+  await fail('sales', 'post', `/jobs/${A.id}/handover`, { payments: cashThb(172000), odometer_out: 89999 }, 400, 'ODOMETER_LOWER');
+  assert.equal((await ok('owner', 'get', `/sales-orders/${orderId}`)).paid_thb, 158000, 'ส่งรถไม่ผ่าน = ไม่รับเงิน');
+  const refA = 'r3-handover-A-0001';
+  r = await ok('sales', 'post', `/jobs/${A.id}/handover`, { payments: cashThb(172000), odometer_out: 90012, client_ref: refA });
+  assert.deepEqual([r.repair_status, r.status, r.odometer_out, r.delivered_by, !!r.completed_at], ['delivered', 'completed', 90012, S.salesId, true]);
+  r = await ok('sales', 'post', `/jobs/${A.id}/handover`, { payments: cashThb(172000), odometer_out: 90012, client_ref: refA }); // กดซ้ำ
+  o = await ok('owner', 'get', `/sales-orders/${orderId}`);
+  assert.equal(o.paid_thb, 330000);
+  assert.equal((await m.Payment.count({ where: { order_id: orderId, type: 'payment' } })), 1, 'กดซ้ำไม่รับเงินซ้ำ');
+  // ประกัน: ค่าแรงเหมา 90 วัน / 5,000 กม. จากเลขไมล์ตอนส่ง · ฟิวเตอร์ 1 เดือน (ประกันสินค้า) · ชั่วโมง/น้ำยา/อะไหล่ลูกค้า ไม่มี
+  const ws = await m.Warranty.findAll({ where: { job_id: A.id }, order: [['id', 'ASC']] });
+  const d90 = new Date(`${today}T00:00:00Z`); d90.setUTCDate(d90.getUTCDate() + 90);
+  assert.deepEqual(ws.map((w) => [w.description, w.covers, w.start_date, w.start_km, w.end_km]), [
+    ['ປ່ຽນຄອມແອ R3', 'labor', today, 90012, 95012], ['ຟິວເຕີແອ R3', 'part', today, 90012, null],
+  ]);
+  assert.equal(ws[0].end_date, d90.toISOString().slice(0, 10));
+  assert.ok(ws[1].end_date > today);
+  await fail('sales', 'post', `/jobs/${A.id}/handover`, { payments: cashThb(1) }, 409, 'JOB_CLOSED');
+  const ho = await q(`SELECT user_id, detail FROM audit_logs WHERE entity = 'job_order' AND entity_id = ${A.id} AND action IN ('repair_close','handover','part_issue','part_return') ORDER BY id`);
+  assert.deepEqual(ho.map((a) => a.user_id), [tech.id, tech.id, tech.id, S.managerId, S.salesId]);
+
+  // ----- งาน B: ชั่วโมงจริงเกินที่อนุมัติ → คิดเท่าที่อนุมัติ (RQ-9) · มัดจำเกินบิล → คืนเงินตอนส่งรถ -----
+  const B = await newJob();
+  await add(B, { line_type: 'labor', service_id: svcHour.id, qty: 1 });
+  r = await add(B, { line_type: 'part', product_id: gas.id, qty: 1 });
+  r = await approveAll(B, r.estimate_lines);
+  await ok('sales', 'post', `/sales-orders/${r.order_id}/pay`, { lines: cashThb(85000) });
+  await ok('technician', 'post', `/jobs/${B.id}/repair-status`, { status: 'repairing' });
+  r = await ok('manager', 'post', `/jobs/${B.id}/repair-close`, { lines: [{ id: byDesc(r, 'ກວດໄຟແອ').id, actual_hours: 2 }, { id: byDesc(r, 'ນ້ຳຢາແອ').id, used_qty: 0 }] });
+  assert.equal(r.estimate_lines.find((l) => l.pricing === 'hourly').actual_hours, 2);
+  o = await ok('owner', 'get', `/sales-orders/${r.order_id}`);
+  assert.equal(o.total_thb, 40000, 'คิดไม่เกิน 1 ชม. ที่อนุมัติ');
+  await fail('sales', 'post', `/jobs/${B.id}/handover`, {}, 400, 'REFUND_METHOD_REQUIRED');
+  await ok('sales', 'post', `/jobs/${B.id}/handover`, { refund_method: 'cash', refund_currency: 'THB' });
+  o = await ok('owner', 'get', `/sales-orders/${r.order_id}`);
+  assert.equal(o.paid_thb, 40000);
+
+  // ----- งาน C: ยกเลิกงานที่เบิกอะไหล่แล้ว → คืนเข้าล็อตเดิมทั้งหมด (C36) -----
+  const C = await newJob();
+  r = await add(C, { line_type: 'part', product_id: gas.id, qty: 2 });
+  r = await approveAll(C, r.estimate_lines);
+  await ok('technician', 'post', `/jobs/${C.id}/repair-status`, { status: 'repairing' });
+  const beforeC = await qtyOf(gas.id);
+  await ok('technician', 'post', `/jobs/${C.id}/part-issues`, { estimate_line_id: r.estimate_lines[0].id, qty: 2 });
+  assert.equal(await qtyOf(gas.id), beforeC - 2);
+  r = await ok('sales', 'post', `/jobs/${C.id}/cancel`, {});
+  assert.deepEqual([r.repair_status, r.estimate_lines[0].issued_qty], ['cancelled', 0]);
+  assert.equal(await qtyOf(gas.id), beforeC);
+
+  // ----- งาน D: รถกลับมาในประกัน (RQ-13) ที่ 91,000 km → ประกันค่าแรงยังคุ้มครอง เหลือ 4,012 km -----
+  const D = await newJob(91000);
+  r = await ok('sales', 'get', `/jobs/${D.id}`);
+  const wLabor = r.vehicle_warranties.find((w) => w.id === ws[0].id);
+  assert.deepEqual([wLabor.active, wLabor.km_left], [true, 4012]);
+  assert.ok((await ok('sales', 'get', '/jobs?job_type=repair&open=1')).rows.find((j) => j.id === D.id).active_warranty);
+  // ฝ่ายขาย (ไม่มีสิทธิ์ลดราคา) เพิ่มบรรทัดเคลมได้ ราคา 0 ไม่ออกประกันใหม่
+  r = await ok('sales', 'post', `/jobs/${D.id}/estimate-lines`, { line_type: 'labor', service_id: svcFlat.id, warranty_id: ws[0].id });
+  const claim = r.estimate_lines[0];
+  assert.deepEqual([claim.line_total_thb, claim.warranty_id, claim.warranty_days, claim.warranty_km], [0, ws[0].id, 0, 0]);
+  // ประกันหมดตาม กม. → เคลมไม่ได้ · ประกันของรถคันอื่น → ไม่ได้
+  await ws[0].update({ end_km: 90500 });
+  await fail('sales', 'post', `/jobs/${D.id}/estimate-lines`, { line_type: 'labor', service_id: svcFlat.id, warranty_id: ws[0].id }, 409, 'WARRANTY_EXPIRED');
+  await ws[0].update({ end_km: 95012 });
+  const otherCar = await ok('sales', 'post', '/vehicles', { customer_id: S.retail.id, brand: 'Ford', model: 'Ranger', plate: 'ຂຂ 3333' });
+  const other = await m.Warranty.create({ job_id: A.id, vehicle_id: otherCar.id, description: 'x', start_date: today, end_date: today });
+  await fail('sales', 'post', `/jobs/${D.id}/estimate-lines`, { line_type: 'labor', service_id: svcFlat.id, warranty_id: other.id }, 400, 'INVALID_WARRANTY');
+  await other.destroy();
+  // อนุมัติเคลม (ยอด 0 ไม่ต้องมัดจำ) → เริ่มซ่อม → ปิด → ส่งรถโดยไม่ต้องรับเงิน · ไม่มีประกันใหม่
+  r = await approveAll(D, r.estimate_lines);
+  assert.equal(r.deposit.required_thb, 0);
+  await ok('technician', 'post', `/jobs/${D.id}/repair-status`, { status: 'repairing' });
+  await ok('manager', 'post', `/jobs/${D.id}/repair-close`, {});
+  r = await ok('sales', 'post', `/jobs/${D.id}/handover`, {});
+  assert.equal(r.repair_status, 'delivered');
+  assert.equal(await m.Warranty.count({ where: { job_id: D.id } }), 0);
 });

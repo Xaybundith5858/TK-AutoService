@@ -2,7 +2,7 @@
 // ข้อความอยู่ใน i18n: au.a.* (การกระทำ), au.e.* (เอกสาร/ข้อมูล), au.f.* (ชื่อช่อง)
 import { thb } from './format';
 
-const MONEY_SATANG = ['total_thb', 'amount_thb', 'applied', 'fx_diff_thb', 'opening_value_thb', 'forfeited_thb', 'approved_thb', 'declined_thb', 'short_thb', 'deposit_required_thb'];
+const MONEY_SATANG = ['total_thb', 'amount_thb', 'applied', 'fx_diff_thb', 'opening_value_thb', 'forfeited_thb', 'approved_thb', 'declined_thb', 'short_thb', 'deposit_required_thb', 'final_thb', 'paid_thb', 'refund_thb', 'balance_thb'];
 
 export function auditAction(item, t, te) {
   const a = te(`au.a.${item.action}`) ? t(`au.a.${item.action}`) : item.action;
@@ -31,6 +31,7 @@ export function auditDetail(item, t, te) {
   else if (d.from && d.to) out.push(`${d.from} → ${d.to}`);
   for (const k of MONEY_SATANG) if (typeof d[k] === 'number' && d[k] !== 0) out.push(`${field(k, t, te) || t('au.amount')} ฿${thb(d[k])}`);
   if (d.amount !== undefined && d.currency && item.action !== 'set_rate') out.push(`${t('au.amount')} ${d.amount} ${d.currency}`);
+  if ((item.action === 'part_issue' || item.action === 'part_return') && d.description) out.push(`${d.description} × ${d.qty}`);
   if (item.action === 'import') out.push(t('au.import', { c: d.create ?? 0, u: d.update ?? 0 }));
   if (d.password_changed) out.push(t('au.pwChanged'));
   if (d.before && d.after) {

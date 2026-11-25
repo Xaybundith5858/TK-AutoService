@@ -123,7 +123,7 @@ async function save() {
       <v-icon icon="mdi-shield-alert-outline" />
       <div>
         <b>{{ $t('rp.warrantyAlert') }}</b>
-        <div v-for="w in warranties" :key="w.id" class="txt">{{ $t('rp.warrantyLeft', { d: w.description, e: date(w.end_date) }) }} · {{ w.job?.number }}</div>
+        <div v-for="w in warranties" :key="w.id" class="txt">{{ $t('rp.warrantyLeft', { d: w.description, e: [w.end_date ? date(w.end_date) : '', w.end_km != null ? `${num(w.end_km)} km` : ''].filter(Boolean).join(' · ') }) }} · {{ w.job?.number }}</div>
         <div class="small">{{ $t('rp.warrantyHint') }}</div>
       </div>
     </div>

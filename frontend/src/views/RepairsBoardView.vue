@@ -7,7 +7,7 @@ import api from '../api';
 import { useApp } from '../stores/app';
 import PageHeader from '../components/PageHeader.vue';
 import { LANES, plateOf, carOf, since, initial } from '../utils/repair';
-import { num } from '../utils/format';
+import { num, thb } from '../utils/format';
 
 const app = useApp();
 const router = useRouter();
@@ -31,6 +31,7 @@ onMounted(() => { load(); timer = setInterval(() => { now.value = Date.now(); },
 onBeforeUnmount(() => clearInterval(timer));
 
 const mine = (j) => j.technicians.some((x) => x.user_id === app.user.id);
+const canHandover = app.can('jobs.manage') || app.can('sales.manage');
 const canMove = (j) => app.can('jobs.manage') || (app.can('jobs.work') && mine(j));
 const shown = computed(() => {
   const s = q.value.trim().toLowerCase();
@@ -44,12 +45,17 @@ const kpis = computed(() => [
 ]);
 // วันที่รอรับ (RQ-7) นับจากเวลาที่ย้ายเข้า "ซ่อมเสร็จ รอรับ"
 const waitDays = (j) => (j.repair_status === 'ready' && j.ready_at ? Math.floor((now.value - new Date(j.ready_at).getTime()) / 86400000) : 0);
+// ยอดค้างรับตอนส่งรถ (เห็นเฉพาะคนที่ดูราคาได้ — server ตัดช่องเงินออกให้คนอื่น)
+const due = (j) => (j.order && j.order.total_thb != null ? j.order.total_thb - (j.order.returned_thb || 0) - (j.order.paid_thb || 0) : null);
 const late = (j) => j.promised_at && new Date(j.promised_at).getTime() < now.value && j.repair_status !== 'ready';
 
 // ----- ย้ายขั้นตอน -----
 async function move(j, to) {
   if (!j || j.repair_status === to) return;
   if (!canMove(j)) { app.warn(t('rp.cantMove')); return; }
+  // R-3: "รอรับ" = ปิดบิลในหน้างาน · "ส่งแล้ว" = ส่งรถ+รับเงินในหน้างาน · ปิดบิลแล้วย้ายกลับไม่ได้ (RQ-15)
+  if (to === 'ready' || to === 'delivered') { router.push(`/repairs/${j.id}?act=${to === 'ready' ? 'close' : 'handover'}`); return; }
+  if (j.closed_at) { app.warn(t('err.BILL_CLOSED')); return; }
   const from = j.repair_status;
   j.repair_status = to; // แสดงผลทันที ถ้า server ไม่ยอมคืนค่าเดิม
   try {
@@ -104,13 +110,18 @@ function onDrop(lane) {
         >
           <div class="row1">
             <span class="plate">{{ plateOf(j.vehicle) }}</span>
-            <span v-if="j.active_warranty" class="chip tone-warning"><v-icon icon="mdi-shield-check-outline" size="14" />{{ $t('rp.inWarranty') }}</span>
+            <span v-if="j.active_warranty" class="chip tone-warning" :title="$t('rp.inWarranty')"><v-icon icon="mdi-shield-check-outline" size="14" /><span class="chip-t">{{ $t('rp.inWarranty') }}</span></span>
             <v-spacer />
-            <v-menu v-if="canMove(j)" location="bottom end">
+            <v-menu v-if="j.closed_at ? canHandover : canMove(j)" location="bottom end">
               <template #activator="{ props: p }">
                 <v-btn v-bind="p" icon="mdi-dots-vertical" variant="text" size="x-small" :aria-label="$t('rp.moveTo')" @click.stop />
               </template>
-              <v-list density="compact">
+              <v-list v-if="j.closed_at" density="compact">
+                <v-list-item prepend-icon="mdi-car-key" @click="router.push(`/repairs/${j.id}?act=handover`)">
+                  <v-list-item-title>{{ $t('rc.handover') }}</v-list-item-title>
+                </v-list-item>
+              </v-list>
+              <v-list v-else density="compact">
                 <v-list-subheader>{{ $t('rp.moveTo') }}</v-list-subheader>
                 <v-list-item v-for="o in LANES.filter((x) => x.key !== j.repair_status)" :key="o.key" :prepend-icon="o.icon" @click="move(j, o.key)">
                   <v-list-item-title>{{ $t(`rp.st.${o.key}`) }}</v-list-item-title>
@@ -128,6 +139,7 @@ function onDrop(lane) {
             <v-spacer />
             <span v-if="late(j)" class="text-error" :title="$t('rp.promisedLate')"><v-icon icon="mdi-alarm" size="14" /></span>
             <!-- RQ-7: ไม่คิดค่าฝากรถ แต่บอกว่ารอรับมากี่วัน (ตั้งแต่ 1 วันขึ้นไป) -->
+            <span v-if="j.closed_at && due(j) != null && app.can('sales.view')" class="due tn" :class="due(j) > 0 ? 'text-warning' : 'text-success'">{{ due(j) > 0 ? `${$t('rc.dueShort')} ฿${thb(due(j))}` : '✓' }}</span>
             <span v-if="waitDays(j) > 0" class="wait">{{ $t('rp.waitingDays', { n: waitDays(j) }) }}</span>
             <span class="tn">{{ since(t, j.scheduled_at, now) }}</span>
           </div>
@@ -154,9 +166,12 @@ function onDrop(lane) {
 .job:hover, .job:focus-visible { border-color: var(--c-border-strong); outline: none; }
 .job[draggable='true'] { cursor: grab; }
 .job.late { border-left: 3px solid var(--c-error); }
+.due { font-size: var(--fs-xs); font-weight: 600; }
 .wait { font-size: var(--fs-xs); font-weight: 600; color: var(--c-warning); white-space: nowrap; }
-.row1 { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
-.plate { font-weight: 700; font-size: var(--fs-md); white-space: nowrap; }
+.row1 { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; min-width: 0; }
+.row1 .chip { min-width: 0; flex-shrink: 1; }
+.chip-t { overflow: hidden; text-overflow: ellipsis; }
+.plate { flex-shrink: 0; font-weight: 700; font-size: var(--fs-md); white-space: nowrap; }
 .chip { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .sym { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meta { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-xs); color: var(--c-muted); min-width: 0; }

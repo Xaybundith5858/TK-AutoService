@@ -152,6 +152,7 @@ const MOVE_KIND = `CASE
        AND (SELECT number FROM stock_adjustments WHERE id = m.ref_id) LIKE 'OPN%' THEN 'opening_import'
   WHEN m.type IN ('adjust_in','adjust_out','damage') THEN 'adjust'
   WHEN m.type IN ('transfer_in','transfer_out') THEN 'transfer'
+  WHEN m.type IN ('repair_issue','repair_return') THEN 'repair'
   ELSE m.type END`;
 
 async function stockAtDate(rep) {
@@ -165,7 +166,7 @@ async function stockAtDate(rep) {
   const kinds = await q(`
     SELECT x.kind, CAST(SUM(x.qty) AS SIGNED) AS qty, CAST(ROUND(SUM(x.qty * x.unit_cost_thb) * 100) AS SIGNED) AS value_thb
     FROM (${moves}) x WHERE x.doc_date BETWEEN :from AND :to GROUP BY x.kind`, rep);
-  const KINDS = ['opening_import', 'receipt', 'sale', 'sale_return', 'supplier_return', 'adjust', 'transfer'];
+  const KINDS = ['opening_import', 'receipt', 'sale', 'sale_return', 'supplier_return', 'adjust', 'transfer', 'repair']; // repair = อะไหล่ที่ช่างเบิกอยู่ งานยังไม่ปิดบิล (R-3)
   const movement = KINDS.map((k) => {
     const r = kinds.find((x) => x.kind === k);
     return { kind: k, qty: r ? n(r.qty) : 0, value_thb: r ? n(r.value_thb) : 0 };

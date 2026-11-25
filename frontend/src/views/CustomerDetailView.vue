@@ -4,7 +4,7 @@ import { ref, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { thb, date, dateTime } from '../utils/format';
+import { thb, date, dateTime, num } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import StatusChip from '../components/StatusChip.vue';
 import VehicleDialog from '../components/VehicleDialog.vue';
@@ -149,7 +149,7 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
                 <router-link :to="`/jobs/${j.id}`" class="link">{{ j.number }}</router-link>
                 <span class="muted text-caption">{{ dateTime(j.completed_at || j.scheduled_at) }}</span>
                 <span v-if="techs(j)" class="text-caption">{{ $t('job.technicians') }}: {{ techs(j) }}</span>
-                <span v-for="w in j.warranties" :key="w.id" class="text-caption warranty"><v-icon icon="mdi-shield-check-outline" size="14" /> {{ $t('cust.warrantyUntil', { d: date(w.end_date) }) }}</span>
+                <span v-for="w in j.warranties" :key="w.id" class="text-caption warranty"><v-icon icon="mdi-shield-check-outline" size="14" /> {{ $t('cust.warrantyUntil', { d: [w.end_date ? date(w.end_date) : '', w.end_km != null ? `${num(w.end_km)} km` : ''].filter(Boolean).join(' · ') }) }}</span>
                 <v-spacer /><StatusChip :status="j.status" />
               </div>
             </template>
@@ -167,7 +167,7 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
               </ul>
               <div class="items text-caption">
                 <span v-if="techs(r.j)">{{ $t('job.technicians') }}: {{ techs(r.j) }}</span>
-                <span v-for="w in r.j.warranties" :key="w.id" class="warranty ml-3"><v-icon icon="mdi-shield-check-outline" size="14" /> {{ w.description }} · {{ $t('cust.warrantyUntil', { d: date(w.end_date) }) }}</span>
+                <span v-for="w in r.j.warranties" :key="w.id" class="warranty ml-3"><v-icon icon="mdi-shield-check-outline" size="14" /> {{ w.description }} · {{ $t('cust.warrantyUntil', { d: [w.end_date ? date(w.end_date) : '', w.end_km != null ? `${num(w.end_km)} km` : ''].filter(Boolean).join(' · ') }) }}</span>
                 <div v-if="r.j.note" class="muted">{{ r.j.note }}</div>
               </div>
             </template>

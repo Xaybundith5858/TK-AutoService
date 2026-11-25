@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router';
 import { syncQuery } from '../utils/routeQuery';
 import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
-import { dateTime, date } from '../utils/format';
+import { dateTime, date, num } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
 import StatStrip from '../components/StatStrip.vue';
@@ -32,7 +32,7 @@ const wHeaders = computed(() => [
   { key: 'start_date', title: t('job.warrantyStart') }, { key: 'end_date', title: t('job.warrantyEnd') },
 ]);
 const veh = (v) => (v ? [v.brand, v.model, v.plate].filter(Boolean).join(' ') : '–');
-const expired = (w) => w.end_date < new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+const expired = (w) => !!w.end_date && w.end_date < new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 const stats = computed(() => [
   { key: 'overdue', label: t('job.overdue'), icon: 'mdi-alarm', tone: 'error', endpoint: '/jobs', params: { job_type: 'install', overdue: '1' }, filter: { overdue: true } },
   ...['scheduled', 'in_progress', 'completed', 'cancelled'].map((st, i) => ({
@@ -86,7 +86,7 @@ const lateDays = (j) => {
       <template #item.vehicle="{ item }">{{ veh(item.vehicle) }}</template>
       <template #item.job="{ item }"><router-link :to="`/jobs/${item.job_id}`">{{ item.job?.number }}</router-link></template>
       <template #item.start_date="{ item }">{{ date(item.start_date) }}</template>
-      <template #item.end_date="{ item }"><span :class="expired(item) ? 'muted' : 'text-success font-weight-medium'">{{ date(item.end_date) }}</span></template>
+      <template #item.end_date="{ item }"><span :class="expired(item) ? 'muted' : 'text-success font-weight-medium'">{{ item.end_date ? date(item.end_date) : '' }}<template v-if="item.end_km != null">{{ item.end_date ? ' · ' : '' }}{{ num(item.end_km) }} km</template></span></template>
     </ListTable>
   </div>
 </template>

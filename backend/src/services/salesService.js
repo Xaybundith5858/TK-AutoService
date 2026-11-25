@@ -255,6 +255,13 @@ async function appendJobItems(order, rows, user, t) {
   if (order.status !== 'open') throw conflict('ORDER_CLOSED', `Order is ${order.status}`);
   const created = [];
   for (const r of rows) created.push(await SalesOrderItem.create({ ...r, order_id: order.id }, { transaction: t }));
+  const total_thb = await recalcOrder(order, t);
+  await common.audit(user, 'append_items', 'sales_order', order.id, { number: order.number, added: rows.length, total_thb }, t);
+  return created.map((x) => x.id);
+}
+
+/** คำนวณยอดบิลใหม่จากบรรทัด (ยอดรวม, VAT รวมใน, กระจายส่วนลดท้ายบิลลงบรรทัด) — บิลงานที่ยังเปิด */
+async function recalcOrder(order, t) {
   const all = await SalesOrderItem.findAll({ where: { order_id: order.id }, order: [['id', 'ASC']], transaction: t, lock: t.LOCK.UPDATE });
   const subtotal_thb = all.reduce((a, r) => a + r.line_total_thb, 0);
   const total_thb = subtotal_thb - order.discount_thb;
@@ -264,8 +271,7 @@ async function appendJobItems(order, rows, user, t) {
   const nets = money.allocate(total_thb, all.map((r) => r.line_total_thb));
   for (const [i, r] of all.entries()) if (r.net_total_thb !== nets[i]) await r.update({ net_total_thb: nets[i] }, { transaction: t });
   await order.update({ subtotal_thb, total_thb, vat_thb }, { transaction: t });
-  await common.audit(user, 'append_items', 'sales_order', order.id, { number: order.number, added: rows.length, total_thb }, t);
-  return created.map((x) => x.id);
+  return total_thb;
 }
 
 async function lockOrder(id, t) {
@@ -317,7 +323,8 @@ async function deliverInner(order, data, user, t) {
   for (const { item, qty } of lines) {
     let cost_thb = 0;
     if (item.item_type === 'product') {
-      const r = await stock.consumeFifo({ product_id: item.product_id, warehouse_id: warehouse.id, qty, type: 'sale', ref, user }, t);
+      // lotWhere (งานซ่อม R-3): ตัดจากล็อตเดียวกับที่ช่างเบิกไป ต้นทุนตรงกับตอนเบิก
+      const r = await stock.consumeFifo({ product_id: item.product_id, warehouse_id: warehouse.id, qty, type: 'sale', ref, user, lot_where: data.lotWhere?.get(item.id) }, t);
       cost_thb = r.cost_thb;
     }
     const delivered = item.delivered_qty + qty;
@@ -713,6 +720,7 @@ async function getPayment(id) {
 }
 
 module.exports = {
+  recalcOrder, payInner, refundInner, once, clientRef,
   createQuotation, getQuotation, listQuotations, cancelQuotation, convertQuotation,
   createOrder, deliver, deliverInner, lockOrder, openJobOrder, appendJobItems, pay, voidPayment, returnItems, cancelOrder, addContact, setPickupDeadline, markReceiptPrinted,
   getOrder, listOrders, getPayment, customerExposure, balanceOf, CHANNELS, TERMS,

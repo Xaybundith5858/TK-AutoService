@@ -1,8 +1,9 @@
 <script setup>
 // หน้างานซ่อม: ใบรับรถ, ขั้นตอน (ย้ายได้), ช่าง, รูป, ประวัติรถ (R-1) + ใบประเมิน/คำตอบลูกค้า/มัดจำ (R-2)
-// ออกบิลปิดงาน/ส่งรถ (R-3) ยังไม่อยู่ในหน้านี้
+// + ปิดงาน/ออกบิล, ส่งรถ/รับเงิน, ใบรับประกันวัน+กม. (R-3 · docs/REPAIR_R3_DESIGN.md)
 import { ref, computed, onMounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRoute } from 'vue-router';
 import api from '../api';
 import { useApp } from '../stores/app';
 import PageHeader from '../components/PageHeader.vue';
@@ -12,11 +13,12 @@ import PaymentLines from '../components/PaymentLines.vue';
 import AccountSelect from '../components/AccountSelect.vue';
 import D from '../utils/decimal';
 import { payCurrency } from '../utils/changePlan';
-import { dateTime, date, num, thb, locName, toLocalInput, fromLocalInput, newRef } from '../utils/format';
+import { dateTime, date, num, thb, locName, toLocalInput, fromLocalInput, newRef, today } from '../utils/format';
 import { LANES, STEPS, laneOf, plateOf, carOf } from '../utils/repair';
 
 const props = defineProps({ id: { type: String, required: true } });
 const app = useApp();
+const route = useRoute();
 const { t, locale } = useI18n();
 const j = ref(null);
 const loading = ref(true);
@@ -24,22 +26,24 @@ const error = ref('');
 const busy = ref(false);
 const systems = ref([]);
 const history = ref([]);
-const warranties = ref([]);
 
 async function load() {
   error.value = '';
   try {
     j.value = await api.get(`/jobs/${props.id}`);
-    if (j.value.vehicle_id) {
-      [history.value, warranties.value] = await Promise.all([
-        api.get('/jobs', { vehicle_id: j.value.vehicle_id, limit: 8 }).then((r) => r.rows.filter((x) => x.id !== j.value.id)),
-        app.can('jobs.view') ? api.get('/warranties', { vehicle_id: j.value.vehicle_id, active: '1' }) : Promise.resolve([]),
-      ]);
-    }
+    if (j.value.vehicle_id) history.value = (await api.get('/jobs', { vehicle_id: j.value.vehicle_id, limit: 8 })).rows.filter((x) => x.id !== j.value.id);
   } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
 }
 onMounted(async () => {
-  load();
+  load().then(() => {
+    // มาจากกระดาน (ลากไป "รอรับ" / "ส่งแล้ว") → เปิดหน้าต่างปิดบิล / ส่งรถ
+    // ล้าง ?act ออกจากแถบที่อยู่โดยไม่เปลี่ยน route (router-view ใช้ fullPath เป็น key — เปลี่ยน query = สร้างหน้าใหม่ dialog หาย)
+    const act = route.query.act;
+    if (act) window.history.replaceState(window.history.state, '', route.path);
+    if (act === 'close' && canClose.value) { if (pendingCount.value) app.warn(t('rc.pendingBlock', { n: pendingCount.value })); else openClose(); }
+    if (act === 'handover' && canHandover.value) openHandover();
+    if (act === 'close' && j.value && !canClose.value && !j.value.closed_at) app.warn(t('err.NOT_STARTED'));
+  });
   try { systems.value = (await api.get('/repair-systems', { limit: 100 })).rows; } catch (e) { app.fail(e); }
 });
 watch(() => props.id, load);
@@ -53,7 +57,8 @@ const nextLane = computed(() => LANES[LANES.findIndex((l) => l.key === j.value?.
 const sysNames = computed(() => (j.value?.system_ids || []).map((id) => locName(systems.value.find((s) => s.id === id), locale.value)).filter(Boolean));
 const FUEL = computed(() => [t('rp.fuel0'), '¼', '½', '¾', t('rp.fuel4')]);
 const photos = (kind) => (j.value?.photos || []).filter((p) => p.kind === kind);
-const ownWarranties = computed(() => warranties.value.filter((w) => w.job_id !== j.value?.id));
+// ประกันจากงานอื่นของรถคันนี้ที่ยังไม่หมด ณ เลขไมล์ตอนรับรถ (C37) → เตือน + เลือกเคลมในใบประเมิน
+const activeWarranties = computed(() => (j.value?.vehicle_warranties || []).filter((w) => w.active));
 
 async function move(to) {
   busy.value = true;
@@ -103,6 +108,114 @@ async function doPay() {
     pay.value.show = false; app.ok(); await load();
   } catch (e) { app.fail(e); } finally { busy.value = false; }
 }
+// ----- ปิดงาน / ออกบิล (R-3) -----
+const canClose = computed(() => manage && open.value && !!j.value?.started_at && !j.value.closed_at);
+const canHandover = computed(() => (manage || app.can('sales.manage')) && open.value && !!j.value?.closed_at && j.value.repair_status === 'ready');
+const approvedLines = computed(() => (j.value?.estimate_lines || []).filter((l) => l.status === 'approved'));
+const pendingCount = computed(() => (j.value?.estimate_lines || []).filter((l) => l.status === 'pending').length);
+const cl = ref({ show: false, rows: {} });
+function openClose() {
+  cl.value = {
+    show: true,
+    rows: Object.fromEntries(approvedLines.value.map((l) => [l.id, l.pricing === 'hourly' ? String(l.qty) : String(l.issued_qty || 0)])),
+  };
+}
+const hoursOk = (v) => /^\d{1,3}(\.\d{1,2})?$/.test(v || '');
+const intOk = (v, max) => /^\d+$/.test(v || '') && Number(v) <= max;
+// ตัวอย่างยอดต่อบรรทัด (สูตรเดียวกับ server): ชั่วโมงคิด = min(จริง, อนุมัติ) × อัตรา ปัดครึ่งขึ้น · อะไหล่ = ใช้จริง × ราคา
+function closeTotal(l) {
+  const v = cl.value.rows[l.id];
+  if (l.line_type === 'customer_part') return 0;
+  if (l.line_type === 'labor' && l.pricing === 'hourly') {
+    if (!hoursOk(v)) return null;
+    const toQ = (x) => { const [i, d = ''] = String(x).split('.'); return BigInt(i) * 100n + BigInt((d + '00').slice(0, 2)); };
+    const q100 = toQ(v) < toQ(l.qty) ? toQ(v) : toQ(l.qty);
+    const gross = Number((q100 * BigInt(l.unit_price_thb || 0) + 50n) / 100n);
+    return gross - Math.min(l.discount_thb || 0, gross);
+  }
+  if (l.line_type === 'part') {
+    if (!intOk(v, l.qty)) return null;
+    const gross = Number(v) * (l.unit_price_thb || 0);
+    return gross - Math.min(l.discount_thb || 0, gross);
+  }
+  return l.line_total_thb || 0;
+}
+const closeValid = computed(() => approvedLines.value.every((l) => closeTotal(l) != null));
+const closeFinal = computed(() => approvedLines.value.reduce((a, l) => a + (closeTotal(l) || 0), 0));
+const closeDue = computed(() => closeFinal.value - (j.value?.order?.paid_thb || 0));
+async function doClose() {
+  const lines = approvedLines.value.filter((l) => l.line_type === 'part' || (l.line_type === 'labor' && l.pricing === 'hourly'))
+    .map((l) => (l.line_type === 'part' ? { id: l.id, used_qty: Number(cl.value.rows[l.id]) } : { id: l.id, actual_hours: cl.value.rows[l.id] }));
+  busy.value = true;
+  try { onChanged(await api.post(`/jobs/${props.id}/repair-close`, { lines })); cl.value.show = false; app.ok(t('rc.closed', { n: j.value.order?.number || j.value.number })); } catch (e) { app.fail(e); } finally { busy.value = false; }
+}
+
+// ----- ส่งรถ + รับเงิน (RQ-14: ต้องจ่ายครบก่อนส่ง · มัดจำเกินบิล = คืนเงิน) -----
+const ho = ref({ show: false, lines: [] });
+function openHandover() {
+  const due = billBalance.value;
+  ho.value = {
+    show: true, ref: newRef(), odometer_out: j.value.odometer_in != null ? String(j.value.odometer_in) : '',
+    lines: due > 0 ? [{ method: 'cash', currency: 'THB', amount: D.fromCents(due) }] : [], refund_method: 'cash', refund_account_id: null,
+  };
+}
+const hoReceived = computed(() => ho.value.lines.reduce((a, l) => a + (l.amount ? D.toBase(l.amount, l.currency, l.currency === 'THB' ? '1' : app.rates[l.currency]) || 0 : 0), 0));
+const odoLow = computed(() => ho.value.odometer_out !== '' && j.value?.odometer_in != null && Number(ho.value.odometer_out) < j.value.odometer_in);
+const hoOk = computed(() => !odoLow.value && (billBalance.value <= 0 || hoReceived.value >= billBalance.value));
+// ใบรับประกันที่จะออก (ตัวอย่าง — server คำนวณจริงตอนส่งรถ): ค่าแรง = วัน/กม. ของบรรทัด · อะไหล่ = ประกันสินค้าในบิล · เคลมไม่ออกใหม่
+const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
+const addMonths = (n) => { const d = new Date(); const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return d; };
+const warrantyPreview = computed(() => {
+  if (!j.value) return [];
+  const km0 = ho.value.odometer_out !== '' ? Number(ho.value.odometer_out) : j.value.odometer_in;
+  const items = new Map((j.value.order?.items || []).map((x) => [x.id, x]));
+  const out = [];
+  for (const l of approvedLines.value) {
+    if (l.warranty_id) continue;
+    let end = null; let km = 0;
+    if (l.line_type === 'labor') {
+      if (l.pricing === 'hourly' && Number(l.actual_hours) === 0 && l.actual_hours != null) continue;
+      if (!(l.warranty_days > 0 || l.warranty_km > 0)) continue;
+      km = l.warranty_km; if (l.warranty_days > 0) end = addDays(l.warranty_days);
+    } else if (l.line_type === 'part') {
+      const it = items.get(l.order_item_id);
+      if (!it || !(it.qty > 0) || !(it.warranty_months > 0 || it.warranty_km > 0)) continue;
+      km = it.warranty_km; if (it.warranty_months > 0) end = addMonths(it.warranty_months);
+    } else continue;
+    const endKm = km > 0 && km0 != null ? km0 + km : null;
+    if (!end && endKm == null) continue;
+    out.push({ id: l.id, description: l.description, covers: l.line_type, end, endKm });
+  }
+  return out;
+});
+async function doHandover() {
+  const h = ho.value;
+  const refund = billBalance.value < 0;
+  busy.value = true;
+  try {
+    onChanged(await api.post(`/jobs/${props.id}/handover`, {
+      client_ref: h.ref, odometer_out: h.odometer_out === '' ? undefined : Number(h.odometer_out),
+      payments: billBalance.value > 0 ? h.lines.filter((l) => l.amount) : undefined, change_currency: billBalance.value > 0 ? payCurrency(h.lines) : undefined,
+      refund_method: refund ? h.refund_method : undefined, refund_account_id: (refund && h.refund_account_id) || undefined,
+    }));
+    ho.value.show = false; app.ok(t('rc.handedOver', { n: plateOf(j.value.vehicle) }));
+  } catch (e) { app.fail(e); } finally { busy.value = false; }
+}
+function stepClick(s) {
+  if (s === 'ready' && canClose.value) return openClose();
+  if (s === 'delivered' && canHandover.value) return openHandover();
+  return move(s);
+}
+const stepDisabled = (s) => {
+  if (!open.value || busy.value || s === j.value.repair_status) return true;
+  if (s === 'ready') return !canClose.value || !!pendingCount.value;
+  if (s === 'delivered') return !canHandover.value;
+  return !mine.value || !!j.value.closed_at || (s === 'repairing' && !!startBlock.value);
+};
+const showNext = computed(() => mine.value && open.value && nextLane.value && !j.value.closed_at && !['ready', 'delivered'].includes(nextLane.value.key));
+const ownWarranties = computed(() => j.value?.warranties || []);
+const wActive = (w) => (!w.end_date || w.end_date >= today());
+
 const waive = ref({ show: false, reason: '' });
 async function doWaive() {
   busy.value = true;
@@ -158,16 +271,21 @@ async function removePhoto(p) {
           <span>{{ j.customer?.name }}<template v-if="j.customer?.phone"> · {{ j.customer.phone }}</template></span>
           <span v-if="carOf(j.vehicle)">· {{ carOf(j.vehicle) }}</span>
         </template>
-        <v-btn v-if="manage && open" variant="outlined" color="error" :disabled="busy" @click="cancel">{{ $t('job.cancel') }}</v-btn>
-        <v-btn v-if="manage && open" variant="outlined" prepend-icon="mdi-pencil-outline" @click="openEdit">{{ $t('rp.editIntake') }}</v-btn>
-        <v-btn v-if="mine && open && nextLane" variant="flat" color="primary" :prepend-icon="nextLane.icon" :loading="busy" :disabled="nextLane.key === 'repairing' && !!startBlock" @click="move(nextLane.key)">{{ $t('rp.next', { s: $t(`rp.st.${nextLane.key}`) }) }}</v-btn>
+        <v-btn v-if="manage && open && !j.closed_at" variant="outlined" color="error" :disabled="busy" @click="cancel">{{ $t('job.cancel') }}</v-btn>
+        <v-btn v-if="manage && open && !j.closed_at" variant="outlined" prepend-icon="mdi-pencil-outline" @click="openEdit">{{ $t('rp.editIntake') }}</v-btn>
+        <template v-if="j.order_id && j.closed_at && showPrice">
+          <v-btn variant="outlined" prepend-icon="mdi-printer-outline" :to="`/receipt/${j.order_id}`" target="_blank">{{ $t('rc.receipt') }}</v-btn>
+        </template>
+        <v-btn v-if="showNext" variant="flat" color="primary" :prepend-icon="nextLane.icon" :loading="busy" :disabled="nextLane.key === 'repairing' && !!startBlock" @click="move(nextLane.key)">{{ $t('rp.next', { s: $t(`rp.st.${nextLane.key}`) }) }}</v-btn>
+        <v-btn v-if="canClose && j.repair_status !== 'ready'" variant="flat" color="primary" prepend-icon="mdi-receipt-text-check-outline" :loading="busy" :disabled="!!pendingCount" :title="pendingCount ? $t('rc.pendingBlock', { n: pendingCount }) : ''" @click="openClose">{{ $t('rc.close') }}</v-btn>
+        <v-btn v-if="canHandover" variant="flat" color="primary" prepend-icon="mdi-car-key" :loading="busy" @click="openHandover">{{ $t('rc.handover') }}</v-btn>
       </PageHeader>
 
       <div class="stepper mb-4" role="list">
         <button
           v-for="(s, i) in STEPS" :key="s" type="button" role="listitem" class="step"
           :class="{ done: j.repair_status !== 'cancelled' && i < stepIdx, cur: s === j.repair_status }"
-          :disabled="!mine || !open || s === 'delivered' || s === j.repair_status || busy || (s === 'repairing' && !!startBlock)" :title="s === 'delivered' ? $t('rp.handbackLater') : ''" @click="move(s)"
+          :disabled="stepDisabled(s)" @click="stepClick(s)"
         >
           <v-icon v-if="j.repair_status !== 'cancelled' && i < stepIdx" icon="mdi-check" size="14" />{{ $t(`rp.st.${s}`) }}
         </button>
@@ -178,10 +296,21 @@ async function removePhoto(p) {
         <div class="txt">{{ startBlock }}</div>
       </div>
 
-      <div v-if="ownWarranties.length" class="alert tone-warning mb-4">
+      <div v-if="canClose && pendingCount && j.repair_status === 'repairing'" class="alert tone-warning mb-4">
+        <v-icon icon="mdi-lock-outline" />
+        <div class="txt">{{ $t('rc.pendingBlock', { n: pendingCount }) }}</div>
+      </div>
+
+      <div v-if="open && activeWarranties.length" class="alert tone-warning mb-4">
         <v-icon icon="mdi-shield-alert-outline" />
         <div><b>{{ $t('rp.warrantyAlert') }}</b>
-          <div v-for="w in ownWarranties" :key="w.id" class="txt">{{ $t('rp.warrantyLeft', { d: w.description, e: date(w.end_date) }) }} · {{ w.job?.number }}</div>
+          <div v-for="w in activeWarranties" :key="w.id" class="txt">
+            {{ w.description }}<template v-if="w.covers"> ({{ $t(`rc.covers.${w.covers}`) }})</template> ·
+            <template v-if="w.end_date">{{ $t('rc.wUntil', { d: date(w.end_date) }) }}</template>
+            <template v-if="w.end_km != null"> · {{ num(w.end_km) }} km<template v-if="w.km_left != null"> ({{ $t('rc.kmLeft', { k: num(w.km_left) }) }})</template></template>
+            · {{ w.job?.number }}
+          </div>
+          <div v-if="!j.closed_at && manage" class="small muted mt-1">{{ $t('rc.alertClaim') }}</div>
         </div>
       </div>
 
@@ -221,7 +350,37 @@ async function removePhoto(p) {
         </div>
 
         <aside class="d-flex flex-column ga-4">
-          <section v-if="showPrice && dep && (j.approvals || []).length" class="card card-pad">
+          <section v-if="showPrice && j.closed_at && j.order" class="card card-pad">
+            <div class="d-flex align-center mb-2">
+              <div class="section-title mb-0">{{ $t('rc.finalTotal') }}</div><v-spacer />
+              <router-link :to="`/orders/${j.order.id}`" class="small">{{ $t('dep.bill', { n: j.order.number }) }}</router-link>
+            </div>
+            <div class="sum-row"><span class="muted">{{ $t('dep.approvedTotal') }}</span><span class="tn">฿{{ thb(dep?.approved_thb) }}</span></div>
+            <div class="sum-row"><span class="muted">{{ $t('rc.finalTotal') }}</span><span class="tn">฿{{ thb(j.order.total_thb - (j.order.returned_thb || 0)) }}</span></div>
+            <div class="sum-row"><span class="muted">{{ j.repair_status === 'delivered' ? $t('rc.paidAll') : $t('rc.paid') }}</span><span class="tn">฿{{ thb(j.order.paid_thb) }}</span></div>
+            <div v-if="j.repair_status !== 'delivered' || billBalance !== 0" class="sum-row">
+              <span class="font-weight-medium">{{ billBalance < 0 ? $t('rc.refundDue') : $t('rc.due') }}</span>
+              <b class="tn" :class="billBalance > 0 ? 'text-warning' : 'text-success'">฿{{ thb(Math.abs(billBalance)) }}</b>
+            </div>
+            <v-btn v-if="canHandover" block variant="flat" color="primary" prepend-icon="mdi-car-key" class="mt-3" @click="openHandover">{{ $t('rc.handover') }}</v-btn>
+          </section>
+
+          <section v-if="ownWarranties.length" class="card card-pad">
+            <div class="section-title"><v-icon icon="mdi-shield-check-outline" size="18" class="muted" /> {{ $t('rc.warranties') }}</div>
+            <div v-for="w in ownWarranties" :key="w.id" class="w-row">
+              <div class="min0">
+                <div class="font-weight-medium ell">{{ w.description }}</div>
+                <div class="small muted">
+                  <template v-if="w.covers">{{ $t(`rc.covers.${w.covers}`) }} · </template>
+                  <template v-if="w.end_date">{{ $t('rc.wUntil', { d: date(w.end_date) }) }}</template>
+                  <template v-if="w.end_km != null"><template v-if="w.end_date"> · </template>{{ num(w.end_km) }} km</template>
+                </div>
+              </div>
+              <span class="chip" :class="wActive(w) ? 'tone-success' : 'tone-neutral'">{{ wActive(w) ? $t('rc.active') : $t('rc.expired') }}</span>
+            </div>
+          </section>
+
+          <section v-if="showPrice && dep && (j.approvals || []).length && !j.closed_at" class="card card-pad">
             <div class="d-flex align-center mb-2">
               <div class="section-title mb-0">{{ $t('dep.title') }}</div><v-spacer />
               <router-link v-if="j.order" :to="`/orders/${j.order.id}`" class="small">{{ $t('dep.bill', { n: j.order.number }) }}</router-link>
@@ -250,9 +409,14 @@ async function removePhoto(p) {
               <dt>{{ $t('rp.promisedAt') }}</dt><dd :class="{ 'text-error': late }">{{ j.promised_at ? dateTime(j.promised_at) : '–' }}<span v-if="late"> · {{ $t('rp.promisedLate') }}</span></dd>
               <dt>{{ $t('job.technicians') }}</dt><dd>{{ j.technicians.map((x) => x.user?.full_name).join(', ') || $t('rp.noTech') }}</dd>
               <template v-if="j.started_at"><dt>{{ $t('job.startedAt') }}</dt><dd>{{ dateTime(j.started_at) }}</dd></template>
+              <template v-if="j.closed_at"><dt>{{ $t('rc.closedInfo') }}</dt><dd>{{ dateTime(j.closed_at) }}</dd></template>
+              <template v-if="j.repair_status === 'delivered'">
+                <dt>{{ $t('rc.deliveredInfo') }}</dt><dd>{{ dateTime(j.completed_at) }}</dd>
+                <template v-if="j.odometer_out != null"><dt>{{ $t('rc.odometerOut') }}</dt><dd class="tn">{{ num(j.odometer_out) }} km</dd></template>
+              </template>
               <template v-if="j.note"><dt>{{ $t('c.note') }}</dt><dd>{{ j.note }}</dd></template>
             </dl>
-            <div v-if="open" class="small muted mt-3">{{ $t('rp.handbackLater') }}</div>
+            <div v-if="open && !j.closed_at" class="small muted mt-3">{{ $t('rp.handbackLater') }}</div>
           </section>
 
           <section class="card card-pad">
@@ -268,6 +432,100 @@ async function removePhoto(p) {
           </section>
         </aside>
       </div>
+
+      <!-- ปิดงาน / ออกบิล -->
+      <v-dialog v-model="cl.show" max-width="680" persistent>
+        <v-card v-if="cl.show">
+          <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('rc.closeTitle') }} · {{ j.number }}</v-card-title>
+          <v-card-text class="px-5">
+            <div class="small muted mb-3">{{ $t('rc.closeHint') }}</div>
+            <div v-for="l in approvedLines" :key="l.id" class="cl-row">
+              <div class="min0">
+                <div class="font-weight-medium ell">{{ l.description }}</div>
+                <div class="small muted">
+                  {{ $t(`est.type.${l.line_type}`) }}<template v-if="l.warranty_id"> · {{ $t('rc.claimTag') }}</template>
+                  <template v-if="l.line_type === 'labor' && l.pricing === 'hourly'"> · {{ $t('rc.approvedH', { h: l.qty }) }}</template>
+                  <template v-else-if="l.line_type === 'part'"> · {{ $t('rc.usedHint', { i: l.issued_qty || 0, a: l.qty }) }}</template>
+                  <template v-else-if="l.line_type !== 'customer_part'"> · × {{ num(l.qty) }}</template>
+                </div>
+                <template v-if="l.line_type === 'part' && intOk(cl.rows[l.id], l.qty)">
+                  <div v-if="Number(cl.rows[l.id]) === 0" class="small text-warning">{{ $t('rc.notUsed') }}<template v-if="l.issued_qty"> · {{ $t('rc.unusedBack', { n: l.issued_qty }) }}</template></div>
+                  <div v-else-if="Number(cl.rows[l.id]) < (l.issued_qty || 0)" class="small muted">{{ $t('rc.unusedBack', { n: l.issued_qty - Number(cl.rows[l.id]) }) }}</div>
+                  <div v-else-if="Number(cl.rows[l.id]) > (l.issued_qty || 0)" class="small muted">{{ $t('rc.moreIssue', { n: Number(cl.rows[l.id]) - (l.issued_qty || 0) }) }}</div>
+                </template>
+                <div v-if="l.line_type === 'labor' && l.pricing === 'hourly' && hoursOk(cl.rows[l.id]) && Number(cl.rows[l.id]) > Number(l.qty)" class="small muted">{{ $t('rc.capped') }}</div>
+              </div>
+              <v-text-field
+                v-if="l.line_type === 'labor' && l.pricing === 'hourly'" v-model="cl.rows[l.id]" :label="$t('rc.actualHours')" inputmode="decimal" :suffix="$t('est.h')"
+                density="compact" hide-details class="cl-in" :error="!hoursOk(cl.rows[l.id])"
+              />
+              <v-text-field
+                v-else-if="l.line_type === 'part'" v-model="cl.rows[l.id]" :label="$t('rc.used')" inputmode="numeric"
+                density="compact" hide-details class="cl-in" :error="!intOk(cl.rows[l.id], l.qty)"
+              />
+              <span v-else class="cl-in" />
+              <span class="amt tn">{{ l.line_type === 'customer_part' ? '–' : closeTotal(l) == null ? '…' : `฿${thb(closeTotal(l))}` }}</span>
+            </div>
+            <div class="cl-sum">
+              <div class="sum-row"><span class="muted">{{ $t('dep.approvedTotal') }}</span><span class="tn">฿{{ thb(dep?.approved_thb) }}</span></div>
+              <div class="sum-row"><span class="font-weight-medium">{{ $t('rc.finalTotal') }}</span><b class="tn">฿{{ thb(closeFinal) }}</b></div>
+              <div class="sum-row"><span class="muted">{{ $t('rc.paid') }}</span><span class="tn">฿{{ thb(j.order?.paid_thb || 0) }}</span></div>
+              <div class="sum-row">
+                <span class="font-weight-medium">{{ closeDue < 0 ? $t('rc.refundDue') : $t('rc.due') }}</span>
+                <b class="tn" :class="closeDue > 0 ? 'text-warning' : 'text-success'">฿{{ thb(Math.abs(closeDue)) }}</b>
+              </div>
+            </div>
+          </v-card-text>
+          <v-card-actions class="px-5 pb-4">
+            <v-spacer /><v-btn variant="text" @click="cl.show = false">{{ $t('c.cancel') }}</v-btn>
+            <v-btn variant="flat" color="primary" :disabled="!closeValid" :loading="busy" @click="doClose">{{ $t('rc.closeBtn') }}</v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
+
+      <!-- ส่งรถ + รับเงิน -->
+      <v-dialog v-model="ho.show" max-width="600" persistent>
+        <v-card v-if="ho.show">
+          <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('rc.handoverTitle') }} · {{ plateOf(j.vehicle) }}</v-card-title>
+          <v-card-text class="px-5 d-flex flex-column ga-3">
+            <div class="cl-sum mt-0">
+              <div class="sum-row"><span class="muted">{{ $t('rc.finalTotal') }} · {{ j.order?.number }}</span><span class="tn">฿{{ thb((j.order?.total_thb || 0) - (j.order?.returned_thb || 0)) }}</span></div>
+              <div class="sum-row"><span class="muted">{{ $t('rc.paid') }}</span><span class="tn">฿{{ thb(j.order?.paid_thb || 0) }}</span></div>
+              <div class="sum-row">
+                <span class="font-weight-medium">{{ billBalance < 0 ? $t('rc.refundDue') : $t('rc.due') }}</span>
+                <b class="tn" :class="billBalance > 0 ? 'text-warning' : 'text-success'">฿{{ thb(Math.abs(billBalance)) }}</b>
+              </div>
+            </div>
+            <PaymentLines v-if="billBalance > 0" v-model="ho.lines" :due="billBalance" />
+            <div v-else-if="billBalance === 0" class="small text-success"><v-icon icon="mdi-check-circle-outline" size="16" /> {{ $t('rc.nothingDue') }}</div>
+            <template v-else>
+              <div class="small">{{ $t('rc.refundHint', { a: `฿${thb(-billBalance)}` }) }}</div>
+              <v-select v-model="ho.refund_method" :items="methods" :label="$t('sale.refundMethod')" hide-details />
+              <AccountSelect v-model="ho.refund_account_id" :method="ho.refund_method" currency="THB" />
+            </template>
+            <v-text-field
+              v-model="ho.odometer_out" :label="$t('rc.odometerOut')" inputmode="numeric" suffix="km"
+              :error-messages="odoLow ? [$t('rc.odoLower', { n: num(j.odometer_in) })] : []"
+              @update:model-value="(v) => (ho.odometer_out = String(v || '').replace(/\D/g, '').slice(0, 7))"
+            />
+            <div>
+              <div class="lbl">{{ $t('rc.warrantyPreview') }}</div>
+              <div v-if="!warrantyPreview.length" class="small muted">{{ $t('rc.noWarranty') }}</div>
+              <div v-for="w in warrantyPreview" :key="w.id" class="w-row">
+                <div class="min0"><div class="ell">{{ w.description }}</div><div class="small muted">{{ $t(`rc.covers.${w.covers}`) }}</div></div>
+                <span class="small tn text-right">
+                  <template v-if="w.end">{{ $t('rc.wUntil', { d: date(w.end) }) }}</template>
+                  <template v-if="w.endKm != null"><br v-if="w.end">{{ num(w.endKm) }} km</template>
+                </span>
+              </div>
+            </div>
+          </v-card-text>
+          <v-card-actions class="px-5 pb-4">
+            <v-spacer /><v-btn variant="text" @click="ho.show = false">{{ $t('c.cancel') }}</v-btn>
+            <v-btn variant="flat" color="primary" prepend-icon="mdi-car-key" :disabled="!hoOk" :loading="busy" @click="doHandover">{{ $t('rc.handoverBtn') }}</v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
 
       <v-dialog v-model="pay.show" max-width="560" persistent>
         <v-card v-if="pay.show">
@@ -382,6 +640,12 @@ async function removePhoto(p) {
 .form > * { align-self: start; }
 .span2 { grid-column: span 2; }
 .lbl { font-size: var(--fs-xs); color: var(--c-muted); margin-bottom: 4px; }
+.cl-row { display: grid; grid-template-columns: minmax(0, 1fr) 132px 104px; gap: var(--sp-3); align-items: center; padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); }
+.amt { text-align: right; font-weight: 600; white-space: nowrap; }
+.cl-sum { border-top: 1px solid var(--c-border); margin-top: var(--sp-2); padding-top: var(--sp-2); }
+.cl-sum.mt-0 { border-top: 0; margin-top: 0; padding-top: 0; }
+.w-row { display: flex; align-items: center; gap: var(--sp-3); justify-content: space-between; padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); }
+@media (max-width: 600px) { .cl-row { grid-template-columns: minmax(0, 1fr) 96px; } .cl-row .min0 { grid-column: span 2; } }
 @media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 700px) { .ph-cols { grid-template-columns: minmax(0, 1fr); } .step { font-size: 11px; } }
 </style>
