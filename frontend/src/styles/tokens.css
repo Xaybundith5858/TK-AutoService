@@ -21,9 +21,12 @@
   --c-hover: rgba(255, 255, 255, 0.035);
   --c-text: #eef1f5;
   --c-muted: #98a2b3;
-  --c-faint: #6b7586;
+  --c-faint: #838d9e; /* ≥4.5:1 บนพื้นทุกชั้นของธีมมืด (เดิม #6b7586 = 3.5–4.0) */
 
   --c-primary: #f07a33;
+  /* พื้นสีส้มที่มีตัวอักษรขาวทับ (ปุ่มหลัก, เมนูที่เลือก, chip/ปุ่มที่เลือก) ต้อง ≥4.5:1 → ส้มเข้มขึ้น; ตัวอักษร/ขอบยังใช้ --c-primary */
+  --c-primary-fill: #c4520f;
+  --c-on-primary: #ffffff;
   --c-primary-soft: rgba(240, 122, 51, 0.14);
   --c-primary-text: #ff9d5c;
   --c-accent: #f07a33;
@@ -78,9 +81,11 @@
   --c-hover: rgba(16, 24, 40, 0.035);
   --c-text: #1b2430;
   --c-muted: #5b6577;
-  --c-faint: #8a93a3;
+  --c-faint: #687183; /* ≥4.5:1 บน --c-bg (เดิม #8a93a3 = 2.8–3.1) */
 
   --c-primary: #e8691f;
+  --c-primary-fill: #c4520f;
+  --c-on-primary: #ffffff;
   --c-primary-soft: rgba(232, 105, 31, 0.11);
   --c-primary-text: #c4520f;
   --c-accent: #e8691f;
@@ -244,3 +249,8 @@ small { font-size: 12px !important; }
 /* ฟอร์มใน dialog: ช่องที่ต่อกันมีระยะ 12px เสมอ (เดิมบางช่องชิดกันจนป้ายชื่อทับ) — กล่องที่เป็น flex + ga-* จัดระยะเองอยู่แล้ว */
 .v-card-text:not(.d-flex) > :is(.v-input, .d-flex, .v-row, .v-alert, .date-field):not(:first-child) { margin-top: var(--sp-3); }
 .v-card-text .d-flex > .v-input { flex: 1 1 0; min-width: 0; }
+
+/* (:root เพิ่ม specificity ให้ชนะ style ธีมที่ Vuetify ใส่ทีหลัง) พื้นส้มที่มีตัวอักษรขาว (v-btn color=primary แบบ flat/elevated, v-chip flat ฯลฯ) ใช้ส้มเข้ม ให้ตัวขาวอ่านได้ ≥4.5:1 */
+:root .bg-primary { background-color: var(--c-primary-fill) !important; color: var(--c-on-primary) !important; }
+/* ขอบ focus บนพื้นสีเต็ม: ใช้สีตัวอักษร (ส้มบนส้มมองไม่เห็น) */
+:root .bg-primary:focus-visible { outline: 2px solid var(--c-text); outline-offset: 2px; }

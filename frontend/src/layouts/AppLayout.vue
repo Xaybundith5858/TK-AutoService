@@ -166,7 +166,7 @@ async function changePassword() {
 .nav-group { font-size: 12.5px; font-weight: 600; color: var(--c-faint); padding: var(--sp-4) var(--sp-3) var(--sp-1); }
 .nav-item { display: flex; align-items: center; gap: var(--sp-3); padding: 9px var(--sp-3); border-radius: var(--r-sm); color: var(--c-muted); text-decoration: none; font-size: var(--fs-sm); transition: background 0.15s, color 0.15s; }
 .nav-item:hover { background: var(--c-hover); color: var(--c-text); }
-.nav-item.on { background: var(--c-primary); color: #fff; font-weight: 600; }
+.nav-item.on { background: var(--c-primary-fill); color: var(--c-on-primary); font-weight: 600; }
 .nav-item:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
 .topbar { background: var(--c-bg) !important; border-bottom: 1px solid var(--c-border) !important; }
 .rates { gap: var(--sp-4); font-size: var(--fs-xs); color: var(--c-muted); margin-right: var(--sp-3); font-variant-numeric: tabular-nums; }

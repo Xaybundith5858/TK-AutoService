@@ -536,7 +536,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 .presets { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 10px; }
 .pill { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 var(--sp-3); border-radius: 7px; font-size: 13px; white-space: nowrap; color: var(--c-muted); }
 .pill:hover:not(.on) { background: var(--c-hover); color: var(--c-text); }
-.pill.on { background: var(--c-primary); color: #fff; font-weight: 600; }
+.pill.on { background: var(--c-primary-fill); color: var(--c-on-primary); font-weight: 600; }
 .pill:focus-visible, .seg-btn:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
 .range-line { margin-top: calc(-1 * var(--sp-2)); }
 
@@ -568,7 +568,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 .seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--c-surface-2); border: 1px solid var(--c-border); border-radius: 9px; }
 .seg-btn { height: 26px; padding: 0 var(--sp-3); font-size: 12px; border-radius: 6px; white-space: nowrap; color: var(--c-muted); }
 .seg-btn:hover:not(.on) { color: var(--c-text); }
-.seg-btn.on { background: var(--c-primary); color: #fff; font-weight: 600; }
+.seg-btn.on { background: var(--c-primary-fill); color: var(--c-on-primary); font-weight: 600; }
 .empty { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); padding: var(--sp-6) 0; text-align: center; }
 
 .trend-sum { display: flex; gap: var(--sp-6); flex-wrap: wrap; align-items: flex-end; margin-bottom: var(--sp-2); }
