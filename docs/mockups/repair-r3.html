@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="lo" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TK Repair R-3 mockup</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Lao:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css" rel="stylesheet">
+<style>
+/* ตัวอย่างหน้าจองานซ่อม R-3 — สีเดียวกับ frontend/src/styles/tokens.css · ตัวเลขเป็นตัวอย่างใน docs/REPAIR_R3_DESIGN.md */
+@font-face { font-family: 'Phetsarath OT'; src: url('../../frontend/src/assets/fonts/PhetsarathOT.ttf') format('truetype'); unicode-range: U+0E80-0EFF; }
+:root {
+  --bg:#0f1115; --surface:#171a20; --surface-2:#1d2128; --border:#262b33; --border-strong:#353b45;
+  --text:#eef1f5; --muted:#98a2b3; --faint:#838d9e;
+  --pri:#f07a33; --pri-fill:#c4520f; --pri-soft:rgba(240,122,51,.14); --pri-text:#ff9d5c;
+  --ok:#3ccb8f; --ok-soft:rgba(60,203,143,.13); --warn:#f5b14c; --warn-soft:rgba(245,177,76,.13);
+  --err:#ff7a59; --info:#6aa3ff; --info-soft:rgba(106,163,255,.13); --violet:#a98bff; --violet-soft:rgba(169,139,255,.13);
+  color-scheme:dark;
+}
+[data-theme=light] {
+  --bg:#f4f5f7; --surface:#fff; --surface-2:#f6f7f9; --border:#e3e6eb; --border-strong:#cfd4dc;
+  --text:#1b2430; --muted:#5b6577; --faint:#687183;
+  --pri:#e8691f; --pri-fill:#c4520f; --pri-soft:rgba(232,105,31,.11); --pri-text:#c4520f;
+  --ok:#12805c; --ok-soft:rgba(18,128,92,.1); --warn:#a05a00; --warn-soft:rgba(181,71,8,.1);
+  --err:#c4320a; --info:#2e6fd1; --info-soft:rgba(46,111,209,.1); --violet:#6941c6; --violet-soft:rgba(105,65,198,.1);
+  color-scheme:light;
+}
+*{box-sizing:border-box;margin:0}
+body{font-family:'Phetsarath OT','Noto Sans Lao','Leelawadee UI','Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);font-size:14px;line-height:1.6}
+.num{font-variant-numeric:tabular-nums;font-family:'Segoe UI',system-ui,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+.demo{position:sticky;top:0;z-index:9;display:flex;gap:6px;align-items:center;padding:8px 16px;background:#000;color:#fff;font-size:13px;overflow-x:auto}
+.demo b{white-space:nowrap;margin-right:6px}
+.demo button{background:transparent;border:1px solid #444;border-radius:6px;padding:3px 10px;white-space:nowrap;color:#ddd}
+.demo button.on{background:var(--pri-fill);border-color:var(--pri-fill);color:#fff}
+.demo .sp{flex:1}
+.page{max-width:1180px;margin:0 auto;padding:22px 24px 48px;display:flex;flex-direction:column;gap:16px}
+.head{display:flex;align-items:center;gap:12px}
+.head h1{font-size:22px;font-weight:700;line-height:1.3}.head p{color:var(--muted);font-size:13px}.head .sp{flex:1}
+.btn{height:36px;display:inline-flex;align-items:center;gap:7px;padding:0 14px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface);font-size:13px;font-weight:600;white-space:nowrap}
+.btn.pri{background:var(--pri-fill);border-color:var(--pri-fill);color:#fff}
+.btn.sm{height:30px;padding:0 10px;font-size:12px}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--pri-text)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.steps{display:grid;grid-template-columns:repeat(6,1fr);border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface)}
+.steps div{padding:9px 6px;text-align:center;font-size:12.5px;color:var(--muted);border-right:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.steps div:last-child{border-right:0}.steps .done{color:var(--ok)}.steps .on{background:var(--pri-soft);color:var(--pri-text);font-weight:700}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 18px}
+.card h3{font-size:15px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.card h3 .sp{flex:1}
+.row{display:grid;grid-template-columns:36px minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--border)}
+.ic{width:34px;height:34px;border-radius:8px;display:grid;place-items:center;font-size:18px}
+.ic.labor{background:var(--pri-soft);color:var(--pri-text)}.ic.part{background:var(--info-soft);color:var(--info)}.ic.cust{background:var(--violet-soft);color:var(--violet)}
+.row small{display:block;color:var(--muted);font-size:12.5px}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:1px 9px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}.chip.warn{background:var(--warn-soft);color:var(--warn)}.chip.info{background:var(--info-soft);color:var(--info)}
+.issue{display:flex;gap:6px;align-items:center}
+.bar{height:6px;border-radius:4px;background:var(--surface-2);overflow:hidden;width:80px}.bar i{display:block;height:100%;background:var(--ok)}
+.kv{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:13.5px}
+.kv span{color:var(--muted)}.kv b{text-align:right}
+.kv .tot{font-size:16px;padding-top:6px;border-top:1px solid var(--border);margin-top:4px}
+.note{font-size:12.5px;color:var(--muted)}
+.overlay{position:relative;border-radius:14px;padding:28px;background:rgba(0,0,0,.45);display:grid;place-items:center}
+[data-theme=light] .overlay{background:rgba(16,24,40,.25)}
+.dlg{width:min(720px,100%);background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.dlg header{padding:16px 20px 6px;font-weight:700;font-size:16px}.dlg header small{display:block;font-weight:400;color:var(--muted);font-size:12.5px}
+.dlg main{padding:6px 20px 14px;display:flex;flex-direction:column;gap:12px}
+.dlg footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--border)}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{font-size:12px;color:var(--faint);font-weight:500;text-align:left;padding:6px 8px;border-bottom:1px solid var(--border)}
+td{padding:8px;border-bottom:1px solid var(--border);vertical-align:middle}
+td.r,th.r{text-align:right}
+.inp{height:34px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface-2);padding:0 10px;width:88px;text-align:right;color:var(--text)}
+.inp:focus{outline:2px solid var(--pri);border-color:transparent}
+.strike{text-decoration:line-through;color:var(--faint);font-weight:400;margin-right:6px}
+.sum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.sum div{background:var(--surface-2);border-radius:10px;padding:10px 12px}.sum span{display:block;font-size:12px;color:var(--muted)}.sum b{font-size:17px}
+.sum .hl{background:var(--pri-soft)}.sum .hl b{color:var(--pri-text)}
+.pay{display:grid;grid-template-columns:130px 110px 1fr;gap:8px;align-items:center}
+.sel{height:36px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface-2);padding:0 10px;display:flex;align-items:center;justify-content:space-between}
+.warr{border:1px dashed var(--border-strong);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.warr div{display:flex;gap:8px;align-items:baseline}.warr i{color:var(--ok)}
+.board{display:grid;grid-template-columns:repeat(3,260px);gap:14px}
+.col{background:var(--surface-2);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.col h4{font-size:13px;display:flex;justify-content:space-between;color:var(--muted)}
+.jc{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:13px}
+.jc b{display:block}.jc small{color:var(--muted)}
+.jc .foot{display:flex;justify-content:space-between;margin-top:6px;align-items:center}
+.wait{color:var(--warn);font-size:12px;font-weight:600}
+.view{display:none}.view.on{display:flex;flex-direction:column;gap:16px}
+.cap{font-size:13px;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--pri);border-radius:8px;padding:10px 14px}
+@media (max-width:600px){.page{padding:16px}.overlay{padding:8px}.pay{grid-template-columns:1fr 1fr}.pay>:last-child{grid-column:1/-1}.inp{width:64px}td,th{padding:6px 4px}.head{flex-wrap:wrap}}
+@media (max-width:900px){.grid{grid-template-columns:1fr}.board{grid-template-columns:1fr}.sum{grid-template-columns:repeat(2,1fr)}.steps{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<div class="demo">
+  <b>R-3 ຕົວຢ່າງ</b>
+  <button data-v="v1" class="on">① ເບີກອາໄຫຼ່</button>
+  <button data-v="v2">② ສ້ອມແລ້ວ · ປິດບິນ</button>
+  <button data-v="v3">ກະດານ: ລໍຖ້າຮັບ</button>
+  <button data-v="v4">③ ສົ່ງລົດ · ຮັບເງິນ</button>
+  <button data-v="v5">④ ລົດກັບມາໃນປະກັນ</button>
+  <span class="sp"></span>
+  <button id="theme">ສະຫຼັບ ມືດ/ແຈ້ງ</button>
+</div>
+
+<div class="page">
+  <div class="head">
+    <div><h1 class="num">RP-2026-00010 · ກຂ 2026</h1><p>Toyota Vigo · ທ້າວ ສົມພອນ · 020 5551 2345 · ເຂົ້າ 120,500 km</p></div>
+    <span class="sp"></span>
+    <button class="btn" id="hdBtn2"><i class="mdi mdi-printer-outline"></i>ພິມ</button>
+    <button class="btn pri" id="hdBtn"><i class="mdi mdi-check-decagram-outline"></i>ສ້ອມແລ້ວ · ປິດບິນ</button>
+  </div>
+  <div class="steps" id="steps">
+    <div class="done">✓ ຮັບລົດ / ກວດ</div><div class="done">✓ ລໍຖ້າລູກຄ້າອະນຸມັດ</div><div class="done">✓ ລໍຖ້າອາໄຫຼ່</div>
+    <div class="on">ກຳລັງສ້ອມ</div><div>ສ້ອມແລ້ວ ລໍຖ້າຮັບ</div><div>ສົ່ງລົດແລ້ວ</div>
+  </div>
+
+  <!-- ① เบิกอะไหล่ -->
+  <section class="view on" id="v1">
+    <div class="cap">ระหว่างซ่อม: ช่างที่ได้รับงาน / คลัง / ผู้จัดการ กด <b>ເບີກ</b> ที่บรรทัดอะไหล่ที่ลูกค้าอนุมัติ → ตัด stock ทันที (FIFO) · ใช้ไม่หมดกด <b>ຄືນ</b> หรือคืนอัตโนมัติตอนปิดบิล · ช่างเห็นจำนวน ไม่เห็นราคา/ต้นทุน</div>
+    <div class="grid">
+      <div class="card">
+        <h3>ໃບປະເມີນລາຄາ <span class="sp"></span><button class="btn ghost sm"><i class="mdi mdi-plus"></i>ເພີ່ມລາຍການ (ສ້ອມເພີ່ມ)</button></h3>
+        <div class="row"><div class="ic labor"><i class="mdi mdi-account-wrench-outline"></i></div><div>ກວດລະບົບໄຟແອ<small>ຄ່າແຮງ · 1.5 ຊມ. × ฿400</small></div><span class="chip ok">ອະນຸມັດ</span><b class="num">฿600.00</b></div>
+        <div class="row"><div class="ic labor"><i class="mdi mdi-account-wrench-outline"></i></div><div>ປ່ຽນຄອມແອ<small>ຄ່າແຮງເໝົາ · ປະກັນ 90 ວັນ / 5,000 km</small></div><span class="chip ok">ອະນຸມັດ</span><b class="num">฿2,000.00</b></div>
+        <div class="row"><div class="ic part"><i class="mdi mdi-cog-outline"></i></div>
+          <div>ນ້ຳຢາແອ R134a<small>ອາໄຫຼ່ຮ້ານ · TK-ACC-000031 · 2 × ฿450 · ໃນສາງ 14</small>
+            <div class="issue" style="margin-top:4px"><div class="bar"><i style="width:100%"></i></div><small class="num" style="display:inline">ເບີກແລ້ວ 2 / 2</small>
+              <button class="btn sm" disabled><i class="mdi mdi-tray-arrow-up"></i>ເບີກ</button><button class="btn sm"><i class="mdi mdi-tray-arrow-down"></i>ຄືນ</button></div></div>
+          <span class="chip ok">ອະນຸມັດ</span><b class="num">฿900.00</b></div>
+        <div class="row"><div class="ic part"><i class="mdi mdi-cog-outline"></i></div>
+          <div>ຟິວເຕີແອ<small>ອາໄຫຼ່ຮ້ານ · TK-ACC-000044 · 1 × ฿350 · ໃນສາງ 3</small>
+            <div class="issue" style="margin-top:4px"><div class="bar"><i style="width:0"></i></div><small class="num" style="display:inline">ເບີກແລ້ວ 0 / 1</small>
+              <button class="btn sm pri"><i class="mdi mdi-tray-arrow-up"></i>ເບີກ</button></div></div>
+          <span class="chip ok">ອະນຸມັດ</span><b class="num">฿350.00</b></div>
+        <div class="row"><div class="ic cust"><i class="mdi mdi-hand-heart-outline"></i></div><div>ຄອມແອ (ລູກຄ້າເອົາມາ)<small>ບໍ່ເຂົ້າບິນ · ປະກັນຄ່າແຮງຢ່າງດຽວ</small></div><span class="chip ok">ອະນຸມັດ</span><b class="num">–</b></div>
+        <p class="note" style="margin-top:8px">ປະຫວັດເບີກ: 26/11 10:14 Test technician ເບີກ ນ້ຳຢາແອ 2 ຈາກ ສາງຫຼັກ</p>
+      </div>
+      <div class="card">
+        <h3>ມັດຈຳ</h3>
+        <div class="kv num"><span>ຍອດທີ່ອະນຸມັດ</span><b>฿3,850.00</b><span>ຕ້ອງເກັບ (40%)</span><b>฿1,540.00</b><span>ຮັບແລ້ວ</span><b>฿1,540.00</b><span>ຍັງຂາດ</span><b style="color:var(--ok)">฿0.00</b></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ② ปิดงาน -->
+  <section class="view" id="v2">
+    <div class="cap">กด <b>ສ້ອມແລ້ວ · ປິດບິນ</b>: ใส่ชั่วโมงจริงและจำนวนที่ใช้จริง → ระบบคิดราคาสุดท้าย คืนอะไหล่ที่เหลือเข้าคลัง ส่งมอบทุกบรรทัดของบิล (รายได้+ต้นทุนเข้ารายงานกำไร) แล้วย้ายไป "ສ້ອມແລ້ວ ລໍຖ້າຮັບ" · ชั่วโมงเกินที่อนุมัติ = คิดไม่เกินที่อนุมัติ (RQ-9 แนะนำ)</div>
+    <div class="overlay"><div class="dlg">
+      <header>ສ້ອມແລ້ວ · ປິດບິນ RP-2026-00010<small>ກວດຊົ່ວໂມງ ແລະ ອາໄຫຼ່ທີ່ໃຊ້ແທ້ — ປິດແລ້ວແກ້ລາຍການບໍ່ໄດ້</small></header>
+      <main>
+        <table class="num">
+          <thead><tr><th>ລາຍການ</th><th class="r">ອະນຸມັດ</th><th class="r">ໃຊ້ແທ້</th><th class="r">ລາຄາສຸດທ້າຍ</th></tr></thead>
+          <tbody>
+            <tr><td>ກວດລະບົບໄຟແອ <small class="note">· ຊົ່ວໂມງ × ฿400</small></td><td class="r">1.5 ຊມ.</td><td class="r"><input class="inp" value="1.25"> ຊມ.</td><td class="r"><span class="strike">600.00</span><b>500.00</b></td></tr>
+            <tr><td>ປ່ຽນຄອມແອ <small class="note">· ເໝົາ</small></td><td class="r">1</td><td class="r">–</td><td class="r"><b>2,000.00</b></td></tr>
+            <tr><td>ນ້ຳຢາແອ R134a <small class="note">· ເບີກ 2</small></td><td class="r">2</td><td class="r"><input class="inp" value="1"></td><td class="r"><span class="strike">900.00</span><b>450.00</b><small class="note" style="display:block">ຄືນສາງ 1</small></td></tr>
+            <tr><td>ຟິວເຕີແອ <small class="note">· ຍັງບໍ່ເບີກ</small></td><td class="r">1</td><td class="r"><input class="inp" value="0"></td><td class="r"><span class="strike">350.00</span><b>0.00</b><small class="note" style="display:block">ບໍ່ໄດ້ໃຊ້ · ອອກຈາກບິນ</small></td></tr>
+          </tbody>
+        </table>
+        <div class="sum num">
+          <div><span>ອະນຸມັດ</span><b>฿3,850.00</b></div>
+          <div><span>ບິນສຸດທ້າຍ</span><b>฿2,950.00</b></div>
+          <div><span>ມັດຈຳແລ້ວ</span><b>฿1,540.00</b></div>
+          <div class="hl"><span>ລູກຄ້າຕ້ອງຈ່າຍຕອນຮັບລົດ</span><b>฿1,410.00</b></div>
+        </div>
+        <p class="note">ຄືນເຂົ້າ ສາງຫຼັກ: ນ້ຳຢາແອ 1 (ຕົ້ນທຶນເດີມ) · ເງິນມັດຈຳເກີນບິນ ຈະຄືນຕອນສົ່ງລົດ</p>
+      </main>
+      <footer><button class="btn">ຍົກເລີກ</button><button class="btn pri"><i class="mdi mdi-check"></i>ປິດບິນ ແລະ ແຈ້ງລູກຄ້າ</button></footer>
+    </div></div>
+  </section>
+
+  <!-- กระดาน -->
+  <section class="view" id="v3">
+    <div class="cap">หลังปิดบิล การ์ดในช่อง "ສ້ອມແລ້ວ ລໍຖ້າຮັບ" บอกยอดที่ลูกค้าต้องจ่าย (เฉพาะคนเห็นราคา) + รอมากี่วัน (RQ-7) · ช่างเห็นการ์ดแต่ไม่เห็นยอด</div>
+    <div class="board">
+      <div class="col"><h4>ກຳລັງສ້ອມ <span>2</span></h4>
+        <div class="jc"><b class="num">RP-2026-00011 · ກງ 4521</b><small>Ford Ranger · ເບຣກ</small><div class="foot"><small>ເບີກ 1/3</small><small>Test technician</small></div></div>
+        <div class="jc"><b class="num">RP-2026-00012 · ນວ 3310</b><small>Isuzu D-Max · ໄຟຟ້າ</small><div class="foot"><small>ເບີກ 0/0</small><small>Test technician2</small></div></div>
+      </div>
+      <div class="col"><h4>ສ້ອມແລ້ວ ລໍຖ້າຮັບ <span>2</span></h4>
+        <div class="jc"><b class="num">RP-2026-00010 · ກຂ 2026</b><small>Toyota Vigo · ແອ</small><div class="foot"><b class="num" style="color:var(--pri-text)">ຄ້າງ ฿1,410</b><span class="wait">ລໍຖ້າຮັບ 1 ວັນ</span></div></div>
+        <div class="jc"><b class="num">RP-2026-00008 · ຂຄ 7788</b><small>Mazda BT-50 · ຊ່ວງລ່າງ</small><div class="foot"><b class="num" style="color:var(--ok)">ຈ່າຍຄົບແລ້ວ</b><span class="wait">ລໍຖ້າຮັບ 4 ວັນ</span></div></div>
+      </div>
+      <div class="col"><h4>ສົ່ງລົດແລ້ວ <span>1</span></h4>
+        <div class="jc"><b class="num">RP-2026-00007 · ກຂ 2026</b><small>Toyota Vigo · ແອ</small><div class="foot"><small>25/11/2026</small><span class="chip ok">ໃນປະກັນ</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ③ ส่งรถ -->
+  <section class="view" id="v4">
+    <div class="cap">กด <b>ສົ່ງລົດ · ຮັບເງິນ</b>: หน้าต่างรับเงินเดิม (เงินสด / โอน-QR, หลายสกุล, ทอนตามสกุลที่จ่าย) ต้องจ่ายครบก่อนส่งรถ (D16) · ใส่เลขไมล์ตอนส่ง · ระบบออกใบรับประกันต่อบรรทัด (วันเริ่ม = วันส่งรถ, RQ-12 แนะนำ) แล้วเปิดใบเสร็จ</div>
+    <div class="overlay"><div class="dlg">
+      <header>ສົ່ງລົດ · ຮັບເງິນ RP-2026-00010<small>ບິນ SO-2026-00052</small></header>
+      <main>
+        <div class="kv num"><span>ບິນສຸດທ້າຍ</span><b>฿2,950.00</b><span>ມັດຈຳແລ້ວ</span><b>− ฿1,540.00</b><span class="tot">ຕ້ອງຈ່າຍ</span><b class="tot" style="color:var(--pri-text)">฿1,410.00</b></div>
+        <div class="pay num"><div class="sel">ເງິນສົດ <i class="mdi mdi-chevron-down"></i></div><div class="sel">LAK <i class="mdi mdi-chevron-down"></i></div><input class="inp" style="width:100%" value="1,000,000"></div>
+        <div class="kv num"><span>ຮັບ (1 THB = 610 LAK)</span><b>฿1,639.34</b><span>ທອນ</span><b style="color:var(--ok)">139,500 LAK</b><span>ເສດບໍ່ທອນ</span><b>397 LAK ≈ ฿0.65</b></div>
+        <div class="pay"><span class="note">ເລກໄມລ໌ຕອນສົ່ງ</span><input class="inp" style="width:100%" value="120,512"><span class="note">ບໍ່ບັງຄັບ</span></div>
+        <div class="warr num">
+          <b style="font-size:13px">ໃບຮັບປະກັນທີ່ຈະອອກ</b>
+          <div><i class="mdi mdi-shield-check-outline"></i>ປ່ຽນຄອມແອ — ຮອດ 24/02/2027 ຫຼື 125,500 km (ອັນໃດຮອດກ່ອນ) · ຄ່າແຮງເທົ່ານັ້ນ (ອາໄຫຼ່ລູກຄ້າເອົາມາ)</div>
+          <div><i class="mdi mdi-shield-check-outline"></i>ນ້ຳຢາແອ R134a — ຮອດ 26/12/2026 (30 ວັນ ຕາມສິນຄ້າ)</div>
+        </div>
+      </main>
+      <footer><button class="btn">ຍົກເລີກ</button><button class="btn pri"><i class="mdi mdi-car-key"></i>ຮັບເງິນ ແລະ ສົ່ງລົດ</button></footer>
+    </div></div>
+  </section>
+
+  <!-- ④ เคลม -->
+  <section class="view" id="v5">
+    <div class="cap">รถคันเดิมกลับมา: หน้ารับรถ/หน้างานแสดงประกันที่ยังคุ้มครอง (ดูทั้งวันและ กม.) · ใบประเมินเพิ่มบรรทัด <b>ເຄລມປະກັນ</b> → ค่าแรง 0, อะไหล่ราคา 0 แต่ตัดต้นทุนจริง (ร้านรับ) · ยังต้องบันทึกคำตอบลูกค้า (C27)</div>
+    <div class="grid">
+      <div class="card">
+        <h3><i class="mdi mdi-shield-check-outline" style="color:var(--ok)"></i>ລົດຄັນນີ້ຍັງຢູ່ໃນປະກັນ <span class="sp"></span><span class="chip info num">ເຂົ້າ 121,980 km</span></h3>
+        <div class="row" style="grid-template-columns:minmax(0,1fr) auto auto"><div>ປ່ຽນຄອມແອ · RP-2026-00010<small class="num">ຮອດ 24/02/2027 ຫຼື 125,500 km — ເຫຼືອ 3,520 km</small></div><span class="chip ok">ຄຸ້ມຄອງ</span><button class="btn sm pri">ເຄລມ</button></div>
+        <div class="row" style="grid-template-columns:minmax(0,1fr) auto auto"><div>ນ້ຳຢາແອ R134a · RP-2026-00010<small class="num">ໝົດ 26/12/2026</small></div><span class="chip warn">ໝົດແລ້ວ</span><button class="btn sm" disabled>ເຄລມ</button></div>
+      </div>
+      <div class="card">
+        <h3>ບັນທັດເຄລມ (ຕົວຢ່າງ)</h3>
+        <div class="kv num"><span>ຄ່າແຮງ ປ່ຽນຄອມແອ (ເຄລມ)</span><b>฿0.00</b><span>ອາໄຫຼ່ທີ່ໃຊ້ (ເຄລມ)</span><b>฿0.00</b><span>ຕົ້ນທຶນຮ້ານຮັບ</span><b>฿280.00</b></div>
+        <p class="note" style="margin-top:8px">ໃບເຄລມອ້າງອີງໃບຮັບປະກັນເດີມ — ລາຍງານກຳໄລເຫັນຕົ້ນທຶນເຄລມ</p>
+      </div>
+    </div>
+  </section>
+</div>
+<script>
+const views = { v1: 3, v2: 3, v3: 4, v4: 4, v5: 0 };
+document.querySelectorAll('.demo [data-v]').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('.demo [data-v]').forEach((x) => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === b.dataset.v));
+  const at = views[b.dataset.v];
+  document.querySelectorAll('#steps div').forEach((d, i) => { d.className = i < at ? 'done' : i === at ? 'on' : ''; d.textContent = d.textContent.replace(/^✓ /, ''); if (i < at) d.textContent = '✓ ' + d.textContent; });
+  document.getElementById('hdBtn').innerHTML = at <= 3 ? '<i class="mdi mdi-check-decagram-outline"></i>ສ້ອມແລ້ວ · ປິດບິນ' : '<i class="mdi mdi-car-key"></i>ສົ່ງລົດ · ຮັບເງິນ';
+});
+document.getElementById('theme').onclick = () => { const h = document.documentElement; h.dataset.theme = h.dataset.theme === 'dark' ? 'light' : 'dark'; };
+</script>
+</body>
+</html>
