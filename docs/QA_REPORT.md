@@ -756,6 +756,6 @@ branch `pos-hardware` · audit `docs/HARDWARE_AUDIT.md` · กฎ D36–D38 · m
 - ข้อสมมติเดิมเขียน C26–C30 ชนกับ C26 (ปุ่มมัดจำ %) → เลื่อนเป็น C27–C32
 
 ยังไม่ได้ตรวจ / ยังไม่ทำ:
-- migration 017 ยังไม่รันบนฐาน `tk_autoservice_test` ของเจ้าของ และฐานจริง (`npm run db:backup` แล้ว `npm run db:migrate`)
+- 2026-11-26 รัน migration 017 บนฐาน `tk_autoservice_test` และฐานจริงแล้ว: สำรองก่อน `backups/tk_autoservice-20261126-0108.sql` / `backups/tk_autoservice_test-20261126-0108.sql` · ฐานจริง 65 → 68 ตาราง 272 → 273 แถว (schema_migrations 16 → 17, ตารางใหม่ 3 ว่าง) · ฐานทดสอบ 691 → 692 แถว · 787 คอลัมน์ตรงกันทั้ง 2 ฐาน · รันซ้ำ "up to date" · backend 4100 restart แล้ว health ok
 - ช่องค้นหาในตารางกฎมัดจำไม่มีผล (ตารางไม่มีชื่อให้ค้น) · แถบขั้นตอนที่ 768 ตัดคำ (มีตั้งแต่ R-1)
 - ปิดงาน/ออกบิล/ส่งรถ (R-3), คอมช่าง (R-4)
