@@ -9,6 +9,7 @@ import { VNavigationDrawer } from 'vuetify/components';
 import api from '../api';
 import { useApp } from '../stores/app';
 import { thb, cur, locName, rateLabel, newRef } from '../utils/format';
+import { changePlan as calcChange } from '../utils/changePlan';
 import D from '../utils/decimal';
 import MoneyInput from '../components/MoneyInput.vue';
 import PaymentLines from '../components/PaymentLines.vue';
@@ -325,6 +326,8 @@ const quickLabel = (v) => (String(v) === String(dueIn(payCur.value)) ? t('pos.ex
 
 /** เงินสดช่องว่าง + ไม่ขายเชื่อ = รับพอดี (กด F9 ครั้งเดียวจบบิล) */
 const exactCash = computed(() => !isSplit.value && !credit.value && method.value === 'cash' && !amountIn.value);
+/** ยอดที่ระบบใส่ให้เอง (รับพอดี / โอนเต็มยอด): เศษจากการปัดสกุลเป็นเรื่องปกติ ไม่ต้องแจ้ง */
+const autoAmount = computed(() => !isSplit.value && (exactCash.value || (needsAmount(method.value) && String(amountIn.value) === String(dueIn(payCur.value)))));
 const payments = computed(() => {
   if (isSplit.value) return split.value.filter((l) => l.amount);
   const amount = amountIn.value || (exactCash.value ? dueIn(payCur.value) : null);
@@ -342,20 +345,8 @@ const payState = computed(() => {
   return received.value < total.value ? 'partial' : 'paid';
 });
 
-/** แผนทอนเงิน (สูตรเดียวกับ server payInner) */
-function changePlan(overSatang, c) {
-  const outs = [];
-  let rest = overSatang;
-  for (const cc of c === 'LAK' ? ['LAK'] : [c, 'LAK']) {
-    if (rest <= 0 || !(cc === 'THB' || app.rates[cc])) break;
-    const amt = D.changeIn(rest, cc, rateOf(cc), app.stepOf(cc, 'change'));
-    if (Number(amt) <= 0) continue;
-    const v = D.toBase(amt, cc, rateOf(cc));
-    outs.push({ c: cc, v: amt, base: v });
-    rest -= v;
-  }
-  return { outs, rounding: rest, change: overSatang - rest, text: outs.map((o) => cur(o.v, o.c)).join(' + ') };
-}
+/** แผนทอนเงิน: utils/changePlan.js (สูตรเดียวกับ server และหน้าต่างแบ่งจ่าย) */
+const changePlan = (overSatang, c) => calcChange(app, overSatang, c);
 const changeOptions = computed(() => (over.value <= 0 ? [] : curs.value
   .map((c) => ({ c, plan: changePlan(over.value, c) }))
   .filter((o) => o.plan.outs.some((x) => x.c === o.c))));
@@ -814,7 +805,7 @@ onMounted(() => {
             <div v-if="cart.length && received > 0 && shortBy > 0" class="result short">
               <span>{{ credit ? $t('pos.stateCredit') : $t('pay.remaining') }}</span><span class="num">{{ remainingText }}</span>
             </div>
-            <div v-if="over > 0 && plan.change <= 0" class="small muted mt-1">{{ $t('pos.roundingNote', { a: `฿${thb(plan.rounding)}` }) }}</div>
+            <div v-if="over > 0 && plan.change <= 0 && !autoAmount" class="small muted mt-1">{{ $t('pos.roundingNote', { a: `฿${thb(plan.rounding)}` }) }}</div>
             <div v-if="plan.change > 0" class="result change">
               <div class="d-flex align-center justify-space-between ga-2">
                 <div class="min-w-0">

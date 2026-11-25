@@ -6,6 +6,7 @@ import MoneyInput from './MoneyInput.vue';
 import AccountSelect from './AccountSelect.vue';
 import { useApp } from '../stores/app';
 import { thb, cur, rateLabel } from '../utils/format';
+import { changePlan } from '../utils/changePlan';
 
 const props = defineProps({
   modelValue: { type: Array, required: true }, // [{ method, currency, amount }]
@@ -21,6 +22,10 @@ const rate = (c) => (c === 'THB' ? '1' : app.rates[c]);
 const lineThb = (l) => (l.amount ? D.toBase(l.amount, l.currency, rate(l.currency)) || 0 : 0);
 const received = computed(() => props.modelValue.reduce((a, l) => a + lineThb(l), 0));
 const diff = computed(() => received.value - props.due);
+// ทอนได้จากเงินสดเท่านั้น และปัดตามหน่วยเงินทอน (สูตรเดียวกับหน้าขาย/server) — ทอนเป็นสกุลของบรรทัดเงินสดแรก
+const cashIn = computed(() => props.modelValue.filter((l) => l.method === 'cash').reduce((a, l) => a + lineThb(l), 0));
+const changeCur = computed(() => props.modelValue.find((l) => l.method === 'cash' && l.amount)?.currency || 'THB');
+const plan = computed(() => (diff.value > 0 ? changePlan(app, diff.value, changeCur.value) : null));
 const dueIn = (c) => D.dueIn(Math.max(-diff.value, 0), c, rate(c), app.stepOf(c));
 
 const update = (i, patch) => emit('update:modelValue', props.modelValue.map((l, k) => (k === i ? { ...l, ...patch } : l)));
@@ -48,7 +53,13 @@ defineExpose({ received });
     <div class="sum">
       <div><span class="muted">{{ $t('pay.due') }}</span><span class="num">฿{{ thb(due) }}</span></div>
       <div><span class="muted">{{ $t('pay.received') }}</span><span class="num">฿{{ thb(received) }}</span></div>
-      <div v-if="diff > 0" class="change"><span>{{ $t('pay.change') }}</span><span class="num">฿{{ thb(diff) }}</span></div>
+      <template v-if="plan">
+        <div v-if="plan.change > cashIn" class="warn">{{ $t('pos.transferOver') }}</div>
+        <template v-else>
+          <div v-if="plan.change > 0" class="change"><span>{{ $t('pay.change') }}</span><span class="num">{{ plan.text }}</span></div>
+          <div v-if="plan.rounding > 0" class="muted small">{{ $t('pos.roundingNote', { a: `฿${thb(plan.rounding)}` }) }}</div>
+        </template>
+      </template>
       <template v-else-if="diff < 0">
         <div><span class="muted">{{ $t('pay.remaining') }}</span><span class="num">฿{{ thb(-diff) }}</span></div>
         <div class="muted small eq">
@@ -67,5 +78,7 @@ defineExpose({ received });
 .sum > div { display: flex; justify-content: space-between; }
 .eq { justify-content: flex-end !important; gap: var(--sp-3); }
 .change { font-weight: 600; color: var(--c-success); }
+.warn { color: var(--c-warning); font-size: var(--fs-xs); }
+.small { font-size: var(--fs-xs); }
 @media (max-width: 600px) { .line { grid-template-columns: 1fr 1fr 36px; } .amt { grid-column: 1 / 3; grid-row: 2; } }
 </style>
