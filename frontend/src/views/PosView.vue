@@ -306,7 +306,6 @@ const dueSub = computed(() => {
 });
 const noRateCurs = computed(() => app.currencies.map((c) => c.code).filter((c) => !curs.value.includes(c)));
 const isSplit = computed(() => split.value.length > 0);
-const needsAmount = (m) => m !== 'cash'; // โอน/QR รับยอดพอดีเสมอ ใส่ให้อัตโนมัติ
 
 /** ปุ่มเงินด่วน: ปัดขึ้นเป็นแบงก์ที่ใช้บ่อย (หน่วยย่อย: สตางค์/เซนต์/กีบ) */
 const roundUp = (v, step) => Math.ceil(v / step) * step;
@@ -324,13 +323,15 @@ const quick = computed(() => {
 });
 const quickLabel = (v) => (String(v) === String(dueIn(payCur.value)) ? t('pos.exact') : cur(v, payCur.value).replace(` ${payCur.value}`, '').replace(/\.00$/, ''));
 
-/** เงินสดช่องว่าง + ไม่ขายเชื่อ = รับพอดี (กด F9 ครั้งเดียวจบบิล) */
-const exactCash = computed(() => !isSplit.value && !credit.value && method.value === 'cash' && !amountIn.value);
+/** กฎ D39 (เจ้าของเลือก 2026-11-25): ช่องเงินว่าง = ยังไม่รับเงิน ไม่มีการรับพอดีแบบเงียบ
+ *  กด F9 / Enter / ปุ่มหลัก ครั้งแรก = ใส่ยอดพอดี (เงินสด) หรือยืนยันว่าเงินโอนเข้าแล้ว (โอน/QR) · ครั้งที่สอง = ปิดบิล */
+const needFill = computed(() => cart.value.length > 0 && !isSplit.value && !credit.value && !amountIn.value);
+function fillExact() { amountIn.value = dueIn(payCur.value); focusAmount(); }
 /** ยอดที่ระบบใส่ให้เอง (รับพอดี / โอนเต็มยอด): เศษจากการปัดสกุลเป็นเรื่องปกติ ไม่ต้องแจ้ง */
-const autoAmount = computed(() => !isSplit.value && (exactCash.value || (needsAmount(method.value) && String(amountIn.value) === String(dueIn(payCur.value)))));
+const autoAmount = computed(() => !isSplit.value && String(amountIn.value) === String(dueIn(payCur.value)));
 const payments = computed(() => {
   if (isSplit.value) return split.value.filter((l) => l.amount);
-  const amount = amountIn.value || (exactCash.value ? dueIn(payCur.value) : null);
+  const amount = amountIn.value || null;
   return amount ? [{ method: method.value, currency: payCur.value, amount, account_id: accountId.value }] : [];
 });
 const received = computed(() => payments.value.reduce((a, l) => a + toBaseOf(l.amount, l.currency), 0));
@@ -341,7 +342,7 @@ const shortBy = computed(() => Math.max(0, total.value - received.value));
 // นับเฉพาะยอดที่กรอกจริง (ช่องว่างที่จะรับพอดียังถือว่ายังไม่จ่าย)
 const payState = computed(() => {
   if (!cart.value.length) return null;
-  if (received.value <= 0 || exactCash.value) return 'unpaid';
+  if (received.value <= 0) return 'unpaid';
   return received.value < total.value ? 'partial' : 'paid';
 });
 
@@ -368,23 +369,27 @@ const canCredit = computed(() => !!customer.value && !!app.settings.credit_enabl
 const canSubmit = computed(() => cart.value.length > 0 && !payProblem.value && !busy.value);
 const confirmLabel = computed(() => {
   if (credit.value) return received.value > 0 ? t('pos.confirmPartial') : t('pos.confirmCredit');
-  if (exactCash.value) return t('pos.confirmExact');
+  if (needFill.value) return method.value === 'cash' ? t('pos.fillExact') : t('pos.markReceived');
   return t('pos.confirmPay');
 });
 
+/** ปุ่มหลัก / F9 / Enter: ช่องว่าง → ใส่ยอดพอดี, มียอดแล้ว → ปิดบิล */
+const primaryDisabled = computed(() => (needFill.value ? (!canPay || busy.value || problems.value.length > 0) : !canSubmit.value));
+function primary() { if (needFill.value) { if (!primaryDisabled.value) fillExact(); } else submit(false); }
 function resetPay() {
   credit.value = false; method.value = 'cash'; payCur.value = 'THB'; amountIn.value = null; accountId.value = null;
   changeCur.value = 'THB'; split.value = []; clientRef.value = newRef();
 }
 function focusAmount() { nextTick(() => amountEl.value?.$el?.querySelector('input')?.focus()); }
-function setCur(c) { payCur.value = c; amountIn.value = needsAmount(method.value) && !credit.value ? dueIn(c) : null; focusAmount(); }
+function setCur(c) { payCur.value = c; amountIn.value = null; focusAmount(); }
 function setMethod(m) {
-  method.value = m; amountIn.value = needsAmount(m) && !credit.value ? dueIn(payCur.value) : null;
+  method.value = m; amountIn.value = null;
   focusAmount();
 }
 // ยอดเปลี่ยน (เพิ่มสินค้า/ส่วนลด) → ยอดโอน/QR ที่ใส่อัตโนมัติต้องตามยอดใหม่
-watch(total, () => { if (!isSplit.value && needsAmount(method.value) && !credit.value) amountIn.value = cart.value.length ? dueIn(payCur.value) : null; });
-watch(credit, (v) => { if (v) amountIn.value = null; else if (needsAmount(method.value)) amountIn.value = dueIn(payCur.value); });
+// ยอดเปลี่ยนหลังใส่ยอดพอดีแล้ว → ยอดพอดีตามยอดใหม่ (ยอดที่พิมพ์เองไม่แตะ)
+watch(total, (n, o) => { if (!isSplit.value && amountIn.value && String(amountIn.value) === String(dueOf(o, payCur.value))) amountIn.value = cart.value.length ? dueOf(n, payCur.value) : null; });
+watch(credit, () => { amountIn.value = null; });
 watch(changeOptions, (opts) => { if (opts.length && !opts.some((o) => o.c === changeCur.value)) changeCur.value = opts[0].c; });
 watch(payCur, (c) => { changeCur.value = c; }); // ลูกค้าจ่ายสกุลไหน เริ่มต้นทอนสกุลนั้น
 watch(() => cart.value.length, (n) => { if (n && done.value) done.value = null; if (!n) { split.value = []; amountIn.value = null; } });
@@ -485,7 +490,7 @@ function onKey(e) {
   if (e.key === 'F9') {
     e.preventDefault();
     if (done.value) newSale();
-    else if (!dlgOpen) submit(false);
+    else if (!dlgOpen) primary();
   }
 }
 let rateTimer;
@@ -772,8 +777,8 @@ onMounted(() => {
               <div class="amount-row">
                 <MoneyInput
                   ref="amountEl" v-model="amountIn" :decimals="D.DECIMALS[payCur]" :suffix="payCur" class="cash-in" hide-details
-                  :label="credit ? $t('pos.payNow') : $t('pay.received')" :placeholder="exactCash && cart.length ? $t('pos.exactPlaceholder') : ''" persistent-placeholder
-                  @keydown.enter.prevent="submit(false)" @keydown.esc="amountIn = null"
+                  :label="credit ? $t('pos.payNow') : $t('pay.received')" :placeholder="needFill ? $t(method === 'cash' ? 'pos.exactPlaceholder' : 'pos.transferPlaceholder') : ''" persistent-placeholder
+                  @keydown.enter.prevent="primary" @keydown.esc="amountIn = null"
                 />
               </div>
               <div v-if="!credit && method === 'cash' && quick.length" class="quick">
@@ -827,7 +832,7 @@ onMounted(() => {
             <div v-if="payProblem && (received > 0 || problems.length || !canPay)" class="problem">{{ payProblem }}</div>
 
             <v-btn
-              variant="flat" color="primary" size="x-large" block class="pay-btn" :loading="busy" :disabled="!canSubmit" @click="submit(false)"
+              variant="flat" color="primary" size="x-large" block class="pay-btn" :loading="busy" :disabled="primaryDisabled" @click="primary"
             >
               <span class="pay-row">
                 <span>{{ confirmLabel }}<kbd v-if="wide" class="kbd on-dark ml-2">F9</kbd></span>
@@ -880,7 +885,7 @@ onMounted(() => {
         <v-card-actions class="px-6 pb-5">
           <v-btn variant="text" @click="qrDlg = false">{{ $t('c.close') }}</v-btn>
           <v-spacer />
-          <v-btn variant="flat" color="primary" prepend-icon="mdi-check" :loading="busy" :disabled="!canSubmit" @click="submit(false)">{{ $t('pos.qrReceived') }}</v-btn>
+          <v-btn variant="flat" color="primary" prepend-icon="mdi-check" :loading="busy" :disabled="primaryDisabled" @click="needFill && fillExact(); submit(false)">{{ $t('pos.qrReceived') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
