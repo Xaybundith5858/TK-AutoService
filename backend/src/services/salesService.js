@@ -354,6 +354,10 @@ async function payInner(order, data, user, t) {
   const lines = [];
   for (const [i, l] of data.lines.entries()) {
     const method = common.method(l.method, `lines[${i}].method`);
+    // กฎ D39: เงินโอน/QR ต้องมีคนยืนยันว่าเงินเข้าบัญชีแล้ว (ดูสลิป/แอปธนาคาร) ก่อนบันทึก — กันบันทึกเงินที่ยังไม่เข้า
+    if (method !== 'cash' && l.received !== true) {
+      throw bad('TRANSFER_NOT_CONFIRMED', 'Confirm the transfer has arrived before saving', { field: `lines[${i}].received` });
+    }
     const currency = common.oneOf(l.currency || 'THB', common.CURRENCIES, `lines[${i}].currency`);
     if (steps[currency] && !steps[currency].active) throw conflict('CURRENCY_INACTIVE', `${currency} is not accepted`, { currency });
     const amount = currency === 'LAK' ? String(money.int(l.amount, `lines[${i}].amount`, 1)) : money.amount(l.amount, `lines[${i}].amount`);

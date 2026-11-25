@@ -323,16 +323,24 @@ const quick = computed(() => {
 });
 const quickLabel = (v) => (String(v) === String(dueIn(payCur.value)) ? t('pos.exact') : cur(v, payCur.value).replace(` ${payCur.value}`, '').replace(/\.00$/, ''));
 
-/** กฎ D39 (เจ้าของเลือก 2026-11-25): ช่องเงินว่าง = ยังไม่รับเงิน ไม่มีการรับพอดีแบบเงียบ
- *  กด F9 / Enter / ปุ่มหลัก ครั้งแรก = ใส่ยอดพอดี (เงินสด) หรือยืนยันว่าเงินโอนเข้าแล้ว (โอน/QR) · ครั้งที่สอง = ปิดบิล */
+/** กฎ D39 (เจ้าของเลือกแบบ ข 2026-11-25): ไม่มีการรับเงินแบบเงียบ
+ *  เงินสด: ช่องว่าง = ยังไม่รับ · F9/Enter/ปุ่มหลัก ครั้งแรกใส่ยอดพอดี ครั้งที่สองปิดบิล
+ *  โอน/QR: ใส่ยอดเต็มให้อัตโนมัติ แต่ต้องกด "ເງິນເຂົ້າແລ້ວ" ก่อนจึงปิดบิลได้ (server ตรวจซ้ำ: TRANSFER_NOT_CONFIRMED) */
+const isTransfer = computed(() => method.value !== 'cash');
 const needFill = computed(() => cart.value.length > 0 && !isSplit.value && !credit.value && !amountIn.value);
 function fillExact() { amountIn.value = dueIn(payCur.value); focusAmount(); }
+// การยืนยันผูกกับ วิธีจ่าย+สกุล+ยอด: เปลี่ยนอย่างใดอย่างหนึ่ง (รวมยอดบิลเปลี่ยน) ต้องยืนยันใหม่
+const payKey = computed(() => `${method.value}|${payCur.value}|${amountIn.value}`);
+const confirmedKey = ref(null);
+const transferOk = computed(() => confirmedKey.value === payKey.value);
+const needConfirm = computed(() => cart.value.length > 0 && !isSplit.value && isTransfer.value && !!amountIn.value && !transferOk.value);
+function confirmTransfer() { confirmedKey.value = payKey.value; }
 /** ยอดที่ระบบใส่ให้เอง (รับพอดี / โอนเต็มยอด): เศษจากการปัดสกุลเป็นเรื่องปกติ ไม่ต้องแจ้ง */
 const autoAmount = computed(() => !isSplit.value && String(amountIn.value) === String(dueIn(payCur.value)));
 const payments = computed(() => {
   if (isSplit.value) return split.value.filter((l) => l.amount);
   const amount = amountIn.value || null;
-  return amount ? [{ method: method.value, currency: payCur.value, amount, account_id: accountId.value }] : [];
+  return amount ? [{ method: method.value, currency: payCur.value, amount, account_id: accountId.value, ...(isTransfer.value ? { received: transferOk.value } : {}) }] : [];
 });
 const received = computed(() => payments.value.reduce((a, l) => a + toBaseOf(l.amount, l.currency), 0));
 const cashIn = computed(() => payments.value.filter((l) => l.method === 'cash').reduce((a, l) => a + toBaseOf(l.amount, l.currency), 0));
@@ -343,6 +351,7 @@ const shortBy = computed(() => Math.max(0, total.value - received.value));
 const payState = computed(() => {
   if (!cart.value.length) return null;
   if (received.value <= 0) return 'unpaid';
+  if (needConfirm.value) return 'waiting';
   return received.value < total.value ? 'partial' : 'paid';
 });
 
@@ -363,33 +372,39 @@ const payProblem = computed(() => {
   if (problems.value.length) return problems.value[0];
   if (!credit.value && shortBy.value > 0) return t('pos.shortIn', { a: remainingText.value });
   if (plan.value.change > cashIn.value) return t('pos.transferOver');
+  if (isSplit.value && split.value.some((l) => l.method !== 'cash' && l.amount && !l.received)) return t('pos.confirmTransfer');
   return null;
 });
 const canCredit = computed(() => !!customer.value && !!app.settings.credit_enabled); // กฎ D16: ปิดขายติดหนี้ = ไม่มีสวิตช์ติดหนี้
-const canSubmit = computed(() => cart.value.length > 0 && !payProblem.value && !busy.value);
+const canSubmit = computed(() => cart.value.length > 0 && !payProblem.value && !needConfirm.value && !busy.value);
 const confirmLabel = computed(() => {
   if (credit.value) return received.value > 0 ? t('pos.confirmPartial') : t('pos.confirmCredit');
-  if (needFill.value) return method.value === 'cash' ? t('pos.fillExact') : t('pos.markReceived');
+  if (needFill.value) return t('pos.fillExact');
+  if (needConfirm.value) return t('pos.markReceived');
   return t('pos.confirmPay');
 });
 
-/** ปุ่มหลัก / F9 / Enter: ช่องว่าง → ใส่ยอดพอดี, มียอดแล้ว → ปิดบิล */
-const primaryDisabled = computed(() => (needFill.value ? (!canPay || busy.value || problems.value.length > 0) : !canSubmit.value));
-function primary() { if (needFill.value) { if (!primaryDisabled.value) fillExact(); } else submit(false); }
+/** ปุ่มหลัก / F9 / Enter: ช่องว่าง → ใส่ยอดพอดี · โอนยังไม่ยืนยัน → เงินเข้าแล้ว · พร้อม → ปิดบิล */
+const primaryDisabled = computed(() => ((needFill.value || needConfirm.value) ? (!canPay || busy.value || problems.value.length > 0) : !canSubmit.value));
+function primary() {
+  if (needFill.value || needConfirm.value) { if (primaryDisabled.value) return; if (needFill.value) fillExact(); else confirmTransfer(); return; }
+  submit(false);
+}
+/** ปุ่มในหน้าต่าง QR: ดูยอด/สลิปแล้ว → ยืนยันเงินเข้าและปิดบิลในครั้งเดียว */
+function qrReceived() { if (needFill.value) fillExact(); confirmTransfer(); submit(false); }
 function resetPay() {
   credit.value = false; method.value = 'cash'; payCur.value = 'THB'; amountIn.value = null; accountId.value = null;
-  changeCur.value = 'THB'; split.value = []; clientRef.value = newRef();
+  changeCur.value = 'THB'; split.value = []; clientRef.value = newRef(); confirmedKey.value = null;
 }
 function focusAmount() { nextTick(() => amountEl.value?.$el?.querySelector('input')?.focus()); }
-function setCur(c) { payCur.value = c; amountIn.value = null; focusAmount(); }
+function setCur(c) { payCur.value = c; amountIn.value = isTransfer.value && !credit.value ? dueIn(c) : null; focusAmount(); }
 function setMethod(m) {
-  method.value = m; amountIn.value = null;
+  method.value = m; amountIn.value = m !== 'cash' && !credit.value ? dueIn(payCur.value) : null;
   focusAmount();
 }
-// ยอดเปลี่ยน (เพิ่มสินค้า/ส่วนลด) → ยอดโอน/QR ที่ใส่อัตโนมัติต้องตามยอดใหม่
 // ยอดเปลี่ยนหลังใส่ยอดพอดีแล้ว → ยอดพอดีตามยอดใหม่ (ยอดที่พิมพ์เองไม่แตะ)
 watch(total, (n, o) => { if (!isSplit.value && amountIn.value && String(amountIn.value) === String(dueOf(o, payCur.value))) amountIn.value = cart.value.length ? dueOf(n, payCur.value) : null; });
-watch(credit, () => { amountIn.value = null; });
+watch(credit, (v) => { amountIn.value = !v && isTransfer.value ? dueIn(payCur.value) : null; });
 watch(changeOptions, (opts) => { if (opts.length && !opts.some((o) => o.c === changeCur.value)) changeCur.value = opts[0].c; });
 watch(payCur, (c) => { changeCur.value = c; }); // ลูกค้าจ่ายสกุลไหน เริ่มต้นทอนสกุลนั้น
 watch(() => cart.value.length, (n) => { if (n && done.value) done.value = null; if (!n) { split.value = []; amountIn.value = null; } });
@@ -777,7 +792,7 @@ onMounted(() => {
               <div class="amount-row">
                 <MoneyInput
                   ref="amountEl" v-model="amountIn" :decimals="D.DECIMALS[payCur]" :suffix="payCur" class="cash-in" hide-details
-                  :label="credit ? $t('pos.payNow') : $t('pay.received')" :placeholder="needFill ? $t(method === 'cash' ? 'pos.exactPlaceholder' : 'pos.transferPlaceholder') : ''" persistent-placeholder
+                  :label="credit ? $t('pos.payNow') : $t('pay.received')" :placeholder="needFill ? $t('pos.exactPlaceholder') : ''" persistent-placeholder
                   @keydown.enter.prevent="primary" @keydown.esc="amountIn = null"
                 />
               </div>
@@ -885,7 +900,7 @@ onMounted(() => {
         <v-card-actions class="px-6 pb-5">
           <v-btn variant="text" @click="qrDlg = false">{{ $t('c.close') }}</v-btn>
           <v-spacer />
-          <v-btn variant="flat" color="primary" prepend-icon="mdi-check" :loading="busy" :disabled="primaryDisabled" @click="needFill && fillExact(); submit(false)">{{ $t('pos.qrReceived') }}</v-btn>
+          <v-btn variant="flat" color="primary" prepend-icon="mdi-check" :loading="busy" :disabled="primaryDisabled" @click="qrReceived">{{ $t('pos.qrReceived') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -988,7 +1003,7 @@ aside.cart { display: flex; flex-direction: column; }
 .due-sub { margin-top: 2px; text-align: left; }
 .state-chip { font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
 .state-chip.unpaid { background: var(--c-surface-2); color: var(--c-muted); }
-.state-chip.partial { background: var(--c-warning-soft); color: var(--c-warning); }
+.state-chip.partial, .state-chip.waiting { background: var(--c-warning-soft); color: var(--c-warning); }
 .state-chip.paid { background: var(--c-success-soft); color: var(--c-success); }
 .pay-grid { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-2); margin-top: var(--sp-2); }
 .seg { display: flex; border: 1px solid var(--c-border); border-radius: var(--r-sm); overflow: hidden; }

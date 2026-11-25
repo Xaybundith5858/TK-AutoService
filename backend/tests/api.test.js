@@ -201,7 +201,7 @@ test('ชำระหลายสกุลในบิลเดียว + เ�
   const o = await ok('sales', 'post', '/sales-orders', {
     items: [{ item_type: 'product', product_id: S.wheel.id, qty: 1 }], deliver_now: true,
     payments: [
-      { method: 'cash', currency: 'USD', amount: 100 }, { method: 'transfer', currency: 'THB', amount: 1000 },
+      { method: 'cash', currency: 'USD', amount: 100 }, { method: 'transfer', currency: 'THB', amount: 1000, received: true },
       { method: 'cash', currency: 'LAK', amount: 28800000 },
     ],
   });
@@ -215,7 +215,7 @@ test('ชำระหลายสกุลในบิลเดียว + เ�
   assert.equal(lines.find((l) => l.currency === 'LAK' && Number(l.amount) > 0).exchange_rate, '600.000000');
   // จ่ายเกินด้วยเงินโอน (ไม่มีเงินสดให้ทอน) ไม่ได้
   await fail('sales', 'post', '/sales-orders', {
-    items: [{ item_type: 'product', product_id: S.wheel.id, qty: 1 }], deliver_now: true, payments: [{ method: 'transfer', currency: 'THB', amount: 75000 }],
+    items: [{ item_type: 'product', product_id: S.wheel.id, qty: 1 }], deliver_now: true, payments: [{ method: 'transfer', currency: 'THB', amount: 75000, received: true }],
   }, 409, 'OVER_PAYMENT');
   // เรตที่ client ส่งมาต้องไม่ถูกใช้
   const o2 = await ok('sales', 'post', '/sales-orders', {
@@ -268,7 +268,7 @@ test('ขายเชื่อ: เกินวงเงินต้องให
   assert.equal(await qtyOf(S.wheel.id), 1);
   let ar = await ok('accountant', 'get', '/finance/receivables');
   assert.equal(ar.total_thb, 12400000);
-  await ok('accountant', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'transfer', currency: 'THB', amount: 44000 }] });
+  await ok('accountant', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'transfer', currency: 'THB', amount: 44000, received: true }] });
   ar = await ok('accountant', 'get', '/finance/receivables');
   assert.equal(ar.total_thb, 8000000);
   assert.equal((await ok('sales', 'get', `/customers/${S.cust.id}`)).outstanding_thb, 8000000);
@@ -346,7 +346,7 @@ test('ใบงานบริการ: มอบหมายช่าง → �
   // ยอดค้างของงานแสดงในลูกหนี้ แล้วเก็บเงินตอนส่งมอบรถ
   let ar = await ok('accountant', 'get', '/finance/receivables');
   assert.ok(ar.rows.some((r) => r.id === job.order.id && r.balance_thb === 2300000));
-  await ok('sales', 'post', `/sales-orders/${job.order.id}/pay`, { lines: [{ method: 'qr', currency: 'THB', amount: 23000 }] });
+  await ok('sales', 'post', `/sales-orders/${job.order.id}/pay`, { lines: [{ method: 'qr', currency: 'THB', amount: 23000, received: true }] });
   ar = await ok('accountant', 'get', '/finance/receivables');
   assert.ok(!ar.rows.some((r) => r.id === job.order.id));
 
@@ -849,12 +849,12 @@ test('รับเงินหลายสกุล + ทอน (บิล 5,700
   assert.equal(o.paid_thb, 570000);
 
   // โอน USD ตามยอดที่ต้องจ่าย 170.15 (ปัดขึ้น) = 5,700.025 → 5,700.03 เศษ 0.03 ไม่ทอน
-  o = await sale([{ method: 'transfer', currency: 'USD', amount: '170.15' }]);
+  o = await sale([{ method: 'transfer', currency: 'USD', amount: '170.15', received: true }]);
   assert.deepEqual(lines(o), [['transfer', 'USD', 170.15, 570003]]);
   assert.equal(o.payments[0].rounding_thb, 3);
 
   // แบ่งจ่าย: บาท 2,000 + โอนกีบ 2,220,000 (= 3,700) พอดี
-  o = await sale([{ method: 'cash', currency: 'THB', amount: 2000 }, { method: 'transfer', currency: 'LAK', amount: 2220000 }]);
+  o = await sale([{ method: 'cash', currency: 'THB', amount: 2000 }, { method: 'transfer', currency: 'LAK', amount: 2220000, received: true }]);
   assert.deepEqual(lines(o), [['cash', 'THB', 2000, 200000], ['transfer', 'LAK', 2220000, 370000]]);
 
   // แบ่งจ่าย กีบ + ดอลลาร์: กีบ 1,200,000 (= 2,000) + $110.45 (= 3,700.075 → 3,700.08) เกิน 0.08 บาท ทอนไม่ได้ = เศษ 8 สตางค์
@@ -864,12 +864,19 @@ test('รับเงินหลายสกุล + ทอน (บิล 5,700
   assert.equal(o.paid_thb, 570000);
 
   // QR = โอน (E15): ส่ง qr มาบันทึกเป็น transfer เข้าบัญชีธนาคาร · บัตรไม่รับ · โอนเกินโดยไม่มีเงินสดให้ทอนไม่ได้ · กีบมีทศนิยมไม่ได้ · จ่ายไม่พอส่งของไม่ได้
-  o = await sale([{ method: 'qr', currency: 'LAK', amount: 3420000 }]);
+  o = await sale([{ method: 'qr', currency: 'LAK', amount: 3420000, received: true }]);
   assert.equal(o.payments[0].lines[0].method, 'transfer');
   assert.equal((await m.CashTransaction.findOne({ where: { ref_type: 'payment', ref_id: o.payments[0].id } })).account_id, (await m.FinancialAccount.findOne({ where: { type: 'bank', currency: 'LAK', is_default: true } })).id);
   const body = (payments) => ({ items: [{ item_type: 'product', product_id: S.thb.id, qty: 1 }], deliver_now: true, payments });
   await fail('sales', 'post', '/sales-orders', body([{ method: 'card', currency: 'LAK', amount: 3420000 }]), 400, 'INVALID_VALUE');
-  await fail('sales', 'post', '/sales-orders', body([{ method: 'transfer', currency: 'LAK', amount: 3421000 }]), 409, 'OVER_PAYMENT');
+  await fail('sales', 'post', '/sales-orders', body([{ method: 'transfer', currency: 'LAK', amount: 3421000, received: true }]), 409, 'OVER_PAYMENT');
+  // กฎ D39: โอน/QR ที่ไม่ได้ยืนยันว่าเงินเข้า → ปฏิเสธทั้งบิล (rollback ไม่มีบิล/สต็อก/เงินค้าง) · เงินสดไม่ต้องยืนยัน
+  const soBefore = await m.SalesOrder.count(); const cashBefore = await m.CashTransaction.count();
+  await fail('sales', 'post', '/sales-orders', body([{ method: 'transfer', currency: 'LAK', amount: 3420000 }]), 400, 'TRANSFER_NOT_CONFIRMED');
+  await fail('sales', 'post', '/sales-orders', body([{ method: 'qr', currency: 'LAK', amount: 3420000, received: 'true' }]), 400, 'TRANSFER_NOT_CONFIRMED');
+  await fail('sales', 'post', '/sales-orders', body([{ method: 'cash', currency: 'LAK', amount: 2000000 }, { method: 'transfer', currency: 'LAK', amount: 1420000, received: false }]), 400, 'TRANSFER_NOT_CONFIRMED');
+  assert.equal(await m.SalesOrder.count(), soBefore);
+  assert.equal(await m.CashTransaction.count(), cashBefore);
   await fail('sales', 'post', '/sales-orders', { ...body(cashThb(600000)), change_currency: 'EUR' }, 400, 'INVALID_VALUE');
   await fail('sales', 'post', '/sales-orders', body([{ method: 'cash', currency: 'LAK', amount: '3420000.5' }]), 400, 'INVALID_NUMBER');
   await fail('sales', 'post', '/sales-orders', body([{ method: 'cash', currency: 'LAK', amount: 3419000 }]), 409, 'PAYMENT_REQUIRED');
@@ -1025,8 +1032,9 @@ test('บัญชีเงินแยกสกุล: ทุกรายกา
   // รับโอนเข้าบัญชีที่เลือก / บัญชีไม่ตรงช่องทางหรือสกุล / บัญชีปิด
   const o = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.thb.id, qty: 1 }] });
   await fail('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'cash', currency: 'THB', amount: '100.00', account_id: bcel.id }] }, 400, 'ACCOUNT_MISMATCH');
-  await fail('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'transfer', currency: 'LAK', amount: 61000, account_id: bcel.id }] }, 400, 'ACCOUNT_MISMATCH');
-  await ok('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'transfer', currency: 'THB', amount: '5700.00', account_id: bcel.id }] });
+  await fail('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'transfer', currency: 'LAK', amount: 61000, account_id: bcel.id, received: true }] }, 400, 'ACCOUNT_MISMATCH');
+  await fail('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'transfer', currency: 'THB', amount: '5700.00', account_id: bcel.id }] }, 400, 'TRANSFER_NOT_CONFIRMED');
+  await ok('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'transfer', currency: 'THB', amount: '5700.00', account_id: bcel.id, received: true }] });
   const st = await ok('accountant', 'get', `/finance/accounts/${bcel.id}/statement`);
   assert.deepEqual([st.opening, st.in_amount, st.closing, st.rows.length, st.rows[0].balance], ['0.00', '5700.00', '5700.00', 1, '5700.00']);
   await ok('accountant', 'put', `/finance/accounts/${spare.id}`, { is_active: false });
@@ -1038,7 +1046,7 @@ test('บัญชีเงินแยกสกุล: ทุกรายกา
   assert.equal((await ok('accountant', 'get', '/finance/accounts')).rows.find((a) => a.code === 'BANK-THB').is_default, false);
   await fail('accountant', 'put', `/finance/accounts/${bcel.id}`, { is_active: false }, 409, 'ACCOUNT_IS_DEFAULT');
   await fail('accountant', 'put', `/finance/accounts/${bcel.id}`, { currency: 'LAK' }, 409, 'ACCOUNT_LOCKED_FIELDS');
-  await ok('sales', 'post', `/sales-orders/${o2.id}/pay`, { lines: [{ method: 'transfer', currency: 'THB', amount: '100.00' }] });
+  await ok('sales', 'post', `/sales-orders/${o2.id}/pay`, { lines: [{ method: 'transfer', currency: 'THB', amount: '100.00', received: true }] });
   assert.equal((await ok('accountant', 'get', `/finance/accounts/${bcel.id}/statement`)).closing, '5800.00');
   await ok('accountant', 'put', `/finance/accounts/${S.acc['BANK-THB'].id}`, { is_default: true });
   // คืนเงินออกจากบัญชีที่เลือก
@@ -1203,7 +1211,7 @@ test('กฎ F9: ยอดบัญชีเงินห้ามติดลบ
 
   // รับโอน 5,700 เข้าบัญชีนี้ → จ่าย 5,700 ได้พอดี (ยอด 0 ไม่ติดลบ) · จ่ายเพิ่ม 0.01 ไม่ได้
   const o = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: S.thb.id, qty: 1 }] });
-  const paid = await ok('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'transfer', currency: 'THB', amount: '5700.00', account_id: acc.id }] });
+  const paid = await ok('sales', 'post', `/sales-orders/${o.id}/pay`, { lines: [{ method: 'transfer', currency: 'THB', amount: '5700.00', account_id: acc.id, received: true }] });
   await ok('accountant', 'post', '/finance/entries', entry('5700.00'));
   await fail('accountant', 'post', '/finance/entries', entry('0.01'), 409, 'INSUFFICIENT_FUNDS');
   const st = await ok('accountant', 'get', `/finance/accounts/${acc.id}/statement`);
