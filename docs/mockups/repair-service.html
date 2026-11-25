@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="lo" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TK Repair mockup</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Lao:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css" rel="stylesheet">
+<style>
+/* ตัวอย่างหน้าจองานซ่อม — ค่าสีเดียวกับ frontend/src/styles/tokens.css · ข้อมูลทั้งหมดเป็นตัวอย่าง */
+@font-face { font-family: 'Phetsarath OT'; src: url('../../frontend/src/assets/fonts/PhetsarathOT.ttf') format('truetype'); unicode-range: U+0E80-0EFF; }
+:root {
+  --bg: #0f1115; --surface: #171a20; --surface-2: #1d2128; --side: #121418; --border: #262b33; --border-strong: #353b45;
+  --text: #eef1f5; --muted: #98a2b3; --faint: #838d9e; --hover: rgba(255,255,255,.035);
+  --pri: #f07a33; --pri-fill: #c4520f; --pri-soft: rgba(240,122,51,.14); --pri-text: #ff9d5c;
+  --navy: #7ea6d8; --navy-soft: rgba(126,166,216,.13); --violet: #a98bff; --violet-soft: rgba(169,139,255,.13);
+  --ok: #3ccb8f; --ok-soft: rgba(60,203,143,.13); --warn: #f5b14c; --warn-soft: rgba(245,177,76,.13);
+  --err: #ff7a59; --err-soft: rgba(255,122,89,.13); --info: #6aa3ff; --info-soft: rgba(106,163,255,.13);
+  color-scheme: dark;
+}
+[data-theme=light] {
+  --bg: #f4f5f7; --surface: #fff; --surface-2: #f6f7f9; --side: #fff; --border: #e3e6eb; --border-strong: #cfd4dc;
+  --text: #1b2430; --muted: #5b6577; --faint: #687183; --hover: rgba(16,24,40,.035);
+  --pri: #e8691f; --pri-fill: #c4520f; --pri-soft: rgba(232,105,31,.11); --pri-text: #c4520f;
+  --navy: #2b5a94; --navy-soft: rgba(43,90,148,.1); --violet: #6941c6; --violet-soft: rgba(105,65,198,.1);
+  --ok: #12805c; --ok-soft: rgba(18,128,92,.1); --warn: #a05a00; --warn-soft: rgba(181,71,8,.1);
+  --err: #c4320a; --err-soft: rgba(196,50,10,.09); --info: #2e6fd1; --info-soft: rgba(46,111,209,.1);
+  color-scheme: light;
+}
+* { box-sizing: border-box; margin: 0; }
+body { font-family: 'Phetsarath OT', 'Noto Sans Lao', 'Leelawadee UI', 'Noto Sans Thai', 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.6; }
+.num { font-variant-numeric: tabular-nums; font-family: 'Segoe UI', system-ui, sans-serif; }
+button { font: inherit; color: inherit; cursor: pointer; }
+/* แถบเลือกหน้าตัวอย่าง (ไม่ใช่ส่วนของระบบจริง) */
+.demo { position: sticky; top: 0; z-index: 9; display: flex; gap: 6px; align-items: center; padding: 8px 16px; background: #000; color: #fff; font-size: 13px; overflow-x: auto; }
+[data-theme=light] .demo { background: #1b2430; }
+.demo b { white-space: nowrap; margin-right: 6px; }
+.demo button { background: transparent; border: 1px solid #444; border-radius: 6px; padding: 3px 10px; white-space: nowrap; color: #ddd; }
+.demo button.on { background: var(--pri-fill); border-color: var(--pri-fill); color: #fff; }
+.demo .sp { flex: 1; }
+.app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: calc(100vh - 42px); }
+.side { background: var(--side); border-right: 1px solid var(--border); padding: 14px 12px; display: flex; flex-direction: column; gap: 1px; }
+.brand { display: flex; gap: 10px; align-items: center; padding: 2px 8px 14px; }
+.logo { width: 34px; height: 34px; border-radius: 8px; background: var(--pri-fill); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+.brand b { display: block; font-size: 14px; line-height: 1.2; } .brand small { color: var(--muted); font-size: 11px; }
+.grp { font-size: 12px; color: var(--faint); padding: 12px 10px 4px; display: flex; align-items: center; gap: 6px; }
+.grp .dot { width: 7px; height: 7px; border-radius: 50%; }
+.nav { display: flex; gap: 11px; align-items: center; padding: 7px 10px; border-radius: 8px; color: var(--muted); }
+.nav i { font-size: 18px; } .nav.on { background: var(--pri-fill); color: #fff; font-weight: 600; }
+.nav .cnt { margin-left: auto; font-size: 12px; background: var(--surface-2); color: var(--text); border-radius: 10px; padding: 0 7px; }
+.nav.on .cnt { background: rgba(255,255,255,.2); color: #fff; }
+.main { min-width: 0; }
+.top { height: 56px; display: flex; align-items: center; gap: 14px; padding: 0 24px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.search { flex: 0 1 360px; height: 36px; display: flex; gap: 8px; align-items: center; padding: 0 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); color: var(--faint); font-size: 13px; }
+.top .sp { flex: 1; } .rate { font-size: 12px; color: var(--muted); } .rate b { color: var(--text); }
+.page { padding: 22px 24px 40px; display: flex; flex-direction: column; gap: 18px; }
+.head { display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; }
+.head h1 { font-size: 22px; font-weight: 700; line-height: 1.3; } .head p { color: var(--muted); font-size: 13px; }
+.head .sp { flex: 1; }
+.btn { height: 36px; display: inline-flex; align-items: center; gap: 7px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.btn.pri { background: var(--pri-fill); border-color: var(--pri-fill); color: #fff; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+.btn.ok { background: var(--ok); border-color: var(--ok); color: #06251a; }
+.btn.wa { background: #1f9d55; border-color: #1f9d55; color: #fff; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; min-width: 0; }
+.card h3 { font-size: 15px; font-weight: 700; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.card h3 .sp { flex: 1; }
+.muted { color: var(--muted); } .faint { color: var(--faint); } .small { font-size: 12px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 12px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.c-gray { background: var(--surface-2); color: var(--muted); } .c-pri { background: var(--pri-soft); color: var(--pri-text); }
+.c-ok { background: var(--ok-soft); color: var(--ok); } .c-warn { background: var(--warn-soft); color: var(--warn); }
+.c-err { background: var(--err-soft); color: var(--err); } .c-info { background: var(--info-soft); color: var(--info); }
+.c-navy { background: var(--navy-soft); color: var(--navy); } .c-violet { background: var(--violet-soft); color: var(--violet); }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+td { padding: 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+tr:last-child td { border-bottom: 0; }
+td.r, th.r { text-align: right; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); overflow: hidden; }
+.tabs span { padding: 8px 14px; color: var(--muted); font-size: 13px; border-bottom: 2px solid transparent; white-space: nowrap; display: flex; gap: 6px; align-items: center; }
+.tabs span.on { color: var(--text); border-color: var(--pri); font-weight: 600; }
+.tabs .n { font-size: 11px; background: var(--surface-2); border-radius: 9px; padding: 0 6px; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field label { font-size: 12px; color: var(--muted); } .field label .req { color: var(--err); }
+.inp { height: 38px; border: 1px solid var(--border-strong); background: var(--surface-2); border-radius: 8px; padding: 0 11px; display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; overflow: hidden; }
+.inp.area { height: auto; min-height: 64px; align-items: flex-start; padding: 8px 11px; white-space: normal; }
+.inp .sfx { margin-left: auto; color: var(--faint); font-size: 12px; }
+.form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 14px; }
+.span2 { grid-column: span 2; } .span4 { grid-column: span 4; }
+.seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; padding: 2px; gap: 2px; background: var(--surface-2); }
+.seg span { padding: 4px 11px; border-radius: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.seg span.on { background: var(--pri-fill); color: #fff; font-weight: 600; }
+.fuel { display: flex; gap: 3px; align-items: center; } .fuel i { width: 22px; height: 12px; border-radius: 3px; background: var(--surface-2); border: 1px solid var(--border-strong); }
+.fuel i.f { background: var(--pri); border-color: var(--pri); }
+.photos { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.ph { aspect-ratio: 4/3; border-radius: 8px; border: 1px dashed var(--border-strong); background: var(--surface-2); display: grid; place-items: center; color: var(--faint); font-size: 12px; text-align: center; }
+.ph i { font-size: 22px; display: block; }
+.ph.has { border-style: solid; background: linear-gradient(135deg, var(--surface-2), var(--border)); color: var(--muted); }
+.alert { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: 10px; font-size: 13px; }
+.alert i { font-size: 18px; line-height: 1.3; }
+.a-warn { background: var(--warn-soft); color: var(--warn); } .a-info { background: var(--info-soft); color: var(--info); } .a-ok { background: var(--ok-soft); color: var(--ok); }
+.alert .t { color: var(--text); }
+.chk { width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--border-strong); display: inline-grid; place-items: center; font-size: 14px; flex: none; }
+.chk.on { background: var(--ok); border-color: var(--ok); color: #06251a; }
+.lt { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+.lt i { font-size: 16px; }
+.sum { display: flex; flex-direction: column; gap: 6px; }
+.sum div { display: flex; justify-content: space-between; gap: 12px; }
+.sum .big { font-size: 20px; font-weight: 700; padding-top: 8px; border-top: 1px solid var(--border); }
+/* แบบ A กระดาน */
+.board { display: grid; grid-template-columns: repeat(6, minmax(210px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+.lane { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lane-h { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; padding: 2px 4px 4px; white-space: nowrap; }
+.lane-h .n { margin-left: auto; font-size: 12px; color: var(--muted); font-weight: 600; }
+.lane-h .d { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.job { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 11px; display: flex; flex-direction: column; gap: 5px; }
+.job .plate { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+.job .plate .sp { flex: 1; }
+.job .meta { font-size: 12px; color: var(--muted); display: flex; gap: 10px; align-items: center; }
+.job .sym { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.av { width: 22px; height: 22px; border-radius: 50%; background: var(--navy-soft); color: var(--navy); font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.kpi .l { color: var(--muted); font-size: 13px; display: flex; gap: 6px; align-items: center; } .kpi .v { font-size: 22px; font-weight: 700; margin-top: 4px; }
+.bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; gap: 2px; }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-top: 8px; flex-wrap: nowrap; overflow: hidden; }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
+.timeline { display: flex; flex-direction: column; gap: 0; }
+.tl { display: grid; grid-template-columns: 22px 1fr; gap: 10px; padding-bottom: 12px; position: relative; }
+.tl:not(:last-child)::before { content: ''; position: absolute; left: 10px; top: 22px; bottom: 0; width: 2px; background: var(--border); }
+.tl .o { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; }
+.stepper { display: flex; gap: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.stepper span { flex: 1; padding: 9px 6px; text-align: center; font-size: 12px; color: var(--faint); border-right: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stepper span:last-child { border-right: 0; }
+.stepper span.done { color: var(--ok); } .stepper span.cur { background: var(--pri-soft); color: var(--pri-text); font-weight: 700; }
+.note { font-size: 12px; color: var(--faint); border-left: 3px solid var(--pri); padding: 6px 10px; background: var(--surface-2); border-radius: 0 8px 8px 0; }
+.screen { display: none; } .screen.on { display: flex; }
+@media (max-width: 1100px) { .grid2 { grid-template-columns: minmax(0, 1fr); } .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 820px) {
+  .app { grid-template-columns: minmax(0, 1fr); } .side { display: none; }
+  .page { padding: 16px; } .form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .span4 { grid-column: span 2; }
+  .grid3 { grid-template-columns: minmax(0, 1fr); } .photos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .head { flex-wrap: wrap; } .top .rate { display: none; } .tblwrap { overflow-x: auto; }
+}
+</style>
+</head>
+<body>
+<div class="demo" role="tablist">
+  <b>ຕົວຢ່າງໜ້າຈໍ · ຂໍ້ມູນສົມມຸດ</b>
+  <button data-s="board" class="on">1 ກະດານງານ</button>
+  <button data-s="intake">2 ໃບຮັບລົດ</button>
+  <button data-s="estimate">3 ໃບປະເມີນ + ອະນຸມັດ</button>
+  <button data-s="work">4 ລະຫວ່າງສ້ອມ</button>
+  <button data-s="settings">5 ຕັ້ງຄ່າ</button>
+  <button data-s="report">6 ລາຍງານ 3 ສ່ວນ</button>
+  <span class="sp"></span>
+  <button id="theme">ສະຫຼັບ ມືດ / ສະຫວ່າງ</button>
+</div>
+
+<div class="app">
+  <aside class="side">
+    <div class="brand"><div class="logo">TK</div><div><b>TK Auto Service</b><small>TK Design Individual Ent.</small></div></div>
+    <div class="nav"><i class="mdi mdi-view-grid-outline"></i>ໜ້າຫຼັກ</div>
+    <div class="grp"><span class="dot" style="background:var(--navy)"></span>ຂາຍສິນຄ້າ</div>
+    <div class="nav"><i class="mdi mdi-cash-register"></i>ຂາຍສິນຄ້າ</div>
+    <div class="nav"><i class="mdi mdi-file-document-outline"></i>ບິນຂາຍ / ສັ່ງຈອງ</div>
+    <div class="nav"><i class="mdi mdi-file-sign"></i>ໃບສະເໜີລາຄາ</div>
+    <div class="grp"><span class="dot" style="background:var(--violet)"></span>ຕິດຕັ້ງ ແລະ ຕົກແຕ່ງ</div>
+    <div class="nav"><i class="mdi mdi-wrench-outline"></i>ໃບງານຕິດຕັ້ງ<span class="cnt">4</span></div>
+    <div class="grp"><span class="dot" style="background:var(--pri)"></span>ສ້ອມແປງ</div>
+    <div class="nav" data-go="intake"><i class="mdi mdi-car-arrow-right"></i>ຮັບລົດເຂົ້າສ້ອມ</div>
+    <div class="nav on" data-go="board"><i class="mdi mdi-car-wrench"></i>ງານສ້ອມ<span class="cnt">9</span></div>
+    <div class="grp">ທົ່ວໄປ</div>
+    <div class="nav"><i class="mdi mdi-account-group-outline"></i>ລູກຄ້າ ແລະ ລົດ</div>
+    <div class="nav"><i class="mdi mdi-tag-outline"></i>ສິນຄ້າ</div>
+    <div class="nav"><i class="mdi mdi-warehouse"></i>ຄັງສິນຄ້າ</div>
+    <div class="nav"><i class="mdi mdi-wallet-outline"></i>ການເງິນ</div>
+    <div class="nav" data-go="report"><i class="mdi mdi-chart-box-outline"></i>ລາຍງານ</div>
+    <div class="nav" data-go="settings"><i class="mdi mdi-cog-outline"></i>ຕັ້ງຄ່າ</div>
+  </aside>
+
+  <main class="main">
+    <div class="top">
+      <div class="search"><i class="mdi mdi-magnify"></i>ຄົ້ນຫາ ທະບຽນ, ລູກຄ້າ, ເລກງານ</div>
+      <span class="sp"></span>
+      <span class="rate">1 THB = <b class="num">700</b> LAK · 1 USD = <b class="num">35.00</b> THB</span>
+      <span class="av" style="width:32px;height:32px">O</span>
+    </div>
+
+    <!-- 1 กระดานงาน -->
+    <section class="page screen on" id="board">
+      <div class="head">
+        <div><h1>ງານສ້ອມ</h1><p>ລົດທີ່ຢູ່ໃນຮ້ານ ແຍກຕາມຂັ້ນຕອນ</p></div>
+        <span class="sp"></span>
+        <span class="seg" id="variant"><span class="on" data-v="A">ແບບ A ກະດານ</span><span data-v="B">ແບບ B ຕາຕະລາງ</span></span>
+        <button class="btn pri" data-go="intake"><i class="mdi mdi-plus"></i>ຮັບລົດເຂົ້າສ້ອມ</button>
+      </div>
+      <div class="kpis">
+        <div class="card kpi"><div class="l"><i class="mdi mdi-car-multiple"></i>ລົດຢູ່ໃນຮ້ານ</div><div class="v num">9</div></div>
+        <div class="card kpi"><div class="l"><i class="mdi mdi-account-clock-outline" style="color:var(--warn)"></i>ລໍຖ້າລູກຄ້າອະນຸມັດ</div><div class="v num">2</div></div>
+        <div class="card kpi"><div class="l"><i class="mdi mdi-package-variant" style="color:var(--info)"></i>ລໍຖ້າອາໄຫຼ່</div><div class="v num">1</div></div>
+        <div class="card kpi"><div class="l"><i class="mdi mdi-car-key" style="color:var(--ok)"></i>ສ້ອມແລ້ວ ລໍຖ້າມາຮັບ</div><div class="v num">2</div></div>
+      </div>
+
+      <div id="vA" class="board">
+        <div class="lane"><div class="lane-h"><span class="d" style="background:var(--muted)"></span>ຮັບລົດ / ກວດ<span class="n">2</span></div>
+          <div class="job"><div class="plate">ກຂ 1234<span class="sp"></span><span class="chip c-warn"><i class="mdi mdi-shield-check-outline"></i>ໃນປະກັນ</span></div><div class="sym">ເບຣກມີສຽງ</div><div class="meta"><span>Hilux Revo</span><span class="num">85,000 km</span></div><div class="meta"><span class="av">ສ</span>ຊ່າງສົມພອນ<span style="margin-left:auto">09:20</span></div></div>
+          <div class="job"><div class="plate">ນວ 5521</div><div class="sym">ແອຣ໌ບໍ່ເຢັນ</div><div class="meta"><span>Ranger</span><span class="num">121,400 km</span></div><div class="meta faint">ຍັງບໍ່ມອບໝາຍຊ່າງ</div></div>
+        </div>
+        <div class="lane"><div class="lane-h"><span class="d" style="background:var(--warn)"></span>ລໍຖ້າອະນຸມັດ<span class="n">2</span></div>
+          <div class="job"><div class="plate">ກພ 8890</div><div class="sym">ໄຟໜ້າບໍ່ຕິດ ແບັດໝົດໄວ</div><div class="meta"><span class="num">฿4,350</span><span class="chip c-gray"><i class="mdi mdi-whatsapp"></i>ສົ່ງແລ້ວ 10:05</span></div></div>
+          <div class="job"><div class="plate">ຂຄ 3307</div><div class="sym">ຊ່ວງລ່າງມີສຽງ</div><div class="meta"><span class="num">฿12,800</span><span class="chip c-err">ມັດຈຳ 30% ຍັງບໍ່ຮັບ</span></div></div>
+        </div>
+        <div class="lane"><div class="lane-h"><span class="d" style="background:var(--info)"></span>ລໍຖ້າອາໄຫຼ່<span class="n">1</span></div>
+          <div class="job"><div class="plate">ບລ 7712</div><div class="sym">ປ່ຽນຄອມແອຣ໌</div><div class="meta"><span>PO-2026-00014</span><span>ຄາດ 27/11</span></div></div>
+        </div>
+        <div class="lane"><div class="lane-h"><span class="d" style="background:var(--pri)"></span>ກຳລັງສ້ອມ<span class="n">2</span></div>
+          <div class="job" data-go="work" style="cursor:pointer;border-color:var(--pri)"><div class="plate">ກຂ 4455</div><div class="sym">ເຄື່ອງສັ່ນ ໄຟໂຊວ໌</div><div class="meta"><span class="av">ສ</span><span class="av">ທ</span><span class="num">2.5 / 3 ຊມ.</span></div></div>
+          <div class="job"><div class="plate">ນກ 1209</div><div class="sym">ປ່ຽນນ້ຳມັນເຄື່ອງ + ກອງ</div><div class="meta"><span class="av">ທ</span>ຊ່າງທອງໃສ</div></div>
+        </div>
+        <div class="lane"><div class="lane-h"><span class="d" style="background:var(--ok)"></span>ສ້ອມແລ້ວ ລໍຖ້າຮັບ<span class="n">2</span></div>
+          <div class="job"><div class="plate">ກກ 6060</div><div class="sym">ເບຣກ + ຖ່ວງລໍ້</div><div class="meta"><span class="num">฿3,200</span><span>ໂທແຈ້ງ 1 ຄັ້ງ</span></div></div>
+          <div class="job"><div class="plate">ວຈ 9001</div><div class="sym">ສາຍພານໜ້າເຄື່ອງ</div><div class="meta"><span class="num">฿2,750</span><span>ຈ່າຍແລ້ວ</span></div></div>
+        </div>
+        <div class="lane"><div class="lane-h"><span class="d" style="background:var(--faint)"></span>ສົ່ງລົດແລ້ວ (ມື້ນີ້)<span class="n">3</span></div>
+          <div class="job faint"><div class="plate">ກຂ 2020</div><div class="sym">ລ້າງຫົວສີດ</div></div>
+        </div>
+      </div>
+
+      <div id="vB" class="card" style="display:none;padding:0">
+        <div class="tabs" style="padding:0 12px"><span class="on">ທັງໝົດ <span class="n">9</span></span><span>ຮັບລົດ / ກວດ <span class="n">2</span></span><span>ລໍຖ້າອະນຸມັດ <span class="n">2</span></span><span>ລໍຖ້າອາໄຫຼ່ <span class="n">1</span></span><span>ກຳລັງສ້ອມ <span class="n">2</span></span><span>ລໍຖ້າຮັບ <span class="n">2</span></span></div>
+        <div class="tblwrap"><table>
+          <thead><tr><th>ເລກງານ</th><th>ທະບຽນ / ລົດ</th><th>ລູກຄ້າ</th><th>ອາການ</th><th>ຊ່າງ</th><th>ສະຖານະ</th><th class="r">ຍອດປະເມີນ</th><th>ຮັບເຂົ້າ</th></tr></thead>
+          <tbody>
+            <tr><td class="num">RP-0031</td><td><b>ກຂ 1234</b><div class="small muted">Hilux Revo · 85,000 km</div></td><td>ທ້າວ ບຸນມີ</td><td>ເບຣກມີສຽງ</td><td><span class="av">ສ</span></td><td><span class="chip c-gray">ກວດ</span> <span class="chip c-warn">ໃນປະກັນ</span></td><td class="r faint">—</td><td class="num">25/11 09:20</td></tr>
+            <tr><td class="num">RP-0029</td><td><b>ກພ 8890</b><div class="small muted">Vios · 64,210 km</div></td><td>ນາງ ແສງດາວ</td><td>ໄຟໜ້າບໍ່ຕິດ</td><td><span class="av">ທ</span></td><td><span class="chip c-warn">ລໍຖ້າອະນຸມັດ</span></td><td class="r num">4,350.00</td><td class="num">24/11 16:40</td></tr>
+            <tr><td class="num">RP-0028</td><td><b>ຂຄ 3307</b><div class="small muted">Fortuner · 140,020 km</div></td><td>ບໍລິສັດ ສີວິໄລ</td><td>ຊ່ວງລ່າງມີສຽງ</td><td><span class="av">ສ</span></td><td><span class="chip c-warn">ລໍຖ້າອະນຸມັດ</span> <span class="chip c-err">ມັດຈຳ</span></td><td class="r num">12,800.00</td><td class="num">24/11 11:05</td></tr>
+            <tr data-go="work" style="cursor:pointer"><td class="num">RP-0026</td><td><b>ກຂ 4455</b><div class="small muted">D-Max · 98,300 km</div></td><td>ທ້າວ ສົມສັກ</td><td>ເຄື່ອງສັ່ນ ໄຟໂຊວ໌</td><td><span class="av">ສ</span><span class="av">ທ</span></td><td><span class="chip c-pri">ກຳລັງສ້ອມ</span></td><td class="r num">6,900.00</td><td class="num">23/11 08:30</td></tr>
+            <tr><td class="num">RP-0024</td><td><b>ກກ 6060</b><div class="small muted">Triton · 77,800 km</div></td><td>ທ້າວ ພອນສະຫວັນ</td><td>ເບຣກ + ຖ່ວງລໍ້</td><td><span class="av">ທ</span></td><td><span class="chip c-ok">ລໍຖ້າຮັບ</span></td><td class="r num">3,200.00</td><td class="num">22/11 14:10</td></tr>
+          </tbody>
+        </table></div>
+      </div>
+      <div class="note">ແບບ A: ເຫັນລົດທຸກຄັນໃນຮ້ານທັນທີ ລາກບັດເພື່ອປ່ຽນຂັ້ນຕອນໄດ້ ເໝາະກັບຈໍໃຫຍ່ໃນອູ່ · ແບບ B: ຕາຕະລາງ ຄົ້ນຫາ/ກັ່ນຕອງ/ພິມງ່າຍ ເໝາະກັບໂນດບຸກ ແລະ ມືຖື · ໃຊ້ໄດ້ທັງສອງແບບ ໃຫ້ເລືອກແບບເລີ່ມຕົ້ນ</div>
+    </section>
+
+    <!-- 2 ใบรับรถ -->
+    <section class="page screen" id="intake">
+      <div class="head"><div><h1>ຮັບລົດເຂົ້າສ້ອມ</h1><p>ບັນທຶກສະພາບລົດກ່ອນຮັບ ເພື່ອປ້ອງກັນຂໍ້ຂັດແຍ່ງ</p></div><span class="sp"></span><button class="btn ghost">ຍົກເລີກ</button><button class="btn pri" data-go="estimate"><i class="mdi mdi-check"></i>ບັນທຶກ ແລະ ເລີ່ມກວດ</button></div>
+      <div class="alert a-warn"><i class="mdi mdi-shield-alert-outline"></i><div><b>ລົດຄັນນີ້ຍັງຢູ່ໃນປະກັນງານສ້ອມ</b> <span class="t">— RP-0012 ປ່ຽນຜ້າເບຣກໜ້າ ສົ່ງລົດ 02/11/2026 ທີ່ 82,400 km · ປະກັນ 90 ມື້ ຫຼື 5,000 km ເຫຼືອ 67 ມື້ / 2,400 km</span><div class="small">ຖ້າອາການເກີດຈາກງານເກົ່າ ໃຫ້ກົດ "ເຄມປະກັນ" ໃນໃບປະເມີນ ລາຍການນັ້ນຈະເປັນ 0 ບາດ</div></div></div>
+      <div class="grid2">
+        <div class="col">
+          <div class="card"><h3><i class="mdi mdi-car-outline"></i>ລູກຄ້າ ແລະ ລົດ</h3>
+            <div class="form">
+              <div class="field span2"><label>ລູກຄ້າ <span class="req">*</span></label><div class="inp">ທ້າວ ບຸນມີ · 020 5588 7789</div></div>
+              <div class="field span2"><label>ລົດ <span class="req">*</span></label><div class="inp">ກຂ 1234 · Toyota Hilux Revo 2019<span class="sfx">ເລືອກຈາກລົດຂອງລູກຄ້າ</span></div></div>
+              <div class="field"><label>ເລກໄມ <span class="req">*</span></label><div class="inp num">85,000<span class="sfx">km</span></div></div>
+              <div class="field"><label>ນ້ຳມັນໃນຖັງ</label><div class="inp"><span class="fuel"><i class="f"></i><i class="f"></i><i></i><i></i></span><span class="sfx">½</span></div></div>
+              <div class="field span2"><label>ລະບົບ</label><div class="inp"><span class="chip c-pri">ເບຣກ</span><span class="chip c-gray">+ ເພີ່ມ</span></div></div>
+              <div class="field span4"><label>ອາການທີ່ລູກຄ້າແຈ້ງ <span class="req">*</span></label><div class="inp area">ເບຣກມີສຽງດັງຕອນຈອດ ໂດຍສະເພາະຕອນເຊົ້າ · ພວງມາໄລສັ່ນເລັກນ້ອຍຕອນເບຣກແຮງ</div></div>
+              <div class="field span2"><label>ເຄື່ອງທີ່ຝາກໄວ້ໃນລົດ</label><div class="inp">ຄີລີໂມດ 1, ກ້ອງໜ້າລົດ</div></div>
+              <div class="field"><label>ນັດຮັບລົດ</label><div class="inp">26/11/2026 17:00</div></div>
+              <div class="field"><label>ຊ່າງກວດ</label><div class="inp"><span class="av">ສ</span>ຊ່າງສົມພອນ</div></div>
+            </div>
+          </div>
+          <div class="card"><h3><i class="mdi mdi-camera-outline"></i>ຮູບສະພາບລົດ ແລະ ຮອຍເດີມ<span class="sp"></span><span class="small muted">4 ຮູບ</span></h3>
+            <div class="photos">
+              <div class="ph has"><span><i class="mdi mdi-image-outline"></i>ດ້ານໜ້າ</span></div><div class="ph has"><span><i class="mdi mdi-image-outline"></i>ດ້ານຫຼັງ</span></div><div class="ph has"><span><i class="mdi mdi-image-outline"></i>ຊ້າຍ · ຮອຍຂູດປະຕູ</span></div><div class="ph has"><span><i class="mdi mdi-image-outline"></i>ໜ້າປັດ ໄມ</span></div><div class="ph"><span><i class="mdi mdi-camera-plus-outline"></i>ຖ່າຍຮູບ</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="card"><h3><i class="mdi mdi-history"></i>ປະຫວັດລົດຄັນນີ້</h3>
+            <div class="timeline">
+              <div class="tl"><span class="o c-ok"><i class="mdi mdi-wrench"></i></span><div><b>RP-0012</b> ປ່ຽນຜ້າເບຣກໜ້າ<div class="small muted">02/11/2026 · 82,400 km · ฿2,000 · <span style="color:var(--warn)">ປະກັນເຫຼືອ 67 ມື້</span></div></div></div>
+              <div class="tl"><span class="o c-violet"><i class="mdi mdi-star-four-points-outline"></i></span><div><b>SO-2026-00031</b> ໂຊັກ Profender + ຕິດຕັ້ງ<div class="small muted">15/08/2026 · 74,900 km · ฿18,400</div></div></div>
+              <div class="tl"><span class="o c-navy"><i class="mdi mdi-cart-outline"></i></span><div><b>SO-2026-00007</b> ໄຟ LED ຫຼັງຄາ<div class="small muted">02/03/2026 · ຂາຍສິນຄ້າ</div></div></div>
+            </div>
+          </div>
+          <div class="card"><h3><i class="mdi mdi-cash-lock"></i>ມັດຈຳ</h3><div class="alert a-info"><i class="mdi mdi-information-outline"></i><div class="t">ຍັງບໍ່ຕ້ອງມັດຈຳ — ລະບົບກວດອີກຄັ້ງຕອນອອກໃບປະເມີນ (ກົດ: ເຄື່ອງຍົນ ຫຼື ຍອດ ≥ ฿10,000 ເກັບ 30%)</div></div></div>
+          <div class="note">ລູກຄ້າເຊັນຮັບສະພາບລົດໃນໜ້າຈໍ ຫຼື ພິມໃບຮັບລົດໃຫ້ເຊັນ · ເລກໄມບັງຄັບ ເພື່ອກວດປະກັນແບບ km</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 ใบประเมิน + อนุมัติ -->
+    <section class="page screen" id="estimate">
+      <div class="head"><div><h1>ໃບປະເມີນ RP-0031 · ກຂ 1234</h1><p>ທ້າວ ບຸນມີ · Hilux Revo · 85,000 km · ຊ່າງສົມພອນ</p></div><span class="sp"></span><button class="btn"><i class="mdi mdi-printer-outline"></i>ພິມ</button><button class="btn wa"><i class="mdi mdi-whatsapp"></i>ສົ່ງໃຫ້ລູກຄ້າທາງ WhatsApp</button></div>
+      <div class="stepper"><span class="done">✓ ຮັບລົດ</span><span class="done">✓ ກວດ</span><span class="cur">ລໍຖ້າອະນຸມັດ</span><span>ລໍຖ້າອາໄຫຼ່</span><span>ກຳລັງສ້ອມ</span><span>ລໍຖ້າຮັບ</span><span>ສົ່ງລົດ</span></div>
+      <div class="grid2">
+        <div class="col">
+          <div class="card" style="padding:0">
+            <div style="padding:14px 18px 0"><h3>ລາຍການທີ່ຊ່າງພົບ<span class="sp"></span><button class="btn"><i class="mdi mdi-plus"></i>ເພີ່ມລາຍການ</button></h3></div>
+            <div class="tblwrap"><table>
+              <thead><tr><th style="width:44px">ອະນຸມັດ</th><th>ລາຍການ</th><th>ປະເພດ</th><th class="r">ຈຳນວນ</th><th class="r">ລາຄາ</th><th class="r">ລວມ</th><th>ປະກັນ</th></tr></thead>
+              <tbody>
+                <tr><td><span class="chk on"><i class="mdi mdi-check"></i></span></td><td><b>ຜ້າເບຣກໜ້າ Bendix</b><div class="small muted">TK-BRK-000014 · ຄົງເຫຼືອ 6</div></td><td><span class="lt" style="color:var(--navy)"><i class="mdi mdi-cog-outline"></i>ອາໄຫຼ່</span></td><td class="r num">1 ຊຸດ</td><td class="r num">1,200.00</td><td class="r num">1,200.00</td><td class="small">90 ມື້ / 5,000 km</td></tr>
+                <tr><td><span class="chk on"><i class="mdi mdi-check"></i></span></td><td><b>ປ່ຽນຜ້າເບຣກ + ລ້າງຄາລິເປີ</b><div class="small muted">ຕໍ່ຊົ່ວໂມງ · 1 ຊມ. × ฿800</div></td><td><span class="lt" style="color:var(--pri-text)"><i class="mdi mdi-account-wrench-outline"></i>ຄ່າແຮງ</span></td><td class="r num">1 ຊມ.</td><td class="r num">800.00</td><td class="r num">800.00</td><td class="small">30 ມື້ / 1,000 km</td></tr>
+                <tr><td><span class="chk"></span></td><td><b>ເຈຍຈານເບຣກ 2 ຂ້າງ</b><div class="small muted">ເໝົາ · ລູກຄ້າຂໍຄິດກ່ອນ</div></td><td><span class="lt" style="color:var(--pri-text)"><i class="mdi mdi-account-wrench-outline"></i>ຄ່າແຮງ</span></td><td class="r num">1</td><td class="r num">500.00</td><td class="r num faint" style="text-decoration:line-through">500.00</td><td class="small faint">—</td></tr>
+                <tr><td><span class="chk on"><i class="mdi mdi-check"></i></span></td><td><b>ນ້ຳມັນເບຣກ DOT4 (ລູກຄ້າເອົາມາ)</b><div class="small muted">ບໍ່ຕັດສະຕັອກ · ຄິດແຕ່ຄ່າແຮງ</div></td><td><span class="lt" style="color:var(--violet)"><i class="mdi mdi-hand-heart-outline"></i>ອາໄຫຼ່ລູກຄ້າ</span></td><td class="r num">1</td><td class="r num">0.00</td><td class="r num">0.00</td><td class="small">ບໍ່ປະກັນຕົວອາໄຫຼ່</td></tr>
+              </tbody>
+            </table></div>
+          </div>
+          <div class="card"><h3><i class="mdi mdi-check-decagram-outline"></i>ບັນທຶກການອະນຸມັດ</h3>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><span class="muted small">ຊ່ອງທາງ</span><span class="seg"><span>ໜ້າຮ້ານ (ເຊັນໃນຈໍ)</span><span class="on">WhatsApp</span></span></div>
+            <div class="form">
+              <div class="field span2"><label>ຮູບຄຳຕອບຂອງລູກຄ້າ <span class="req">*</span></label><div class="inp"><i class="mdi mdi-paperclip"></i>whatsapp-25-11-1012.jpg</div></div>
+              <div class="field span2"><label>ໝາຍເຫດ</label><div class="inp">ລູກຄ້າຂໍຄິດເລື່ອງເຈຍຈານ ຈະໂທບອກ</div></div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn ok" data-go="work"><i class="mdi mdi-check"></i>ລູກຄ້າອະນຸມັດ 3 ລາຍການ · ฿2,000.00</button></div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="card"><h3>ສະຫຼຸບ</h3>
+            <div class="sum">
+              <div><span class="muted">ອາໄຫຼ່</span><span class="num">1,200.00</span></div>
+              <div><span class="muted">ຄ່າແຮງ</span><span class="num">800.00</span></div>
+              <div><span class="muted">ບໍ່ອະນຸມັດ</span><span class="num faint">500.00</span></div>
+              <div class="big"><span>ຍອດອະນຸມັດ</span><span class="num">฿2,000.00</span></div>
+              <div class="small muted"><span></span><span class="num">≈ 1,400,000 LAK</span></div>
+            </div>
+          </div>
+          <div class="card"><h3><i class="mdi mdi-cash-lock"></i>ມັດຈຳ</h3><div class="alert a-ok"><i class="mdi mdi-check-circle-outline"></i><div class="t">ບໍ່ຕ້ອງມັດຈຳ — ລະບົບເບຣກ ແລະ ຍອດຕ່ຳກວ່າ ฿10,000</div></div></div>
+          <div class="card"><h3><i class="mdi mdi-history"></i>ປະຫວັດ</h3>
+            <div class="timeline">
+              <div class="tl"><span class="o c-gray"><i class="mdi mdi-whatsapp"></i></span><div>ສົ່ງໃບປະເມີນທາງ WhatsApp<div class="small muted">25/11 10:05 · ນາງ ຂາຍ</div></div></div>
+              <div class="tl"><span class="o c-gray"><i class="mdi mdi-magnify"></i></span><div>ກວດ ແລະ ອອກໃບປະເມີນ ສະບັບ 1<div class="small muted">25/11 09:50 · ຊ່າງສົມພອນ</div></div></div>
+              <div class="tl"><span class="o c-gray"><i class="mdi mdi-car-arrow-right"></i></span><div>ຮັບລົດ 85,000 km<div class="small muted">25/11 09:20 · ນາງ ຂາຍ</div></div></div>
+            </div>
+          </div>
+          <div class="note">ກົດ "ສົ່ງທາງ WhatsApp" = ເປີດ WhatsApp ໃນເຄື່ອງພ້ອມຮູບໃບປະເມີນ ລະບົບບໍ່ສົ່ງຂໍ້ຄວາມເອງ · ຊ່າງບໍ່ເຫັນຕົ້ນທຶນ</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4 ระหว่างซ่อม -->
+    <section class="page screen" id="work">
+      <div class="head"><div><h1>RP-0026 · ກຂ 4455</h1><p>ທ້າວ ສົມສັກ · Isuzu D-Max · ຮັບ 98,300 km · ເຄື່ອງສັ່ນ ໄຟໂຊວ໌</p></div><span class="sp"></span><button class="btn"><i class="mdi mdi-file-plus-outline"></i>ພົບເພີ່ມ → ປະເມີນເພີ່ມ</button><button class="btn pri"><i class="mdi mdi-flag-checkered"></i>ສ້ອມແລ້ວ</button></div>
+      <div class="stepper"><span class="done">✓ ຮັບລົດ</span><span class="done">✓ ກວດ</span><span class="done">✓ ອະນຸມັດ</span><span class="done">✓ ອາໄຫຼ່</span><span class="cur">ກຳລັງສ້ອມ</span><span>ລໍຖ້າຮັບ</span><span>ສົ່ງລົດ</span></div>
+      <div class="alert a-warn"><i class="mdi mdi-alert-outline"></i><div><b>ປະເມີນເພີ່ມ ສະບັບ 2 ລໍຖ້າລູກຄ້າອະນຸມັດ</b> <span class="t">— ຄອຍລ໌ຈຸດລະເບີດ ສູບ 3 · ฿1,850 · ຫ້າມເຮັດກ່ອນລູກຄ້າອະນຸມັດ</span></div></div>
+      <div class="grid2">
+        <div class="col">
+          <div class="card" style="padding:0">
+            <div style="padding:14px 18px 0"><h3>ອາໄຫຼ່ ແລະ ຄ່າແຮງ (ອະນຸມັດແລ້ວ)<span class="sp"></span><button class="btn"><i class="mdi mdi-package-down"></i>ເບີກອາໄຫຼ່</button></h3></div>
+            <div class="tblwrap"><table>
+              <thead><tr><th>ລາຍການ</th><th>ປະເພດ</th><th class="r">ອະນຸມັດ</th><th class="r">ເບີກ / ຈິງ</th><th class="r">ລວມ</th><th>ສະຖານະ</th></tr></thead>
+              <tbody>
+                <tr><td><b>ຫົວທຽນ NGK Iridium</b><div class="small muted">TK-ENG-000003</div></td><td><span class="lt" style="color:var(--navy)"><i class="mdi mdi-cog-outline"></i>ອາໄຫຼ່</span></td><td class="r num">4</td><td class="r num">4</td><td class="r num">2,400.00</td><td><span class="chip c-ok">ເບີກແລ້ວ</span></td></tr>
+                <tr><td><b>ກວດລະບົບຈຸດລະເບີດ + ປ່ຽນຫົວທຽນ</b><div class="small muted">ຕໍ່ຊົ່ວໂມງ · ຄາດ 3 ຊມ.</div></td><td><span class="lt" style="color:var(--pri-text)"><i class="mdi mdi-account-wrench-outline"></i>ຄ່າແຮງ</span></td><td class="r num">3 ຊມ.</td><td class="r num">2.5 ຊມ.</td><td class="r num">2,000.00</td><td><span class="chip c-pri">ກຳລັງເຮັດ</span></td></tr>
+                <tr><td><b>ລ້າງລີ້ນປີກຜີເສື້ອ</b><div class="small muted">ເໝົາ</div></td><td><span class="lt" style="color:var(--pri-text)"><i class="mdi mdi-account-wrench-outline"></i>ຄ່າແຮງ</span></td><td class="r num">1</td><td class="r num">1</td><td class="r num">500.00</td><td><span class="chip c-ok">ແລ້ວ</span></td></tr>
+                <tr><td><b>ກອງອາກາດ (ລູກຄ້າເອົາມາ)</b></td><td><span class="lt" style="color:var(--violet)"><i class="mdi mdi-hand-heart-outline"></i>ອາໄຫຼ່ລູກຄ້າ</span></td><td class="r num">1</td><td class="r num">1</td><td class="r num">0.00</td><td><span class="chip c-ok">ແລ້ວ</span></td></tr>
+              </tbody>
+            </table></div>
+          </div>
+          <div class="card"><h3><i class="mdi mdi-camera-outline"></i>ຮູບກ່ອນ / ຫຼັງສ້ອມ</h3><div class="photos"><div class="ph has"><span><i class="mdi mdi-image-outline"></i>ກ່ອນ · ຫົວທຽນເກົ່າ</span></div><div class="ph has"><span><i class="mdi mdi-image-outline"></i>ໂຄດ OBD P0303</span></div><div class="ph"><span><i class="mdi mdi-camera-plus-outline"></i>ຫຼັງສ້ອມ</span></div></div></div>
+        </div>
+        <div class="col">
+          <div class="card"><h3><i class="mdi mdi-account-hard-hat-outline"></i>ຊ່າງ ແລະ ຊົ່ວໂມງ</h3>
+            <table><tbody>
+              <tr><td><span class="av">ສ</span> ຊ່າງສົມພອນ</td><td class="r num">1.5 ຊມ.</td><td class="r small muted">ແບ່ງຄອມ 50%</td></tr>
+              <tr><td><span class="av">ທ</span> ຊ່າງທອງໃສ</td><td class="r num">1.0 ຊມ.</td><td class="r small muted">ແບ່ງຄອມ 50%</td></tr>
+            </tbody></table>
+            <div style="display:flex;gap:8px;margin-top:10px"><button class="btn"><i class="mdi mdi-play"></i>ເລີ່ມຈັບເວລາ</button><button class="btn ghost"><i class="mdi mdi-plus"></i>ເພີ່ມຊ່າງ</button></div>
+          </div>
+          <div class="card"><h3>ຍອດຕອນນີ້</h3>
+            <div class="sum">
+              <div><span class="muted">ອາໄຫຼ່</span><span class="num">2,400.00</span></div>
+              <div><span class="muted">ຄ່າແຮງ (2.5 ຊມ. + ເໝົາ)</span><span class="num">2,500.00</span></div>
+              <div><span class="muted">ມັດຈຳ</span><span class="num">−0.00</span></div>
+              <div class="big"><span>ຍອດທີ່ຈະອອກບິນ</span><span class="num">฿4,900.00</span></div>
+              <div class="small muted">ອະນຸມັດໄວ້ ฿6,900 · ຄ່າແຮງຄິດຕາມຊົ່ວໂມງຈິງ ບໍ່ເກີນທີ່ອະນຸມັດ</div>
+            </div>
+          </div>
+          <div class="note">ກົດ "ສ້ອມແລ້ວ" → ໃສ່ເລກໄມຕອນສົ່ງ → ອອກບິນຈາກລາຍການທີ່ອະນຸມັດ → ຮັບເງິນດ້ວຍໜ້າຕ່າງເດີມ (ກົດ D39/D40) → ປະກັນເລີ່ມນັບ</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5 ตั้งค่า -->
+    <section class="page screen" id="settings">
+      <div class="head"><div><h1>ຕັ້ງຄ່າ › ງານສ້ອມ</h1><p>ຄ່າທັງໝົດປ່ຽນໄດ້ ບໍ່ຕ້ອງແກ້ໂປຣແກຣມ</p></div></div>
+      <div class="tabs"><span class="on">ກົດມັດຈຳ</span><span>ປະກັນ</span><span>ຄ່າແຮງ</span><span>ຊ່າງ ແລະ ຄ່າຄອມ</span><span>ລະບົບງານສ້ອມ</span></div>
+      <div class="grid3">
+        <div class="card" style="grid-column:span 2"><h3><i class="mdi mdi-cash-lock"></i>ກົດມັດຈຳ (R4)<span class="sp"></span><button class="btn"><i class="mdi mdi-plus"></i>ເພີ່ມກົດ</button></h3>
+          <div class="tblwrap"><table>
+            <thead><tr><th>ເງື່ອນໄຂ</th><th class="r">ມັດຈຳ</th><th>ຖ້າຍັງບໍ່ຮັບ</th></tr></thead>
+            <tbody>
+              <tr><td>ລະບົບ = <span class="chip c-gray">ເຄື່ອງຍົນ</span></td><td class="r num">30%</td><td>ເຕືອນ · ຜູ້ຈັດການອະນຸຍາດໄດ້</td></tr>
+              <tr><td>ຍອດປະເມີນ ≥ <span class="num">฿10,000</span></td><td class="r num">30%</td><td>ເຕືອນ · ຜູ້ຈັດການອະນຸຍາດໄດ້</td></tr>
+              <tr><td>ມີອາໄຫຼ່ຕ້ອງສັ່ງຊື້</td><td class="r num">50% ຂອງອາໄຫຼ່</td><td>ເຕືອນ · ຜູ້ຈັດການອະນຸຍາດໄດ້</td></tr>
+            </tbody>
+          </table></div>
+          <p class="small muted" style="margin-top:8px">ຫຼາຍກົດກົງກັນ ໃຊ້ຍອດສູງສຸດ · ຕົວຢ່າງ: ເຄື່ອງຍົນ ຍອດ ฿14,000 → ມັດຈຳ ฿4,200</p>
+        </div>
+        <div class="card"><h3><i class="mdi mdi-shield-check-outline"></i>ປະກັນຕັ້ງຕົ້ນ (R5)</h3>
+          <div class="form" style="grid-template-columns:1fr 1fr">
+            <div class="field"><label>ຈຳນວນມື້</label><div class="inp num">30<span class="sfx">ມື້</span></div></div>
+            <div class="field"><label>ໄລຍະທາງ</label><div class="inp num">1,000<span class="sfx">km</span></div></div>
+          </div>
+          <p class="small muted" style="margin-top:8px">ໝົດຢ່າງໃດຢ່າງໜຶ່ງກ່ອນ = ໝົດປະກັນ · ແຕ່ລະບໍລິການຕັ້ງແຍກໄດ້</p>
+        </div>
+        <div class="card" style="grid-column:span 2"><h3><i class="mdi mdi-account-cash-outline"></i>ຊ່າງ ແລະ ຄ່າຄອມ (R6)</h3>
+          <div class="tblwrap"><table>
+            <thead><tr><th>ຊ່າງ</th><th class="r">ເງິນເດືອນ</th><th class="r">ຄ່າຄອມ</th><th>ຄິດຈາກ</th></tr></thead>
+            <tbody>
+              <tr><td><span class="av">ສ</span> ຊ່າງສົມພອນ</td><td class="r num">฿9,000</td><td class="r num">10%</td><td>ຄ່າແຮງຫຼັງສ່ວນຫຼຸດ</td></tr>
+              <tr><td><span class="av">ທ</span> ຊ່າງທອງໃສ</td><td class="r num">฿7,500</td><td class="r num">8%</td><td>ຄ່າແຮງຫຼັງສ່ວນຫຼຸດ</td></tr>
+              <tr><td><span class="av">ວ</span> ຊ່າງວິໄລ (ຮັບເໝົາ)</td><td class="r faint">—</td><td class="r num">40%</td><td>ຄ່າແຮງຫຼັງສ່ວນຫຼຸດ</td></tr>
+            </tbody>
+          </table></div>
+        </div>
+        <div class="card"><h3><i class="mdi mdi-clock-outline"></i>ຄ່າແຮງ (R2)</h3>
+          <div class="field"><label>ອັດຕາຕໍ່ຊົ່ວໂມງ (ທັງຮ້ານ)</label><div class="inp num">800.00<span class="sfx">THB / ຊມ.</span></div></div>
+          <p class="small muted" style="margin-top:8px">ບໍລິການແຕ່ລະຕົວເລືອກ ເໝົາ ຫຼື ຕໍ່ຊົ່ວໂມງ</p>
+        </div>
+      </div>
+      <div class="note">ຄ່າໃນໜ້ານີ້ເປັນຕົວຢ່າງ · ຄ່າຈິງເຈົ້າຂອງເປັນຜູ້ຕັ້ງ (RQ-1…RQ-7 ໃນ BUSINESS_RULES.md)</div>
+    </section>
+
+    <!-- 6 รายงาน -->
+    <section class="page screen" id="report">
+      <div class="head"><div><h1>ລາຍງານ › 3 ສ່ວນງານ</h1><p>01/11/2026 – 25/11/2026</p></div><span class="sp"></span><button class="btn"><i class="mdi mdi-microsoft-excel"></i>Excel</button></div>
+      <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+        <div class="card kpi"><div class="l"><span class="dot" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--navy)"></span>ຂາຍສິນຄ້າ</div><div class="v num">฿412,300</div><div class="small muted">ກຳໄລ ฿98,400 · 23.9%</div></div>
+        <div class="card kpi"><div class="l"><span class="dot" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--violet)"></span>ຕິດຕັ້ງ ແລະ ຕົກແຕ່ງ</div><div class="v num">฿286,500</div><div class="small muted">ກຳໄລ ฿81,200 · 28.3%</div></div>
+        <div class="card kpi"><div class="l"><span class="dot" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--pri)"></span>ສ້ອມແປງ</div><div class="v num">฿96,750</div><div class="small muted">ກຳໄລ ฿52,900 · 54.7%</div></div>
+      </div>
+      <div class="card"><h3>ສ່ວນແບ່ງລາຍຮັບ</h3>
+        <div class="bar"><span style="flex:412300;background:var(--navy)"></span><span style="flex:286500;background:var(--violet)"></span><span style="flex:96750;background:var(--pri)"></span></div>
+        <div class="legend"><span><i style="background:var(--navy)"></i>ຂາຍສິນຄ້າ 51.8%</span><span><i style="background:var(--violet)"></i>ຕິດຕັ້ງ 36.0%</span><span><i style="background:var(--pri)"></i>ສ້ອມແປງ 12.2%</span></div>
+      </div>
+      <div class="grid2">
+        <div class="card" style="padding:0"><div style="padding:14px 18px 0"><h3>ຄ່າແຮງ ແລະ ຄ່າຄອມຕໍ່ຊ່າງ</h3></div>
+          <div class="tblwrap"><table>
+            <thead><tr><th>ຊ່າງ</th><th class="r">ງານ</th><th class="r">ຊົ່ວໂມງ</th><th class="r">ຄ່າແຮງ</th><th class="r">ຄ່າຄອມ</th></tr></thead>
+            <tbody>
+              <tr><td><span class="av">ສ</span> ຊ່າງສົມພອນ</td><td class="r num">14</td><td class="r num">31.5</td><td class="r num">24,600.00</td><td class="r num">2,460.00</td></tr>
+              <tr><td><span class="av">ທ</span> ຊ່າງທອງໃສ</td><td class="r num">11</td><td class="r num">22.0</td><td class="r num">17,350.00</td><td class="r num">1,388.00</td></tr>
+              <tr><td><span class="av">ວ</span> ຊ່າງວິໄລ</td><td class="r num">5</td><td class="r num">9.0</td><td class="r num">6,800.00</td><td class="r num">2,720.00</td></tr>
+            </tbody>
+          </table></div>
+        </div>
+        <div class="card"><h3><i class="mdi mdi-backup-restore"></i>ງານສ້ອມຊ້ຳໃນປະກັນ</h3>
+          <div class="sum"><div><span class="muted">ງານສ້ອມທັງໝົດ</span><span class="num">30</span></div><div><span class="muted">ກັບມາອາການເດີມ</span><span class="num">1</span></div><div><span class="muted">ຕົ້ນທຶນເຄມປະກັນ</span><span class="num">฿650.00</span></div></div>
+          <p class="small muted" style="margin-top:10px">ຍອດ 3 ສ່ວນລວມກັນ = ຍອດຂາຍໃນລາຍງານກຳໄລເດີມ</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<script>
+const show = (id) => {
+  document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === id));
+  document.querySelectorAll('.demo [data-s]').forEach((b) => b.classList.toggle('on', b.dataset.s === id));
+  document.querySelectorAll('.side .nav').forEach((n) => n.classList.toggle('on', n.dataset.go === (id === 'work' || id === 'estimate' ? 'board' : id)));
+  scrollTo(0, 0);
+};
+document.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => show(b.dataset.s));
+document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => show(b.dataset.go)));
+document.querySelectorAll('#variant span').forEach((s) => s.onclick = () => {
+  document.querySelectorAll('#variant span').forEach((x) => x.classList.toggle('on', x === s));
+  document.getElementById('vA').style.display = s.dataset.v === 'A' ? '' : 'none';
+  document.getElementById('vB').style.display = s.dataset.v === 'B' ? '' : 'none';
+});
+document.getElementById('theme').onclick = () => { const h = document.documentElement; h.dataset.theme = h.dataset.theme === 'dark' ? 'light' : 'dark'; };
+</script>
+</body>
+</html>
