@@ -419,7 +419,7 @@ const doPrint = () => window.print();
           </div>
           <template v-if="app.can('sales.pay') && o.balance_thb > 0">
             <div class="section-title mt-4">{{ $t('pay.title') }}</div>
-            <PaymentLines v-model="dlv.payments" :due="o.balance_thb" />
+            <PaymentLines v-model="dlv.payments" :due="o.balance_thb" change-currency="LAK" />
           </template>
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
@@ -433,7 +433,7 @@ const doPrint = () => window.print();
     <v-dialog v-model="pay.show" max-width="640">
       <v-card v-if="o">
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ o.status === 'open' ? $t('pay.deposit') : $t('pay.title') }}</v-card-title>
-        <v-card-text class="px-5"><PaymentLines v-model="pay.lines" :due="o.balance_thb" /></v-card-text>
+        <v-card-text class="px-5"><PaymentLines v-model="pay.lines" :due="o.balance_thb" change-currency="THB" /></v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="pay.show = false">{{ $t('c.cancel') }}</v-btn>
           <v-btn variant="flat" color="primary" :loading="busy" :disabled="!pay.lines.some((l) => l.amount)" @click="doPay">{{ $t('pay.confirm') }}</v-btn>

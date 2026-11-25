@@ -872,7 +872,7 @@ onMounted(() => {
       <v-card>
         <v-card-title class="pt-5 px-6">{{ $t('pos.multiPay') }}</v-card-title>
         <v-card-text class="px-6">
-          <PaymentLines v-model="splitDlg.lines" :due="total" />
+          <PaymentLines v-model="splitDlg.lines" :due="total" :change-currency="changeCur" />
         </v-card-text>
         <v-card-actions class="px-6 pb-5">
           <v-btn variant="text" @click="splitDlg.show = false">{{ $t('c.cancel') }}</v-btn>

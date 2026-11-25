@@ -367,7 +367,7 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
               <v-chip v-for="p in DEPOSIT_PCTS" :key="p" :variant="depositPct === p ? 'flat' : 'outlined'" :color="depositPct === p ? 'primary' : undefined" @click="depositPct = p">{{ p }}%</v-chip>
               <span class="small muted ml-1">= ฿{{ thb(depositDue) }} · {{ $t('pay.remainOnPickup') }} ฿{{ thb(total - depositDue) }}</span>
             </div>
-            <PaymentLines v-model="payments" :due="deliverNow ? total : depositDue" />
+            <PaymentLines v-model="payments" :due="deliverNow ? total : depositDue" change-currency="THB" />
           </template>
         </div>
 
