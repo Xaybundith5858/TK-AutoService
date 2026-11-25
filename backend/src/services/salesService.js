@@ -234,6 +234,40 @@ function createOrder(data, user, t0, opts = {}) {
   });
 }
 
+// ---------- บิลของงานซ่อม (R-2) ----------
+/** เปิดบิลว่าง (สถานะ open) ให้งานซ่อม — รายการเข้าเมื่อลูกค้าอนุมัติใบประเมิน · ไม่ใช่สั่งจอง (กฎ D19 ไม่ใช้: รถอยู่ที่ร้าน) */
+async function openJobOrder({ customer_id, vehicle_id, note }, user, t) {
+  const warehouse = await stock.mustWarehouse(await stock.defaultWarehouseId(t), t);
+  const number = await common.nextNumber('SO', t);
+  const order = await SalesOrder.create({
+    number, customer_id, vehicle_id, warehouse_id: warehouse.id, order_date: money.today(), channel: 'store', status: 'open',
+    subtotal_thb: 0, discount_thb: 0, total_thb: 0, vat_thb: 0, payment_term: 'cash', salesperson_id: user.id, note: note || null, user_id: user.id,
+  }, { transaction: t });
+  await common.audit(user, 'create', 'sales_order', order.id, { number, total_thb: 0, source: 'repair' }, t);
+  return order;
+}
+
+/**
+ * เพิ่มรายการที่ลูกค้าอนุมัติเข้าบิลเปิดของงานซ่อม แล้วคำนวณยอดรวม/VAT/ยอดสุทธิต่อบรรทัดใหม่ทั้งบิล
+ * rows ผ่านการตรวจราคาและสิทธิ์มาแล้วตอนสร้างบรรทัดใบประเมิน · คืน id ของบรรทัดบิลตามลำดับ rows
+ */
+async function appendJobItems(order, rows, user, t) {
+  if (order.status !== 'open') throw conflict('ORDER_CLOSED', `Order is ${order.status}`);
+  const created = [];
+  for (const r of rows) created.push(await SalesOrderItem.create({ ...r, order_id: order.id }, { transaction: t }));
+  const all = await SalesOrderItem.findAll({ where: { order_id: order.id }, order: [['id', 'ASC']], transaction: t, lock: t.LOCK.UPDATE });
+  const subtotal_thb = all.reduce((a, r) => a + r.line_total_thb, 0);
+  const total_thb = subtotal_thb - order.discount_thb;
+  if (total_thb < 0) throw bad('INVALID_DISCOUNT', 'Discount exceeds subtotal');
+  const st = await common.getSettings(t);
+  const vat_thb = st.vat_enabled ? money.vatIncluded(total_thb, st.vat_rate) : 0;
+  const nets = money.allocate(total_thb, all.map((r) => r.line_total_thb));
+  for (const [i, r] of all.entries()) if (r.net_total_thb !== nets[i]) await r.update({ net_total_thb: nets[i] }, { transaction: t });
+  await order.update({ subtotal_thb, total_thb, vat_thb }, { transaction: t });
+  await common.audit(user, 'append_items', 'sales_order', order.id, { number: order.number, added: rows.length, total_thb }, t);
+  return created.map((x) => x.id);
+}
+
 async function lockOrder(id, t) {
   const order = await SalesOrder.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
   if (!order) throw notFound('Sales order');
@@ -533,8 +567,8 @@ function returnItems(orderId, data, user) {
  *    เช่น สั่งจองล้อ 70,000 มัดจำ 21,000 ลูกค้าไม่มารับ → ยกเลิก ริบ 21,000 (เงินอยู่ในบัญชีแล้ว ไม่มีเงินเข้า/ออกเพิ่ม)
  *  - คืนเงิน (refund_method) ตามสกุลที่รับ (กฎเดิม)
  */
-function cancelOrder(orderId, data, user) {
-  return tx(null, async (t) => {
+function cancelOrder(orderId, data, user, t0) {
+  return tx(t0, async (t) => {
     const order = await lockOrder(orderId, t);
     if (order.status !== 'open') throw conflict('ORDER_CLOSED', `Order is ${order.status}; use return instead`);
     const reason = data.reason == null ? '' : String(data.reason).trim().slice(0, 255);
@@ -680,6 +714,6 @@ async function getPayment(id) {
 
 module.exports = {
   createQuotation, getQuotation, listQuotations, cancelQuotation, convertQuotation,
-  createOrder, deliver, deliverInner, lockOrder, pay, voidPayment, returnItems, cancelOrder, addContact, setPickupDeadline, markReceiptPrinted,
+  createOrder, deliver, deliverInner, lockOrder, openJobOrder, appendJobItems, pay, voidPayment, returnItems, cancelOrder, addContact, setPickupDeadline, markReceiptPrinted,
   getOrder, listOrders, getPayment, customerExposure, balanceOf, CHANNELS, TERMS,
 };

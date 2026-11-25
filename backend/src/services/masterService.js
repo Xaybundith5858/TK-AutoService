@@ -77,11 +77,14 @@ const staffOptions = (query) => m.User.findAll({
 
 // ---------- settings & rates ----------
 const { HW_SETTINGS, HW_KEYS } = require('../config/hardware');
-const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled'];
+const { REPAIR_MONEY_KEYS } = require('./commonService');
+const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', ...REPAIR_MONEY_KEYS];
 async function updateSettings(data, actor) {
   for (const k of SETTING_KEYS) {
     if (data[k] === undefined) continue;
     let value = String(data[k]);
+    // งานซ่อม (RQ-5, RQ-6): ยอดเงินเป็นสตางค์จำนวนเต็ม ว่าง = 0
+    if (REPAIR_MONEY_KEYS.includes(k)) value = String(data[k] === '' || data[k] === null ? 0 : money.int(data[k], k, 0, 1e10));
     if (k === 'vat_enabled' || k === 'credit_enabled') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
     if (k === 'vat_rate') {
       const n = Number(data[k]);
@@ -247,8 +250,25 @@ const repairSystems = crud(m.RepairSystem, { fields: ['name', 'name_th', 'name_e
 const units = crud(m.Unit, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const brands = crud(m.Brand, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const services = crud(m.Service, {
-  fields: ['code', 'name', 'name_th', 'name_en', 'price', 'warranty_days', 'is_active'], search: ['name', 'code'], codePrefix: 'SV', order: [['id', 'ASC']],
-  clean: (row) => satangFields(row, ['price', 'warranty_days']),
+  fields: ['code', 'name', 'name_th', 'name_en', 'price', 'pricing', 'hourly_rate_thb', 'warranty_days', 'warranty_km', 'is_active'], search: ['name', 'code'], codePrefix: 'SV', order: [['id', 'ASC']],
+  clean: (row) => {
+    // R-2: แบบคิดเงิน เหมา/ชั่วโมง (RQ-5) · อัตราต่อชั่วโมงว่าง = ใช้อัตราร้าน · ประกันวัน/กม. ตั้งต้น 0 (RQ-2)
+    if (row.pricing !== undefined) common.oneOf(row.pricing, ['flat', 'hourly'], 'pricing');
+    if (row.hourly_rate_thb === '' || row.hourly_rate_thb === 0) row.hourly_rate_thb = null;
+    for (const k of ['warranty_days', 'warranty_km']) if (row[k] !== undefined && row[k] !== null) row[k] = money.int(row[k], k, 0, k === 'warranty_days' ? 3650 : 1000000);
+    return satangFields(row, ['price', 'hourly_rate_thb']);
+  },
+});
+// กฎมัดจำงานซ่อม (R4) — ไม่มีกฎ = ไม่เก็บมัดจำ · % 1–100 · ระบบว่าง = ทุกระบบ
+const depositRules = crud(m.DepositRule, {
+  fields: ['repair_system_id', 'min_total_thb', 'percent', 'is_active'], required: [], search: [], order: [['id', 'ASC']],
+  clean: (row, isCreate) => {
+    if (row.repair_system_id === '' || row.repair_system_id === 0) row.repair_system_id = null;
+    if (row.repair_system_id != null) row.repair_system_id = money.int(row.repair_system_id, 'repair_system_id', 1);
+    if (isCreate || row.percent !== undefined) row.percent = money.int(row.percent, 'percent', 1, 100);
+    if (row.min_total_thb === '' || row.min_total_thb === null) row.min_total_thb = 0;
+    return satangFields(row, ['min_total_thb']);
+  },
 });
 const suppliers = crud(m.Supplier, {
   fields: ['code', 'name', 'contact_name', 'phone', 'email', 'address', 'country', 'currency', 'note', 'is_active'],
@@ -557,6 +577,6 @@ async function getCustomer(id) {
 module.exports = {
   login, publicUser, createUser, updateUser, changeOwnPassword, listUsers, staffOptions,
   updateSettings, setRate, listRates, currentRates, listCurrencies, updateCurrency,
-  categories, units, repairSystems, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
+  categories, units, repairSystems, depositRules, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
   listProducts, getProduct, createProduct, updateProduct, fitmentOptions, prepFitments, saveFitments, addProductImage, removeProductImage, getCustomer, customerHistory, vehicleValueOptions,
 };

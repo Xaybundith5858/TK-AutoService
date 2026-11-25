@@ -154,6 +154,13 @@ r.post('/jobs/:id/complete', need(...JOB_WORK), h(oc.completeJob));
 r.post('/jobs/:id/cancel', need('jobs.manage'), h(oc.cancelJob));
 r.post('/repairs', need('jobs.manage'), h(oc.createRepair));
 r.post('/jobs/:id/repair-status', need(...JOB_WORK), h(oc.setRepairStatus));
+// ใบประเมินงานซ่อม (R-2): แก้บรรทัด/บันทึกคำตอบลูกค้า = ผู้จัดการใบงาน · อนุญาตเริ่มซ่อมโดยมัดจำไม่ครบ = jobs.approve (RQ-1)
+r.post('/jobs/:id/estimate-lines', need('jobs.manage'), h(oc.addEstimateLine));
+r.put('/jobs/:id/estimate-lines/:lineId', need('jobs.manage'), h(oc.updateEstimateLine));
+r.delete('/jobs/:id/estimate-lines/:lineId', need('jobs.manage'), h(oc.removeEstimateLine));
+r.post('/jobs/:id/estimate-approvals', need('jobs.manage'), upload, h(oc.approveEstimate));
+r.post('/jobs/:id/deposit-waiver', need('jobs.approve'), h(oc.waiveDeposit));
+crudRoutes('/deposit-rules', 'depositRules', ['jobs.view', 'products.manage'], ['settings.manage']);
 r.post('/jobs/:id/photos', need(...JOB_WORK), upload, h(oc.addJobPhoto));
 r.delete('/jobs/:id/photos/:photoId', need(...JOB_WORK), h(oc.removeJobPhoto));
 r.get('/warranties', need(...JOB_READ), h(oc.listWarranties));

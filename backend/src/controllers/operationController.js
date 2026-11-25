@@ -4,6 +4,7 @@ const purchase = require('../services/purchaseService');
 const ph = require('../services/purchaseHistoryService');
 const sales = require('../services/salesService');
 const jobs = require('../services/jobService');
+const estimate = require('../services/repairEstimateService');
 const finance = require('../services/financeService');
 const accounts = require('../services/accountService');
 const reports = require('../services/reportService');
@@ -81,7 +82,22 @@ module.exports = {
   updateJob: async (req) => hidePrices(req, await jobs.get(await jobs.update(id(req), req.body, req.user), req.user)),
   startJob: async (req) => hidePrices(req, await jobs.get(await jobs.start(id(req), req.user), req.user)),
   completeJob: async (req) => hidePrices(req, await jobs.get(await jobs.complete(id(req), req.body, req.user), req.user)),
-  cancelJob: async (req) => hidePrices(req, await jobs.get(await jobs.cancel(id(req), req.user), req.user)),
+  cancelJob: async (req) => hidePrices(req, await jobs.get(await jobs.cancel(id(req), req.body, req.user), req.user)),
+  // ----- ใบประเมินงานซ่อม (R-2) -----
+  addEstimateLine: async (req) => hidePrices(req, await jobs.get(await estimate.addLine(id(req), req.body, req.user), req.user)),
+  updateEstimateLine: async (req) => hidePrices(req, await jobs.get(await estimate.updateLine(id(req), req.params.lineId, req.body, req.user), req.user)),
+  removeEstimateLine: async (req) => hidePrices(req, await jobs.get(await estimate.removeLine(id(req), req.params.lineId, req.user), req.user)),
+  approveEstimate: async (req) => {
+    // multipart: ช่อง data = JSON ของคำตอบ + file = ภาพหน้าจอ (WhatsApp) ไม่บังคับสำหรับหน้าร้าน
+    let data = req.body;
+    if (typeof req.body.data === 'string') {
+      try { data = JSON.parse(req.body.data); } catch { if (req.file) removeUpload(req.file.path); throw bad('INVALID_VALUE', 'data must be JSON'); }
+    }
+    try {
+      return hidePrices(req, await jobs.get(await estimate.approve(id(req), data, req.file ? uploadUrl(req.file) : null, req.user), req.user));
+    } catch (e) { if (req.file) removeUpload(req.file.path); throw e; }
+  },
+  waiveDeposit: async (req) => hidePrices(req, await jobs.get(await estimate.waiveDeposit(id(req), req.body, req.user), req.user)),
   createRepair: async (req) => hidePrices(req, await jobs.get(await jobs.createRepair(req.body, req.user), req.user)),
   setRepairStatus: async (req) => hidePrices(req, await jobs.get(await jobs.setRepairStatus(id(req), req.body, req.user), req.user)),
   addJobPhoto: async (req) => {

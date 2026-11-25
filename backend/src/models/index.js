@@ -196,7 +196,10 @@ const Service = def('Service', 'services', {
   code: { type: T.STRING(30), allowNull: false, unique: true },
   name: str(150, false), name_th: str(150), name_en: str(150),
   price: thb('price'),
-  warranty_days: qty(),
+  // R-2 (RQ-5): เหมา = ราคาตายตัว · ชั่วโมง = ชั่วโมง × อัตรา (อัตราของบริการ ถ้าว่างใช้อัตราร้าน settings.repair_hourly_rate_thb)
+  pricing: { type: T.ENUM('flat', 'hourly'), allowNull: false, defaultValue: 'flat' },
+  hourly_rate_thb: thb('hourly_rate_thb', { allowNull: true, defaultValue: null }),
+  warranty_days: qty(), warranty_km: qty(), // ประกันงานตั้งต้นของบริการ (RQ-2: 0 จนกว่าเจ้าของตั้ง)
   is_active: bool(),
 });
 
@@ -445,10 +448,35 @@ const JobOrder = def('JobOrder', 'job_orders', {
   fuel_level: { type: T.TINYINT, allowNull: true }, // น้ำมันในถัง 0–4 (เต็ม = 4)
   symptom: { type: T.TEXT }, belongings: str(255), promised_at: { type: T.DATE },
   system_ids: { type: T.JSON, allowNull: true }, // ระบบงานซ่อม (repair_systems.id)
+  // RQ-1: มัดจำไม่ครบ ผู้จัดการอนุญาตให้เริ่มซ่อมได้ (บันทึกผู้อนุญาต เวลา เหตุผล) · RQ-7: เวลาที่รถพร้อมรับ (นับวันรอรับ)
+  deposit_waived_by: fk(), deposit_waived_at: { type: T.DATE }, deposit_waive_reason: str(255), ready_at: { type: T.DATE },
   note: { type: T.TEXT }, user_id: fk(),
 }, { indexes: [{ fields: ['scheduled_at'] }, { name: 'job_orders_job_type_repair_status', fields: ['job_type', 'repair_status'] }] });
 const RepairSystem = def('RepairSystem', 'repair_systems', {
   name: { type: T.STRING(100), allowNull: false, unique: true }, name_th: str(100), name_en: str(100), is_active: bool(),
+});
+// ใบประเมินราคางานซ่อม (R-2): บรรทัดรออนุมัติ → อนุมัติ (เข้าบิล) / ไม่อนุมัติ · round = ครั้งที่ประเมิน (ซ่อมเพิ่ม = รอบใหม่)
+// labor = ค่าแรง (เหมา: qty 1 · ชั่วโมง: qty = ชั่วโมง ทศนิยม 2) · part = อะไหล่ร้าน · customer_part = ลูกค้าเอามา ราคา 0 ไม่ประกันชิ้น (R3, RQ-4)
+const JobEstimateLine = def('JobEstimateLine', 'job_estimate_lines', {
+  job_id: fk(false), line_type: { type: T.ENUM('labor', 'part', 'customer_part'), allowNull: false },
+  service_id: fk(), product_id: fk(), description: str(255, false),
+  pricing: { type: T.ENUM('flat', 'hourly'), allowNull: false, defaultValue: 'flat' },
+  qty: { type: T.DECIMAL(10, 2), allowNull: false, defaultValue: 1, get() { const v = this.getDataValue('qty'); return v == null ? null : Number(v); } },
+  unit_price_thb: thb('unit_price_thb'), discount_thb: thb('discount_thb'), line_total_thb: thb('line_total_thb'),
+  warranty_days: qty(), warranty_km: qty(),
+  status: { type: T.ENUM('pending', 'approved', 'declined'), allowNull: false, defaultValue: 'pending' },
+  round: qty(1), approval_id: fk(), order_item_id: fk(), user_id: fk(),
+}, { indexes: [{ fields: ['job_id'] }] });
+// คำตอบลูกค้าต่อใบประเมิน (R7) เพิ่มอย่างเดียว: ช่องทาง ผู้บันทึก เวลา รายการ ยอด หลักฐาน
+const JobApproval = def('JobApproval', 'job_approvals', {
+  job_id: fk(false), channel: { type: T.ENUM('in_store', 'whatsapp', 'within_limit'), allowNull: false },
+  approved_ids: { type: T.JSON }, declined_ids: { type: T.JSON },
+  approved_thb: thb('approved_thb'), declined_thb: thb('declined_thb'),
+  evidence_path: str(255), note: str(255), user_id: fk(),
+}, { updatedAt: false, indexes: [{ fields: ['job_id'] }] });
+// กฎมัดจำงานซ่อม (R4): ระบบงานซ่อม (ว่าง = ทุกระบบ) + ยอดอนุมัติขั้นต่ำ → % · ไม่มีกฎ = ไม่เก็บมัดจำ
+const DepositRule = def('DepositRule', 'deposit_rules', {
+  repair_system_id: fk(), min_total_thb: thb('min_total_thb'), percent: { type: T.INTEGER, allowNull: false }, is_active: bool(),
 });
 const JobTechnician = def('JobTechnician', 'job_technicians', { job_id: fk(false), user_id: fk(false) },
   { indexes: [{ unique: true, fields: ['job_id', 'user_id'] }] });
@@ -595,6 +623,13 @@ link(JobOrder, Vehicle, 'vehicle_id', 'vehicle', 'jobs');
 link(JobTechnician, JobOrder, 'job_id', 'job', 'technicians');
 link(JobTechnician, User, 'user_id', 'user');
 link(JobPhoto, JobOrder, 'job_id', 'job', 'photos');
+link(JobEstimateLine, JobOrder, 'job_id', 'job', 'estimate_lines');
+link(JobEstimateLine, Service, 'service_id', 'service');
+link(JobEstimateLine, Product, 'product_id', 'product');
+link(JobApproval, JobOrder, 'job_id', 'job', 'approvals');
+link(JobApproval, User, 'user_id', 'user');
+link(JobOrder, User, 'deposit_waived_by', 'waived_by');
+link(DepositRule, RepairSystem, 'repair_system_id', 'system');
 link(Warranty, JobOrder, 'job_id', 'job', 'warranties');
 link(Warranty, Customer, 'customer_id', 'customer');
 link(Warranty, Vehicle, 'vehicle_id', 'vehicle');
@@ -689,6 +724,6 @@ module.exports = {
   Warehouse, StockLot, StockMovement, StockAdjustment, StockAdjustmentItem, StockTransfer, StockTransferItem,
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem,
-  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem,
+  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule,
   FinanceCategory, FinanceEntry, CashTransaction, FinancialAccount, AccountTransfer,
 };

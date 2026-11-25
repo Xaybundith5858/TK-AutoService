@@ -42,6 +42,8 @@ const kpis = computed(() => [
   { key: 'all', label: t('rp.inShop'), icon: 'mdi-car-multiple', tone: 'neutral', n: rows.value.length },
   ...['awaiting_approval', 'awaiting_parts', 'ready'].map((k) => ({ key: k, label: t(`rp.st.${k}`), icon: LANES.find((l) => l.key === k).icon, tone: LANES.find((l) => l.key === k).tone, n: rows.value.filter((j) => j.repair_status === k).length })),
 ]);
+// วันที่รอรับ (RQ-7) นับจากเวลาที่ย้ายเข้า "ซ่อมเสร็จ รอรับ"
+const waitDays = (j) => (j.repair_status === 'ready' && j.ready_at ? Math.floor((now.value - new Date(j.ready_at).getTime()) / 86400000) : 0);
 const late = (j) => j.promised_at && new Date(j.promised_at).getTime() < now.value && j.repair_status !== 'ready';
 
 // ----- ย้ายขั้นตอน -----
@@ -125,6 +127,8 @@ function onDrop(lane) {
             <span v-else class="faint">{{ $t('rp.noTech') }}</span>
             <v-spacer />
             <span v-if="late(j)" class="text-error" :title="$t('rp.promisedLate')"><v-icon icon="mdi-alarm" size="14" /></span>
+            <!-- RQ-7: ไม่คิดค่าฝากรถ แต่บอกว่ารอรับมากี่วัน (ตั้งแต่ 1 วันขึ้นไป) -->
+            <span v-if="waitDays(j) > 0" class="wait">{{ $t('rp.waitingDays', { n: waitDays(j) }) }}</span>
             <span class="tn">{{ since(t, j.scheduled_at, now) }}</span>
           </div>
         </article>
@@ -150,6 +154,7 @@ function onDrop(lane) {
 .job:hover, .job:focus-visible { border-color: var(--c-border-strong); outline: none; }
 .job[draggable='true'] { cursor: grab; }
 .job.late { border-left: 3px solid var(--c-error); }
+.wait { font-size: var(--fs-xs); font-weight: 600; color: var(--c-warning); white-space: nowrap; }
 .row1 { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
 .plate { font-weight: 700; font-size: var(--fs-md); white-space: nowrap; }
 .chip { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }

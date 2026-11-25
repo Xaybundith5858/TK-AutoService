@@ -2182,6 +2182,10 @@ test('งานซ่อม R-1: ใบรับรถ (ไม่มีบิล
   await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'delivered' }, 409, 'REPAIR_NEEDS_BILL');
   let r = await ok('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'awaiting_approval' });
   assert.deepEqual([r.repair_status, r.status, r.started_at], ['awaiting_approval', 'in_progress', null]);
+  // R-2: เริ่มซ่อมต้องมีคำตอบลูกค้าก่อน (C27) — อะไหล่ลูกค้าเอามา (ไม่เข้าบิล ไม่แตะเงิน) อนุมัติหน้าร้าน
+  await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' }, 409, 'APPROVAL_REQUIRED');
+  const cp = await ok('sales', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'customer_part', description: 'ຜ້າເບຣກລູກຄ້າເອົາມາ' });
+  await ok('sales', 'post', `/jobs/${j.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: cp.estimate_lines.map((x) => x.id) });
   r = await ok('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' });
   assert.ok(r.started_at, 'เริ่มซ่อม = เวลาเริ่ม');
   await fail('technician', 'post', `/jobs/${j.id}/start`, null, 409, 'JOB_TYPE');
@@ -2204,4 +2208,199 @@ test('งานซ่อม R-1: ใบรับรถ (ไม่มีบิล
   assert.deepEqual((await ok('owner', 'get', '/dashboard')).jobs, dashBefore);
   // ใบรับรถไม่สร้างบิล ไม่แตะเงินหรือ stock
   assert.deepEqual(await counts(), before);
+});
+
+test('งานซ่อม R-2: ใบประเมิน (ค่าแรงเหมา/ชั่วโมง, อะไหล่, อะไหล่ลูกค้า), อนุมัติ 3 ช่องทาง, บิลเปิด, กฎมัดจำ, อนุญาตเริ่มซ่อม, ยกเลิกริบมัดจำ', async () => {
+  const q = (sql) => m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT });
+  const stockCount = async () => (await q('SELECT COUNT(*) n FROM stock_movements'))[0].n;
+  const stockBefore = await stockCount();
+  const tech = await m.User.findOne({ where: { username: 'technician' } });
+  const newJob = (extra = {}) => ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: S.vehicle.id, odometer_in: 90000, symptom: 'ແອຣ໌ບໍ່ເຢັນ', technician_ids: [tech.id], ...extra });
+  const line = (j, body, role = 'manager') => ok(role, 'post', `/jobs/${j.id}/estimate-lines`, body);
+  const last = (r) => r.estimate_lines[r.estimate_lines.length - 1];
+  const detail = (row) => (typeof row.detail === 'string' ? JSON.parse(row.detail) : row.detail);
+
+  // ค่าตั้ง: อัตราต่อชั่วโมงร้าน (RQ-5) · วงเงินซ่อมเพิ่ม (RQ-6) ตั้งต้น 0 · เฉพาะผู้ตั้งค่า · ต้องเป็นสตางค์จำนวนเต็ม
+  const st = await ok('owner', 'get', '/settings');
+  assert.deepEqual([st.repair_hourly_rate_thb, st.repair_extra_auto_approve_thb], [0, 0]);
+  await fail('manager', 'put', '/settings', { repair_hourly_rate_thb: 35000 }, 403);
+  await fail('owner', 'put', '/settings', { repair_hourly_rate_thb: -1 }, 400, 'INVALID_NUMBER');
+  await fail('owner', 'put', '/settings', { repair_hourly_rate_thb: 1.5 }, 400, 'INVALID_NUMBER');
+
+  // บริการ: เหมา 1,500.00 ประกัน 30 วัน/1,000 กม. · ชั่วโมง (ใช้อัตราร้าน) · ชั่วโมง อัตราเอง 333.33
+  const flat = await ok('owner', 'post', '/services', { name: 'ລ້າງແອຣ໌ R2', price: 150000, pricing: 'flat', warranty_days: 30, warranty_km: 1000 });
+  const hourly = await ok('owner', 'post', '/services', { name: 'ກວດໄຟຟ້າ R2', price: 0, pricing: 'hourly' });
+  const hourlyOwn = await ok('owner', 'post', '/services', { name: 'ສ້ອມເກຍ R2', price: 0, pricing: 'hourly', hourly_rate_thb: 33333 });
+  await fail('owner', 'post', '/services', { name: 'x', pricing: 'daily' }, 400, 'INVALID_VALUE');
+  assert.deepEqual([flat.warranty_days, flat.warranty_km, hourly.hourly_rate_thb], [30, 1000, null]);
+
+  const j = await newJob({ system_ids: [] });
+  // ช่างแก้ใบประเมินไม่ได้ · ไม่มีอัตราชั่วโมงร้าน → HOURLY_RATE_NOT_SET
+  await fail('technician', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'labor', service_id: flat.id }, 403);
+  await fail('manager', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'labor', service_id: hourly.id, qty: 1.5 }, 409, 'HOURLY_RATE_NOT_SET');
+  await ok('owner', 'put', '/settings', { repair_hourly_rate_thb: 35000 });
+
+  // ตรวจช่อง: ชั่วโมง 0 / ทศนิยม 3 ตำแหน่ง / เกิน 999.99 · ส่วนลดเกินยอด · อะไหล่ลูกค้าไม่มีชื่อ · ประเภทผิด · สินค้าไม่มี
+  for (const qty of [0, 1.234, 1000]) await fail('manager', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'labor', service_id: hourly.id, qty }, 400, 'INVALID_NUMBER');
+  await fail('manager', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'labor', service_id: flat.id, discount_thb: 150001 }, 400, 'INVALID_DISCOUNT');
+  await fail('manager', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'customer_part', description: ' ' }, 400, 'REQUIRED');
+  await fail('manager', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'gift' }, 400, 'INVALID_VALUE');
+  await fail('manager', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'part', product_id: 999999 }, 400, 'INVALID_PRODUCT');
+  await fail('manager', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'labor' }, 400, 'REQUIRED');
+  // พนักงานขายลดราคาต่ำกว่าราคาตั้งไม่ได้ (สิทธิ์ sales.price_override)
+  await fail('sales', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'labor', service_id: flat.id, unit_price_thb: 100000 }, 403, 'PRICE_OVERRIDE_DENIED');
+
+  // คำนวณ: เหมา 1,500 − ส่วนลด 100 = 1,400 · 1.5 ชม. × 350 = 525.00 · 1.33 ชม. × 333.33 = 443.3289 → 443.33
+  let r = await line(j, { line_type: 'labor', service_id: flat.id, discount_thb: 10000 });
+  assert.deepEqual([last(r).line_total_thb, last(r).warranty_days, last(r).warranty_km, last(r).round, last(r).status], [140000, 30, 1000, 1, 'pending']);
+  r = await line(j, { line_type: 'labor', service_id: hourly.id, qty: 1.5 });
+  assert.deepEqual([last(r).pricing, last(r).qty, last(r).unit_price_thb, last(r).line_total_thb, last(r).warranty_days], ['hourly', 1.5, 35000, 52500, 0]);
+  r = await line(j, { line_type: 'labor', service_id: hourlyOwn.id, qty: 1.33 });
+  assert.deepEqual([last(r).unit_price_thb, last(r).line_total_thb], [33333, 44333]);
+  // อะไหล่ร้าน: ราคาตามระดับลูกค้า (dealer) · อะไหล่ลูกค้า: ราคา 0 ประกัน 0 แม้ส่งราคามา (RQ-4)
+  const led = await ok('owner', 'get', `/products/${S.led.id}`);
+  const ledPrice = led.price_dealer > 0 ? led.price_dealer : led.price_retail;
+  r = await line(j, { line_type: 'part', product_id: S.led.id, qty: 2 });
+  assert.deepEqual([last(r).unit_price_thb, last(r).line_total_thb, last(r).description], [ledPrice, ledPrice * 2, led.name]);
+  r = await line(j, { line_type: 'customer_part', description: 'ຄອມເພຣສເຊີລູກຄ້າ', unit_price_thb: 99900, warranty_days: 90 });
+  assert.deepEqual([last(r).unit_price_thb, last(r).line_total_thb, last(r).warranty_days], [0, 0, 0]);
+  r = await line(j, { line_type: 'labor', description: 'ລ້າງຫົວສີດ', unit_price_thb: 50000 }); // พิมพ์ชื่อเอง ไม่มีราคาตั้ง
+  const extraId = last(r).id;
+  r = await line(j, { line_type: 'labor', description: 'ລາຍການລຶບ', unit_price_thb: 1000 });
+  const toDelete = last(r).id;
+
+  // แก้/ลบบรรทัดที่ยังรอ
+  r = await ok('manager', 'put', `/jobs/${j.id}/estimate-lines/${extraId}`, { unit_price_thb: 60000 });
+  assert.equal(r.estimate_lines.find((x) => x.id === extraId).line_total_thb, 60000);
+  r = await ok('manager', 'delete', `/jobs/${j.id}/estimate-lines/${toDelete}`);
+  assert.equal(r.estimate_lines.length, 6);
+  assert.equal(r.deposit.required_thb, 0, 'ไม่มีกฎมัดจำ = ไม่เก็บ (ค่าตั้งต้นไม่คิดเงินเอง)');
+
+  // ช่างเห็นรายการแต่ไม่เห็นราคา/มัดจำ
+  const techView = await ok('technician', 'get', `/jobs/${j.id}`);
+  assert.equal(techView.estimate_lines.length, 6);
+  assert.ok(techView.estimate_lines.every((x) => x.unit_price_thb === undefined && x.line_total_thb === undefined));
+  assert.equal(techView.deposit, undefined);
+
+  // เริ่มซ่อมก่อนลูกค้าตอบไม่ได้ (C27)
+  await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' }, 409, 'APPROVAL_REQUIRED');
+
+  // กฎมัดจำ (R4): เฉพาะเจ้าของตั้ง · % 1–100 · ยอดขั้นต่ำเป็นสตางค์
+  await fail('manager', 'post', '/deposit-rules', { percent: 30 }, 403);
+  await fail('owner', 'post', '/deposit-rules', { percent: 0 }, 400, 'INVALID_NUMBER');
+  await fail('owner', 'post', '/deposit-rules', { percent: 101 }, 400, 'INVALID_NUMBER');
+  await ok('owner', 'post', '/deposit-rules', { min_total_thb: 100000, percent: 30 });
+  await ok('owner', 'post', '/deposit-rules', { min_total_thb: 100000000, percent: 50 }); // ไม่ถึงขั้นต่ำ → ไม่ใช้
+  const offRule = await ok('owner', 'post', '/deposit-rules', { percent: 90 });
+  await ok('owner', 'put', `/deposit-rules/${offRule.id}`, { is_active: false }); // ปิดแล้วไม่ใช้
+
+  // ตอบไม่ครบ / ซ้ำ / หน้าร้านไม่ติ๊กยืนยัน / WhatsApp ไม่มีภาพ / ภายในวงเงินตอนวงเงิน 0
+  const allIds = r.estimate_lines.map((x) => x.id);
+  const declineId = r.estimate_lines.find((x) => x.service_id === hourlyOwn.id).id;
+  const approveIds = allIds.filter((x) => x !== declineId);
+  const url = `/jobs/${j.id}/estimate-approvals`;
+  await fail('manager', 'post', url, { channel: 'in_store', customer_confirmed: true, approved_ids: approveIds }, 400, 'APPROVAL_INCOMPLETE');
+  await fail('manager', 'post', url, { channel: 'in_store', customer_confirmed: true, approved_ids: allIds, declined_ids: [declineId] }, 400, 'APPROVAL_INCOMPLETE');
+  await fail('manager', 'post', url, { channel: 'in_store', approved_ids: approveIds, declined_ids: [declineId] }, 400, 'CONFIRM_REQUIRED');
+  await fail('manager', 'post', url, { channel: 'whatsapp', approved_ids: approveIds, declined_ids: [declineId] }, 400, 'EVIDENCE_REQUIRED');
+  await fail('manager', 'post', url, { channel: 'within_limit', approved_ids: approveIds, declined_ids: [declineId] }, 409, 'WITHIN_LIMIT_OFF');
+  await fail('technician', 'post', url, { channel: 'in_store', customer_confirmed: true, approved_ids: approveIds, declined_ids: [declineId] }, 403);
+  const cashBefore = (await q('SELECT COUNT(*) n FROM cash_transactions'))[0].n;
+
+  // อนุมัติหน้าร้าน: 5 อนุมัติ 1 ไม่อนุมัติ → บิลเปิด (ไม่รวมอะไหล่ลูกค้า) ค่าแรงชั่วโมงเป็น 1 รายการ
+  r = await ok('manager', 'post', url, { channel: 'in_store', customer_confirmed: true, approved_ids: approveIds, declined_ids: [declineId], note: 'ລູກຄ້າບໍ່ສ້ອມເກຍ' });
+  const billed = 140000 + 52500 + ledPrice * 2 + 60000;
+  assert.ok(r.order_id, 'สร้างบิลให้งาน');
+  const order = await ok('owner', 'get', `/sales-orders/${r.order_id}`);
+  assert.deepEqual([order.status, order.total_thb, order.items.length, order.paid_thb], ['open', billed, 4, 0]);
+  const hourlyItem = order.items.find((x) => x.description.includes('1.5 h'));
+  assert.deepEqual([hourlyItem.qty, hourlyItem.unit_price_thb, hourlyItem.line_total_thb], [1, 52500, 52500]);
+  assert.equal(order.items.reduce((a, x) => a + x.net_total_thb, 0), billed, 'ยอดสุทธิต่อบรรทัดรวมเท่ายอดบิล');
+  assert.ok(r.estimate_lines.filter((x) => x.status === 'approved' && x.line_type !== 'customer_part').every((x) => x.order_item_id));
+  assert.equal(r.estimate_lines.find((x) => x.id === declineId).status, 'declined');
+  assert.equal(r.approvals.length, 1);
+  assert.deepEqual([r.approvals[0].channel, r.approvals[0].approved_thb, r.approvals[0].declined_thb, !!r.approvals[0].user.full_name], ['in_store', billed, 44333, true]);
+  // มัดจำ 30% ปัดขึ้นเป็นสตางค์ · กฎ 50% ไม่ถึงขั้นต่ำ · กฎ 90% ปิด
+  const required = Math.ceil(billed * 30 / 100);
+  assert.deepEqual([r.deposit.approved_thb, r.deposit.required_thb, r.deposit.short_thb, r.deposit.rule.percent], [billed, required, required, 30]);
+  // ตอบแล้วแก้/ลบไม่ได้ · ไม่มีรายการรอ
+  await fail('manager', 'put', `/jobs/${j.id}/estimate-lines/${extraId}`, { unit_price_thb: 1 }, 409, 'LINE_DECIDED');
+  await fail('manager', 'delete', `/jobs/${j.id}/estimate-lines/${declineId}`, null, 409, 'LINE_DECIDED');
+  await fail('manager', 'post', url, { channel: 'in_store', customer_confirmed: true, approved_ids: [] }, 409, 'NOTHING_TO_APPROVE');
+  // อนุมัติไม่แตะ stock ไม่แตะเงิน (ใบประเมินไม่จอง stock C29)
+  assert.equal(await stockCount(), stockBefore);
+  assert.equal((await q('SELECT COUNT(*) n FROM cash_transactions'))[0].n, cashBefore);
+
+  // มัดจำไม่ครบ → เริ่มซ่อมไม่ได้ · รับมัดจำบางส่วน → ยังไม่ได้ · ครบ → ได้
+  await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' }, 409, 'DEPOSIT_REQUIRED');
+  await ok('sales', 'post', `/sales-orders/${r.order_id}/pay`, { lines: cashThb(required - 100) });
+  await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' }, 409, 'DEPOSIT_REQUIRED');
+  await ok('sales', 'post', `/sales-orders/${r.order_id}/pay`, { lines: cashThb(100) });
+  const pays = await q(`SELECT type FROM payments WHERE order_id = ${r.order_id}`);
+  assert.ok(pays.length === 2 && pays.every((p) => p.type === 'deposit'), 'บิลยังไม่ส่ง = มัดจำ');
+  r = await ok('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' });
+  assert.equal(r.repair_status, 'repairing');
+
+  // ซ่อมเพิ่มรอบ 2 (RQ-6): ตั้งวงเงิน 1,000 → ภายในวงเงินได้ · เกินวงเงินไม่ได้ → ถามทาง WhatsApp พร้อมภาพ
+  r = await line(j, { line_type: 'labor', description: 'ປ່ຽນລີເລ', unit_price_thb: 80000 });
+  assert.equal(last(r).round, 2);
+  await ok('owner', 'put', '/settings', { repair_extra_auto_approve_thb: 100000 });
+  r = await ok('manager', 'post', url, { channel: 'within_limit', approved_ids: [last(r).id] });
+  assert.equal((await ok('owner', 'get', `/sales-orders/${r.order_id}`)).total_thb, billed + 80000);
+  r = await line(j, { line_type: 'labor', description: 'ປ່ຽນພັດລົມ', unit_price_thb: 150000 });
+  const big = last(r).id;
+  await fail('manager', 'post', url, { channel: 'within_limit', approved_ids: [big] }, 409, 'OVER_LIMIT');
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d3a0b70000000049454e44ae426082', 'hex');
+  const wa = await call('manager', 'post', url).field('data', JSON.stringify({ channel: 'whatsapp', approved_ids: [big] })).attach('file', png, 'reply.png');
+  assert.equal(wa.status, 200, JSON.stringify(wa.body));
+  assert.equal(wa.body.approvals.length, 3);
+  assert.match(wa.body.approvals[2].evidence_path, /^\/uploads\//);
+  assert.equal((await ok('owner', 'get', `/sales-orders/${r.order_id}`)).total_thb, billed + 80000 + 150000);
+  await ok('owner', 'put', '/settings', { repair_extra_auto_approve_thb: 0 });
+
+  // RQ-7: พร้อมรับ = เก็บเวลา · ย้ายออก = ล้าง
+  r = await ok('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'ready' });
+  assert.ok(r.ready_at);
+  r = await ok('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' });
+  assert.equal(r.ready_at, null);
+
+  // RQ-1: งานที่ 2 มัดจำไม่ครบ → พนักงานขายอนุญาตไม่ได้ · ผู้จัดการต้องมีเหตุผล · อนุญาตแล้วเริ่มได้ + audit
+  const j2 = await newJob({ system_ids: [] });
+  r = await line(j2, { line_type: 'labor', service_id: flat.id });
+  r = await ok('manager', 'post', `/jobs/${j2.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: r.estimate_lines.map((x) => x.id) });
+  assert.equal(r.deposit.required_thb, 45000);
+  await fail('sales', 'post', `/jobs/${j2.id}/deposit-waiver`, { reason: 'x' }, 403);
+  await fail('manager', 'post', `/jobs/${j2.id}/deposit-waiver`, { reason: '  ' }, 400, 'REASON_REQUIRED');
+  r = await ok('manager', 'post', `/jobs/${j2.id}/deposit-waiver`, { reason: 'ລູກຄ້າປະຈຳ' });
+  assert.ok(r.deposit_waived_at && r.waived_by.full_name);
+  await fail('manager', 'post', `/jobs/${j2.id}/deposit-waiver`, { reason: 'again' }, 409, 'DEPOSIT_WAIVED');
+  await ok('technician', 'post', `/jobs/${j2.id}/repair-status`, { status: 'repairing' });
+  const wv = await q(`SELECT user_id, detail FROM audit_logs WHERE entity = 'job_order' AND entity_id = ${j2.id} AND action = 'deposit_waiver'`);
+  assert.deepEqual([wv.length, wv[0].user_id, detail(wv[0]).short_thb, detail(wv[0]).reason], [1, S.managerId, 45000, 'ລູກຄ້າປະຈຳ']);
+
+  // กฎตามระบบงานซ่อม: เฉพาะระบบแอร์ 60% (ไม่ใช้กับงานที่ไม่ได้เลือกระบบนี้)
+  const systems = (await ok('sales', 'get', '/repair-systems?active=1')).rows;
+  const ac = systems.find((x) => x.name_en === 'Air conditioning');
+  await ok('owner', 'post', '/deposit-rules', { repair_system_id: ac.id, percent: 60 });
+  const j3 = await newJob({ system_ids: [ac.id] });
+  r = await line(j3, { line_type: 'labor', service_id: flat.id });
+  r = await ok('manager', 'post', `/jobs/${j3.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: r.estimate_lines.map((x) => x.id) });
+  assert.deepEqual([r.deposit.required_thb, r.deposit.rule.percent], [90000, 60]);
+  // ยกเลิกงานที่รับมัดจำแล้ว (C31): ต้องเลือกริบ/คืน · ริบต้องมีเหตุผล · บิลยกเลิก งานยกเลิก มีแถวริบมัดจำ
+  await ok('sales', 'post', `/sales-orders/${r.order_id}/pay`, { lines: cashThb(90000) });
+  await fail('sales', 'post', `/jobs/${j3.id}/cancel`, {}, 400, 'REFUND_METHOD_REQUIRED');
+  await fail('sales', 'post', `/jobs/${j3.id}/cancel`, { deposit_action: 'forfeit' }, 400, 'REASON_REQUIRED');
+  r = await ok('sales', 'post', `/jobs/${j3.id}/cancel`, { deposit_action: 'forfeit', reason: 'ລູກຄ້າຍົກເລີກ' });
+  assert.deepEqual([r.status, r.repair_status, r.order.status], ['cancelled', 'cancelled', 'cancelled']);
+  assert.equal((await m.DepositForfeit.findOne({ where: { order_id: r.order_id } })).amount_thb, 90000);
+  await fail('manager', 'post', `/jobs/${j3.id}/estimate-lines`, { line_type: 'customer_part', description: 'x' }, 409, 'JOB_CLOSED');
+
+  // ทุกการตอบลูกค้ามีบันทึก: ผู้ทำ เวลา ช่องทาง รายการ
+  const ap = await q(`SELECT user_id, created_at, detail FROM audit_logs WHERE entity = 'job_order' AND entity_id = ${j.id} AND action = 'estimate_approval' ORDER BY id`);
+  assert.equal(ap.length, 3);
+  assert.ok(ap[0].created_at);
+  assert.deepEqual([ap[0].user_id, detail(ap[0]).channel, detail(ap[0]).declined_ids, detail(ap[0]).deposit_required_thb], [S.managerId, 'in_store', [declineId], required]);
+  // ปิดกฎมัดจำทั้งหมด (เทสต์อื่นไม่ได้รับผล)
+  await m.DepositRule.update({ is_active: false }, { where: {} });
+  assert.equal(await stockCount(), stockBefore, 'R-2 ไม่ตัด stock');
 });

@@ -18,4 +18,5 @@ module.exports = [
   require('./014_supplier_charge'),
   require('./015_receipt_prints'),
   require('./016_repair_jobs'),
+  require('./017_repair_estimates'),
 ];

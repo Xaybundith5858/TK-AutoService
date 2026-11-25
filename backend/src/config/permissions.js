@@ -5,7 +5,7 @@ const ALL = [
   'purchase.view', 'purchase.manage', 'purchase.receive', 'purchase.pay',
   'stock.view', 'stock.manage',
   'sales.view', 'sales.manage', 'sales.pay', 'sales.approve_credit', 'sales.price_override',
-  'jobs.view', 'jobs.manage', 'jobs.work',
+  'jobs.view', 'jobs.manage', 'jobs.work', 'jobs.approve', // jobs.approve: อนุญาตเริ่มซ่อมโดยมัดจำไม่ครบ (RQ-1)
   'finance.view', 'finance.manage',
   'cost.view', 'reports.sales', 'reports.finance',
 ];

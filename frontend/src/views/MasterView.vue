@@ -48,8 +48,11 @@ const defs = computed(() => [
   },
   {
     key: 'services', perm: app.can('products.manage'), endpoint: '/services', write: app.can('products.manage'),
-    headers: [{ key: 'code', title: t('c.code') }, nameCol(), { key: 'price', title: t('m.servicePrice'), align: 'end' }, { key: 'warranty_days', title: t('m.warrantyDays'), align: 'end' }, activeCol()],
-    fields: [...names(), { key: 'price', label: t('m.servicePrice'), type: 'money', default: 0 }, { key: 'warranty_days', label: t('m.warrantyDays'), type: 'int', default: 0 }, active()],
+    headers: [{ key: 'code', title: t('c.code') }, nameCol(), { key: 'pricing', title: t('m.pricing') }, { key: 'price', title: t('m.servicePrice'), align: 'end' }, { key: 'warranty_days', title: t('m.warrantyDays'), align: 'end' }, activeCol()],
+    // R-2 (RQ-2, RQ-5): เหมา/ชั่วโมง · อัตราต่อชั่วโมงว่าง = อัตราร้าน · ประกันวัน/กม. ตั้งต้น 0
+    fields: [...names(), { key: 'pricing', label: t('m.pricing'), type: 'select', default: 'flat', options: [{ value: 'flat', title: t('est.flat') }, { value: 'hourly', title: t('est.hourly') }] },
+      { key: 'price', label: t('m.servicePrice'), type: 'money', default: 0 }, { key: 'hourly_rate_thb', label: t('m.hourlyRate'), type: 'money', hint: t('m.hourlyRateHint') },
+      { key: 'warranty_days', label: t('m.warrantyDays'), type: 'int', default: 0 }, { key: 'warranty_km', label: t('m.warrantyKm'), type: 'int', default: 0, suffix: 'km' }, active()],
   },
   {
     key: 'suppliers', perm: app.can('purchase.view', 'suppliers.manage'), endpoint: '/suppliers', write: app.can('suppliers.manage'),
@@ -97,7 +100,8 @@ onMounted(async () => {
       </template>
       <template #item.sku_prefix="{ item }"><span v-if="item.sku_prefix" class="num font-weight-medium">TK-{{ item.sku_prefix }}</span><span v-else class="text-warning text-caption">{{ $t('m.noPrefix') }}</span></template>
       <template #item.specs="{ item }"><span class="muted text-caption">{{ (item.spec_schema || []).map((s) => s.label).join(', ') || '–' }}</span></template>
-      <template #item.price="{ item }"><span class="num">{{ thb(item.price) }}</span></template>
+      <template #item.price="{ item }"><span class="num">{{ item.pricing === 'hourly' ? (item.hourly_rate_thb ? `${thb(item.hourly_rate_thb)} / ${$t('est.h')}` : $t('m.shopRate')) : thb(item.price) }}</span></template>
+      <template #item.pricing="{ item }">{{ item.pricing === 'hourly' ? $t('est.hourly') : $t('est.flat') }}</template>
       <template #item.warranty_days="{ item }"><span class="num">{{ item.warranty_days || '–' }}</span></template>
       <template #item.kind="{ item }">{{ $t(`fin.${item.kind}`) }}</template>
 

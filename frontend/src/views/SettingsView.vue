@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { syncQuery } from '../utils/routeQuery';
 import { useApp } from '../stores/app';
-import { dateTime, rateLabel, rateUnit } from '../utils/format';
+import { dateTime, rateLabel, rateUnit, thb } from '../utils/format';
 import { auditAction, auditDetail } from '../utils/auditText';
 import PageHeader from '../components/PageHeader.vue';
 import CrudTable from '../components/CrudTable.vue';
@@ -12,9 +12,9 @@ import ListTable from '../components/ListTable.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 
 const app = useApp();
-const { t, te } = useI18n();
+const { t, te, locale } = useI18n();
 const tabs = [
-  { key: 'rates', perm: app.can('rates.manage') }, { key: 'shop', perm: app.can('settings.manage') },
+  { key: 'rates', perm: app.can('rates.manage') }, { key: 'shop', perm: app.can('settings.manage') }, { key: 'repair', perm: app.can('settings.manage') },
   { key: 'users', perm: app.can('users.manage') }, { key: 'audit', perm: app.can('users.manage') },
 ].filter((x) => x.perm);
 const tab = ref(tabs[0]?.key);
@@ -66,6 +66,30 @@ async function saveShop() {
     await app.loadMeta(); app.ok();
   } catch (e) { app.fail(e); } finally { shop.value.busy = false; }
 }
+
+// ----- งานซ่อม (R-2): อัตราค่าแรงต่อชั่วโมง (RQ-5), วงเงินซ่อมเพิ่ม (RQ-6, 0 = ถามทุกครั้ง), กฎมัดจำ (R4, ไม่มีกฎ = ไม่เก็บ) -----
+const repair = ref({ repair_hourly_rate_thb: app.settings?.repair_hourly_rate_thb || 0, repair_extra_auto_approve_thb: app.settings?.repair_extra_auto_approve_thb || 0, busy: false });
+async function saveRepair() {
+  repair.value.busy = true;
+  try {
+    const { repair_hourly_rate_thb, repair_extra_auto_approve_thb } = repair.value;
+    await api.put('/settings', { repair_hourly_rate_thb: repair_hourly_rate_thb || 0, repair_extra_auto_approve_thb: repair_extra_auto_approve_thb || 0 });
+    await app.loadMeta(); app.ok();
+  } catch (e) { app.fail(e); } finally { repair.value.busy = false; }
+}
+const repairSystems = ref([]);
+onMounted(async () => { if (tabs.some((x) => x.key === 'repair')) { try { repairSystems.value = (await api.get('/repair-systems', { limit: 100 })).rows; } catch (e) { app.fail(e); } } });
+const sysName = (id) => { const r = repairSystems.value.find((x) => x.id === id); return r ? (locale.value === 'th' && r.name_th) || (locale.value === 'en' && r.name_en) || r.name : t('set.depAll'); };
+const depHeaders = computed(() => [
+  { key: 'repair_system_id', title: t('set.depSystem') }, { key: 'min_total_thb', title: t('set.depMin'), align: 'end' },
+  { key: 'percent', title: t('set.depPercent'), align: 'end' }, { key: 'is_active', title: t('c.status') },
+]);
+const depFields = computed(() => [
+  { key: 'repair_system_id', label: t('set.depSystem'), type: 'select', default: 0, options: [{ value: 0, title: t('set.depAll') }, ...repairSystems.value.filter((x) => x.is_active).map((x) => ({ value: x.id, title: sysName(x.id) }))] },
+  { key: 'min_total_thb', label: t('set.depMin'), type: 'money', default: 0 },
+  { key: 'percent', label: t('set.depPercent'), type: 'int', required: true, suffix: '%' },
+  { key: 'is_active', label: t('c.active'), type: 'switch', default: true },
+]);
 
 // ----- ผู้ใช้ -----
 const roleOptions = computed(() => (app.meta?.roles || []).map((r) => ({ value: r, title: t(`role.${r}`) })));
@@ -177,6 +201,24 @@ const auditHeaders = computed(() => [
       </div>
       <div class="d-flex justify-end mt-4"><v-btn variant="flat" color="primary" :loading="shop.busy" @click="saveShop">{{ $t('c.save') }}</v-btn></div>
     </div>
+
+    <template v-else-if="tab === 'repair'">
+      <div class="card card-pad narrow mb-4">
+        <div class="section-title">{{ $t('set.repair') }}</div>
+        <div class="hw-grid">
+          <MoneyInput v-model="repair.repair_hourly_rate_thb" satang suffix="THB" :label="$t('set.hourlyRate')" :hint="$t('set.hourlyHint')" persistent-hint />
+          <MoneyInput v-model="repair.repair_extra_auto_approve_thb" satang suffix="THB" :label="$t('set.extraLimit')" :hint="$t('set.extraHint')" persistent-hint />
+        </div>
+        <div class="d-flex justify-end mt-4"><v-btn variant="flat" color="primary" :loading="repair.busy" @click="saveRepair">{{ $t('c.save') }}</v-btn></div>
+      </div>
+      <div class="section-title">{{ $t('set.depositRules') }}</div>
+      <div class="text-caption muted mb-2">{{ $t('set.depositHint') }}</div>
+      <CrudTable endpoint="/deposit-rules" :headers="depHeaders" :fields="depFields" can-write :add-text="$t('set.addDepositRule')" width="520">
+        <template #item.repair_system_id="{ item }">{{ sysName(item.repair_system_id) }}</template>
+        <template #item.min_total_thb="{ item }"><span class="num">{{ thb(item.min_total_thb) }}</span></template>
+        <template #item.percent="{ item }"><span class="num">{{ item.percent }}%</span></template>
+      </CrudTable>
+    </template>
 
     <CrudTable v-else-if="tab === 'users'" endpoint="/users" :headers="userHeaders" :fields="userFields" can-write :add-text="$t('set.addUser')" :transform="cleanUser">
       <template #item.role="{ item }">{{ $t(`role.${item.role}`) }}</template>

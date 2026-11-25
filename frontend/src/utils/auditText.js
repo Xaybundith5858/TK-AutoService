@@ -2,7 +2,7 @@
 // ข้อความอยู่ใน i18n: au.a.* (การกระทำ), au.e.* (เอกสาร/ข้อมูล), au.f.* (ชื่อช่อง)
 import { thb } from './format';
 
-const MONEY_SATANG = ['total_thb', 'amount_thb', 'applied', 'fx_diff_thb', 'opening_value_thb', 'forfeited_thb'];
+const MONEY_SATANG = ['total_thb', 'amount_thb', 'applied', 'fx_diff_thb', 'opening_value_thb', 'forfeited_thb', 'approved_thb', 'declined_thb', 'short_thb', 'deposit_required_thb'];
 
 export function auditAction(item, t, te) {
   const a = te(`au.a.${item.action}`) ? t(`au.a.${item.action}`) : item.action;
@@ -47,6 +47,8 @@ export function auditDetail(item, t, te) {
   const fits = d.fitments_after || d.fitments;
   if (Array.isArray(fits)) out.push(`${t('au.f.fitments')}: ${fits.length ? fits.join(', ') : '–'}`);
   if (item.entity === 'cash_count' && d.counted !== undefined) out.push(t('au.countLine', { d: d.date, c: d.counted, s: d.system, x: d.difference, cur: d.currency }));
+  if (d.channel && te(`est.ch.${d.channel}`)) out.push(`${t('est.channel')}: ${t(`est.ch.${d.channel}`)}`); // ใบประเมินงานซ่อม (R-2)
+  if (d.description) out.push(d.description);
   if (d.reason) out.push(`${t('c.reason')}: ${d.reason}`);
   if (d.note) out.push(d.note);
   return out.join(' · ');
