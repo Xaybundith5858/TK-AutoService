@@ -549,7 +549,8 @@ async function dashboard(user, can) {
     SELECT SUM(j.status = 'scheduled') AS scheduled, SUM(j.status = 'in_progress') AS in_progress,
            SUM(j.status IN ('scheduled','in_progress') AND DATE(j.scheduled_at) = :today) AS today,
            SUM(j.status IN ('scheduled','in_progress') AND j.scheduled_at < :todayStart) AS overdue
-    FROM job_orders j ${can('jobs.view') ? '' : 'JOIN job_technicians jt ON jt.job_id = j.id AND jt.user_id = :uid'}`,
+    FROM job_orders j ${can('jobs.view') ? '' : 'JOIN job_technicians jt ON jt.job_id = j.id AND jt.user_id = :uid'}
+    WHERE j.job_type = 'install'`, // งานซ่อมนับแยก (กระดานงานซ่อม)
   { replacements: { today, todayStart: `${today} 00:00:00`, uid: user.id }, ...SELECT });
   out.jobs = { scheduled: n(jobs.scheduled), in_progress: n(jobs.in_progress), today: n(jobs.today), overdue: n(jobs.overdue) };
   if (can('sales.view')) {

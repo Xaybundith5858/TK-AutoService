@@ -20,7 +20,7 @@ const overdue = ref(false); // ผ่านวันนัดแล้วแต�
 syncQuery({ status: [status, ['scheduled', 'in_progress', 'completed', 'cancelled']], overdue: [overdue, 'bool'] });
 const from = ref('');
 const to = ref('');
-const params = computed(() => ({ status: overdue.value ? undefined : status.value, overdue: overdue.value ? '1' : undefined, from: from.value, to: to.value }));
+const params = computed(() => ({ job_type: 'install', status: overdue.value ? undefined : status.value, overdue: overdue.value ? '1' : undefined, from: from.value, to: to.value }));
 const headers = computed(() => [
   { key: 'number', title: t('c.docNo') }, { key: 'scheduled_at', title: t('job.scheduledAt') },
   { key: 'customer', title: t('c.customer'), sortable: false }, { key: 'vehicle', title: t('c.vehicle'), sortable: false },
@@ -34,10 +34,10 @@ const wHeaders = computed(() => [
 const veh = (v) => (v ? [v.brand, v.model, v.plate].filter(Boolean).join(' ') : '–');
 const expired = (w) => w.end_date < new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 const stats = computed(() => [
-  { key: 'overdue', label: t('job.overdue'), icon: 'mdi-alarm', tone: 'error', endpoint: '/jobs', params: { overdue: '1' }, filter: { overdue: true } },
+  { key: 'overdue', label: t('job.overdue'), icon: 'mdi-alarm', tone: 'error', endpoint: '/jobs', params: { job_type: 'install', overdue: '1' }, filter: { overdue: true } },
   ...['scheduled', 'in_progress', 'completed', 'cancelled'].map((st, i) => ({
     key: st, label: t(`st.${st}`), icon: ['mdi-calendar-clock', 'mdi-progress-wrench', 'mdi-check-circle-outline', 'mdi-close-circle-outline'][i],
-    tone: ['info', 'warning', 'success', 'neutral'][i], endpoint: '/jobs', params: { status: st }, filter: { status: st },
+    tone: ['info', 'warning', 'success', 'neutral'][i], endpoint: '/jobs', params: { job_type: 'install', status: st }, filter: { status: st },
   })),
 ]);
 function pick(i) { overdue.value = !!i?.filter.overdue; status.value = i?.filter.status || null; }

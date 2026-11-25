@@ -23,7 +23,7 @@ const SOURCES = [
   { key: 'customers', icon: 'mdi-account-outline', tone: 'tone-success', endpoint: '/customers', can: () => app.can('customers.manage', 'sales.view', 'jobs.view', 'finance.view'),
     map: (r) => ({ title: r.name, sub: [r.code, r.phone].filter(Boolean).join(' · '), to: { name: 'customer', params: { id: r.id } } }) },
   { key: 'jobs', icon: 'mdi-wrench-outline', tone: 'tone-violet', endpoint: '/jobs', can: () => app.can('jobs.view', 'jobs.work'),
-    map: (r) => ({ title: r.number, sub: r.customer?.name || '', to: { name: 'job', params: { id: r.id } } }) },
+    map: (r) => ({ title: r.number, sub: [r.vehicle?.plate, r.customer?.name].filter(Boolean).join(' · '), to: { name: r.job_type === 'repair' ? 'repair' : 'job', params: { id: r.id } } }) },
 ];
 
 const flat = computed(() => groups.value.flatMap((g) => g.items));

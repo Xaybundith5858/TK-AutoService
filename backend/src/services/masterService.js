@@ -243,6 +243,7 @@ const categories = crud(m.Category, {
     return row;
   },
 });
+const repairSystems = crud(m.RepairSystem, { fields: ['name', 'name_th', 'name_en', 'is_active'], order: [['id', 'ASC']] });
 const units = crud(m.Unit, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const brands = crud(m.Brand, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const services = crud(m.Service, {
@@ -556,6 +557,6 @@ async function getCustomer(id) {
 module.exports = {
   login, publicUser, createUser, updateUser, changeOwnPassword, listUsers, staffOptions,
   updateSettings, setRate, listRates, currentRates, listCurrencies, updateCurrency,
-  categories, units, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
+  categories, units, repairSystems, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
   listProducts, getProduct, createProduct, updateProduct, fitmentOptions, prepFitments, saveFitments, addProductImage, removeProductImage, getCustomer, customerHistory, vehicleValueOptions,
 };

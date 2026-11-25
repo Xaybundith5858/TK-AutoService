@@ -34,6 +34,10 @@ const defs = computed(() => [
     headers: [nameCol(), activeCol()], fields: [{ key: 'name', label: t('c.name'), required: true, cols: 12, hint: t('m.unitHint') }, active()],
   },
   {
+    key: 'repairSystems', perm: app.can('products.manage'), endpoint: '/repair-systems', write: app.can('products.manage'),
+    headers: [nameCol(), activeCol()], fields: [...names(), active()],
+  },
+  {
     key: 'brands', perm: app.can('products.manage'), endpoint: '/brands', write: app.can('products.manage'),
     headers: [nameCol(), activeCol()], fields: [{ key: 'name', label: t('c.name'), required: true }, active()],
   },

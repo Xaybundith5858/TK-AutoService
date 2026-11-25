@@ -47,7 +47,7 @@ async function load() {
   try {
     const [s, j, dp] = await Promise.all([
       api.get('/dashboard/summary', { from: from.value, to: to.value, group: group.value || undefined }),
-      app.can('jobs.view', 'jobs.work') ? api.get('/jobs', { status: 'scheduled', sort: 'asc', limit: 5 }).then((r) => r.rows) : Promise.resolve([]),
+      app.can('jobs.view', 'jobs.work') ? api.get('/jobs', { job_type: 'install', status: 'scheduled', sort: 'asc', limit: 5 }).then((r) => r.rows) : Promise.resolve([]),
       app.can('finance.view') ? api.get('/finance/deposits') : Promise.resolve(null),
     ]);
     d.value = s; jobs.value = j; dep.value = dp; loadedAt.value = new Date();

@@ -39,6 +39,7 @@ const CUR = () => ({ type: T.ENUM('LAK', 'THB', 'USD'), allowNull: false, defaul
 const METHOD = () => ({ type: T.ENUM('cash', 'transfer', 'qr', 'card'), allowNull: false, defaultValue: 'cash' });
 const docNo = () => ({ type: T.STRING(30), allowNull: false, unique: true });
 const def = (name, tableName, attrs, opts = {}) => sequelize.define(name, attrs, { tableName, ...opts });
+const { REPAIR_STATUSES } = require('../migrations/016_repair_jobs');
 
 // ---------- core ----------
 const User = def('User', 'users', {
@@ -432,12 +433,23 @@ const SalesReturnItem = def('SalesReturnItem', 'sales_return_items', {
 });
 
 // ---------- service jobs ----------
+// ใบงาน 2 ประเภท: install = ติดตั้ง/ตกแต่ง (เกิดจากบิลขายเสมอ) · repair = ซ่อม (เปิดจากใบรับรถ บิลออกทีหลัง, หมวด J)
+// งานซ่อมใช้ repair_status เป็นขั้นตอนหลัก และ status เดิมตามไปด้วย (inspecting = scheduled, ระหว่างทำ = in_progress, ส่งรถ = completed)
 const JobOrder = def('JobOrder', 'job_orders', {
-  number: docNo(), order_id: fk(false), customer_id: fk(), vehicle_id: fk(),
+  number: docNo(), job_type: { type: T.ENUM('install', 'repair'), allowNull: false, defaultValue: 'install' },
+  order_id: fk(), customer_id: fk(), vehicle_id: fk(),
   scheduled_at: { type: T.DATE }, started_at: { type: T.DATE }, completed_at: { type: T.DATE },
   status: { type: T.ENUM('scheduled', 'in_progress', 'completed', 'cancelled'), allowNull: false, defaultValue: 'scheduled' },
+  repair_status: { type: T.ENUM(...REPAIR_STATUSES), allowNull: true },
+  odometer_in: { type: T.INTEGER, allowNull: true }, odometer_out: { type: T.INTEGER, allowNull: true }, // เลขไมล์ตอนรับ/ส่งรถ (ประกันแบบ กม. R5)
+  fuel_level: { type: T.TINYINT, allowNull: true }, // น้ำมันในถัง 0–4 (เต็ม = 4)
+  symptom: { type: T.TEXT }, belongings: str(255), promised_at: { type: T.DATE },
+  system_ids: { type: T.JSON, allowNull: true }, // ระบบงานซ่อม (repair_systems.id)
   note: { type: T.TEXT }, user_id: fk(),
-}, { indexes: [{ fields: ['scheduled_at'] }] });
+}, { indexes: [{ fields: ['scheduled_at'] }, { name: 'job_orders_job_type_repair_status', fields: ['job_type', 'repair_status'] }] });
+const RepairSystem = def('RepairSystem', 'repair_systems', {
+  name: { type: T.STRING(100), allowNull: false, unique: true }, name_th: str(100), name_en: str(100), is_active: bool(),
+});
 const JobTechnician = def('JobTechnician', 'job_technicians', { job_id: fk(false), user_id: fk(false) },
   { indexes: [{ unique: true, fields: ['job_id', 'user_id'] }] });
 const JobPhoto = def('JobPhoto', 'job_photos', {
@@ -677,6 +689,6 @@ module.exports = {
   Warehouse, StockLot, StockMovement, StockAdjustment, StockAdjustmentItem, StockTransfer, StockTransferItem,
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem,
-  JobOrder, JobTechnician, JobPhoto, Warranty,
+  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem,
   FinanceCategory, FinanceEntry, CashTransaction, FinancialAccount, AccountTransfer,
 };

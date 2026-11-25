@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
@@ -18,10 +19,15 @@ const busy = ref(false);
 
 async function load() {
   loading.value = true; error.value = '';
-  try { j.value = await api.get(`/jobs/${props.id}`); } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
+  try {
+    j.value = await api.get(`/jobs/${props.id}`);
+    // งานซ่อมมีหน้าของตัวเอง (ลิงก์ /jobs/:id จากหน้าลูกค้า/ค้นหา/รายงานยังพามาที่นี่)
+    if (j.value.job_type === 'repair') { router.replace(`/repairs/${props.id}`); return; }
+  } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
 }
 onMounted(load);
 
+const router = useRouter();
 const manage = app.can('jobs.manage');
 const mine = computed(() => manage || j.value?.technicians.some((x) => x.user_id === app.user.id));
 const open = computed(() => ['scheduled', 'in_progress'].includes(j.value?.status));

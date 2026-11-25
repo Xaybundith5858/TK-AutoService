@@ -46,6 +46,7 @@ const CUSTOMER_READ = ['customers.manage', 'sales.view', 'jobs.view', 'finance.v
 crudRoutes('/categories', 'categories', null, ['products.manage']);
 crudRoutes('/brands', 'brands', null, ['products.manage']);
 crudRoutes('/services', 'services', null, ['products.manage']);
+crudRoutes('/repair-systems', 'repairSystems', null, ['products.manage']);
 crudRoutes('/warehouses', 'warehouses', null, ['stock.manage']);
 crudRoutes('/finance-categories', 'financeCategories', ['finance.view'], ['finance.manage']);
 crudRoutes('/suppliers', 'suppliers', ['purchase.view', 'suppliers.manage'], ['suppliers.manage']);
@@ -151,6 +152,8 @@ r.put('/jobs/:id', need('jobs.manage'), h(oc.updateJob));
 r.post('/jobs/:id/start', need(...JOB_WORK), h(oc.startJob));
 r.post('/jobs/:id/complete', need(...JOB_WORK), h(oc.completeJob));
 r.post('/jobs/:id/cancel', need('jobs.manage'), h(oc.cancelJob));
+r.post('/repairs', need('jobs.manage'), h(oc.createRepair));
+r.post('/jobs/:id/repair-status', need(...JOB_WORK), h(oc.setRepairStatus));
 r.post('/jobs/:id/photos', need(...JOB_WORK), upload, h(oc.addJobPhoto));
 r.delete('/jobs/:id/photos/:photoId', need(...JOB_WORK), h(oc.removeJobPhoto));
 r.get('/warranties', need(...JOB_READ), h(oc.listWarranties));

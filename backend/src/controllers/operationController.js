@@ -82,6 +82,8 @@ module.exports = {
   startJob: async (req) => hidePrices(req, await jobs.get(await jobs.start(id(req), req.user), req.user)),
   completeJob: async (req) => hidePrices(req, await jobs.get(await jobs.complete(id(req), req.body, req.user), req.user)),
   cancelJob: async (req) => hidePrices(req, await jobs.get(await jobs.cancel(id(req), req.user), req.user)),
+  createRepair: async (req) => hidePrices(req, await jobs.get(await jobs.createRepair(req.body, req.user), req.user)),
+  setRepairStatus: async (req) => hidePrices(req, await jobs.get(await jobs.setRepairStatus(id(req), req.body, req.user), req.user)),
   addJobPhoto: async (req) => {
     if (!req.file) throw bad('INVALID_FILE', 'file is required');
     try { return await jobs.addPhoto(id(req), req.body.kind, uploadUrl(req.file), req.user); } catch (e) { removeUpload(req.file.path); throw e; }

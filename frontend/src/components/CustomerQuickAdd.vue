@@ -6,7 +6,7 @@ import { ref, watch } from 'vue';
 import api from '../api';
 import { useApp } from '../stores/app';
 
-const props = defineProps({ modelValue: { type: Boolean, default: false }, seed: { type: String, default: '' }, phoneRequired: { type: Boolean, default: false } });
+const props = defineProps({ modelValue: { type: Boolean, default: false }, seed: { type: String, default: '' }, phoneRequired: { type: Boolean, default: false }, hint: { type: String, default: '' } });
 const emit = defineEmits(['update:modelValue', 'created']);
 const app = useApp();
 const f = ref({ name: '', phone: '' });
@@ -40,7 +40,7 @@ async function save() {
       <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('cust.quickAdd') }}</v-card-title>
       <v-card-text class="px-5 d-flex flex-column ga-3">
         <v-text-field v-model="f.name" :label="$t('c.name') + ' *'" :error-messages="tried && !f.name.trim() ? [' '] : []" autocomplete="off" />
-        <v-text-field v-model="f.phone" :label="$t('c.phone') + (phoneRequired ? ' *' : '')" inputmode="tel" autocomplete="off" :hint="$t('cust.phoneHint')" persistent-hint :error-messages="tried && phoneRequired && !f.phone.trim() ? [' '] : []" />
+        <v-text-field v-model="f.phone" :label="$t('c.phone') + (phoneRequired ? ' *' : '')" inputmode="tel" autocomplete="off" :hint="hint || $t('cust.phoneHint')" persistent-hint :error-messages="tried && phoneRequired && !f.phone.trim() ? [' '] : []" />
       </v-card-text>
       <v-card-actions class="px-5 pb-4">
         <v-spacer />

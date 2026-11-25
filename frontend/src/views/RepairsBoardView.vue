@@ -1,0 +1,163 @@
+<script setup>
+// กระดานงานซ่อม (แบบ A — เจ้าของเลือก 2026-11-25): รถที่อยู่ในร้านแยกตามขั้นตอน ลากการ์ดหรือใช้เมนูเพื่อย้ายขั้นตอน
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { useRouter } from 'vue-router';
+import { useI18n } from 'vue-i18n';
+import api from '../api';
+import { useApp } from '../stores/app';
+import PageHeader from '../components/PageHeader.vue';
+import { LANES, plateOf, carOf, since, initial } from '../utils/repair';
+import { num } from '../utils/format';
+
+const app = useApp();
+const router = useRouter();
+const { t } = useI18n();
+const rows = ref([]);
+const loading = ref(true);
+const error = ref('');
+const q = ref('');
+const mineOnly = ref(false);
+const now = ref(Date.now());
+const isTech = !app.can('jobs.view'); // ช่าง: backend ส่งมาเฉพาะงานของตัวเองอยู่แล้ว
+
+async function load() {
+  error.value = '';
+  try {
+    rows.value = (await api.get('/jobs', { job_type: 'repair', open: '1', sort: 'asc', limit: 200 })).rows;
+  } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
+}
+let timer;
+onMounted(() => { load(); timer = setInterval(() => { now.value = Date.now(); }, 60000); });
+onBeforeUnmount(() => clearInterval(timer));
+
+const mine = (j) => j.technicians.some((x) => x.user_id === app.user.id);
+const canMove = (j) => app.can('jobs.manage') || (app.can('jobs.work') && mine(j));
+const shown = computed(() => {
+  const s = q.value.trim().toLowerCase();
+  return rows.value.filter((j) => (!mineOnly.value || mine(j))
+    && (!s || [j.number, j.vehicle?.plate, j.customer?.name, j.customer?.phone, j.symptom].some((x) => (x || '').toLowerCase().includes(s))));
+});
+const byLane = computed(() => Object.fromEntries(LANES.map((l) => [l.key, shown.value.filter((j) => j.repair_status === l.key)])));
+const kpis = computed(() => [
+  { key: 'all', label: t('rp.inShop'), icon: 'mdi-car-multiple', tone: 'neutral', n: rows.value.length },
+  ...['awaiting_approval', 'awaiting_parts', 'ready'].map((k) => ({ key: k, label: t(`rp.st.${k}`), icon: LANES.find((l) => l.key === k).icon, tone: LANES.find((l) => l.key === k).tone, n: rows.value.filter((j) => j.repair_status === k).length })),
+]);
+const late = (j) => j.promised_at && new Date(j.promised_at).getTime() < now.value && j.repair_status !== 'ready';
+
+// ----- ย้ายขั้นตอน -----
+async function move(j, to) {
+  if (!j || j.repair_status === to) return;
+  if (!canMove(j)) { app.warn(t('rp.cantMove')); return; }
+  const from = j.repair_status;
+  j.repair_status = to; // แสดงผลทันที ถ้า server ไม่ยอมคืนค่าเดิม
+  try {
+    const r = await api.post(`/jobs/${j.id}/repair-status`, { status: to });
+    Object.assign(j, { repair_status: r.repair_status, status: r.status, started_at: r.started_at });
+    app.ok(t('rp.moved', { n: plateOf(j.vehicle), s: t(`rp.st.${to}`) }));
+  } catch (e) { j.repair_status = from; app.fail(e); }
+}
+const dragId = ref(null);
+const overLane = ref('');
+function onDrop(lane) {
+  const j = rows.value.find((x) => x.id === dragId.value);
+  dragId.value = null; overLane.value = '';
+  move(j, lane);
+}
+</script>
+
+<template>
+  <div class="page">
+    <PageHeader :title="$t('nav.repairs')" :subtitle="$t('rp.boardSub')">
+      <v-btn variant="text" icon="mdi-refresh" :aria-label="$t('dsh.refresh')" @click="load" />
+      <v-btn v-if="app.can('jobs.manage')" variant="flat" color="primary" prepend-icon="mdi-car-arrow-right" to="/repairs/new">{{ $t('nav.repairIntake') }}</v-btn>
+    </PageHeader>
+
+    <div class="kpis mb-4">
+      <div v-for="k in kpis" :key="k.key" class="card card-pad kpi">
+        <span class="ic-tile" :class="`tone-${k.tone}`"><v-icon :icon="k.icon" /></span>
+        <div><div class="kpi-label">{{ k.label }}</div><div class="kpi-value">{{ num(k.n) }}</div></div>
+      </div>
+    </div>
+
+    <div class="tools mb-3">
+      <v-text-field v-model="q" :placeholder="$t('rp.searchBoard')" prepend-inner-icon="mdi-magnify" clearable hide-details density="compact" style="max-width: 340px" />
+      <v-switch v-if="!isTech && app.can('jobs.work')" v-model="mineOnly" :label="$t('rp.mineOnly')" hide-details density="compact" color="primary" />
+    </div>
+
+    <div v-if="error" class="card card-pad text-error">{{ error }} <v-btn variant="text" color="primary" @click="load">{{ $t('c.retry') }}</v-btn></div>
+    <div v-else class="board" :class="{ busy: loading }">
+      <section
+        v-for="l in LANES" :key="l.key" class="lane" :class="{ over: overLane === l.key }"
+        @dragover.prevent="overLane = l.key" @dragleave="overLane === l.key && (overLane = '')" @drop.prevent="onDrop(l.key)"
+      >
+        <header class="lane-h">
+          <span class="dot" :class="`tone-${l.tone}`" />
+          <span class="lane-t">{{ $t(`rp.st.${l.key}`) }}</span>
+          <span class="lane-n">{{ byLane[l.key].length }}</span>
+        </header>
+        <div v-if="!loading && !byLane[l.key].length" class="empty">{{ $t('rp.emptyLane') }}</div>
+        <article
+          v-for="j in byLane[l.key]" :key="j.id" class="job" :class="{ late: late(j) }" :draggable="canMove(j)" tabindex="0"
+          @dragstart="dragId = j.id" @dragend="dragId = null; overLane = ''" @click="router.push(`/repairs/${j.id}`)" @keydown.enter="router.push(`/repairs/${j.id}`)"
+        >
+          <div class="row1">
+            <span class="plate">{{ plateOf(j.vehicle) }}</span>
+            <span v-if="j.active_warranty" class="chip tone-warning"><v-icon icon="mdi-shield-check-outline" size="14" />{{ $t('rp.inWarranty') }}</span>
+            <v-spacer />
+            <v-menu v-if="canMove(j)" location="bottom end">
+              <template #activator="{ props: p }">
+                <v-btn v-bind="p" icon="mdi-dots-vertical" variant="text" size="x-small" :aria-label="$t('rp.moveTo')" @click.stop />
+              </template>
+              <v-list density="compact">
+                <v-list-subheader>{{ $t('rp.moveTo') }}</v-list-subheader>
+                <v-list-item v-for="o in LANES.filter((x) => x.key !== j.repair_status)" :key="o.key" :prepend-icon="o.icon" @click="move(j, o.key)">
+                  <v-list-item-title>{{ $t(`rp.st.${o.key}`) }}</v-list-item-title>
+                </v-list-item>
+              </v-list>
+            </v-menu>
+          </div>
+          <div class="sym">{{ j.symptom }}</div>
+          <div class="meta"><span>{{ carOf(j.vehicle) || j.customer?.name }}</span><span v-if="j.odometer_in != null" class="tn">{{ num(j.odometer_in) }} km</span></div>
+          <div class="meta">
+            <template v-if="j.technicians.length">
+              <span v-for="x in j.technicians" :key="x.user_id" class="av" :title="x.user?.full_name">{{ initial(x.user?.full_name) }}</span>
+            </template>
+            <span v-else class="faint">{{ $t('rp.noTech') }}</span>
+            <v-spacer />
+            <span v-if="late(j)" class="text-error" :title="$t('rp.promisedLate')"><v-icon icon="mdi-alarm" size="14" /></span>
+            <span class="tn">{{ since(t, j.scheduled_at, now) }}</span>
+          </div>
+        </article>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); }
+.kpi { display: flex; align-items: center; gap: var(--sp-3); }
+.tools { display: flex; align-items: center; gap: var(--sp-4); }
+.board { display: grid; grid-template-columns: repeat(5, minmax(184px, 1fr)); gap: var(--sp-3); overflow-x: auto; padding-bottom: var(--sp-2); align-items: start; }
+.board.busy { opacity: 0.6; }
+.lane { background: var(--c-surface-2); border: 1px solid var(--c-border); border-radius: var(--r-md); padding: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-2); min-height: 160px; transition: border-color 0.15s; }
+.lane.over { border-color: var(--c-primary); border-style: dashed; }
+.lane-h { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); font-weight: 700; }
+.lane-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lane-n { margin-left: auto; color: var(--c-muted); font-weight: 600; font-size: var(--fs-xs); }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: currentColor; }
+.empty { color: var(--c-faint); font-size: var(--fs-xs); text-align: center; padding: var(--sp-5) 0; border: 1px dashed var(--c-border); border-radius: var(--r-sm); }
+.job { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: 4px; cursor: pointer; transition: border-color 0.15s; }
+.job:hover, .job:focus-visible { border-color: var(--c-border-strong); outline: none; }
+.job[draggable='true'] { cursor: grab; }
+.job.late { border-left: 3px solid var(--c-error); }
+.row1 { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
+.plate { font-weight: 700; font-size: var(--fs-md); white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.sym { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-xs); color: var(--c-muted); min-width: 0; }
+.meta > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tn { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.faint { color: var(--c-faint); }
+.av { width: 22px; height: 22px; border-radius: 50%; background: var(--c-navy-soft); color: var(--c-navy); font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; flex-shrink: 0; }
+@media (max-width: 960px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>

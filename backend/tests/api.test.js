@@ -2138,3 +2138,70 @@ test('ค่าตั้งอุปกรณ์หน้าร้าน: ค่
   assert.deepEqual([s.receipt_paper_mm, s.receipt_language, s.receipt_print_mode, s.shop_name], ['58', 'en', 'auto', (await ok('owner', 'get', '/settings')).shop_name]);
   await ok('owner', 'put', '/settings', { receipt_paper_mm: '80', receipt_language: 'ui', receipt_print_mode: 'button' });
 });
+
+test('งานซ่อม R-1: ใบรับรถ (ไม่มีบิล), ตรวจช่อง, กระดานงาน/สถานะ, สิทธิ์ช่าง, ไม่กระทบเงิน/stock, แยกจากงานติดตั้ง', async () => {
+  const q = (sql) => m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT });
+  const counts = async () => (await q('SELECT (SELECT COUNT(*) FROM cash_transactions) c, (SELECT COUNT(*) FROM stock_movements) s, (SELECT COUNT(*) FROM sales_orders) o'))[0];
+  const before = await counts();
+  const dashBefore = (await ok('owner', 'get', '/dashboard')).jobs;
+  const systems = (await ok('sales', 'get', '/repair-systems?active=1')).rows;
+  assert.ok(systems.length >= 7, 'ระบบตั้งต้นตาม R1');
+  const engine = systems.find((x) => x.name_en === 'Engine');
+  const other = await ok('sales', 'post', '/customers', { name: 'Repair other', phone: '020-888' });
+  const otherCar = await ok('sales', 'post', '/vehicles', { customer_id: other.id, brand: 'Ford', model: 'Ranger', plate: 'ນວ 5521' });
+  const tech = await m.User.findOne({ where: { username: 'technician' } });
+  const base = { customer_id: S.cust.id, vehicle_id: S.vehicle.id, odometer_in: 85000, symptom: 'ເບຣກມີສຽງ', fuel_level: 2, system_ids: [engine.id] };
+
+  await fail('technician', 'post', '/repairs', base, 403);
+  await fail('sales', 'post', '/repairs', { ...base, customer_id: null }, 400, 'REPAIR_CUSTOMER_REQUIRED');
+  await fail('sales', 'post', '/repairs', { ...base, vehicle_id: null }, 400, 'VEHICLE_REQUIRED');
+  await fail('sales', 'post', '/repairs', { ...base, vehicle_id: otherCar.id }, 400, 'VEHICLE_NOT_CUSTOMER');
+  await fail('sales', 'post', '/repairs', { ...base, odometer_in: '' }, 400, 'REQUIRED');
+  await fail('sales', 'post', '/repairs', { ...base, odometer_in: 12.5 }, 400, 'INVALID_VALUE');
+  await fail('sales', 'post', '/repairs', { ...base, symptom: '  ' }, 400, 'REQUIRED');
+  await fail('sales', 'post', '/repairs', { ...base, fuel_level: 5 }, 400, 'INVALID_VALUE');
+  await fail('sales', 'post', '/repairs', { ...base, system_ids: [999999] }, 400, 'INVALID_VALUE');
+
+  const j = await ok('sales', 'post', '/repairs', { ...base, belongings: 'ກ້ອງໜ້າລົດ', technician_ids: [tech.id] });
+  assert.match(j.number, /^RP-\d{4}-\d{5}$/);
+  assert.deepEqual([j.job_type, j.repair_status, j.status, j.order_id, j.odometer_in, j.fuel_level, j.system_ids], ['repair', 'inspecting', 'scheduled', null, 85000, 2, [engine.id]]);
+  const j2 = await ok('sales', 'post', '/repairs', { ...base, symptom: 'ແອຣ໌ບໍ່ເຢັນ', system_ids: [] });
+
+  // รายการ: แยกจากงานติดตั้ง · กระดาน open=1 · ป้ายประกัน (รถมีประกันจากงานอื่นที่ยังไม่หมด)
+  const ids = async (qs) => (await ok('sales', 'get', `/jobs?${qs}&limit=200`)).rows.map((x) => x.id);
+  assert.ok((await ids('job_type=repair&open=1')).includes(j.id));
+  assert.ok(!(await ids('job_type=install')).includes(j.id), 'ใบงานติดตั้งไม่มีงานซ่อม');
+  const inst = await m.JobOrder.findOne({ where: { job_type: 'install' } });
+  await m.Warranty.create({ job_id: inst ? inst.id : j2.id, customer_id: S.cust.id, vehicle_id: S.vehicle.id, description: 'R-1 test', start_date: today, end_date: '2099-01-01' });
+  const row = (await ok('sales', 'get', '/jobs?job_type=repair&open=1&limit=200')).rows.find((x) => x.id === j.id);
+  assert.equal(row.active_warranty, true);
+
+  // สถานะ: ช่างที่ไม่ได้รับมอบหมายย้ายไม่ได้ · ช่างของงานย้ายได้ · ส่งรถต้องมีบิลก่อน · ปุ่มเริ่ม/จบงานติดตั้งใช้ไม่ได้
+  await fail('technician2', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' }, 403, 'NOT_ASSIGNED');
+  await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'xx' }, 400, 'INVALID_STATUS');
+  await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'delivered' }, 409, 'REPAIR_NEEDS_BILL');
+  let r = await ok('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'awaiting_approval' });
+  assert.deepEqual([r.repair_status, r.status, r.started_at], ['awaiting_approval', 'in_progress', null]);
+  r = await ok('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' });
+  assert.ok(r.started_at, 'เริ่มซ่อม = เวลาเริ่ม');
+  await fail('technician', 'post', `/jobs/${j.id}/start`, null, 409, 'JOB_TYPE');
+  await fail('technician', 'post', `/jobs/${j.id}/complete`, {}, 409, 'JOB_TYPE');
+  const audits = await q(`SELECT action FROM audit_logs WHERE entity = 'job_order' AND entity_id = ${j.id} AND action = 'repair_status'`);
+  assert.equal(audits.length, 2);
+
+  // แก้ใบรับรถ · ยกเลิกแล้วย้ายไม่ได้ · ไม่อยู่ในกระดาน
+  r = await ok('sales', 'put', `/jobs/${j2.id}`, { odometer_in: 85010, symptom: 'ແອຣ໌ບໍ່ເຢັນ ມີສຽງ' });
+  assert.deepEqual([r.odometer_in, r.symptom], [85010, 'ແອຣ໌ບໍ່ເຢັນ ມີສຽງ']);
+  await fail('sales', 'put', `/jobs/${j2.id}`, { vehicle_id: otherCar.id }, 400, 'VEHICLE_NOT_CUSTOMER');
+  r = await ok('sales', 'post', `/jobs/${j2.id}/cancel`);
+  assert.deepEqual([r.status, r.repair_status], ['cancelled', 'cancelled']);
+  await fail('sales', 'post', `/jobs/${j2.id}/repair-status`, { status: 'repairing' }, 409, 'JOB_CLOSED');
+  assert.ok(!(await ids('job_type=repair&open=1')).includes(j2.id));
+
+  // งานซ่อมไม่นับเป็นงานติดตั้งเกินกำหนด / สรุปหน้าแรก
+  await m.JobOrder.update({ scheduled_at: '2020-01-01 09:00:00' }, { where: { id: j.id } });
+  assert.ok(!(await ids('overdue=1')).includes(j.id));
+  assert.deepEqual((await ok('owner', 'get', '/dashboard')).jobs, dashBefore);
+  // ใบรับรถไม่สร้างบิล ไม่แตะเงินหรือ stock
+  assert.deepEqual(await counts(), before);
+});

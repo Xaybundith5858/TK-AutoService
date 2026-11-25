@@ -34,8 +34,15 @@ const groups = [
     { to: '/sell', icon: 'mdi-cash-register', label: 'nav.sell', perms: ['sales.manage'] },
     { to: '/orders', icon: 'mdi-receipt-text-outline', label: 'nav.orders', perms: ['sales.view'] },
     { to: '/quotations', icon: 'mdi-file-document-outline', label: 'nav.quotations', perms: ['sales.view'] },
-    { to: '/jobs', icon: 'mdi-wrench-outline', label: 'nav.jobs', perms: ['jobs.view', 'jobs.work'] },
     { to: '/customers', icon: 'mdi-account-group-outline', label: 'nav.customers', perms: CUSTOMER_READ },
+  ] },
+  // ร้าน 3 ส่วนงาน (หมวด J): ขายสินค้า / ติดตั้งและตกแต่ง / ซ่อม
+  { title: 'nav.gInstall', items: [
+    { to: '/jobs', icon: 'mdi-wrench-outline', label: 'nav.jobs', perms: ['jobs.view', 'jobs.work'] },
+  ] },
+  { title: 'nav.gRepair', items: [
+    { to: '/repairs/new', icon: 'mdi-car-arrow-right', label: 'nav.repairIntake', perms: ['jobs.manage'] },
+    { to: '/repairs', icon: 'mdi-car-wrench', label: 'nav.repairs', perms: ['jobs.view', 'jobs.work'] },
   ] },
   { title: 'nav.gStock', items: [
     { to: '/products', icon: 'mdi-tag-outline', label: 'nav.products' },
@@ -52,6 +59,12 @@ const groups = [
     { to: '/settings', icon: 'mdi-cog-outline', label: 'nav.settings', perms: ['settings.manage', 'rates.manage', 'users.manage'] },
   ] },
 ];
+const allTo = groups.flatMap((g) => g.items.map((i) => i.to));
+const isOn = (to, path) => {
+  if (to === '/') return path === '/';
+  const hit = (x) => x !== '/' && (path === x || path.startsWith(`${x}/`));
+  return hit(to) && !allTo.some((x) => x.length > to.length && hit(x));
+};
 const visible = computed(() => groups
   .map((g) => ({ ...g, items: g.items.filter((i) => !i.perms || app.can(...i.perms)) }))
   .filter((g) => g.items.length));
@@ -87,7 +100,7 @@ async function changePassword() {
     <nav class="nav">
       <template v-for="(g, gi) in visible" :key="gi">
         <div v-if="g.title" class="nav-group">{{ $t(g.title) }}</div>
-        <router-link v-for="i in g.items" :key="i.to" :to="i.to" class="nav-item" :class="{ on: i.to === '/' ? $route.path === '/' : $route.path.startsWith(i.to) }">
+        <router-link v-for="i in g.items" :key="i.to" :to="i.to" class="nav-item" :class="{ on: isOn(i.to, $route.path) }">
           <v-icon :icon="i.icon" size="20" /><span>{{ $t(i.label) }}</span>
         </router-link>
       </template>
