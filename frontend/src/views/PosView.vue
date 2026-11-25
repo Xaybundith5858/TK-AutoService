@@ -9,7 +9,7 @@ import { VNavigationDrawer } from 'vuetify/components';
 import api from '../api';
 import { useApp } from '../stores/app';
 import { thb, cur, locName, rateLabel, newRef } from '../utils/format';
-import { changePlan as calcChange } from '../utils/changePlan';
+import { changePlan as calcChange, payCurrency } from '../utils/changePlan';
 import D from '../utils/decimal';
 import MoneyInput from '../components/MoneyInput.vue';
 import PaymentLines from '../components/PaymentLines.vue';
@@ -416,6 +416,7 @@ function openSplit() {
 }
 function applySplit() {
   split.value = splitDlg.value.lines.filter((l) => l.amount);
+  changeCur.value = payCurrency(split.value); // ทอนตั้งต้นเป็นสกุลที่ลูกค้าจ่ายเงินสด (D40) เปลี่ยนได้ที่แผง
   splitDlg.value.show = false;
 }
 const qrAccount = computed(() => {
@@ -872,7 +873,7 @@ onMounted(() => {
       <v-card>
         <v-card-title class="pt-5 px-6">{{ $t('pos.multiPay') }}</v-card-title>
         <v-card-text class="px-6">
-          <PaymentLines v-model="splitDlg.lines" :due="total" :change-currency="changeCur" />
+          <PaymentLines v-model="splitDlg.lines" :due="total" />
         </v-card-text>
         <v-card-actions class="px-6 pb-5">
           <v-btn variant="text" @click="splitDlg.show = false">{{ $t('c.cancel') }}</v-btn>

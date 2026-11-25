@@ -356,6 +356,7 @@ export default {
   'sale.preorderWhen': ['ໃຊ້ເມື່ອຮ້ານຍັງບໍ່ມີສິນຄ້າ: ລູກຄ້າຈ່າຍມັດຈຳໃຫ້ຮ້ານສັ່ງ ແລ້ວຈ່າຍສ່ວນທີ່ເຫຼືອຕອນມາຮັບ · ຂາຍໜ້າຮ້ານທົ່ວໄປ ໃຊ້ໜ້າ ຂາຍສິນຄ້າ', 'ใช้เมื่อร้านยังไม่มีสินค้า: ลูกค้าจ่ายมัดจำให้ร้านสั่ง แล้วจ่ายส่วนที่เหลือตอนมารับ · ขายหน้าร้านทั่วไป ใช้หน้า ขายสินค้า', 'Use when the item is not in stock: the customer pays a deposit, the shop orders it, and the rest is paid on pickup · normal counter sales use New sale'],
   'pay.depositPct': ['ມັດຈຳ', 'มัดจำ', 'Deposit'],
   'pay.remainOnPickup': ['ຈ່າຍຕອນມາຮັບ', 'จ่ายตอนมารับ', 'pay on pickup'],
+  'pay.depositOver': ['ຮັບເກີນມັດຈຳທີ່ແນະນຳ — ນັບເປັນມັດຈຳທັງໝົດ ບໍ່ມີເງິນທອນ', 'รับเกินมัดจำที่แนะนำ — นับเป็นมัดจำทั้งหมด ไม่มีเงินทอน', 'More than the suggested deposit — all of it counts as deposit, no change'],
   'sale.readyPickup': ['ຂອງພ້ອມ ລໍຖ້າມາຮັບ', 'ของพร้อม รอมารับ', 'Ready for pickup'],
   'set.salesRules': ['ການຂາຍ', 'การขาย', 'Sales'],
   'set.creditEnabled': ['ເປີດຂາຍຕິດໜີ້ / ຜ່ອນ', 'เปิดขายติดหนี้ / ผ่อน', 'Allow credit / installment sales'],

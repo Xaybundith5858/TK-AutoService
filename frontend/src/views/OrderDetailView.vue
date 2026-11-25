@@ -11,6 +11,7 @@ import PageHeader from '../components/PageHeader.vue';
 import StatusChip from '../components/StatusChip.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import PaymentLines from '../components/PaymentLines.vue';
+import { payCurrency } from '../utils/changePlan';
 import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
 import DateField from '../components/DateField.vue';
@@ -77,7 +78,7 @@ function openDeliver() {
 async function doDeliver(approve = false) {
   const body = {
     items: dlv.value.lines.filter((l) => l.qty > 0).map((l) => ({ order_item_id: l.id, qty: l.qty })),
-    payments: dlv.value.payments.filter((l) => l.amount), approve_credit: approve,
+    payments: dlv.value.payments.filter((l) => l.amount), change_currency: payCurrency(dlv.value.payments), approve_credit: approve,
   };
   const e = await run(() => api.post(`/sales-orders/${props.id}/deliver`, body), () => { dlv.value.show = false; });
   if (e && !approve) {
@@ -90,7 +91,7 @@ async function doDeliver(approve = false) {
 const pay = ref({ show: false, lines: [] });
 // 1 ครั้งที่เปิดหน้าต่าง = 1 client_ref กดซ้ำ/เน็ตหลุดแล้วส่งใหม่ server ไม่บันทึกซ้ำ (กฎ E9)
 const openPay = () => { pay.value = { show: true, ref: newRef(), lines: [{ method: 'cash', currency: 'THB', amount: D.fromCents(o.value.balance_thb) }] }; };
-const doPay = () => run(() => api.post(`/sales-orders/${props.id}/pay`, { lines: pay.value.lines.filter((l) => l.amount), change_currency: 'THB', client_ref: pay.value.ref }), () => { pay.value.show = false; });
+const doPay = () => run(() => api.post(`/sales-orders/${props.id}/pay`, { lines: pay.value.lines.filter((l) => l.amount), change_currency: payCurrency(pay.value.lines), client_ref: pay.value.ref }), () => { pay.value.show = false; });
 // คืนเงินเป็นสกุลที่ลูกค้าจ่ายมา (ค่าเริ่มต้น) หรือเลือกสกุลอื่น (กฎ E10)
 // สกุลที่จะคืนจริง (ว่าง = สกุลล่าสุดที่ลูกค้าจ่าย เหมือน server) และยอดโดยประมาณตามเรตวันนี้
 const lastPaidCur = computed(() => {
@@ -419,7 +420,7 @@ const doPrint = () => window.print();
           </div>
           <template v-if="app.can('sales.pay') && o.balance_thb > 0">
             <div class="section-title mt-4">{{ $t('pay.title') }}</div>
-            <PaymentLines v-model="dlv.payments" :due="o.balance_thb" change-currency="LAK" />
+            <PaymentLines v-model="dlv.payments" :due="o.balance_thb" />
           </template>
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
@@ -433,7 +434,7 @@ const doPrint = () => window.print();
     <v-dialog v-model="pay.show" max-width="640">
       <v-card v-if="o">
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ o.status === 'open' ? $t('pay.deposit') : $t('pay.title') }}</v-card-title>
-        <v-card-text class="px-5"><PaymentLines v-model="pay.lines" :due="o.balance_thb" change-currency="THB" /></v-card-text>
+        <v-card-text class="px-5"><PaymentLines v-model="pay.lines" :due="o.balance_thb" /></v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="pay.show = false">{{ $t('c.cancel') }}</v-btn>
           <v-btn variant="flat" color="primary" :loading="busy" :disabled="!pay.lines.some((l) => l.amount)" @click="doPay">{{ $t('pay.confirm') }}</v-btn>

@@ -10,6 +10,7 @@ import PageHeader from '../components/PageHeader.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import CustomerQuickAdd from '../components/CustomerQuickAdd.vue';
 import PaymentLines from '../components/PaymentLines.vue';
+import { payCurrency } from '../utils/changePlan';
 import DateField from '../components/DateField.vue';
 
 const props = defineProps({ mode: { type: String, default: 'order' } });
@@ -183,7 +184,7 @@ async function save(approve = false) {
       router.push({ name: 'job', params: { id: r.id } });
     } else {
       const pays = payments.value.filter((l) => l.amount);
-      const r = await api.post('/sales-orders', payload({ deliver_now: deliverNow.value, payments: pays, approve_credit: approve, change_currency: 'THB', ...(pays.length ? { client_ref: clientRef } : {}) }));
+      const r = await api.post('/sales-orders', payload({ deliver_now: deliverNow.value, payments: pays, approve_credit: approve, change_currency: payCurrency(pays), ...(pays.length ? { client_ref: clientRef } : {}) }));
       app.ok();
       router.push({ name: 'order', params: { id: r.id } });
     }
@@ -367,7 +368,7 @@ const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' '
               <v-chip v-for="p in DEPOSIT_PCTS" :key="p" :variant="depositPct === p ? 'flat' : 'outlined'" :color="depositPct === p ? 'primary' : undefined" @click="depositPct = p">{{ p }}%</v-chip>
               <span class="small muted ml-1">= ฿{{ thb(depositDue) }} · {{ $t('pay.remainOnPickup') }} ฿{{ thb(total - depositDue) }}</span>
             </div>
-            <PaymentLines v-model="payments" :due="deliverNow ? total : depositDue" change-currency="THB" />
+            <PaymentLines v-model="payments" :due="deliverNow ? total : depositDue" :change-above="total" />
           </template>
         </div>
 

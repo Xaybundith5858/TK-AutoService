@@ -9,6 +9,9 @@ import { cur } from './format';
  * @param {string} c  สกุลที่อยากทอน (THB/LAK/USD) — ไม่พอให้ทอนต่อเป็น LAK
  * @returns {{ outs: Array<{c:string,v:string,base:number}>, rounding: number, change: number, text: string }}
  */
+/** สกุลเงินทอนตั้งต้น = สกุลที่ลูกค้าจ่ายเงินสด (บรรทัดเงินสดแรกที่มียอด) — ไม่มีเงินสดก็ไม่มีทอน ใช้ THB (กฎ D40) */
+export const payCurrency = (lines) => (lines || []).find((l) => l.method === 'cash' && l.amount)?.currency || 'THB';
+
 export function changePlan(app, overSatang, c) {
   const rateOf = (x) => (x === 'THB' ? '1' : app.rates[x]);
   const outs = [];

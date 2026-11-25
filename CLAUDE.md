@@ -36,7 +36,7 @@
 
 ## คำสั่ง
 - สร้างฐาน: `cd backend && npm run db:init` (จริง) / `npm run db:init:test` (ทดสอบ ล้างแล้วสร้างใหม่)
-- เทสต์ backend: `cd backend && npm test` (รันบนฐาน `_test` เท่านั้น 59 เทสต์ ล้างฐานทดสอบทุกครั้ง — ถ้ามี backend หรือโปรแกรมอื่นต่อฐานทดสอบอยู่จะไม่ยอมล้าง ให้ปิดก่อน — ถ้าเจ้าของมีข้อมูลลองระบบอยู่ ให้ `npm run db:backup:test` ก่อน แล้วคืนด้วย mysql หลังรัน · ตารางที่สร้างหลัง backup ไม่อยู่ในไฟล์ dump ต้องล้างเอง เช่น `product_fitments`)
+- เทสต์ backend: `cd backend && npm test` (รันบนฐาน `_test` เท่านั้น 60 เทสต์ ล้างฐานทดสอบทุกครั้ง — ถ้ามี backend หรือโปรแกรมอื่นต่อฐานทดสอบอยู่จะไม่ยอมล้าง ให้ปิดก่อน — ถ้าเจ้าของมีข้อมูลลองระบบอยู่ ให้ `npm run db:backup:test` ก่อน แล้วคืนด้วย mysql หลังรัน · ตารางที่สร้างหลัง backup ไม่อยู่ในไฟล์ dump ต้องล้างเอง เช่น `product_fitments`)
 - สำรองฐาน: `npm run db:backup` (จริง) → `backups/` · migration: `npm run db:migrate` (สำรองก่อนเสมอ) ไฟล์ใน `backend/src/migrations/` ต้องรันซ้ำได้
 - ชุดตรวจแยกเมื่อ 4101/5181 ถูกใช้: `backend-test` จะได้ 4102 อัตโนมัติ + `frontend-verify` (5182 อ่าน `frontend/.env.verify` → `API_PORT=4102`)
 - E2E: เปิด backend-verify (4102 คงที่) + frontend-verify (5182) แล้ว `cd frontend && npx playwright test` (ใช้ Edge ในเครื่อง, ไม่รันถ้าไม่ใช่ฐานทดสอบ, สร้างข้อมูลชื่อ "E2E …" ในฐานทดสอบ — สำรองก่อนถ้าอยากคืน)

@@ -326,7 +326,7 @@ async function deliverInner(order, data, user, t) {
 function deliver(orderId, data, user, t0) {
   return tx(t0, async (t) => {
     const order = await lockOrder(orderId, t);
-    if (Array.isArray(data.payments) && data.payments.length) await payInner(order, { lines: data.payments, pay_date: data.delivery_date, type: 'payment' }, user, t);
+    if (Array.isArray(data.payments) && data.payments.length) await payInner(order, { lines: data.payments, change_currency: data.change_currency, pay_date: data.delivery_date, type: 'payment' }, user, t);
     return deliverInner(order, { ...data, skipCreditCheck: false }, user, t);
   });
 }

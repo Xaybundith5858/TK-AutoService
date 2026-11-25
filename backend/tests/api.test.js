@@ -1547,6 +1547,20 @@ test('ปิดขายติดหนี้ (D16) + ของพร้อม �
   await ok('owner', 'put', '/settings', { credit_enabled: true });
 });
 
+test('D40: ส่งของพร้อมรับเงิน ทอนตามสกุลที่ส่งมา (change_currency) ไม่ใช่ LAK เสมอ', async () => {
+  const p = await ok('owner', 'post', '/products', { name: 'D40 rim', price_retail: 100000 });
+  const w1 = (await ok('owner', 'get', '/warehouses')).rows[0];
+  const q = (sql) => m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT });
+  const o = await ok('sales', 'post', '/sales-orders', { customer_id: S.cust.id, items: [{ item_type: 'product', product_id: p.id, qty: 1 }], deliver_now: false, payments: cashThb(30000) });
+  await ok('warehouse', 'post', '/stock/adjustments', { type: 'count', warehouse_id: w1.id, items: [{ product_id: p.id, counted_qty: 1 }] });
+  // ค้าง 700 บาท จ่ายเงินสด 800 THB ตอนส่งของ → ทอน 100 THB (ก่อนแก้ server ทิ้ง change_currency แล้วทอนเป็น LAK)
+  await ok('sales', 'post', `/sales-orders/${o.id}/deliver`, { payments: cashThb(80000), change_currency: 'THB' });
+  const rows = await q(`SELECT c.currency, c.amount FROM cash_transactions c JOIN payments p ON p.id = c.ref_id AND c.ref_type = 'payment'
+    WHERE p.order_id = ${o.id} AND c.source = 'change'`);
+  assert.deepEqual(rows.map((r) => [r.currency, Number(r.amount)]), [['THB', 100]]);
+  assert.equal((await ok('sales', 'get', `/sales-orders/${o.id}`)).paid_thb, 100000);
+});
+
 test('สั่งจอง: บันทึกการโทร + วันกำหนดรับ (D18), ยกเลิกแล้วริบมัดจำเป็นรายได้ (D17)', async () => {
   const p = await ok('owner', 'post', '/products', { name: 'Preorder rim', price_retail: 7000000 });
   // สั่งจอง 70,000 มัดจำ 30% = 21,000

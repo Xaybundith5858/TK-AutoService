@@ -6,12 +6,13 @@ import MoneyInput from './MoneyInput.vue';
 import AccountSelect from './AccountSelect.vue';
 import { useApp } from '../stores/app';
 import { thb, cur, rateLabel } from '../utils/format';
-import { changePlan } from '../utils/changePlan';
+import { changePlan, payCurrency } from '../utils/changePlan';
 
 const props = defineProps({
   modelValue: { type: Array, required: true }, // [{ method, currency, amount }]
   due: { type: Number, default: 0 }, // สตางค์
-  changeCurrency: { type: String, default: 'LAK' }, // สกุลทอนที่ส่งไป server (server ใช้ LAK ถ้าไม่ส่ง) — preview ต้องตรงกับที่ server คิด
+  // server ทอนเฉพาะส่วนที่เกินยอดค้างของบิล — มัดจำส่ง due = มัดจำที่แนะนำ, changeAbove = ยอดค้างทั้งบิล (เกินมัดจำแต่ไม่เกินยอดค้าง = มัดจำเพิ่ม ไม่ทอน)
+  changeAbove: { type: Number, default: null },
 });
 const emit = defineEmits(['update:modelValue']);
 const app = useApp();
@@ -25,8 +26,9 @@ const received = computed(() => props.modelValue.reduce((a, l) => a + lineThb(l)
 const diff = computed(() => received.value - props.due);
 // ทอนได้จากเงินสดเท่านั้น และปัดตามหน่วยเงินทอน (สูตรเดียวกับหน้าขาย/server) — ทอนเป็นสกุลของบรรทัดเงินสดแรก
 const cashIn = computed(() => props.modelValue.filter((l) => l.method === 'cash').reduce((a, l) => a + lineThb(l), 0));
-const changeCur = computed(() => props.changeCurrency);
-const plan = computed(() => (diff.value > 0 ? changePlan(app, diff.value, changeCur.value) : null));
+const changeCur = computed(() => payCurrency(props.modelValue)); // หน้าที่เรียกต้องส่ง change_currency = payCurrency(lines) ให้ server ตรงกัน (กฎ D40)
+const over = computed(() => received.value - (props.changeAbove ?? props.due));
+const plan = computed(() => (over.value > 0 ? changePlan(app, over.value, changeCur.value) : null));
 const dueIn = (c) => D.dueIn(Math.max(-diff.value, 0), c, rate(c), app.stepOf(c));
 
 // กฎ D39: บรรทัดโอน/QR ต้องติ๊ก "เงินเข้าแล้ว" — แก้วิธีจ่าย/สกุล/ยอด ต้องติ๊กใหม่ (server ตรวจซ้ำ)
@@ -68,6 +70,7 @@ defineExpose({ received, unconfirmed });
           <div v-if="plan.rounding > 0" class="muted small">{{ $t('pos.roundingNote', { a: `฿${thb(plan.rounding)}` }) }}</div>
         </template>
       </template>
+      <div v-else-if="diff > 0" class="muted small">{{ $t('pay.depositOver') }}</div>
       <template v-else-if="diff < 0">
         <div><span class="muted">{{ $t('pay.remaining') }}</span><span class="num">฿{{ thb(-diff) }}</span></div>
         <div class="muted small eq">
