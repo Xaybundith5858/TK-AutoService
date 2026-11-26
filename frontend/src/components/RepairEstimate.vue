@@ -8,6 +8,7 @@ import { useApp } from '../stores/app';
 import MoneyInput from './MoneyInput.vue';
 import ProductPicker from './ProductPicker.vue';
 import PrintDoc from './PrintDoc.vue';
+import DocShare from './DocShare.vue';
 import { thb, date, dateTime, num, locName } from '../utils/format';
 import { plateOf, carOf } from '../utils/repair';
 
@@ -187,6 +188,7 @@ function sendWhatsApp() {
 // ----- ใบเสนอราคา A4 (รายการที่รอลูกค้าตอบ) — พิมพ์ / บันทึก PDF ส่งลูกค้า · หน้าจอเท่านั้น ใช้ยอดจาก server -----
 const printDoc = ref(null);
 const doPrint = () => window.print();
+const quoteText = computed(() => [app.settings?.shop_name, `${t('doc.quotation')} ${props.job.number} · ${t('c.total')} ฿${thb(sum('pending'))}`, t('est.waAsk')].filter(Boolean).join('\n'));
 function openQuote() {
   const x = props.job;
   const rows = pending.value.map((l, k) => {
@@ -496,6 +498,7 @@ function saveAnswer() {
       <v-card v-if="printDoc">
         <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
+          <DocShare :doc="printDoc" :phone="job.customer?.phone || ''" :text="quoteText" />
           <v-spacer /><v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>

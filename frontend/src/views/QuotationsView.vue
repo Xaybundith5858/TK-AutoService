@@ -11,6 +11,7 @@ import ListTable from '../components/ListTable.vue';
 import StatStrip from '../components/StatStrip.vue';
 import StatusChip from '../components/StatusChip.vue';
 import PrintDoc from '../components/PrintDoc.vue';
+import DocShare from '../components/DocShare.vue';
 
 const app = useApp();
 const router = useRouter();
@@ -93,6 +94,7 @@ const doPrint = () => window.print();
           <StatusChip :status="view.q.status" />
           <v-btn v-if="view.q.sales_order_id" variant="text" color="primary" :to="`/orders/${view.q.sales_order_id}`">{{ $t('sale.viewOrder') }}</v-btn>
           <v-spacer />
+          <DocShare :doc="doc" :phone="view.q.customer?.phone || ''" />
           <v-btn variant="text" @click="view.show = false">{{ $t('c.close') }}</v-btn>
           <v-btn v-if="view.q.status === 'open' && app.can('sales.manage')" variant="text" color="error" :disabled="busy" @click="cancel">{{ $t('sale.cancelQuotation') }}</v-btn>
           <v-btn variant="outlined" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>

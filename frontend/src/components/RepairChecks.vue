@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
 import PrintDoc from './PrintDoc.vue';
+import DocShare from './DocShare.vue';
 import { dateTime, date, num, locName } from '../utils/format';
 import { plateOf, carOf } from '../utils/repair';
 
@@ -491,6 +492,7 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
       <v-card v-if="printDoc">
         <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
+          <DocShare :doc="printDoc" :phone="j.customer?.phone || ''" />
           <v-spacer /><v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>

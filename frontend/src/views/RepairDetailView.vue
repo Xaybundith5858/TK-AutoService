@@ -15,6 +15,7 @@ import RepairChecks from '../components/RepairChecks.vue';
 import PaymentLines from '../components/PaymentLines.vue';
 import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
+import DocShare from '../components/DocShare.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import D from '../utils/decimal';
 import { payCurrency } from '../utils/changePlan';
@@ -674,6 +675,7 @@ async function removePhoto(p) {
         <v-card v-if="printDoc">
           <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" /></v-card-text>
           <v-card-actions class="px-5 pb-4 no-print">
+            <DocShare :doc="printDoc" :phone="j.customer?.phone || ''" />
             <v-spacer /><v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
             <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
           </v-card-actions>

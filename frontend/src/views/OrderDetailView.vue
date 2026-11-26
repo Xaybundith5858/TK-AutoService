@@ -14,6 +14,7 @@ import PaymentLines from '../components/PaymentLines.vue';
 import { payCurrency } from '../utils/changePlan';
 import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
+import DocShare from '../components/DocShare.vue';
 import DateField from '../components/DateField.vue';
 import { warrantyText } from '../utils/warranty';
 
@@ -536,6 +537,7 @@ const doPrint = () => window.print();
       <v-card>
         <v-card-text class="pa-4"><PrintDoc v-if="print.doc" v-bind="print.doc" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
+          <DocShare :doc="print.doc" :phone="o.customer?.phone || ''" />
           <v-spacer /><v-btn variant="text" @click="print.show = false">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>

@@ -10,6 +10,7 @@ import StatusChip from '../components/StatusChip.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
+import DocShare from '../components/DocShare.vue';
 import ReceiptLabelsDialog from '../components/ReceiptLabelsDialog.vue';
 import D from '../utils/decimal';
 
@@ -367,6 +368,7 @@ const doPrint = () => window.print();
       <v-card>
         <v-card-text class="pa-4"><PrintDoc v-if="doc" v-bind="doc" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
+          <DocShare :doc="doc" :phone="po.supplier?.phone || ''" />
           <v-spacer /><v-btn variant="text" @click="print = false">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>
