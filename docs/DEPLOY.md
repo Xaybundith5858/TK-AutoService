@@ -32,7 +32,7 @@
 powershell -ExecutionPolicy Bypass -File tools\windows\make-package.ps1
 ```
 
-ได้ `backups\package\TK-AutoService-YYYYMMDD-HHmm.zip` — มีข้อมูลร้านจริง คัดลอกด้วย USB เท่านั้น ไม่ส่งทาง chat/อีเมล
+สร้าง **หลังทดสอบเสร็จและตั้งข้อมูลฐานจริงครบแล้วเท่านั้น** (ราคาขาย, เรต, ยอดยกมา, ผู้ใช้) — ได้ `backups\package\TK-AutoService-YYYYMMDD-HHmm.zip` — มีข้อมูลร้านจริง คัดลอกด้วย USB เท่านั้น ไม่ส่งทาง chat/อีเมล
 หลังสร้างชุดติดตั้งแล้ว **ห้ามขาย/บันทึกบนเครื่องพัฒนาอีก** (ข้อมูลจะไม่ตามไปเครื่องร้าน) ถ้าจำเป็นให้สร้างชุดใหม่
 
 **ที่เครื่องร้าน**
