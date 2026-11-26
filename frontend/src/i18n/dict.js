@@ -1747,6 +1747,7 @@ export default {
   'est.sumDeclined': ['ບໍ່ອະນຸມັດ', 'ไม่อนุมัติ', 'Declined'],
   'est.record': ['ບັນທຶກຄຳຕອບລູກຄ້າ', 'บันทึกคำตอบลูกค้า', 'Record customer answer'],
   'est.whatsapp': ['ສົ່ງທາງ WhatsApp', 'ส่งทาง WhatsApp', 'Send on WhatsApp'],
+  'est.printQuote': ['ໃບສະເໜີລາຄາ / PDF', 'ใบเสนอราคา / PDF', 'Quotation / PDF'],
   'est.waHint': ['ເປີດ WhatsApp ຂອງເຄື່ອງພ້ອມຂໍ້ຄວາມ — ລະບົບບໍ່ສົ່ງເອງ', 'เปิด WhatsApp ของเครื่องพร้อมข้อความ — ระบบไม่ส่งเอง', 'Opens WhatsApp on this device with the message — the system does not send it'],
   'est.noPhone': ['ລູກຄ້າບໍ່ມີເບີໂທ', 'ลูกค้าไม่มีเบอร์โทร', 'The customer has no phone number'],
   'est.waGreeting': ['ໃບປະເມີນລາຄາ {no} · {car}', 'ใบประเมินราคา {no} · {car}', 'Estimate {no} · {car}'],

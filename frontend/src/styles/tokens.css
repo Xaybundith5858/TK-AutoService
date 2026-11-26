@@ -229,6 +229,8 @@ small { font-size: 12px !important; }
   .print-area:not(.doc) tr { break-inside: avoid; }
   .print-area:not(.doc) thead { display: table-header-group; }
   html, body { height: auto !important; overflow: visible !important; }
+  /* Vuetify ล็อกการเลื่อนตอนเปิด dialog ด้วย html { position: fixed; top: -scrollY } — ตอนพิมพ์หัวเอกสารถูกตัดเท่าที่เลื่อนหน้าไว้ */
+  html.v-overlay-scroll-blocked { position: static !important; top: auto !important; left: auto !important; }
 }
 
 /* ปุ่มที่กดไม่ได้: เทาเข้ม ไม่ใช่ส้มจาง */

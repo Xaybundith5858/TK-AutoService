@@ -7,6 +7,7 @@ import api from '../api';
 import { useApp } from '../stores/app';
 import MoneyInput from './MoneyInput.vue';
 import ProductPicker from './ProductPicker.vue';
+import PrintDoc from './PrintDoc.vue';
 import { thb, date, dateTime, num, locName } from '../utils/format';
 import { plateOf, carOf } from '../utils/repair';
 
@@ -183,6 +184,33 @@ function sendWhatsApp() {
   window.open(`https://wa.me/${waPhone.value}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 }
 
+// ----- ใบเสนอราคา A4 (รายการที่รอลูกค้าตอบ) — พิมพ์ / บันทึก PDF ส่งลูกค้า · หน้าจอเท่านั้น ใช้ยอดจาก server -----
+const printDoc = ref(null);
+const doPrint = () => window.print();
+function openQuote() {
+  const x = props.job;
+  const rows = pending.value.map((l, k) => {
+    const own = l.line_type === 'customer_part';
+    const tag = l.is_diagnosis ? ` (${t('est.diag')})` : own ? ` (${t('est.type.customer_part')})` : '';
+    return {
+      no: k + 1, description: `${l.description}${tag}${l.is_diagnosis && l.scope ? `\n${t('est.scope')}: ${l.scope}` : ''}`,
+      qty: l.pricing === 'hourly' ? `${l.qty} ${t('est.h')}` : num(l.qty),
+      price: own ? '–' : thb(l.unit_price_thb), discount: l.discount_thb ? thb(l.discount_thb) : '', total: own ? '–' : thb(l.line_total_thb),
+    };
+  });
+  printDoc.value = {
+    title: t('doc.quotation'), number: x.number,
+    party: { label: t('doc.signCustomer'), name: x.customer?.name, lines: [x.customer?.phone, [plateOf(x.vehicle), carOf(x.vehicle)].filter(Boolean).join(' · ')] },
+    meta: [[t('c.date'), date(new Date())], [t('rp.odometerIn'), x.odometer_in != null ? `${num(x.odometer_in)} km` : '']],
+    columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'description', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' },
+      { key: 'price', title: t('est.unitPrice'), align: 'r' }, ...(rows.some((r) => r.discount) ? [{ key: 'discount', title: t('c.discount'), align: 'r' }] : []), { key: 'total', title: t('c.amount'), align: 'r' }],
+    rows,
+    totals: [[t('c.total'), `฿${thb(sum('pending'))}`, true]],
+    note: [`${t('rp.symptom')}: ${x.symptom || ''}`, t('est.waAsk')].join('\n'),
+    signatures: [t('doc.signCustomer'), t('rc.signShop')],
+  };
+}
+
 // ----- บันทึกคำตอบลูกค้า -----
 const a = ref({ show: false });
 function openAnswer() {
@@ -222,6 +250,7 @@ function saveAnswer() {
         v-if="manage && open && pending.length" variant="outlined" prepend-icon="mdi-whatsapp" :disabled="!waPhone"
         :title="waPhone ? $t('est.waHint') : $t('est.noPhone')" @click="sendWhatsApp"
       >{{ $t('est.whatsapp') }}</v-btn>
+      <v-btn v-if="manage && open && pending.length && showPrice" variant="outlined" prepend-icon="mdi-file-document-outline" @click="openQuote">{{ $t('est.printQuote') }}</v-btn>
       <v-btn v-if="manage && open && pending.length" variant="flat" color="primary" prepend-icon="mdi-check-decagram-outline" @click="openAnswer">{{ $t('est.record') }}</v-btn>
     </div>
 
@@ -459,6 +488,16 @@ function saveAnswer() {
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="a.show = false">{{ $t('c.cancel') }}</v-btn>
           <v-btn variant="flat" color="primary" :disabled="!answerOk" :loading="busy" @click="saveAnswer">{{ $t('est.save') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog :model-value="!!printDoc" max-width="900" class="dlg-view" @update:model-value="(v) => { if (!v) printDoc = null; }">
+      <v-card v-if="printDoc">
+        <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" /></v-card-text>
+        <v-card-actions class="px-5 pb-4 no-print">
+          <v-spacer /><v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
+          <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
