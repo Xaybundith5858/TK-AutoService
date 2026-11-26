@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="lo" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TK Repair R-5 mockup</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Lao:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css" rel="stylesheet">
+<style>
+/* ตัวอย่างหน้าจอ R-5 ใบตรวจรถ + QC — สีเดียวกับ frontend/src/styles/tokens.css · ตัวเลขตาม docs/REPAIR_R5_DESIGN.md */
+@font-face { font-family: 'Phetsarath OT'; src: url('../../frontend/src/assets/fonts/PhetsarathOT.ttf') format('truetype'); unicode-range: U+0E80-0EFF; }
+:root{--bg:#0f1115;--surface:#171a20;--surface-2:#1d2128;--border:#262b33;--border-strong:#353b45;--text:#eef1f5;--muted:#98a2b3;
+--pri:#f07a33;--pri-fill:#c4520f;--pri-soft:rgba(240,122,51,.14);--pri-text:#ff9d5c;--ok:#3ccb8f;--ok-soft:rgba(60,203,143,.13);
+--warn:#f5b14c;--warn-soft:rgba(245,177,76,.13);--err:#ff7a59;--err-soft:rgba(255,122,89,.13);--info:#6aa3ff;--info-soft:rgba(106,163,255,.13);color-scheme:dark}
+[data-theme=light]{--bg:#f4f5f7;--surface:#fff;--surface-2:#f6f7f9;--border:#e3e6eb;--border-strong:#cfd4dc;--text:#1b2430;--muted:#5b6577;
+--pri:#e8691f;--pri-fill:#c4520f;--pri-soft:rgba(232,105,31,.11);--pri-text:#c4520f;--ok:#12805c;--ok-soft:rgba(18,128,92,.1);
+--warn:#a05a00;--warn-soft:rgba(181,71,8,.1);--err:#c4320a;--err-soft:rgba(196,50,10,.09);--info:#2e6fd1;--info-soft:rgba(46,111,209,.1);color-scheme:light}
+*{box-sizing:border-box;margin:0}
+body{font-family:'Phetsarath OT','Noto Sans Lao','Leelawadee UI','Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);font-size:14px;line-height:1.6}
+.num{font-variant-numeric:tabular-nums;font-family:'Segoe UI',system-ui,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+.demo{position:sticky;top:0;z-index:9;display:flex;gap:6px;align-items:center;padding:8px 16px;background:#000;color:#fff;font-size:13px;overflow-x:auto}
+.demo b{white-space:nowrap;margin-right:6px}.demo .sp{flex:1}
+.demo button{background:transparent;border:1px solid #444;border-radius:6px;padding:3px 10px;white-space:nowrap;color:#ddd}
+.demo button.on{background:var(--pri-fill);border-color:var(--pri-fill);color:#fff}
+.page{max-width:1180px;margin:0 auto;padding:22px 24px 48px;display:flex;flex-direction:column;gap:16px}
+.view{display:none;flex-direction:column;gap:16px}.view.on{display:flex}
+.head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.head h1{font-size:22px;font-weight:700;line-height:1.3}.head p{color:var(--muted);font-size:13px}.head .sp{flex:1}
+.btn{height:36px;display:inline-flex;align-items:center;gap:7px;padding:0 14px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface);font-size:13px;font-weight:600;white-space:nowrap}
+.btn.pri{background:var(--pri-fill);border-color:var(--pri-fill);color:#fff}.btn.sm{height:30px;padding:0 10px;font-size:12px}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--pri-text)}.btn:disabled{opacity:.45;cursor:not-allowed}
+.steps{display:grid;grid-template-columns:repeat(6,1fr);border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface)}
+.steps div{padding:9px 6px;text-align:center;font-size:12.5px;color:var(--muted);border-right:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.steps div:last-child{border-right:0}.steps .done{color:var(--ok)}.steps .on{background:var(--pri-soft);color:var(--pri-text);font-weight:700}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 18px}
+.card h3{font-size:15px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:8px}.card h3 .sp{flex:1}
+.muted{color:var(--muted)}.small{font-size:12.5px}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:1px 9px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}.chip.warn{background:var(--warn-soft);color:var(--warn)}.chip.err{background:var(--err-soft);color:var(--err)}.chip.mute{background:var(--surface-2);color:var(--muted)}.chip.info{background:var(--info-soft);color:var(--info)}
+.sum{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:4px 0 12px}
+.sum div{border-radius:10px;padding:8px 10px;background:var(--surface-2)}
+.sum b{display:block;font-size:20px;line-height:1.2}.sum span{font-size:12px;color:var(--muted)}
+.sum .g b{color:var(--ok)}.sum .w b{color:var(--warn)}.sum .c b{color:var(--err)}.sum .n b{color:var(--muted)}
+.find{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}
+.alert{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:10px;font-size:13px}
+.alert.err{background:var(--err-soft);color:var(--err)}.alert.ok{background:var(--ok-soft);color:var(--ok)}.alert.warn{background:var(--warn-soft);color:var(--warn)}
+.kv{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:13.5px}
+/* ใบตรวจ แบบ A */
+.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tabs{display:flex;gap:4px;background:var(--surface-2);padding:3px;border-radius:9px}
+.tabs button{border:0;background:transparent;padding:4px 12px;border-radius:7px;font-size:12.5px;color:var(--muted)}.tabs button.on{background:var(--surface);color:var(--text);font-weight:600}
+.grp{font-size:13px;font-weight:700;color:var(--muted);margin:14px 0 4px;display:flex;gap:8px;align-items:center}
+.it{display:grid;grid-template-columns:minmax(0,1fr) auto 110px 34px;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}
+.seg{display:inline-flex;border:1px solid var(--border-strong);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-right:1px solid var(--border-strong);background:var(--surface);padding:5px 11px;font-size:12.5px;white-space:nowrap}
+.seg button:last-child{border-right:0}
+.seg button.on.g{background:var(--ok-soft);color:var(--ok);font-weight:700}.seg button.on.w{background:var(--warn-soft);color:var(--warn);font-weight:700}
+.seg button.on.c{background:var(--err-soft);color:var(--err);font-weight:700}.seg button.on.n{background:var(--surface-2);color:var(--text);font-weight:700}
+.inp{height:32px;border:1px solid var(--border-strong);border-radius:7px;background:var(--surface);padding:0 8px;width:100%;font:inherit;color:inherit;font-size:13px}
+.cam{width:32px;height:32px;border-radius:7px;border:1px dashed var(--border-strong);display:grid;place-items:center;color:var(--muted);background:transparent}
+.note{grid-column:1/-1;font-size:12.5px;color:var(--muted);margin-top:-2px}
+/* แบบ B */
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.tile{border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--surface);text-align:left;display:flex;flex-direction:column;gap:4px;min-height:74px}
+.tile .st{font-size:12px;font-weight:700}
+.tile.g{border-color:var(--ok);background:var(--ok-soft)}.tile.g .st{color:var(--ok)}
+.tile.w{border-color:var(--warn);background:var(--warn-soft)}.tile.w .st{color:var(--warn)}
+.tile.c{border-color:var(--err);background:var(--err-soft)}.tile.c .st{color:var(--err)}
+.tile.n .st{color:var(--muted)}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+/* QC */
+.qc{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}
+.seg button.on.p{background:var(--ok-soft);color:var(--ok);font-weight:700}.seg button.on.f{background:var(--err-soft);color:var(--err);font-weight:700}
+.copied{font-size:11.5px;color:var(--muted)}
+.foot{display:flex;gap:8px;justify-content:flex-end;align-items:center;padding-top:12px;border-top:1px solid var(--border);margin-top:8px}
+.foot .sp{flex:1}
+.cap{font-size:12.5px;color:var(--muted);border-left:3px solid var(--pri);padding-left:10px}
+@media (max-width:900px){.grid{grid-template-columns:1fr}.it{grid-template-columns:1fr auto}.it .inp,.it .cam{display:none}.sum{grid-template-columns:repeat(2,1fr)}.steps{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<div class="demo">
+  <b>R-5 ຕົວຢ່າງ</b>
+  <button class="on" data-v="job">① ໜ້າງານ</button>
+  <button data-v="insA">② ໃບກວດລົດ ແບບ A (ລາຍການ)</button>
+  <button data-v="insB">③ ໃບກວດລົດ ແບບ B (ຊ່ອງກົດວົນ)</button>
+  <button data-v="qc1">④ QC ຮອບ 1 ບໍ່ຜ່ານ</button>
+  <button data-v="qc2">⑤ QC ຮອບ 2 ຜ່ານ</button>
+  <span class="sp"></span>
+  <button id="theme">ສະຫວ່າງ / ມືດ</button>
+</div>
+
+<div class="page">
+
+<!-- ① หน้างาน -->
+<section class="view on" id="job">
+  <p class="cap">ໜ້າງານ RP-2026-00012 ຫຼັງ QC ຮອບ 1 ບໍ່ຜ່ານ — ກາດໃບກວດລົດ ແລະ QC ຢູ່ໃນໜ້າເກົ່າ, ປຸ່ມປິດບິນກົດບໍ່ໄດ້ຈົນກວ່າ QC ຜ່ານ</p>
+  <div class="head">
+    <div><h1>RP-2026-00012 · ກຂ 5521</h1><p>ສົມພອນ · 020 5555 1234 · TOYOTA Revo 2022 · 52,300 km</p></div>
+    <span class="sp"></span>
+    <span class="chip err"><i class="mdi mdi-close-circle"></i>QC ບໍ່ຜ່ານ ຮອບ 1</span>
+    <button class="btn" disabled title="ຕ້ອງຜ່ານ QC ກ່ອນ"><i class="mdi mdi-lock"></i>ສ້ອມແລ້ວ · ປິດບິນ</button>
+  </div>
+  <div class="steps"><div class="done">ຮັບລົດ / ກວດ</div><div class="done">ລໍຖ້າລູກຄ້າອະນຸມັດ</div><div class="done">ລໍຖ້າອາໄຫຼ່</div><div class="on">ກຳລັງສ້ອມ</div><div>ສ້ອມແລ້ວ ລໍຖ້າຮັບ</div><div>ສົ່ງລົດແລ້ວ</div></div>
+  <div class="alert err"><i class="mdi mdi-alert-circle"></i><div><b>ປິດບິນບໍ່ໄດ້: QC ຮອບ 1 ບໍ່ຜ່ານ 1 ຂໍ້</b> — "ບໍ່ມີສຽງຜິດປົກກະຕິ": ມີສຽງດັງລໍ້ໜ້າຂວາ · ໃຫ້ຊ່າງແກ້ ແລ້ວກວດ QC ຮອບ 2</div></div>
+  <div class="grid">
+    <div class="col">
+      <div class="card">
+        <h3><i class="mdi mdi-clipboard-check-outline"></i>ໃບກວດລົດ (ຟຣີ)<span class="sp"></span><span class="chip ok">ກວດແລ້ວ 26/11 09:40</span><button class="btn sm">ເບິ່ງ / ພິມ</button><button class="btn sm"><i class="mdi mdi-whatsapp"></i>ສົ່ງ</button></h3>
+        <div class="sum num"><div class="g"><b>24</b><span>ດີ</span></div><div class="w"><b>3</b><span>ເຝົ້າເບິ່ງ</span></div><div class="c"><b>1</b><span>ອັນຕະລາຍ</span></div><div class="n"><b>2</b><span>ບໍ່ໄດ້ກວດ</span></div></div>
+        <div class="small muted" style="margin-bottom:4px">ສິ່ງທີ່ພົບ</div>
+        <div class="find"><span class="chip err">ອັນຕະລາຍ</span><div>ຜ້າເບຣກໜ້າ <span class="num">3 mm</span><div class="small muted">ຄວນປ່ຽນດຽວນີ້</div></div><span class="chip info"><i class="mdi mdi-check"></i>ຢູ່ໃນໃບປະເມີນແລ້ວ</span></div>
+        <div class="find"><span class="chip warn">ເຝົ້າເບິ່ງ</span><div>ແບັດເຕີຣີ <span class="num">12.1 V</span><div class="small muted">ອາຍຸ 3 ປີ</div></div><button class="btn sm ghost"><i class="mdi mdi-plus"></i>ເພີ່ມເຂົ້າໃບປະເມີນ</button></div>
+        <div class="find"><span class="chip warn">ເຝົ້າເບິ່ງ</span><div>ດອກຢາງ <span class="num">4 mm</span></div><button class="btn sm ghost"><i class="mdi mdi-plus"></i>ເພີ່ມເຂົ້າໃບປະເມີນ</button></div>
+        <div class="find"><span class="chip warn">ເຝົ້າເບິ່ງ</span><div>ໃບປັດນ້ຳຝົນ</div><button class="btn sm ghost"><i class="mdi mdi-plus"></i>ເພີ່ມເຂົ້າໃບປະເມີນ</button></div>
+      </div>
+      <div class="card">
+        <h3><i class="mdi mdi-file-document-outline"></i>ໃບປະເມີນລາຄາ<span class="sp"></span><span class="small muted">(ຂອງເກົ່າ R-2)</span></h3>
+        <div class="kv"><span>ໂຊ້ກຫຼັງ ຄູ່ (ອາໄຫຼ່ຮ້ານ)</span><span class="num">8,400.00</span><span>ຄ່າແຮງປ່ຽນໂຊ້ກ</span><span class="num">1,200.00</span><span>ປ່ຽນຜ້າເບຣກໜ້າ (ຈາກໃບກວດ)</span><span class="num">1,650.00</span><b>ອະນຸມັດແລ້ວ</b><b class="num">฿11,250.00</b></div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card">
+        <h3><i class="mdi mdi-shield-check-outline"></i>QC<span class="sp"></span><span class="chip err">ຮອບ 1 ບໍ່ຜ່ານ</span></h3>
+        <div class="kv small"><span class="muted">ຂໍ້ທີ່ກວດ</span><span class="num">10 (ທົ່ວໄປ 8 + ຊ່ວງລ່າງ 2)</span><span class="muted">ຜ່ານ</span><span class="num">9</span><span class="muted">ບໍ່ຜ່ານ</span><span class="num">1</span><span class="muted">ຜູ້ກວດ</span><span>ຜູ້ຈັດການ · 14:20</span></div>
+        <div class="foot"><span class="sp"></span><button class="btn pri"><i class="mdi mdi-refresh"></i>ກວດ QC ຮອບ 2</button></div>
+      </div>
+      <div class="card small"><h3>ຂໍ້ມູນງານ</h3><div class="kv"><span class="muted">ຊ່າງ</span><span>ທ້າວ ບຸນມີ</span><span class="muted">ລະບົບ</span><span>ຊ່ວງລ່າງ</span><span class="muted">ມັດຈຳ</span><span class="num">3,375.00 ✓</span></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ② ใบตรวจ แบบ A -->
+<section class="view" id="insA">
+  <p class="cap">ແບບ A — ລາຍການຈັດກຸ່ມ, 4 ປຸ່ມຕໍ່ຂໍ້ ກົດຄັ້ງດຽວ, ຊ່ອງຕົວເລກ, ກ້ອງ · ເໝາະກັບຄອມໜ້າຮ້ານ ແລະ ແທັບເລັດແນວນອນ</p>
+  <div class="card">
+    <h3>ໃບກວດລົດ · RP-2026-00012 · ກຂ 5521<span class="sp"></span><span class="chip mute">ຮ່າງ · ບັນທຶກ 09:32</span></h3>
+    <div class="toolbar">
+      <div class="tabs"><button class="on">ທັງໝົດ 30</button><button>ຍັງບໍ່ໄດ້ກວດ 6</button><button>ພົບບັນຫາ 3</button></div>
+      <span class="sp" style="flex:1"></span>
+      <span class="small muted">ກວດແລ້ວ 24 / 30</span>
+    </div>
+    <div class="grp"><i class="mdi mdi-car-brake-alert"></i>ເບຣກ</div>
+    <div class="it"><div>ຜ້າເບຣກໜ້າ</div><div class="seg"><button class="g">ດີ</button><button class="w">ເຝົ້າເບິ່ງ</button><button class="c on">ອັນຕະລາຍ</button><button class="n">ບໍ່ໄດ້ກວດ</button></div><input class="inp num" value="3" placeholder="mm"><button class="cam"><i class="mdi mdi-camera"></i></button><div class="note">ໝາຍເຫດ: ຄວນປ່ຽນດຽວນີ້ · ຮູບ 1</div></div>
+    <div class="it"><div>ຜ້າເບຣກຫຼັງ</div><div class="seg"><button class="g on">ດີ</button><button class="w">ເຝົ້າເບິ່ງ</button><button class="c">ອັນຕະລາຍ</button><button class="n">ບໍ່ໄດ້ກວດ</button></div><input class="inp num" value="6" placeholder="mm"><button class="cam"><i class="mdi mdi-camera"></i></button></div>
+    <div class="it"><div>ຈານເບຣກ</div><div class="seg"><button class="g on">ດີ</button><button class="w">ເຝົ້າເບິ່ງ</button><button class="c">ອັນຕະລາຍ</button><button class="n">ບໍ່ໄດ້ກວດ</button></div><span></span><button class="cam"><i class="mdi mdi-camera"></i></button></div>
+    <div class="it"><div>ນ້ຳມັນເບຣກ</div><div class="seg"><button class="g">ດີ</button><button class="w">ເຝົ້າເບິ່ງ</button><button class="c">ອັນຕະລາຍ</button><button class="n on">ບໍ່ໄດ້ກວດ</button></div><span></span><button class="cam"><i class="mdi mdi-camera"></i></button></div>
+    <div class="grp"><i class="mdi mdi-engine-outline"></i>ຫ້ອງເຄື່ອງ</div>
+    <div class="it"><div>ແບັດເຕີຣີ</div><div class="seg"><button class="g">ດີ</button><button class="w on">ເຝົ້າເບິ່ງ</button><button class="c">ອັນຕະລາຍ</button><button class="n">ບໍ່ໄດ້ກວດ</button></div><input class="inp num" value="12.1" placeholder="V"><button class="cam"><i class="mdi mdi-camera"></i></button></div>
+    <div class="it"><div>ນ້ຳມັນເຄື່ອງ</div><div class="seg"><button class="g on">ດີ</button><button class="w">ເຝົ້າເບິ່ງ</button><button class="c">ອັນຕະລາຍ</button><button class="n">ບໍ່ໄດ້ກວດ</button></div><span></span><button class="cam"><i class="mdi mdi-camera"></i></button></div>
+    <div class="it"><div>ສາຍພານ</div><div class="seg"><button class="g">ດີ</button><button class="w">ເຝົ້າເບິ່ງ</button><button class="c">ອັນຕະລາຍ</button><button class="n on">ບໍ່ໄດ້ກວດ</button></div><span></span><button class="cam"><i class="mdi mdi-camera"></i></button></div>
+    <div class="foot"><span class="small muted">ຂໍ້ທີ່ບໍ່ໄດ້ກົດ ຈະເປັນ "ບໍ່ໄດ້ກວດ" ໃນໃບລາຍງານ — ບໍ່ເປັນ "ດີ"</span><span class="sp"></span><button class="btn">ບັນທຶກຮ່າງ</button><button class="btn pri"><i class="mdi mdi-check"></i>ກວດແລ້ວ</button></div>
+  </div>
+</section>
+
+<!-- ③ ใบตรวจ แบบ B -->
+<section class="view" id="insB">
+  <p class="cap">ແບບ B — ຊ່ອງໃຫຍ່ ກົດວົນ ດີ → ເຝົ້າເບິ່ງ → ອັນຕະລາຍ → ບໍ່ໄດ້ກວດ · ກົດຄ້າງ = ໃສ່ຕົວເລກ/ຮູບ/ໝາຍເຫດ · ເໝາະກັບແທັບເລັດໃນມືຊ່າງ (ລອງກົດເບິ່ງ)</p>
+  <div class="card">
+    <h3>ໃບກວດລົດ · RP-2026-00012<span class="sp"></span><span class="small muted">ກວດແລ້ວ <span id="cnt" class="num">0</span> / 12</span></h3>
+    <div class="legend"><span><span class="chip ok">ດີ</span></span><span><span class="chip warn">ເຝົ້າເບິ່ງ</span></span><span><span class="chip err">ອັນຕະລາຍ</span></span><span><span class="chip mute">ບໍ່ໄດ້ກວດ</span></span></div>
+    <div class="grp">ເບຣກ</div>
+    <div class="tiles" data-tiles><button class="tile n"><span>ຜ້າເບຣກໜ້າ</span><span class="st">ບໍ່ໄດ້ກວດ</span></button><button class="tile n"><span>ຜ້າເບຣກຫຼັງ</span><span class="st">ບໍ່ໄດ້ກວດ</span></button><button class="tile n"><span>ຈານເບຣກ</span><span class="st">ບໍ່ໄດ້ກວດ</span></button><button class="tile n"><span>ນ້ຳມັນເບຣກ</span><span class="st">ບໍ່ໄດ້ກວດ</span></button></div>
+    <div class="grp">ຊ່ວງລ່າງ ແລະ ພວງມາໄລ</div>
+    <div class="tiles" data-tiles><button class="tile n"><span>ໂຊ້ກໜ້າ</span><span class="st">ບໍ່ໄດ້ກວດ</span></button><button class="tile n"><span>ໂຊ້ກຫຼັງ</span><span class="st">ບໍ່ໄດ້ກວດ</span></button><button class="tile n"><span>ລູກໝາກ/ຄັນຊັກ</span><span class="st">ບໍ່ໄດ້ກວດ</span></button><button class="tile n"><span>ບູດປີກນົກ</span><span class="st">ບໍ່ໄດ້ກວດ</span></button></div>
+    <div class="grp">ຫ້ອງເຄື່ອງ</div>
+    <div class="tiles" data-tiles><button class="tile n"><span>ນ້ຳມັນເຄື່ອງ</span><span class="st">ບໍ່ໄດ້ກວດ</span></button><button class="tile n"><span>ແບັດເຕີຣີ (V)</span><span class="st">ບໍ່ໄດ້ກວດ</span></button><button class="tile n"><span>ສາຍພານ</span><span class="st">ບໍ່ໄດ້ກວດ</span></button><button class="tile n"><span>ຮອຍຮົ່ວຊຶມ</span><span class="st">ບໍ່ໄດ້ກວດ</span></button></div>
+    <div class="foot"><span class="sp"></span><button class="btn">ບັນທຶກຮ່າງ</button><button class="btn pri"><i class="mdi mdi-check"></i>ກວດແລ້ວ</button></div>
+  </div>
+</section>
+
+<!-- ④ QC รอบ 1 -->
+<section class="view" id="qc1">
+  <p class="cap">QC ຮອບ 1 — ຕ້ອງຕອບທຸກຂໍ້ (ຜ່ານ / ບໍ່ຜ່ານ / ບໍ່ກ່ຽວ) ຈຶ່ງກົດ "ກວດແລ້ວ" ໄດ້ · ມີ "ບໍ່ຜ່ານ" 1 ຂໍ້ = ບໍ່ຜ່ານທັງໃບ</p>
+  <div class="card">
+    <h3>QC ຮອບ 1 · RP-2026-00012<span class="sp"></span><span class="small muted">ຜູ້ກວດ: ຜູ້ຈັດການ</span></h3>
+    <div class="grp">ທົ່ວໄປ</div>
+    <div class="qc"><div>ເຮັດຄົບທຸກລາຍການທີ່ອະນຸມັດ</div><div class="seg"><button class="p on">ຜ່ານ</button><button class="f">ບໍ່ຜ່ານ</button><button class="n">ບໍ່ກ່ຽວ</button></div></div>
+    <div class="qc"><div>ຂັນນັອດ/ແຮງບິດຄົບ</div><div class="seg"><button class="p on">ຜ່ານ</button><button class="f">ບໍ່ຜ່ານ</button><button class="n">ບໍ່ກ່ຽວ</button></div></div>
+    <div class="qc"><div>ບໍ່ມີຮອຍຮົ່ວຊຶມ</div><div class="seg"><button class="p on">ຜ່ານ</button><button class="f">ບໍ່ຜ່ານ</button><button class="n">ບໍ່ກ່ຽວ</button></div></div>
+    <div class="qc"><div>ບໍ່ມີສຽງຜິດປົກກະຕິ<div class="small" style="color:var(--err)">ມີສຽງດັງລໍ້ໜ້າຂວາ ເວລາລ້ຽວ · ຮູບ 1</div></div><div class="seg"><button class="p">ຜ່ານ</button><button class="f on">ບໍ່ຜ່ານ</button><button class="n">ບໍ່ກ່ຽວ</button></div></div>
+    <div class="qc"><div>ລອງຂັບ <span class="num muted">52,300 → 52,306 km</span></div><div class="seg"><button class="p on">ຜ່ານ</button><button class="f">ບໍ່ຜ່ານ</button><button class="n">ບໍ່ກ່ຽວ</button></div></div>
+    <div class="grp">ຊ່ວງລ່າງ</div>
+    <div class="qc"><div>ລອງຂັບຜ່ານຫຼຸມ ບໍ່ມີສຽງ</div><div class="seg"><button class="p on">ຜ່ານ</button><button class="f">ບໍ່ຜ່ານ</button><button class="n">ບໍ່ກ່ຽວ</button></div></div>
+    <div class="qc"><div>ຄວາມສູງລົດ ຊ້າຍ/ຂວາ ເທົ່າກັນ</div><div class="seg"><button class="p on">ຜ່ານ</button><button class="f">ບໍ່ຜ່ານ</button><button class="n">ບໍ່ກ່ຽວ</button></div></div>
+    <div class="alert err" style="margin-top:10px"><i class="mdi mdi-close-circle"></i>ຜົນ: ບໍ່ຜ່ານ (1 ຂໍ້) — ງານຍັງ "ກຳລັງສ້ອມ", ປິດບິນບໍ່ໄດ້ ຈົນກວ່າ QC ຮອບໃໝ່ຜ່ານ</div>
+    <div class="foot"><span class="sp"></span><button class="btn">ກັບຄືນ</button><button class="btn pri">ບັນທຶກຜົນ QC</button></div>
+  </div>
+</section>
+
+<!-- ⑤ QC รอบ 2 -->
+<section class="view" id="qc2">
+  <p class="cap">QC ຮອບ 2 — ຂໍ້ທີ່ຜ່ານແລ້ວໃນຮອບ 1 ຄັດລອກມາ (ແກ້ໄດ້) · ກວດຊ້ຳຂໍ້ທີ່ບໍ່ຜ່ານ → ຜ່ານ → ປຸ່ມປິດບິນເປີດ</p>
+  <div class="card">
+    <h3>QC ຮອບ 2 · RP-2026-00012<span class="sp"></span><span class="chip ok"><i class="mdi mdi-check-circle"></i>ຜ່ານ</span></h3>
+    <div class="qc"><div>ບໍ່ມີສຽງຜິດປົກກະຕິ<div class="small muted">ຮອບ 1: ບໍ່ຜ່ານ — ປ່ຽນບູດປີກນົກໜ້າຂວາແລ້ວ</div></div><div class="seg"><button class="p on">ຜ່ານ</button><button class="f">ບໍ່ຜ່ານ</button><button class="n">ບໍ່ກ່ຽວ</button></div></div>
+    <div class="qc"><div>ເຮັດຄົບທຸກລາຍການທີ່ອະນຸມັດ <span class="copied">· ຈາກຮອບ 1</span></div><div class="seg"><button class="p on">ຜ່ານ</button><button class="f">ບໍ່ຜ່ານ</button><button class="n">ບໍ່ກ່ຽວ</button></div></div>
+    <div class="qc"><div>ຂັນນັອດ/ແຮງບິດຄົບ <span class="copied">· ຈາກຮອບ 1</span></div><div class="seg"><button class="p on">ຜ່ານ</button><button class="f">ບໍ່ຜ່ານ</button><button class="n">ບໍ່ກ່ຽວ</button></div></div>
+    <div class="qc"><div class="muted small">+ ອີກ 7 ຂໍ້ຜ່ານຈາກຮອບ 1</div><span></span></div>
+    <div class="alert ok" style="margin-top:10px"><i class="mdi mdi-check-circle"></i>ຜ່ານ QC ຮອບ 2 · 26/11 15:05 · ຜູ້ຈັດການ — ກົດ "ສ້ອມແລ້ວ · ປິດບິນ" ໄດ້ແລ້ວ</div>
+    <div class="foot"><span class="sp"></span><button class="btn pri"><i class="mdi mdi-receipt-text-check-outline"></i>ສ້ອມແລ້ວ · ປິດບິນ</button></div>
+  </div>
+</section>
+
+</div>
+<script>
+const views=document.querySelectorAll('.view'), btns=document.querySelectorAll('.demo [data-v]');
+btns.forEach(b=>b.onclick=()=>{btns.forEach(x=>x.classList.toggle('on',x===b));views.forEach(v=>v.classList.toggle('on',v.id===b.dataset.v));scrollTo(0,0)});
+document.getElementById('theme').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'};
+document.querySelectorAll('.seg').forEach(s=>s.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;s.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))}));
+const order=[['n','ບໍ່ໄດ້ກວດ'],['g','ດີ'],['w','ເຝົ້າເບິ່ງ'],['c','ອັນຕະລາຍ']];
+const cnt=()=>document.getElementById('cnt').textContent=document.querySelectorAll('[data-tiles] .tile:not(.n)').length;
+document.querySelectorAll('[data-tiles] .tile').forEach(t=>t.onclick=()=>{const i=order.findIndex(o=>t.classList.contains(o[0]));const nx=order[(i+1)%4];order.forEach(o=>t.classList.remove(o[0]));t.classList.add(nx[0]);t.querySelector('.st').textContent=nx[1];cnt()});
+</script>
+</body>
+</html>
