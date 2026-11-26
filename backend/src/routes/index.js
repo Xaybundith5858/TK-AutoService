@@ -159,6 +159,7 @@ r.post('/jobs/:id/estimate-lines', need('jobs.manage'), h(oc.addEstimateLine));
 r.put('/jobs/:id/estimate-lines/:lineId', need('jobs.manage'), h(oc.updateEstimateLine));
 r.delete('/jobs/:id/estimate-lines/:lineId', need('jobs.manage'), h(oc.removeEstimateLine));
 r.post('/jobs/:id/estimate-approvals', need('jobs.manage'), upload, h(oc.approveEstimate));
+r.put('/jobs/:id/technician-shares', need('jobs.approve'), h(oc.setTechnicianShares));
 r.post('/jobs/:id/deposit-waiver', need('jobs.approve'), h(oc.waiveDeposit));
 // R-3: เบิกอะไหล่ = ช่างที่ได้รับงาน/คลัง/ผู้จัดการ (RQ-10) · ปิดบิล = ผู้จัดการใบงาน · ส่งรถ+รับเงิน = ผู้จัดการใบงานหรือฝ่ายขาย
 r.post('/jobs/:id/part-issues', need('jobs.approve', 'jobs.work', 'stock.manage'), h(oc.issueParts));
@@ -208,6 +209,8 @@ r.get('/reports/discounts', need('reports.sales'), h(oc.reportDiscounts));
 r.get('/reports/bill-profit', needAll('reports.finance', 'cost.view'), h(oc.reportBillProfit));
 r.get('/reports/job-parts', need('reports.sales'), h(oc.reportJobParts));
 r.get('/reports/voids', need('reports.finance'), h(oc.reportVoids));
+r.get('/reports/commissions', need('reports.finance'), h(oc.reportCommissions));
+r.get('/reports/repairs', need('reports.sales'), h(oc.reportRepairs));
 // ชุดข้อมูลบัญชี (อ่านอย่างเดียว) — ต้นทุน + การเงิน เหมือนรายงานกำไร
 r.get('/reports/accountant-pack', needAll('reports.finance', 'cost.view'), h(oc.accountantPack));
 

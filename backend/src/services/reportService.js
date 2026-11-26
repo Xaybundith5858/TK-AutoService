@@ -230,10 +230,12 @@ const BREAKDOWN = {
   category: { sold: "CASE WHEN di.item_type = 'service' THEN -1 ELSE COALESCE(p.category_id, 0) END", back: 'CASE WHEN ri.product_id IS NULL THEN -1 ELSE COALESCE(p.category_id, 0) END' },
   brand: { sold: "CASE WHEN di.item_type = 'service' THEN -1 ELSE COALESCE(p.brand_id, 0) END", back: 'CASE WHEN ri.product_id IS NULL THEN -1 ELSE COALESCE(p.brand_id, 0) END' },
   customer: { sold: 'COALESCE(o.customer_id, 0)', back: 'COALESCE(o.customer_id, 0)' },
+  // ส่วนงาน (R-4): 1 ขายสินค้า · 2 ติดตั้ง/ตกแต่ง (บิลมีใบงานติดตั้งที่ไม่ยกเลิก) · 3 ซ่อม (บิลของงานซ่อม) — ข้อสมมติ C38
+  line: { sold: "CASE WHEN EXISTS (SELECT 1 FROM job_orders jl WHERE jl.order_id = o.id AND jl.job_type = 'repair') THEN 3 WHEN EXISTS (SELECT 1 FROM job_orders jl WHERE jl.order_id = o.id AND jl.job_type = 'install' AND jl.status <> 'cancelled') THEN 2 ELSE 1 END", back: "CASE WHEN EXISTS (SELECT 1 FROM job_orders jl WHERE jl.order_id = o.id AND jl.job_type = 'repair') THEN 3 WHEN EXISTS (SELECT 1 FROM job_orders jl WHERE jl.order_id = o.id AND jl.job_type = 'install' AND jl.status <> 'cancelled') THEN 2 ELSE 1 END" },
 };
 async function breakdown(query) {
   const by = String(query.by || 'category');
-  if (!BREAKDOWN[by]) throw bad('INVALID_VALUE', 'by must be category, brand or customer', { field: 'by' });
+  if (!BREAKDOWN[by]) throw bad('INVALID_VALUE', 'by must be category, brand, customer or line', { field: 'by' });
   const cur = reportCurrency(query);
   const rep = range(query);
   const k = BREAKDOWN[by];
@@ -261,7 +263,7 @@ async function breakdown(query) {
     const r = row(n(b.k));
     r.qty -= n(b.qty); r.revenue -= n(b.revenue); r.returns += n(b.revenue); r.cost -= n(b.cost); missing += n(b.missing);
   }
-  const ids = [...map.keys()].filter((x) => x > 0);
+  const ids = by === 'line' ? [] : [...map.keys()].filter((x) => x > 0);
   let names = new Map();
   if (ids.length) {
     const table = { category: 'categories', brand: 'brands', customer: 'customers' }[by];
@@ -527,6 +529,125 @@ async function voids(query) {
   return { ...rep, rows, by_type, total: { count: rows.length, amount_thb: rows.reduce((a, r) => a + (r.amount_thb || 0), 0) } };
 }
 
+/**
+ * ค่าคอมช่าง (R-4, กฎ R6 / RQ-3) — อ่านอย่างเดียว · ยอดเป็นสตางค์ THB
+ * ฐาน = ค่าแรง (รายการบริการ) หลังส่วนลด ที่ส่งมอบในช่วงวันที่ หักค่าแรงที่คืนตามวันที่คืน (เหมือนรายงานยอดขาย C7) · ไม่คิดจากอะไหล่
+ * บิลที่มีหลายใบงาน แบ่งฐานเท่ากันต่อใบงาน (C40) · ในใบงานแบ่งตาม share_bp ถ้าตั้งครบ ไม่ตั้ง = เท่ากัน
+ * คอม = ฐานรวมของช่าง × commission_bp ÷ 10,000 ปัดครึ่งขึ้นเป็นสตางค์ (ต่อช่าง ไม่ใช่ต่องาน) · ค่าแรงไม่มีช่าง = unassigned
+ */
+async function commissions(query) {
+  const rep = range(query);
+  const sold = await sequelize.query(`
+    SELECT d.order_id, ROUND(SUM(di.revenue_thb) * 100) AS amount, MAX(d.delivery_date) AS last_date
+    FROM delivery_items di JOIN deliveries d ON d.id = di.delivery_id
+    WHERE di.item_type = 'service' AND d.delivery_date BETWEEN :from AND :to GROUP BY d.order_id`, { replacements: rep, ...SELECT });
+  const back = await sequelize.query(`
+    SELECT r.order_id, ROUND(SUM(ri.amount_thb) * 100) AS amount, MAX(r.return_date) AS last_date
+    FROM sales_return_items ri JOIN sales_returns r ON r.id = ri.return_id
+    WHERE ri.product_id IS NULL AND r.return_date BETWEEN :from AND :to GROUP BY r.order_id`, { replacements: rep, ...SELECT });
+  const orders = new Map();
+  for (const x of sold) orders.set(x.order_id, { labour: n(x.amount), date: x.last_date });
+  for (const x of back) {
+    const o = orders.get(x.order_id) || { labour: 0, date: x.last_date };
+    o.labour -= n(x.amount);
+    if (x.last_date > o.date) o.date = x.last_date;
+    orders.set(x.order_id, o);
+  }
+  const ids = [...orders.keys()];
+  const crew = ids.length ? await sequelize.query(`
+    SELECT j.id AS job_id, j.number, j.job_type, j.order_id, jt.user_id, jt.share_bp, o.number AS order_no
+    FROM job_orders j JOIN job_technicians jt ON jt.job_id = j.id JOIN sales_orders o ON o.id = j.order_id
+    WHERE j.order_id IN (:ids) AND j.status <> 'cancelled' ORDER BY j.id, jt.user_id`, { replacements: { ids }, ...SELECT }) : [];
+  const jobsOf = new Map();
+  for (const c of crew) {
+    const jobs = jobsOf.get(c.order_id) || new Map();
+    const j = jobs.get(c.job_id) || { job_id: c.job_id, number: c.number, job_type: c.job_type, order_no: c.order_no, techs: [] };
+    j.techs.push({ user_id: c.user_id, share_bp: c.share_bp == null ? null : n(c.share_bp) });
+    jobs.set(c.job_id, j);
+    jobsOf.set(c.order_id, jobs);
+  }
+  // แบ่งยอดติดลบ (คืนมากกว่าส่งในช่วง) ด้วยค่าสัมบูรณ์แล้วใส่เครื่องหมายกลับ เศษสตางค์ไม่หาย
+  const split = (total, weights) => money.allocate(Math.abs(total), weights).map((v) => (total < 0 ? -v : v));
+  const per = new Map();
+  let unassigned = 0;
+  let labour = 0;
+  for (const [orderId, o] of orders) {
+    labour += o.labour;
+    const jobs = [...(jobsOf.get(orderId)?.values() || [])];
+    if (!jobs.length) { unassigned += o.labour; continue; }
+    const jobBase = split(o.labour, jobs.map(() => 1));
+    jobs.forEach((j, ji) => {
+      const custom = j.techs.every((t) => t.share_bp != null) && j.techs.reduce((a, t) => a + t.share_bp, 0) === 10000;
+      const parts = split(jobBase[ji], j.techs.map((t) => (custom ? t.share_bp : 1)));
+      j.techs.forEach((t, ti) => {
+        const row = per.get(t.user_id) || per.set(t.user_id, { user_id: t.user_id, base: 0, jobs: [] }).get(t.user_id);
+        row.base += parts[ti];
+        row.jobs.push({
+          job_id: j.job_id, number: j.number, job_type: j.job_type, order_no: j.order_no, date: o.date, labour: jobBase[ji],
+          share_bp: custom ? t.share_bp : Math.round(10000 / j.techs.length), custom, base: parts[ti],
+        });
+      });
+    });
+  }
+  const uids = [...per.keys()];
+  const users = uids.length ? await sequelize.query('SELECT id, full_name, role, commission_bp FROM users WHERE id IN (:uids)', { replacements: { uids }, ...SELECT }) : [];
+  const byId = new Map(users.map((u) => [u.id, u]));
+  const rows = [...per.values()].map((r) => {
+    const u = byId.get(r.user_id) || {};
+    const bp = n(u.commission_bp);
+    return { ...r, full_name: u.full_name, role: u.role, commission_bp: bp, commission: money.mulDiv(r.base, bp, 10000), job_count: new Set(r.jobs.map((j) => j.job_id)).size };
+  }).sort((a, b) => b.base - a.base);
+  return {
+    ...rep, labour, unassigned, rows,
+    total: { base: rows.reduce((a, r) => a + r.base, 0), commission: rows.reduce((a, r) => a + r.commission, 0) },
+  };
+}
+
+/**
+ * งานซ่อม (R-4) — อ่านอย่างเดียว
+ * open: งานที่ยังอยู่ในร้าน แยกตามขั้น (จำนวน, ยอดที่อนุมัติ, กี่วันแล้วของงานเก่าสุด) + รายการงาน
+ * claims: บรรทัดเคลมประกัน (ซ่อมซ้ำ) ที่เพิ่มในช่วงวันที่ พร้อมงานเดิมที่ออกประกัน
+ * delivered: งานซ่อมที่ส่งรถในช่วง · repeat_bp = งานที่มีเคลม ÷ งานที่ส่งรถ (basis point)
+ */
+const OPEN_STEPS = ['inspecting', 'awaiting_approval', 'awaiting_parts', 'repairing', 'ready'];
+async function repairs(query) {
+  const rep = range(query);
+  const today = money.today();
+  const open = await sequelize.query(`
+    SELECT j.id, j.number, j.repair_status, j.created_at, j.promised_at, j.ready_at, c.name AS customer, v.plate,
+           COALESCE((SELECT ROUND(SUM(l.line_total_thb) * 100) FROM job_estimate_lines l WHERE l.job_id = j.id AND l.status = 'approved'), 0) AS approved
+    FROM job_orders j LEFT JOIN customers c ON c.id = j.customer_id LEFT JOIN vehicles v ON v.id = j.vehicle_id
+    WHERE j.job_type = 'repair' AND j.repair_status IN (:steps) ORDER BY j.created_at`, { replacements: { steps: OPEN_STEPS }, ...SELECT });
+  // วันในร้าน นับตามวันที่ลาว (+07:00)
+  const localDay = (d) => new Date(new Date(d).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+  const openRows = open.map((j) => ({ ...j, approved: n(j.approved), days: daysBetween(localDay(j.created_at), today) }));
+  const steps = OPEN_STEPS.map((k) => {
+    const list = openRows.filter((j) => j.repair_status === k);
+    return { status: k, jobs: list.length, approved: list.reduce((a, j) => a + j.approved, 0), oldest_days: list.length ? Math.max(...list.map((j) => j.days)) : null };
+  });
+  const claims = await sequelize.query(`
+    SELECT l.id, l.description, l.line_type, l.status, l.created_at, j.id AS job_id, j.number, j.odometer_in, v.plate, c.name AS customer,
+           w.description AS warranty, w.start_date, w.end_date, w.start_km, w.end_km, oj.id AS origin_job_id, oj.number AS origin_number
+    FROM job_estimate_lines l JOIN job_orders j ON j.id = l.job_id JOIN warranties w ON w.id = l.warranty_id
+    LEFT JOIN job_orders oj ON oj.id = w.job_id LEFT JOIN vehicles v ON v.id = j.vehicle_id LEFT JOIN customers c ON c.id = j.customer_id
+    WHERE l.warranty_id IS NOT NULL AND j.status <> 'cancelled' ORDER BY l.created_at`, { ...SELECT });
+  const inRange = claims.filter((x) => { const d = localDay(x.created_at); return d >= rep.from && d <= rep.to; });
+  const done = await sequelize.query(`
+    SELECT j.completed_at FROM job_orders j WHERE j.job_type = 'repair' AND j.repair_status = 'delivered' AND j.completed_at IS NOT NULL`, { ...SELECT });
+  const delivered = done.filter((x) => { const d = localDay(x.completed_at); return d >= rep.from && d <= rep.to; }).length;
+  const claimJobs = new Set(inRange.map((x) => x.job_id)).size;
+  return {
+    ...rep, steps, open: openRows,
+    claims: inRange.map((x) => ({
+      ...x,
+      days_after: x.start_date ? daysBetween(x.start_date, localDay(x.created_at)) : null,
+      km_after: x.start_km != null && x.odometer_in != null ? n(x.odometer_in) - n(x.start_km) : null,
+    })),
+    delivered, claim_jobs: claimJobs, repeat_bp: delivered > 0 ? Math.round((claimJobs * 10000) / delivered) : null,
+  };
+}
+
 async function dashboard(user, can) {
   const today = money.today();
   const out = { date: today };
@@ -560,4 +681,4 @@ async function dashboard(user, can) {
   return out;
 }
 
-module.exports = { sales, profit, topProducts, slowMoving, stockOnHand, lowStock, purchases, staff, breakdown, arAging, stockAging, purchasePrices, discounts, billProfit, jobParts, voids, dashboard };
+module.exports = { sales, profit, topProducts, slowMoving, stockOnHand, lowStock, purchases, staff, breakdown, arAging, stockAging, purchasePrices, discounts, billProfit, jobParts, voids, commissions, repairs, dashboard };

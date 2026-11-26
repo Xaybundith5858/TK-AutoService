@@ -29,6 +29,15 @@ async function login(username, password) {
 }
 const publicUser = (u) => ({ id: u.id, username: u.username, full_name: u.full_name, role: u.role, phone: u.phone, is_active: u.is_active, permissions: ROLES[u.role] || [] });
 
+/** ค่าตอบแทนช่าง (R6): % คอมจากค่าแรง เป็น basis point 0–10,000 · เงินเดือนเป็นสตางค์ (ข้อมูลอ้างอิง) ว่างได้ */
+function payFields(data) {
+  const out = {};
+  if (data.commission_bp !== undefined) out.commission_bp = data.commission_bp === '' || data.commission_bp == null ? 0 : money.int(data.commission_bp, 'commission_bp', 0, 10000);
+  if (data.salary_thb !== undefined) out.salary_thb = data.salary_thb === '' || data.salary_thb == null ? null : money.int(data.salary_thb, 'salary_thb', 0);
+  return out;
+}
+const adminUser = (u) => ({ ...publicUser(u), commission_bp: u.commission_bp || 0, salary_thb: u.salary_thb ?? null });
+
 function checkPassword(pw) {
   if (typeof pw !== 'string' || pw.length < 8) throw bad('WEAK_PASSWORD', 'Password must be at least 8 characters');
   return pw;
@@ -39,15 +48,15 @@ async function createUser(data, actor) {
   if (!/^[a-z0-9._-]{3,50}$/.test(username)) throw bad('INVALID_USERNAME', 'Username: 3-50 chars a-z 0-9 . _ -');
   const role = common.oneOf(data.role, ROLE_NAMES, 'role');
   const password_hash = await bcrypt.hash(checkPassword(data.password), 10);
-  const u = await m.User.create({ username, full_name: text(data.full_name, 'full_name', 100), role, phone: data.phone || null, password_hash });
+  const u = await m.User.create({ username, full_name: text(data.full_name, 'full_name', 100), role, phone: data.phone || null, password_hash, ...payFields(data) });
   await common.audit(actor, 'create', 'user', u.id, { username, role });
-  return publicUser(u);
+  return adminUser(u);
 }
 
 async function updateUser(id, data, actor) {
   const u = await m.User.findByPk(id);
   if (!u) throw notFound('User');
-  const patch = pick(data, ['full_name', 'phone']);
+  const patch = { ...pick(data, ['full_name', 'phone']), ...payFields(data) };
   if (data.role !== undefined) patch.role = common.oneOf(data.role, ROLE_NAMES, 'role');
   if (data.is_active !== undefined) patch.is_active = !!data.is_active;
   if (u.id === actor.id && (patch.is_active === false || (patch.role && patch.role !== u.role))) {
@@ -56,7 +65,7 @@ async function updateUser(id, data, actor) {
   if (data.password) patch.password_hash = await bcrypt.hash(checkPassword(data.password), 10);
   await u.update(patch);
   await common.audit(actor, 'update', 'user', u.id, { fields: Object.keys(patch).filter((k) => k !== 'password_hash'), password_changed: !!data.password });
-  return publicUser(u);
+  return adminUser(u);
 }
 
 async function changeOwnPassword(actor, current, next) {
@@ -68,7 +77,7 @@ async function changeOwnPassword(actor, current, next) {
 
 const listUsers = async (query) => (await m.User.findAll({
   where: query.role ? { role: query.role } : {}, order: [['id', 'ASC']],
-})).map(publicUser);
+})).map(adminUser);
 
 /** รายชื่อพนักงานแบบย่อ สำหรับเลือกช่าง/พนักงานขาย */
 const staffOptions = (query) => m.User.findAll({

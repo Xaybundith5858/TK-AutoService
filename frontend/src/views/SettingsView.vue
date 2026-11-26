@@ -95,12 +95,16 @@ const depFields = computed(() => [
 const roleOptions = computed(() => (app.meta?.roles || []).map((r) => ({ value: r, title: t(`role.${r}`) })));
 const userHeaders = computed(() => [
   { key: 'username', title: t('auth.username') }, { key: 'full_name', title: t('c.name') }, { key: 'role', title: t('set.role') },
-  { key: 'phone', title: t('c.phone') }, { key: 'is_active', title: t('c.status') },
+  { key: 'phone', title: t('c.phone') }, { key: 'commission_bp', title: t('set.commission'), align: 'end' }, { key: 'is_active', title: t('c.status') },
 ]);
 const userFields = computed(() => [
   { key: 'username', label: t('auth.username'), required: true, hint: t('set.usernameHint') }, { key: 'full_name', label: t('c.name'), required: true },
   { key: 'role', label: t('set.role'), type: 'select', required: true, options: roleOptions.value }, { key: 'phone', label: t('c.phone') },
-  { key: 'password', label: t('auth.password'), type: 'password', hint: t('set.passwordHint') }, { key: 'is_active', label: t('c.active'), type: 'switch', default: true },
+  { key: 'password', label: t('auth.password'), type: 'password', hint: t('set.passwordHint') },
+  // ค่าตอบแทนช่าง (R6): % คอมจากค่าแรง (ส่งเป็น basis point: 10% = 1,000) · เงินเดือนเป็นข้อมูลอ้างอิง
+  { key: 'commission_bp', label: t('set.commission'), type: 'money', suffix: '%', default: 0, hint: t('set.commissionHint') },
+  { key: 'salary_thb', label: t('set.salary'), type: 'money', hint: t('set.salaryHint') },
+  { key: 'is_active', label: t('c.active'), type: 'switch', default: true },
 ]);
 const cleanUser = (body, row) => { const b = { ...body }; if (!b.password) delete b.password; if (row) delete b.username; return b; };
 
@@ -222,6 +226,7 @@ const auditHeaders = computed(() => [
 
     <CrudTable v-else-if="tab === 'users'" endpoint="/users" :headers="userHeaders" :fields="userFields" can-write :add-text="$t('set.addUser')" :transform="cleanUser">
       <template #item.role="{ item }">{{ $t(`role.${item.role}`) }}</template>
+      <template #item.commission_bp="{ item }"><span class="num">{{ item.commission_bp ? `${(item.commission_bp / 100).toFixed(2).replace(/\.?0+$/, '')}%` : '–' }}</span></template>
     </CrudTable>
 
     <ListTable v-else-if="tab === 'audit'" endpoint="/audit-logs" :headers="auditHeaders" :searchable="false">

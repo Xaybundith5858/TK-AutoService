@@ -49,6 +49,8 @@ const User = def('User', 'users', {
   role: { type: T.ENUM('owner', 'manager', 'sales', 'warehouse', 'technician', 'accountant', 'auditor'), allowNull: false },
   phone: str(30),
   is_active: bool(),
+  commission_bp: { type: T.INTEGER, allowNull: false, defaultValue: 0 }, // % คอมจากค่าแรง (R6) 1,000 = 10%
+  salary_thb: thb('salary_thb', { allowNull: true, defaultValue: null }), // ข้อมูลอ้างอิง
 }, { defaultScope: { attributes: { exclude: ['password_hash'] } }, scopes: { withPassword: {} } });
 
 const Setting = def('Setting', 'settings', {
@@ -489,7 +491,7 @@ const JobApproval = def('JobApproval', 'job_approvals', {
 const DepositRule = def('DepositRule', 'deposit_rules', {
   repair_system_id: fk(), min_total_thb: thb('min_total_thb'), percent: { type: T.INTEGER, allowNull: false }, is_active: bool(),
 });
-const JobTechnician = def('JobTechnician', 'job_technicians', { job_id: fk(false), user_id: fk(false) },
+const JobTechnician = def('JobTechnician', 'job_technicians', { job_id: fk(false), user_id: fk(false), share_bp: { type: T.INTEGER, allowNull: true } },
   { indexes: [{ unique: true, fields: ['job_id', 'user_id'] }] });
 const JobPhoto = def('JobPhoto', 'job_photos', {
   job_id: fk(false), kind: { type: T.ENUM('before', 'after'), allowNull: false }, path: str(255, false), user_id: fk(),

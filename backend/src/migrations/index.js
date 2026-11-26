@@ -20,4 +20,5 @@ module.exports = [
   require('./016_repair_jobs'),
   require('./017_repair_estimates'),
   require('./018_repair_close'),
+  require('./019_technician_commission'),
 ];

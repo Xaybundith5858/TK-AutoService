@@ -11,6 +11,8 @@ import DateField from '../components/DateField.vue';
 import RepairEstimate from '../components/RepairEstimate.vue';
 import PaymentLines from '../components/PaymentLines.vue';
 import AccountSelect from '../components/AccountSelect.vue';
+import PrintDoc from '../components/PrintDoc.vue';
+import MoneyInput from '../components/MoneyInput.vue';
 import D from '../utils/decimal';
 import { payCurrency } from '../utils/changePlan';
 import { dateTime, date, num, thb, locName, toLocalInput, fromLocalInput, newRef, today } from '../utils/format';
@@ -212,6 +214,40 @@ const stepDisabled = (s) => {
   if (s === 'delivered') return !canHandover.value;
   return !mine.value || !!j.value.closed_at || (s === 'repairing' && !!startBlock.value);
 };
+// ----- ใบแจ้งหนี้งานซ่อม A4 (R-3 หัวข้อ 6): รถ, เลขไมล์เข้า/ออก, รายการที่คิดจริง, มัดจำ/รับเงิน, เงื่อนไขประกัน -----
+const printDoc = ref(null);
+const doPrint = () => window.print();
+function openInvoice() {
+  const x = j.value;
+  const o = x.order || {};
+  const items = new Map((o.items || []).map((i) => [i.id, i]));
+  const rows = approvedLines.value.map((l, k) => {
+    const it = items.get(l.order_item_id);
+    let qty = l.line_type === 'customer_part' ? String(l.qty) : it ? String(it.qty) : '0';
+    if (l.line_type === 'labor' && l.pricing === 'hourly') qty = `${l.actual_hours ?? l.qty} ${t('est.h')}`;
+    if (l.line_type === 'part') qty = String(l.used_qty ?? it?.qty ?? 0);
+    const tag = l.warranty_id ? ` (${t('rc.claimTag')})` : l.line_type === 'customer_part' ? ` (${t('est.type.customer_part')})` : '';
+    return { no: k + 1, description: `${l.description}${tag}`, qty, total: l.line_type === 'customer_part' ? '–' : thb(it ? it.line_total_thb : 0) };
+  });
+  const ws = x.repair_status === 'delivered' ? (x.warranties || []).map((w) => ({ description: w.description, end: w.end_date, endKm: w.end_km }))
+    : warrantyPreview.value.map((w) => ({ description: w.description, end: w.end ? w.end.toISOString().slice(0, 10) : null, endKm: w.endKm }));
+  const terms = ws.map((w) => `• ${w.description}: ${[w.end ? t('rc.wUntil', { d: date(w.end) }) : '', w.endKm != null ? `${num(w.endKm)} km` : ''].filter(Boolean).join(` ${t('rc.or')} `)}`);
+  const balance = (o.total_thb || 0) - (o.returned_thb || 0) - (o.paid_thb || 0);
+  printDoc.value = {
+    title: t('rc.invoice'), number: x.number,
+    party: { label: t('doc.signCustomer'), name: x.customer?.name, lines: [x.customer?.phone, [plateOf(x.vehicle), carOf(x.vehicle)].filter(Boolean).join(' · ')] },
+    meta: [
+      [t('c.date'), date(x.closed_at)], [t('doc.refOrder'), o.number],
+      [t('rp.odometerIn'), x.odometer_in != null ? `${num(x.odometer_in)} km` : ''], [t('rc.odometerOut'), x.odometer_out != null ? `${num(x.odometer_out)} km` : ''],
+      [t('job.technicians'), x.technicians.map((y) => y.user?.full_name).filter(Boolean).join(', ')],
+    ],
+    columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'description', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' }, { key: 'total', title: t('c.amount'), align: 'r' }],
+    rows,
+    totals: [[t('rc.finalTotal'), `฿${thb((o.total_thb || 0) - (o.returned_thb || 0))}`, true], [x.repair_status === 'delivered' ? t('rc.paidAll') : t('rc.paid'), thb(o.paid_thb || 0)], ...(balance ? [[balance < 0 ? t('rc.refundDue') : t('c.balance'), thb(Math.abs(balance))]] : [])],
+    note: [t('rp.symptom') + ': ' + (x.symptom || ''), ...(terms.length ? [t('rc.warranties') + ':', ...terms, t('rc.termsHint')] : [])].join('\n'),
+    signatures: [t('doc.signCustomer'), t('rc.signShop')],
+  };
+}
 const showNext = computed(() => mine.value && open.value && nextLane.value && !j.value.closed_at && !['ready', 'delivered'].includes(nextLane.value.key));
 const ownWarranties = computed(() => j.value?.warranties || []);
 const wActive = (w) => (!w.end_date || w.end_date >= today());
@@ -233,6 +269,35 @@ async function openEdit() {
     belongings: x.belongings || '', promised_at: toLocalInput(x.promised_at), technician_ids: x.technicians.map((y) => y.user_id), note: x.note || '',
   };
 }
+// สัดส่วนค่าคอมของช่างในงาน (RQ-3): ตั้งต้นแบ่งเท่ากัน ผู้จัดการแก้ได้ · เก็บเป็น basis point (70% = 7,000)
+const canShare = computed(() => app.can('jobs.approve') && j.value?.technicians.length > 1 && j.value.repair_status !== 'cancelled');
+const shareText = computed(() => {
+  const list = j.value?.technicians || [];
+  if (list.length < 2) return '';
+  const custom = list.every((x) => x.share_bp != null);
+  return list.map((x) => `${x.user?.full_name || ''} ${pct(custom ? x.share_bp : Math.round(10000 / list.length))}`).join(' · ');
+});
+const pct = (bp) => `${(bp / 100).toFixed(2).replace(/\.?0+$/, '')}%`;
+const sh = ref({ show: false, rows: [], busy: false });
+const shareSum = computed(() => sh.value.rows.reduce((a, r) => a + (Number(r.share_bp) || 0), 0));
+function openShares() {
+  const list = j.value.technicians;
+  const custom = list.every((x) => x.share_bp != null);
+  const eq = money10k(list.length);
+  sh.value = { show: true, busy: false, rows: list.map((x, i) => ({ user_id: x.user_id, name: x.user?.full_name, share_bp: custom ? x.share_bp : eq[i] })) };
+}
+/** แบ่ง 10,000 เท่า ๆ กัน เศษให้คนแรก ๆ (รวมได้ 10,000 พอดี) */
+function money10k(k) { const b = Math.floor(10000 / k); return Array.from({ length: k }, (_, i) => b + (i < 10000 - b * k ? 1 : 0)); }
+async function saveShares(equal = false) {
+  sh.value.busy = true;
+  try {
+    const body = { shares: equal ? [] : sh.value.rows.map((r) => ({ user_id: r.user_id, share_bp: Number(r.share_bp) || 0 })) };
+    onChanged(await api.put(`/jobs/${props.id}/technician-shares`, body));
+    sh.value.show = false;
+    app.ok();
+  } catch (e) { app.fail(e); } finally { sh.value.busy = false; }
+}
+
 async function saveEdit() {
   const e = edit.value;
   busy.value = true;
@@ -274,6 +339,7 @@ async function removePhoto(p) {
         <v-btn v-if="manage && open && !j.closed_at" variant="outlined" color="error" :disabled="busy" @click="cancel">{{ $t('job.cancel') }}</v-btn>
         <v-btn v-if="manage && open && !j.closed_at" variant="outlined" prepend-icon="mdi-pencil-outline" @click="openEdit">{{ $t('rp.editIntake') }}</v-btn>
         <template v-if="j.order_id && j.closed_at && showPrice">
+          <v-btn variant="outlined" prepend-icon="mdi-file-document-outline" @click="openInvoice">{{ $t('rc.invoice') }}</v-btn>
           <v-btn variant="outlined" prepend-icon="mdi-printer-outline" :to="`/receipt/${j.order_id}`" target="_blank">{{ $t('rc.receipt') }}</v-btn>
         </template>
         <v-btn v-if="showNext" variant="flat" color="primary" :prepend-icon="nextLane.icon" :loading="busy" :disabled="nextLane.key === 'repairing' && !!startBlock" @click="move(nextLane.key)">{{ $t('rp.next', { s: $t(`rp.st.${nextLane.key}`) }) }}</v-btn>
@@ -407,7 +473,11 @@ async function removePhoto(p) {
               <dt>{{ $t('rp.fuel') }}</dt><dd>{{ j.fuel_level != null ? FUEL[j.fuel_level] : '–' }}</dd>
               <dt>{{ $t('rp.belongings') }}</dt><dd>{{ j.belongings || '–' }}</dd>
               <dt>{{ $t('rp.promisedAt') }}</dt><dd :class="{ 'text-error': late }">{{ j.promised_at ? dateTime(j.promised_at) : '–' }}<span v-if="late"> · {{ $t('rp.promisedLate') }}</span></dd>
-              <dt>{{ $t('job.technicians') }}</dt><dd>{{ j.technicians.map((x) => x.user?.full_name).join(', ') || $t('rp.noTech') }}</dd>
+              <dt>{{ $t('job.technicians') }}</dt>
+              <dd>
+                {{ j.technicians.map((x) => x.user?.full_name).join(', ') || $t('rp.noTech') }}
+                <div v-if="shareText && (canShare || app.can('reports.finance'))" class="small muted">{{ $t('rc.shares') }}: {{ shareText }}<a v-if="canShare" href="#" class="ml-2" @click.prevent="openShares">{{ $t('c.edit') }}</a></div>
+              </dd>
               <template v-if="j.started_at"><dt>{{ $t('job.startedAt') }}</dt><dd>{{ dateTime(j.started_at) }}</dd></template>
               <template v-if="j.closed_at"><dt>{{ $t('rc.closedInfo') }}</dt><dd>{{ dateTime(j.closed_at) }}</dd></template>
               <template v-if="j.repair_status === 'delivered'">
@@ -434,6 +504,27 @@ async function removePhoto(p) {
       </div>
 
       <!-- ปิดงาน / ออกบิล -->
+      <v-dialog v-model="sh.show" max-width="460">
+        <v-card :title="$t('rc.sharesTitle')">
+          <v-card-text>
+            <p class="small muted mb-3">{{ $t('rc.sharesHint') }}</p>
+            <div v-for="r in sh.rows" :key="r.user_id" class="d-flex align-center ga-3 mb-2">
+              <span class="flex-grow-1">{{ r.name }}</span>
+              <MoneyInput v-model="r.share_bp" :decimals="2" satang suffix="%" density="compact" hide-details style="max-width: 140px" />
+            </div>
+            <div class="d-flex justify-space-between mt-3" :class="shareSum === 10000 ? 'text-success' : 'text-error'">
+              <span>{{ $t('c.total') }}</span><span class="num">{{ pct(shareSum) }}</span>
+            </div>
+          </v-card-text>
+          <v-card-actions>
+            <v-btn variant="text" :disabled="sh.busy" @click="saveShares(true)">{{ $t('rc.sharesEqual') }}</v-btn>
+            <v-spacer />
+            <v-btn variant="text" @click="sh.show = false">{{ $t('c.cancel') }}</v-btn>
+            <v-btn variant="flat" color="primary" :loading="sh.busy" :disabled="shareSum !== 10000" @click="saveShares()">{{ $t('c.save') }}</v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
+
       <v-dialog v-model="cl.show" max-width="680" persistent>
         <v-card v-if="cl.show">
           <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('rc.closeTitle') }} · {{ j.number }}</v-card-title>
@@ -523,6 +614,16 @@ async function removePhoto(p) {
           <v-card-actions class="px-5 pb-4">
             <v-spacer /><v-btn variant="text" @click="ho.show = false">{{ $t('c.cancel') }}</v-btn>
             <v-btn variant="flat" color="primary" prepend-icon="mdi-car-key" :disabled="!hoOk" :loading="busy" @click="doHandover">{{ $t('rc.handoverBtn') }}</v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
+
+      <v-dialog :model-value="!!printDoc" max-width="900" class="dlg-view" @update:model-value="(v) => { if (!v) printDoc = null; }">
+        <v-card v-if="printDoc">
+          <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" /></v-card-text>
+          <v-card-actions class="px-5 pb-4 no-print">
+            <v-spacer /><v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
+            <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
           </v-card-actions>
         </v-card>
       </v-dialog>

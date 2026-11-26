@@ -2596,3 +2596,85 @@ test('งานซ่อม R-3: เบิก/คืนอะไหล่ (FIFO,
   assert.equal(r.repair_status, 'delivered');
   assert.equal(await m.Warranty.count({ where: { job_id: D.id } }), 0);
 });
+
+test('งานซ่อม R-4: ค่าคอมช่าง (ค่าแรงหลังส่วนลด, สัดส่วนต่องาน, ไม่คิดอะไหล่), รายงาน 3 ส่วนงาน = ยอดขายเดิม, รายงานงานซ่อม/เคลม, สิทธิ์', async () => {
+  const stockSvc = require('../src/services/stockService');
+  const tech = await m.User.findOne({ where: { username: 'technician' } });
+  const tech2 = await m.User.findOne({ where: { username: 'technician2' } });
+  const wh = (await ok('owner', 'get', '/warehouses')).rows[0];
+  // ตั้ง % คอม: ช่าง 1 = 10% · ช่าง 2 = 5% · เงินเดือนเป็นข้อมูลอ้างอิง · ค่าผิด 400 · ฝ่ายขายแก้ไม่ได้
+  await fail('owner', 'put', `/users/${tech.id}`, { commission_bp: 10001 }, 400);
+  await fail('sales', 'put', `/users/${tech.id}`, { commission_bp: 1000 }, 403);
+  let u = await ok('owner', 'put', `/users/${tech.id}`, { commission_bp: 1000, salary_thb: 300000000 });
+  assert.deepEqual([u.commission_bp, u.salary_thb], [1000, 300000000]);
+  await ok('owner', 'put', `/users/${tech2.id}`, { commission_bp: 500 });
+  assert.equal((await ok('owner', 'get', '/users')).find((x) => x.id === tech2.id).commission_bp, 500);
+
+  const day = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  const range = `from=${day}&to=${day}`;
+  const before = await ok('owner', 'get', `/reports/commissions?${range}`);
+  const lineBefore = await ok('owner', 'get', `/reports/breakdown?by=line&${range}`);
+  const rowOf = (rep, id) => rep.rows.find((x) => x.user_id === id) || { base: 0, commission: 0 };
+
+  const part = await ok('owner', 'post', '/products', { name: 'ອາໄຫຼ່ R4', price_retail: 50000 });
+  await m.sequelize.transaction((t) => stockSvc.addLot({ warehouse_id: wh.id, source_type: 'adjust', type: 'adjust_in', ref: { type: 'test', id: 0, no: 'R4' }, product_id: part.id, qty: 1, unit_cost_thb: 30000 }, t));
+  const svc = await ok('owner', 'post', '/services', { name: 'ຄ່າແຮງ R4', price: 200000, pricing: 'flat' });
+  const J = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: S.vehicle.id, odometer_in: 95000, symptom: 'R4', technician_ids: [tech.id, tech2.id] });
+  // ค่าแรง 2,000 ลด 200 = 1,800 · อะไหล่ 500 (ไม่คิดคอม)
+  await ok('manager', 'post', `/jobs/${J.id}/estimate-lines`, { line_type: 'labor', service_id: svc.id, discount_thb: 20000 });
+  let r = await ok('manager', 'post', `/jobs/${J.id}/estimate-lines`, { line_type: 'part', product_id: part.id, qty: 1 });
+  r = await ok('manager', 'post', `/jobs/${J.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: r.estimate_lines.map((x) => x.id) });
+  const partLine = r.estimate_lines.find((x) => x.line_type === 'part');
+
+  // สัดส่วน 70/30: ผู้จัดการเท่านั้น · ต้องครบทุกคน รวม 100% · ส่ง [] = แบ่งเท่ากัน
+  const shares = (a, b) => ({ shares: [{ user_id: tech.id, share_bp: a }, { user_id: tech2.id, share_bp: b }] });
+  await fail('sales', 'put', `/jobs/${J.id}/technician-shares`, shares(7000, 3000), 403);
+  await fail('technician', 'put', `/jobs/${J.id}/technician-shares`, shares(7000, 3000), 403);
+  await fail('manager', 'put', `/jobs/${J.id}/technician-shares`, shares(7000, 2000), 400, 'INVALID_SHARES');
+  await fail('manager', 'put', `/jobs/${J.id}/technician-shares`, { shares: [{ user_id: tech.id, share_bp: 10000 }] }, 400, 'INVALID_SHARES');
+  r = await ok('manager', 'put', `/jobs/${J.id}/technician-shares`, shares(7000, 3000));
+  assert.deepEqual(r.technicians.map((x) => [x.user_id, x.share_bp]).sort((a, b) => a[0] - b[0]), [[tech.id, 7000], [tech2.id, 3000]].sort((a, b) => a[0] - b[0]));
+  // แก้ใบงานด้วยทีมเดิม = สัดส่วนยังอยู่
+  await ok('manager', 'put', `/jobs/${J.id}`, { technician_ids: [tech2.id, tech.id] });
+  assert.equal((await ok('manager', 'get', `/jobs/${J.id}`)).technicians.find((x) => x.user_id === tech.id).share_bp, 7000);
+
+  await ok('technician', 'post', `/jobs/${J.id}/repair-status`, { status: 'repairing' });
+  await ok('technician', 'post', `/jobs/${J.id}/part-issues`, { estimate_line_id: partLine.id, qty: 1 });
+  await ok('manager', 'post', `/jobs/${J.id}/repair-close`, {});
+  await ok('sales', 'post', `/jobs/${J.id}/handover`, { payments: cashThb(230000), odometer_out: 95010, client_ref: 'r4-handover-0001' });
+
+  const after = await ok('owner', 'get', `/reports/commissions?${range}`);
+  assert.equal(rowOf(after, tech.id).base - rowOf(before, tech.id).base, 126000);
+  assert.equal(rowOf(after, tech2.id).base - rowOf(before, tech2.id).base, 54000);
+  assert.equal(rowOf(after, tech.id).commission, Math.round(rowOf(after, tech.id).base / 10));
+  assert.equal(rowOf(after, tech2.id).commission, Math.round(rowOf(after, tech2.id).base / 20));
+  const jobRow = rowOf(after, tech.id).jobs.find((x) => x.job_id === J.id);
+  assert.deepEqual([jobRow.labour, jobRow.share_bp, jobRow.custom, jobRow.base], [180000, 7000, true, 126000]);
+  assert.equal(after.labour - before.labour, 180000, 'ค่าแรงเพิ่ม 1,800 ไม่รวมอะไหล่ 500');
+  assert.equal(after.labour, after.total.base + after.unassigned);
+  // ฐานค่าแรงทั้งหมด = รายได้บริการในรายงานยอดขาย
+  const sales = await ok('owner', 'get', `/reports/sales?${range}&group=year`);
+  assert.equal(after.labour, sales.total.service_revenue);
+  // สิทธิ์: ฝ่ายขาย/ช่างดูรายงานคอมไม่ได้
+  await fail('sales', 'get', `/reports/commissions?${range}`, undefined, 403);
+  await fail('technician', 'get', `/reports/commissions?${range}`, undefined, 403);
+
+  // รายงาน 3 ส่วนงาน: ยอดรวม = รายงานยอดขาย/กำไร · ส่วนงานซ่อม (key 3) เพิ่ม 2,300
+  const lines = await ok('owner', 'get', `/reports/breakdown?by=line&${range}`);
+  assert.equal(lines.total.revenue, sales.total.revenue);
+  assert.equal(lines.total.cost, sales.total.cost);
+  const rev = (rep, k) => rep.rows.find((x) => x.key === k)?.revenue || 0;
+  assert.equal(rev(lines, 3) - rev(lineBefore, 3), 230000);
+  assert.ok(lines.rows.every((x) => [1, 2, 3].includes(x.key)));
+  const profit = await ok('owner', 'get', `/reports/profit?${range}`);
+  assert.equal(lines.total.profit, profit.gross_profit);
+
+  // รายงานงานซ่อม: 5 ขั้น, งานที่ส่งแล้วไม่อยู่ในรายการค้าง, เคลม/อัตราซ่อมซ้ำ
+  const rp = await ok('manager', 'get', `/reports/repairs?${range}`);
+  assert.deepEqual(rp.steps.map((x) => x.status), ['inspecting', 'awaiting_approval', 'awaiting_parts', 'repairing', 'ready']);
+  assert.ok(!rp.open.some((x) => x.id === J.id));
+  assert.equal(rp.open.length, rp.steps.reduce((a, x) => a + x.jobs, 0));
+  assert.ok(rp.delivered >= 1);
+  assert.equal(rp.claim_jobs, new Set(rp.claims.map((x) => x.job_id)).size);
+  await fail('technician', 'get', `/reports/repairs?${range}`, undefined, 403);
+});

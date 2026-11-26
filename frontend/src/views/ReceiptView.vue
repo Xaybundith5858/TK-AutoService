@@ -33,6 +33,10 @@ const isCopy = computed(() => shownNo.value > 1);
 const cashier = computed(() => pay.value?.user?.full_name || o.value?.salesperson?.full_name || '');
 const ins = computed(() => (pay.value?.lines || []).filter((l) => Number(l.amount) > 0));
 const outs = computed(() => (pay.value?.lines || []).filter((l) => Number(l.amount) < 0));
+// มัดจำ/รับเงินก่อนใบนี้ และเงินที่คืนลูกค้า (เช่น มัดจำงานซ่อมเกินบิล) ต้องเห็นบนใบเสร็จ ยอดจึงตรงกับที่จ่ายจริง
+const posted = computed(() => (o.value?.payments || []).filter((x) => x.status === 'posted'));
+const earlier = computed(() => posted.value.filter((x) => x !== pay.value && ['payment', 'deposit'].includes(x.type)));
+const refundLines = computed(() => posted.value.filter((x) => x.type === 'refund').flatMap((x) => x.lines || []));
 const fx = computed(() => {
   const seen = new Map((pay.value?.lines || []).filter((l) => l.currency !== 'THB').map((l) => [l.currency, l.exchange_rate]));
   return [...seen.entries()].map(([c, r]) => ({ c, r, v: D.dueIn(o.value.total_thb, c, r, app.stepOf(c)) }));
@@ -114,11 +118,13 @@ async function doPrint() {
 
       <template v-if="pay">
         <div class="hr" />
+        <div v-for="x in earlier" :key="`e${x.id}`" class="kv"><span>{{ rt('rc.paidBefore') }} · {{ x.number }}</span><span>{{ thb(x.total_thb) }}</span></div>
         <div v-for="l in ins" :key="l.id" class="kv">
           <span>{{ rt('rc.received') }} · {{ rt(`method.${l.method}`) }}</span><span>{{ cur(l.amount, l.currency) }}</span>
         </div>
         <div v-for="l in outs" :key="l.id" class="kv"><span>{{ rt('rc.change') }}</span><span>{{ cur(String(l.amount).replace('-', ''), l.currency) }}</span></div>
         <div v-if="Number(pay.rounding_thb)" class="kv sub"><span>{{ rt('rc.rounding') }}</span><span>{{ thb(pay.rounding_thb) }}</span></div>
+        <div v-for="l in refundLines" :key="`r${l.id}`" class="kv"><span>{{ rt('rc.refunded') }} · {{ rt(`method.${l.method}`) }}</span><span>-{{ cur(String(l.amount).replace('-', ''), l.currency) }}</span></div>
       </template>
       <div v-if="Number(o.balance_thb)" class="kv"><span>{{ rt('rc.balance') }}</span><span>{{ thb(o.balance_thb) }}</span></div>
 

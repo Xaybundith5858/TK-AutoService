@@ -25,8 +25,35 @@ async function setTechnicians(jobId, ids, t) {
     const found = await User.count({ where: { id: { [Op.in]: unique }, is_active: true }, transaction: t });
     if (found !== unique.length) throw bad('INVALID_USER', 'Technician not found');
   }
+  // ทีมช่างเดิม = เก็บสัดส่วนคอมที่ตั้งไว้ · เปลี่ยนทีม = กลับไปแบ่งเท่ากัน (ข้อสมมติ C39)
+  const had = (await JobTechnician.findAll({ where: { job_id: jobId }, transaction: t })).map((x) => x.user_id).sort();
+  if (had.length === unique.length && [...unique].sort().every((v, i) => v === had[i])) return;
   await JobTechnician.destroy({ where: { job_id: jobId }, transaction: t });
   await JobTechnician.bulkCreate(unique.map((user_id) => ({ job_id: jobId, user_id })), { transaction: t });
+}
+
+/**
+ * สัดส่วนค่าคอมของช่างในงาน (RQ-3: ตั้งต้นแบ่งเท่ากัน แก้ต่องานได้) — ผู้จัดการ
+ * shares = [{ user_id, share_bp }] ครบทุกคนในงาน รวม 10,000 (100%) · ส่ง [] = กลับไปแบ่งเท่ากัน
+ */
+function setShares(id, data, user) {
+  return tx(null, async (t) => {
+    const job = await lockJob(id, t);
+    if (job.status === 'cancelled') throw conflict('JOB_CLOSED', 'Job is cancelled');
+    const rows = await JobTechnician.findAll({ where: { job_id: job.id }, transaction: t });
+    const list = Array.isArray(data.shares) ? data.shares : [];
+    if (!list.length) {
+      await JobTechnician.update({ share_bp: null }, { where: { job_id: job.id }, transaction: t });
+    } else {
+      const byUser = new Map(list.map((x, i) => [Number(x.user_id), money.int(x.share_bp, `shares[${i}].share_bp`, 0, 10000)]));
+      if (byUser.size !== rows.length || rows.some((r) => !byUser.has(r.user_id))) throw bad('INVALID_SHARES', 'Shares must list every technician of the job once');
+      const total = [...byUser.values()].reduce((a, b) => a + b, 0);
+      if (total !== 10000) throw bad('INVALID_SHARES', 'Shares must add up to 100%', { total });
+      for (const r of rows) await r.update({ share_bp: byUser.get(r.user_id) }, { transaction: t });
+    }
+    await common.audit(user, 'update', 'job_order', job.id, { number: job.number, shares: list.map((x) => ({ user_id: Number(x.user_id), share_bp: Number(x.share_bp) })) }, t);
+    return job.id;
+  });
 }
 
 /** สร้างใบงานจากใบสั่งขายที่มีอยู่ (order_id) หรือสร้างใบสั่งขายพร้อมกัน (order) */
@@ -363,4 +390,4 @@ async function warranties(query) {
   });
 }
 
-module.exports = { create, createRepair, setRepairStatus, REPAIR_MANUAL, update, start, complete, cancel, addPhoto, removePhoto, updateWarranty, get, list, warranties };
+module.exports = { setShares, create, createRepair, setRepairStatus, REPAIR_MANUAL, update, start, complete, cancel, addPhoto, removePhoto, updateWarranty, get, list, warranties };

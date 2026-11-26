@@ -27,6 +27,8 @@ const all = [
   { key: 'top', url: '/reports/top-products', perm: app.can('reports.sales'), range: true },
   { key: 'breakdown', url: '/reports/breakdown', perm: app.can('reports.sales'), range: true },
   { key: 'staff', url: '/reports/staff', perm: app.can('reports.sales'), range: true },
+  { key: 'commission', url: '/reports/commissions', perm: app.can('reports.finance'), range: true },
+  { key: 'repairs', url: '/reports/repairs', perm: app.can('reports.sales'), range: true },
   { key: 'billProfit', url: '/reports/bill-profit', perm: app.can('reports.finance') && showCost, range: true },
   { key: 'discounts', url: '/reports/discounts', perm: app.can('reports.sales'), range: true },
   { key: 'jobParts', url: '/reports/job-parts', perm: app.can('reports.sales'), range: true },
@@ -48,7 +50,7 @@ const from = ref(monthStart());
 const to = ref(today());
 const group = ref('day');
 const days = ref(90);
-const by = ref('category'); // ยอดขายแยกกลุ่ม: category | brand | customer
+const by = ref('category'); // ยอดขายแยกกลุ่ม: category | brand | customer | line (ส่วนงาน R-4)
 const asOf = ref(today());
 const dcDate = ref(today()); // ปิดยอดประจำวัน
 syncQuery({ tab: [tab, tabs.map((x) => x.key)], from, to }); // ลิงก์จากการ์ดหน้าหลัก
@@ -225,6 +227,7 @@ const voidSegments = computed(() => (tab.value === 'voids' && data.value
 
 // ----- ยอดขายแยกกลุ่ม -----
 const grpName = (r) => {
+  if (by.value === 'line') return t(`rep.line${r.key}`);
   if (r.key === -1) return t('rep.svcRow');
   if (r.key === 0) return by.value === 'customer' ? t('c.walkIn') : t('rep.notSet');
   if (by.value === 'category') return locName(r, locale.value);
@@ -308,7 +311,7 @@ function exportExcel() {
         <DateField v-model="from" :label="$t('c.from')" style="max-width: 170px" />
         <DateField v-model="to" :label="$t('c.to')" style="max-width: 170px" />
       </template>
-      <v-select v-if="tab === 'breakdown'" v-model="by" :items="[['category', 'rep.byCategory'], ['brand', 'rep.byBrand'], ['customer', 'rep.byCustomer']].map(([value, k]) => ({ value, title: $t(k) }))" :label="$t('rep.by')" style="max-width: 190px" />
+      <v-select v-if="tab === 'breakdown'" v-model="by" :items="[['line', 'rep.byLine'], ['category', 'rep.byCategory'], ['brand', 'rep.byBrand'], ['customer', 'rep.byCustomer']].map(([value, k]) => ({ value, title: $t(k) }))" :label="$t('rep.by')" style="max-width: 190px" />
       <DateField v-if="tab === 'aging'" v-model="asOf" :label="$t('rep.asOf')" style="max-width: 170px" />
       <DateField v-if="tab === 'dailyClose'" v-model="dcDate" :label="$t('c.date')" style="max-width: 170px" />
       <v-text-field v-if="tab === 'purchasePrices'" v-model="pq" prepend-inner-icon="mdi-magnify" clearable :label="$t('rep.searchProduct')" style="max-width: 300px" />
@@ -472,7 +475,7 @@ function exportExcel() {
           <v-table>
             <thead>
               <tr>
-                <th>{{ $t(by === 'category' ? 'rep.byCategory' : by === 'brand' ? 'rep.byBrand' : 'rep.byCustomer') }}</th>
+                <th>{{ $t(by === 'line' ? 'rep.byLine' : by === 'category' ? 'rep.byCategory' : by === 'brand' ? 'rep.byBrand' : 'rep.byCustomer') }}</th>
                 <th class="num">{{ $t('rep.bills') }}</th><th class="num">{{ $t('rep.qtySold') }}</th><th class="num">{{ $t('rep.returns') }}</th>
                 <th class="num">{{ $t('rep.revenue') }}</th><th class="num">{{ $t('rep.share') }}</th>
                 <template v-if="showCost"><th class="num">{{ $t('c.cost') }}</th><th class="num">{{ $t('rep.grossProfit') }}</th><th class="num">{{ $t('rep.margin') }}</th></template>
@@ -584,6 +587,103 @@ function exportExcel() {
           </v-table>
         </div>
       </div>
+
+      <!-- ค่าคอมช่าง (R-4): ค่าแรงหลังส่วนลดที่ส่งมอบในช่วง × สัดส่วนในงาน × % ของช่าง -->
+      <template v-else-if="tab === 'commission'">
+        <div class="kpis mb-4">
+          <KpiCard :label="$t('rep.labour')" icon="mdi-account-wrench-outline" tone="violet" :value="baht(data.labour)" :progress="{ pct: null, text: $t('rep.labourHint') }" />
+          <KpiCard :label="$t('rep.commissionTotal')" icon="mdi-hand-coin-outline" tone="primary" :value="baht(data.total.commission)" :progress="{ pct: null, text: $t('rep.techN', { n: data.rows.length }) }" />
+          <KpiCard v-if="data.unassigned" :label="$t('rep.noTechLabour')" icon="mdi-account-question-outline" tone="navy" :value="baht(data.unassigned)" :progress="{ pct: null, text: $t('rep.unassignedHint') }" />
+        </div>
+        <div class="small muted mb-3">{{ $t('rep.commissionHint') }}</div>
+        <div class="card">
+          <v-table>
+            <thead>
+              <tr><th>{{ $t('rep.technician') }}</th><th class="num">{{ $t('rep.jobsCount') }}</th><th class="num">{{ $t('rep.base') }}</th><th class="num">{{ $t('rep.rate') }}</th><th class="num">{{ $t('rep.commission') }}</th></tr>
+            </thead>
+            <tbody>
+              <tr v-if="!data.rows.length"><td colspan="5" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
+              <template v-for="r in data.rows" :key="r.user_id">
+                <tr>
+                  <td class="font-weight-medium">{{ r.full_name }}</td><td class="num">{{ r.job_count }}</td><td class="num">{{ thb(r.base) }}</td>
+                  <td class="num" :class="{ muted: !r.commission_bp }">{{ r.commission_bp ? pct(r.commission_bp) : $t('rep.rateNotSet') }}</td>
+                  <td class="num font-weight-medium">{{ thb(r.commission) }}</td>
+                </tr>
+                <tr v-for="x in r.jobs" :key="`${r.user_id}-${x.job_id}`" class="sub-row">
+                  <td class="small muted pl-8">
+                    <router-link :to="x.job_type === 'repair' ? `/repairs/${x.job_id}` : `/jobs/${x.job_id}`" class="link">{{ x.number }}</router-link>
+                    · {{ x.order_no }} · {{ date(x.date) }}
+                  </td>
+                  <td class="num small muted">{{ pct(x.share_bp) }}<span v-if="!x.custom && x.share_bp < 10000"> ({{ $t('rep.equal') }})</span></td>
+                  <td class="num small muted">{{ thb(x.base) }}</td>
+                  <td class="num small muted" colspan="2">{{ $t('rep.ofLabour', { v: thb(x.labour) }) }}</td>
+                </tr>
+              </template>
+            </tbody>
+            <tfoot v-if="data.rows.length">
+              <tr class="foot"><td>{{ $t('c.total') }}</td><td /><td class="num">{{ thb(data.total.base) }}</td><td /><td class="num">{{ thb(data.total.commission) }}</td></tr>
+            </tfoot>
+          </v-table>
+        </div>
+      </template>
+
+      <!-- งานซ่อม (R-4): งานค้างตามขั้น + เคลมประกัน (ซ่อมซ้ำ) -->
+      <template v-else-if="tab === 'repairs'">
+        <div class="kpis mb-4">
+          <KpiCard :label="$t('rep.openJobs')" icon="mdi-car-wrench" tone="navy" :value="num(data.open.length)" :progress="{ pct: null, text: $t('rep.openApproved', { v: baht(data.steps.reduce((a, s) => a + s.approved, 0)) }) }" />
+          <KpiCard :label="$t('rep.deliveredJobs')" icon="mdi-car-arrow-right" tone="success" :value="num(data.delivered)" />
+          <KpiCard :label="$t('rep.claimJobs')" icon="mdi-shield-refresh-outline" tone="violet" :value="num(data.claim_jobs)"
+            :progress="{ pct: data.repeat_bp == null ? null : data.repeat_bp / 100, text: data.repeat_bp == null ? $t('rep.noDelivered') : $t('rep.repeatRate', { p: pct(data.repeat_bp) }) }" />
+        </div>
+        <div class="card mb-4">
+          <div class="card-pad section-title mb-0">{{ $t('rep.byStep') }}</div>
+          <v-table>
+            <thead><tr><th>{{ $t('c.status') }}</th><th class="num">{{ $t('rep.jobsCount') }}</th><th class="num">{{ $t('rep.approvedValue') }}</th><th class="num">{{ $t('rep.oldest') }}</th></tr></thead>
+            <tbody>
+              <tr v-for="s in data.steps" :key="s.status">
+                <td>{{ $t(`rp.st.${s.status}`) }}</td><td class="num" :class="{ muted: !s.jobs }">{{ s.jobs }}</td>
+                <td class="num" :class="{ muted: !s.approved }">{{ s.approved ? thb(s.approved) : '' }}</td>
+                <td class="num" :class="{ 'text-warning': s.oldest_days > 3 }">{{ s.oldest_days != null ? $t('rep.days', { n: s.oldest_days }) : '' }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+        </div>
+        <div class="card mb-4">
+          <div class="card-pad section-title mb-0">{{ $t('rep.openList') }}</div>
+          <v-table>
+            <thead><tr><th>{{ $t('c.docNo') }}</th><th>{{ $t('veh.plate') }}</th><th>{{ $t('c.customer') }}</th><th>{{ $t('c.status') }}</th><th class="num">{{ $t('rep.inShop') }}</th><th class="num">{{ $t('rep.approvedValue') }}</th></tr></thead>
+            <tbody>
+              <tr v-if="!data.open.length"><td colspan="6" class="text-center muted py-8">{{ $t('rep.noOpenJobs') }}</td></tr>
+              <tr v-for="x in data.open" :key="x.id">
+                <td><router-link :to="`/repairs/${x.id}`" class="link">{{ x.number }}</router-link></td><td>{{ x.plate || '–' }}</td><td>{{ x.customer || '–' }}</td>
+                <td>{{ $t(`rp.st.${x.repair_status}`) }}</td>
+                <td class="num" :class="{ 'text-warning': x.days > 3 }">{{ $t('rep.days', { n: x.days }) }}</td>
+                <td class="num">{{ x.approved ? thb(x.approved) : '' }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+        </div>
+        <div class="card">
+          <div class="card-pad section-title mb-0">{{ $t('rep.claims') }}</div>
+          <v-table>
+            <thead><tr><th>{{ $t('c.date') }}</th><th>{{ $t('c.docNo') }}</th><th>{{ $t('veh.plate') }}</th><th>{{ $t('rep.claimItem') }}</th><th>{{ $t('rep.fromJob') }}</th><th class="num">{{ $t('rep.afterWork') }}</th></tr></thead>
+            <tbody>
+              <tr v-if="!data.claims.length"><td colspan="6" class="text-center muted py-8">{{ $t('rep.noClaims') }}</td></tr>
+              <tr v-for="x in data.claims" :key="x.id">
+                <td>{{ date(x.created_at) }}</td>
+                <td><router-link :to="`/repairs/${x.job_id}`" class="link">{{ x.number }}</router-link></td>
+                <td>{{ x.plate || '–' }}</td>
+                <td>{{ x.description }}<div class="small muted">{{ x.warranty }}</div></td>
+                <td><router-link v-if="x.origin_job_id" :to="`/repairs/${x.origin_job_id}`" class="link">{{ x.origin_number }}</router-link></td>
+                <td class="num small">
+                  <span v-if="x.days_after != null">{{ $t('rep.days', { n: x.days_after }) }}</span>
+                  <span v-if="x.km_after != null"> · {{ num(x.km_after) }} km</span>
+                </td>
+              </tr>
+            </tbody>
+          </v-table>
+        </div>
+      </template>
 
       <!-- stock / ใกล้หมด / ค้าง -->
       <template v-else-if="['stock', 'low', 'slow'].includes(tab)">

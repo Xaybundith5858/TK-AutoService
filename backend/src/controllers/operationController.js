@@ -111,6 +111,7 @@ module.exports = {
   },
   removeJobPhoto: async (req) => { removeUpload(await jobs.removePhoto(id(req), req.params.photoId, req.user)); },
   listWarranties: (req) => jobs.warranties(req.query),
+  setTechnicianShares: async (req) => hidePrices(req, await jobs.get(await jobs.setShares(id(req), req.body, req.user), req.user)),
   updateWarranty: (req) => jobs.updateWarranty(id(req), req.body, req.user),
 
   // ----- finance -----
@@ -150,6 +151,8 @@ module.exports = {
   reportBillProfit: (req) => reports.billProfit(req.query),
   reportJobParts: async (req) => hideCost(req, await reports.jobParts(req.query)),
   reportVoids: (req) => reports.voids(req.query),
+  reportCommissions: (req) => reports.commissions(req.query),
+  reportRepairs: (req) => reports.repairs(req.query),
   accountantPack: (req) => require('../services/accountantPackService').pack(req.query),
   dashboard: (req) => reports.dashboard(req.user, req.can),
   dashboardSummary: (req) => require('../services/dashboardService').summary(req.query, req.user, req.can),
