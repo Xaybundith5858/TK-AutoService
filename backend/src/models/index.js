@@ -202,6 +202,7 @@ const Service = def('Service', 'services', {
   pricing: { type: T.ENUM('flat', 'hourly'), allowNull: false, defaultValue: 'flat' },
   hourly_rate_thb: thb('hourly_rate_thb', { allowNull: true, defaultValue: null }),
   warranty_days: qty(), warranty_km: qty(), // ประกันงานตั้งต้นของบริการ (RQ-2: 0 จนกว่าเจ้าของตั้ง)
+  is_diagnosis: bool(false), // RQ-24: ค่ากวดวิเคราะ (เลือกในใบประเมินแล้วติ๊กให้เอง)
   is_active: bool(),
 });
 
@@ -454,6 +455,8 @@ const JobOrder = def('JobOrder', 'job_orders', {
   deposit_waived_by: fk(), deposit_waived_at: { type: T.DATE }, deposit_waive_reason: str(255), ready_at: { type: T.DATE },
   // R-3: ปิดงาน/ออกบิล (ใคร เมื่อไร) · ส่งรถ (ใคร)
   closed_at: { type: T.DATE }, closed_by: fk(), delivered_by: fk(),
+  // A / RQ-27: ส่งรถคืนไม่ซ่อม (สถานะ cancelled + returned_at) — เหตุผล not_wanted|diagnosis_declined|repair_declined|other
+  returned_at: { type: T.DATE }, returned_by: fk(), return_reason: str(30), return_note: str(255),
   note: { type: T.TEXT }, user_id: fk(),
 }, { indexes: [{ fields: ['scheduled_at'] }, { name: 'job_orders_job_type_repair_status', fields: ['job_type', 'repair_status'] }] });
 const RepairSystem = def('RepairSystem', 'repair_systems', {
@@ -475,6 +478,8 @@ const JobEstimateLine = def('JobEstimateLine', 'job_estimate_lines', {
   actual_hours: { type: T.DECIMAL(10, 2), allowNull: true, get() { const v = this.getDataValue('actual_hours'); return v == null ? null : Number(v); } },
   warranty_id: fk(),
   check_result_id: fk(), // R-5: บรรทัดที่สร้างจากข้อในใบตรวจรถ (กดเพิ่มได้ครั้งเดียวต่อข้อ)
+  // B/C (RQ-24/25): ค่าวินิจฉัย — คิดแยก ไม่หักจากค่าซ่อม · ขอบเขตงานที่จะตรวจ · เวลาที่คาด (นาที)
+  is_diagnosis: bool(false), scope: str(500), expected_minutes: { type: T.INTEGER, allowNull: true },
 }, { indexes: [{ fields: ['job_id'] }] });
 // เบิก (+) / คืน (−) อะไหล่ของงานซ่อมต่อล็อต (R-3) เพิ่มอย่างเดียว
 const JobPartIssue = def('JobPartIssue', 'job_part_issues', {
@@ -504,16 +509,19 @@ const CheckItem = def('CheckItem', 'check_items', {
   unit: str(20), repair_system_id: fk(), sort: qty(), is_active: bool(),
 }, { indexes: [{ fields: ['kind', 'is_active'] }] });
 const JobCheck = def('JobCheck', 'job_checks', {
-  job_id: fk(false), kind: { type: T.ENUM('inspection', 'qc'), allowNull: false }, round: qty(1),
+  job_id: fk(false), kind: { type: T.ENUM('inspection', 'qc', 'diagnosis'), allowNull: false }, round: qty(1),
   status: { type: T.ENUM('draft', 'done'), allowNull: false, defaultValue: 'draft' }, result: { type: T.ENUM('pass', 'fail'), allowNull: true },
   inspector_id: fk(), done_at: { type: T.DATE, allowNull: true }, odometer: { type: T.INTEGER, allowNull: true }, note: str(500),
   work_key: str(40), // QC: เลขเบิกอะไหล่/บรรทัดใบประเมินล่าสุดตอนปิดใบ — เปลี่ยน = ต้อง QC ใหม่ (Q5)
+  findings: { type: T.TEXT }, procedure: { type: T.TEXT }, recommendation: { type: T.TEXT }, // C: ผลวินิจฉัย
+  rework_done_at: { type: T.DATE, allowNull: true }, rework_by: fk(), // F / RQ-30: ช่างแจ้ง "แก้แล้ว ส่ง QC" (แจ้งเท่านั้น)
 }, { indexes: [{ fields: ['job_id', 'kind'] }] });
 const JobCheckResult = def('JobCheckResult', 'job_check_results', {
   check_id: fk(false), item_id: fk(), group_name: str(100), name: str(150, false), name_th: str(150), name_en: str(150), unit: str(20), sort: qty(),
   status: { type: T.ENUM(...CHECK_STATUSES), allowNull: true }, // QC ว่าง = ยังไม่ตอบ
   value: { type: T.DECIMAL(12, 2), allowNull: true, get() { const v = this.getDataValue('value'); return v == null ? null : Number(v); } },
   note: str(255), photo_path: str(255), copied: bool(false),
+  estimate_line_id: fk(), assignee_id: fk(), action: str(255), // F / RQ-29: QC ไม่ผ่าน — รายการงาน / ช่างที่ต้องแก้ / วิธีแก้ (ไม่บังคับ)
 }, { indexes: [{ fields: ['check_id'] }] });
 const Warranty = def('Warranty', 'warranties', {
   job_id: fk(false), order_item_id: fk(), customer_id: fk(), vehicle_id: fk(),
@@ -669,11 +677,15 @@ link(JobPartIssue, Warehouse, 'warehouse_id', 'warehouse');
 link(JobPartIssue, JobEstimateLine, 'estimate_line_id', 'line', 'issues');
 link(JobEstimateLine, Warranty, 'warranty_id', 'claim_warranty');
 link(JobOrder, User, 'deposit_waived_by', 'waived_by');
+link(JobOrder, User, 'returned_by', 'returned_user');
 link(DepositRule, RepairSystem, 'repair_system_id', 'system');
 link(CheckItem, RepairSystem, 'repair_system_id', 'system');
 link(JobCheck, JobOrder, 'job_id', 'job', 'checks');
 link(JobCheck, User, 'inspector_id', 'inspector');
 link(JobCheckResult, JobCheck, 'check_id', 'check', 'results');
+link(JobCheck, User, 'rework_by', 'rework_user');
+link(JobCheckResult, User, 'assignee_id', 'assignee');
+link(JobCheckResult, JobEstimateLine, 'estimate_line_id', 'estimate_line_ref');
 link(Warranty, JobOrder, 'job_id', 'job', 'warranties');
 link(Warranty, Customer, 'customer_id', 'customer');
 link(Warranty, Vehicle, 'vehicle_id', 'vehicle');

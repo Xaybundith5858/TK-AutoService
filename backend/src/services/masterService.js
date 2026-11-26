@@ -260,7 +260,7 @@ const repairSystems = crud(m.RepairSystem, { fields: ['name', 'name_th', 'name_e
 const units = crud(m.Unit, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const brands = crud(m.Brand, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const services = crud(m.Service, {
-  fields: ['code', 'name', 'name_th', 'name_en', 'price', 'pricing', 'hourly_rate_thb', 'warranty_days', 'warranty_km', 'is_active'], search: ['name', 'code'], codePrefix: 'SV', order: [['id', 'ASC']],
+  fields: ['code', 'name', 'name_th', 'name_en', 'price', 'pricing', 'hourly_rate_thb', 'warranty_days', 'warranty_km', 'is_diagnosis', 'is_active'], search: ['name', 'code'], codePrefix: 'SV', order: [['id', 'ASC']],
   clean: (row) => {
     // R-2: แบบคิดเงิน เหมา/ชั่วโมง (RQ-5) · อัตราต่อชั่วโมงว่าง = ใช้อัตราร้าน · ประกันวัน/กม. ตั้งต้น 0 (RQ-2)
     if (row.pricing !== undefined) common.oneOf(row.pricing, ['flat', 'hourly'], 'pricing');

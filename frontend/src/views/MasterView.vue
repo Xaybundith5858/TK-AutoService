@@ -70,7 +70,9 @@ const defs = computed(() => [
     // R-2 (RQ-2, RQ-5): เหมา/ชั่วโมง · อัตราต่อชั่วโมงว่าง = อัตราร้าน · ประกันวัน/กม. ตั้งต้น 0
     fields: [...names(), { key: 'pricing', label: t('m.pricing'), type: 'select', default: 'flat', options: [{ value: 'flat', title: t('est.flat') }, { value: 'hourly', title: t('est.hourly') }] },
       { key: 'price', label: t('m.servicePrice'), type: 'money', default: 0 }, { key: 'hourly_rate_thb', label: t('m.hourlyRate'), type: 'money', hint: t('m.hourlyRateHint') },
-      { key: 'warranty_days', label: t('m.warrantyDays'), type: 'int', default: 0 }, { key: 'warranty_km', label: t('m.warrantyKm'), type: 'int', default: 0, suffix: 'km' }, active()],
+      { key: 'warranty_days', label: t('m.warrantyDays'), type: 'int', default: 0 }, { key: 'warranty_km', label: t('m.warrantyKm'), type: 'int', default: 0, suffix: 'km' },
+      // RQ-24: ค่ากวดวิเคราะ (ใบประเมินติ๊กให้เอง ไม่มีประกันงาน)
+      { key: 'is_diagnosis', label: t('m.isDiag'), type: 'switch', default: false }, active()],
   },
   {
     key: 'suppliers', perm: app.can('purchase.view', 'suppliers.manage'), endpoint: '/suppliers', write: app.can('suppliers.manage'),
@@ -123,6 +125,7 @@ onMounted(async () => {
       <template #item.name="{ item }">
         <span class="font-weight-medium">{{ locName(item, locale) }}</span>
         <span v-if="locale !== 'lo' && item.name !== locName(item, locale)" class="muted text-caption"> · {{ item.name }}</span>
+        <span v-if="item.is_diagnosis" class="chip-s ml-1">{{ $t('est.diag') }}</span>
       </template>
       <template #item.sku_prefix="{ item }"><span v-if="item.sku_prefix" class="num font-weight-medium">TK-{{ item.sku_prefix }}</span><span v-else class="text-warning text-caption">{{ $t('m.noPrefix') }}</span></template>
       <template #item.specs="{ item }"><span class="muted text-caption">{{ (item.spec_schema || []).map((s) => s.label).join(', ') || '–' }}</span></template>

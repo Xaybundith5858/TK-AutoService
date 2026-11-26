@@ -22,4 +22,5 @@ module.exports = [
   require('./018_repair_close'),
   require('./019_technician_commission'),
   require('./020_repair_checks'),
+  require('./021_repair_return_diagnosis_rework'),
 ];

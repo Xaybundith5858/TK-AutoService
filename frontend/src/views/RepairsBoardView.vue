@@ -9,7 +9,7 @@ import PageHeader from '../components/PageHeader.vue';
 import { LANES, plateOf, carOf, since, initial } from '../utils/repair';
 import { num, thb } from '../utils/format';
 
-const QC_TONE = { pending: 'warning', draft: 'primary', fail: 'error', stale: 'warning', pass: 'success' };
+const QC_TONE = { pending: 'warning', draft: 'primary', fail: 'error', fixed: 'info', stale: 'warning', pass: 'success' };
 const app = useApp();
 const router = useRouter();
 const { t } = useI18n();

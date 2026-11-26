@@ -2,7 +2,7 @@
 // docs/REPAIR_R3_DESIGN.md · กฎ RQ-8…RQ-15, C33–C37 (BUSINESS_RULES หมวด J)
 const Decimal = require('decimal.js');
 const {
-  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobPartIssue, StockLot, StockMovement, SalesOrderItem, Warranty,
+  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobPartIssue, StockLot, StockMovement, SalesOrderItem, Warranty, JobCheck,
 } = require('../models');
 const { bad, conflict, notFound, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
@@ -148,11 +148,18 @@ function actualHours(v, name) {
  * - ส่งมอบทุกบรรทัดของบิล: รายได้ + ต้นทุนเข้ารายงานกำไรวันปิดงาน (C33) · อะไหล่ตัดจากล็อตเดียวกับที่เบิก
  * - ปิดแล้วแก้รายการไม่ได้ (C34) · ยอดค้าง = บิลสุดท้าย − มัดจำ (รับตอนส่งรถ)
  */
+async function diagnosisDone(job, t) {
+  const checks = require('./checkService');
+  if (!(await checks.diagnosisOnly(job, t))) return false;
+  return (await JobCheck.count({ where: { job_id: job.id, kind: 'diagnosis', status: 'done' }, transaction: t })) > 0;
+}
+
 function close(jobId, data, user) {
   return tx(null, async (t) => {
     const job = await lockRepair(jobId, t);
     if (job.closed_at) throw conflict('BILL_CLOSED', 'The bill is already closed');
-    if (!job.started_at) throw conflict('NOT_STARTED', 'Start the repair first');
+    // C: งานค่าวินิจฉัยอย่างเดียวที่ปิดผลวินิจฉัยแล้ว ออกบิลได้โดยไม่ต้องเริ่มซ่อม (ลูกค้าไม่ซ่อมต่อ RQ-25/26)
+    if (!job.started_at && !(await diagnosisDone(job, t))) throw conflict('NOT_STARTED', 'Start the repair first');
     const pending = await JobEstimateLine.count({ where: { job_id: job.id, status: 'pending' }, transaction: t });
     if (pending) throw conflict('PENDING_LINES', 'Some estimate lines still wait for the customer answer', { pending });
     await require('./checkService').assertQcPassed(job, t); // R-5 Q4/Q5: QC ต้องผ่าน (ตามค่าตั้ง qc_mode) และงานไม่เปลี่ยนหลังผ่าน

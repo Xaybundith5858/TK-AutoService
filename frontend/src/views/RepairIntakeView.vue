@@ -207,7 +207,7 @@ async function save() {
           <router-link v-for="h in history" :key="h.id" :to="h.job_type === 'repair' ? `/repairs/${h.id}` : `/jobs/${h.id}`" class="hist">
             <span class="ic-tile" :class="h.job_type === 'repair' ? 'tone-primary' : 'tone-violet'"><v-icon :icon="h.job_type === 'repair' ? 'mdi-car-wrench' : 'mdi-wrench-outline'" /></span>
             <div class="min0">
-              <div class="font-weight-medium">{{ h.number }} <span class="small muted">· {{ h.job_type === 'repair' ? $t(`rp.st.${h.repair_status}`) : $t(`st.${h.status}`) }}</span></div>
+              <div class="font-weight-medium">{{ h.number }} <span class="small muted">· {{ h.job_type === 'repair' ? $t(`rp.st.${h.returned_at ? 'returned' : h.repair_status}`) : $t(`st.${h.status}`) }}</span></div>
               <div class="small muted ell">{{ date(h.scheduled_at) }}<template v-if="h.odometer_in != null"> · {{ num(h.odometer_in) }} km</template><template v-if="h.symptom"> · {{ h.symptom }}</template></div>
             </div>
           </router-link>

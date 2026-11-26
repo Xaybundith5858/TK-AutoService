@@ -103,6 +103,7 @@ module.exports = {
   // R-3: เบิก/คืนอะไหล่ · ปิดงาน/ออกบิล · ส่งรถ/รับเงิน
   issueParts: async (req) => hidePrices(req, await jobs.get(await repairClose.issueParts(id(req), req.body, req.user), req.user)),
   closeRepair: async (req) => hidePrices(req, await jobs.get(await repairClose.close(id(req), req.body, req.user), req.user)),
+  returnCar: async (req) => hidePrices(req, await jobs.get(await jobs.returnCar(id(req), req.body, req.user), req.user)),
   handover: async (req) => hidePrices(req, await jobs.get(await repairClose.handover(id(req), req.body, req.user), req.user)),
   createRepair: async (req) => hidePrices(req, await jobs.get(await jobs.createRepair(req.body, req.user), req.user)),
   setRepairStatus: async (req) => hidePrices(req, await jobs.get(await jobs.setRepairStatus(id(req), req.body, req.user), req.user)),
@@ -114,6 +115,7 @@ module.exports = {
   // R-5: ใบตรวจรถ + QC (ทุกคำสั่งคืนใบงานทั้งใบ หน้าจอหาใบร่างจาก job.checks)
   startCheck: async (req) => { await checks.start(id(req), req.body, req.user); return hidePrices(req, await jobs.get(id(req), req.user)); },
   saveCheck: async (req) => hidePrices(req, await jobs.get(await checks.save(id(req), req.body, req.user), req.user)),
+  qcReworkDone: async (req) => hidePrices(req, await jobs.get(await checks.reworkDone(id(req), req.user), req.user)),
   finishCheck: async (req) => hidePrices(req, await jobs.get(await checks.finish(id(req), req.body, req.user), req.user)),
   checkResultPhoto: async (req) => {
     if (!req.file) throw bad('INVALID_FILE', 'file is required');

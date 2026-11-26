@@ -637,8 +637,17 @@ async function repairs(query) {
     SELECT j.completed_at FROM job_orders j WHERE j.job_type = 'repair' AND j.repair_status = 'delivered' AND j.completed_at IS NOT NULL`, { ...SELECT });
   const delivered = done.filter((x) => { const d = localDay(x.completed_at); return d >= rep.from && d <= rep.to; }).length;
   const claimJobs = new Set(inRange.map((x) => x.job_id)).size;
+  // A / RQ-27: ส่งรถคืนไม่ซ่อมในช่วง นับแยกจากยกเลิก ตามเหตุผล
+  const back = await sequelize.query(`
+    SELECT j.id, j.number, j.returned_at, j.return_reason, j.return_note, j.odometer_out, v.plate, c.name AS customer, u.full_name AS returned_by
+    FROM job_orders j LEFT JOIN customers c ON c.id = j.customer_id LEFT JOIN vehicles v ON v.id = j.vehicle_id LEFT JOIN users u ON u.id = j.returned_by
+    WHERE j.job_type = 'repair' AND j.returned_at IS NOT NULL ORDER BY j.returned_at`, { ...SELECT });
+  const returnedRows = back.filter((x) => { const d = localDay(x.returned_at); return d >= rep.from && d <= rep.to; });
+  const byReason = {};
+  for (const x of returnedRows) byReason[x.return_reason] = (byReason[x.return_reason] || 0) + 1;
   return {
     ...rep, steps, open: openRows,
+    returned: { total: returnedRows.length, by_reason: byReason, rows: returnedRows },
     claims: inRange.map((x) => ({
       ...x,
       days_after: x.start_date ? daysBetween(x.start_date, localDay(x.created_at)) : null,

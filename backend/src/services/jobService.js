@@ -270,6 +270,37 @@ function cancel(id, data, user) {
   });
 }
 
+// A / RQ-27, RQ-28: ส่งรถคืน ไม่ซ่อม — แยกจากยกเลิก (เหตุผล, เลขไมล์ออก, ผู้ส่ง, เวลา) · รายงานนับแยกด้วย returned_at
+// ใช้ได้เมื่อยังไม่มีบิลที่มีรายการอนุมัติ (ไม่มีเงินค้าง/ไม่มีอะไหล่เบิก) · มีบิล = ปิดบิล+ส่งรถตามปกติ (เช่นเก็บค่าวินิจฉัย) หรือยกเลิกงาน
+const RETURN_REASONS = ['not_wanted', 'diagnosis_declined', 'repair_declined', 'other'];
+function returnCar(id, data, user) {
+  return tx(null, async (t) => {
+    const job = await lockJob(id, t);
+    if (job.job_type !== 'repair') throw conflict('JOB_TYPE', 'Not a repair job');
+    if (REPAIR_CLOSED.includes(job.repair_status)) throw conflict('JOB_CLOSED', `Job is ${job.repair_status}`);
+    if (job.closed_at) throw conflict('BILL_CLOSED', 'The bill is closed; hand the car back with payment');
+    if (job.order_id) {
+      const order = await SalesOrder.findByPk(job.order_id, { transaction: t });
+      if (order && order.status !== 'cancelled') throw conflict('RETURN_HAS_BILL', 'This job has approved work on a bill; close the bill and hand over, or cancel the job', { order_id: order.id });
+    }
+    if (await JobPartIssue.count({ where: { job_id: job.id }, transaction: t })) throw conflict('RETURN_HAS_PARTS', 'Parts were issued to this job; return them first');
+    const return_reason = common.oneOf(data.reason, RETURN_REASONS, 'reason');
+    const return_note = data.note ? String(data.note).trim().slice(0, 255) || null : null;
+    if (return_reason === 'other' && !return_note) throw bad('REQUIRED', 'Write the reason', { field: 'note' });
+    let odometer_out = null;
+    if (data.odometer_out != null && data.odometer_out !== '') {
+      odometer_out = money.int(data.odometer_out, 'odometer_out', 0, 9999999);
+      if (job.odometer_in != null && odometer_out < job.odometer_in) throw bad('ODOMETER_LOWER', 'Odometer out is lower than at check-in', { field: 'odometer_out', odometer_in: job.odometer_in });
+    }
+    // งานที่ยังรอลูกค้าตอบ: บรรทัดค้างเปลี่ยนเป็น "ไม่อนุมัติ" ไม่ได้ทำที่นี่ — คงไว้ตามจริง (ไม่มีผลต่อเงิน)
+    const from = job.repair_status;
+    const now = new Date();
+    await job.update({ repair_status: 'cancelled', status: 'cancelled', returned_at: now, returned_by: user.id, return_reason, return_note, odometer_out }, { transaction: t });
+    await common.audit(user, 'repair_return', 'job_order', job.id, { from, reason: return_reason, note: return_note, odometer_out }, t);
+    return job.id;
+  });
+}
+
 async function addPhoto(id, kind, path, user) {
   common.oneOf(kind, ['before', 'after'], 'kind');
   return tx(null, async (t) => {
@@ -313,6 +344,7 @@ const jobInclude = (full) => [
     { model: JobEstimateLine, as: 'estimate_lines', include: [{ model: Product, as: 'product', attributes: ['id', 'sku', 'unit'] }, { model: Service, as: 'service', attributes: ['id', 'code', 'pricing'] }] },
     { model: JobApproval, as: 'approvals', include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] },
     { model: User, as: 'waived_by', attributes: ['id', 'full_name'] },
+    { model: User, as: 'returned_user', attributes: ['id', 'full_name'] },
     { model: JobPartIssue, as: 'part_issues', include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }, { model: Warehouse, as: 'warehouse', attributes: ['id', 'name'] }] }] : []),
 ];
 
@@ -404,4 +436,4 @@ async function warranties(query) {
   });
 }
 
-module.exports = { setShares, create, createRepair, setRepairStatus, REPAIR_MANUAL, update, start, complete, cancel, addPhoto, removePhoto, updateWarranty, get, list, warranties };
+module.exports = { setShares, create, createRepair, setRepairStatus, REPAIR_MANUAL, RETURN_REASONS, returnCar, update, start, complete, cancel, addPhoto, removePhoto, updateWarranty, get, list, warranties };

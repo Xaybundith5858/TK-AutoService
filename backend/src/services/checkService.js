@@ -9,8 +9,11 @@ const { can } = require('../config/permissions');
 const money = require('../utils/money');
 const common = require('./commonService');
 
-const KINDS = ['inspection', 'qc'];
-const STATUS = { inspection: ['good', 'watch', 'critical', 'not_checked'], qc: ['pass', 'fail', 'na'] };
+// diagnosis (workflow C): ผลกวดวิเคราะที่ลูกค้าจ่าย — ข้อความอิสระ + คำแนะนำทีละข้อ (ควรดู/เร่งด่วน) ไม่มีรายการตั้งต้น
+const KINDS = ['inspection', 'qc', 'diagnosis'];
+const STATUS = { inspection: ['good', 'watch', 'critical', 'not_checked'], qc: ['pass', 'fail', 'na'], diagnosis: ['watch', 'critical'] };
+const TEXT_MAX = 5000;
+const longText = (v) => (v ? String(v).trim().slice(0, TEXT_MAX) || null : null);
 const QC_MODES = ['all', 'systems', 'off'];
 
 async function lockRepair(id, t) {
@@ -46,10 +49,17 @@ async function qcItems(job, t) {
   });
 }
 
-/** RQ-18: ต้อง QC ไหม — all = ทุกงานซ่อม · systems = เมื่อมีรายการ QC ของระบบงานในงานนี้ · off = ไม่บังคับ */
+/** RQ-26: รายการที่อนุมัติทั้งหมดเป็นค่าวินิจฉัย (ลูกค้าไม่ซ่อมต่อ) */
+async function diagnosisOnly(job, t) {
+  const approved = await JobEstimateLine.findAll({ where: { job_id: job.id, status: 'approved' }, attributes: ['is_diagnosis'], transaction: t });
+  return approved.length > 0 && approved.every((l) => l.is_diagnosis);
+}
+
+/** RQ-18: ต้อง QC ไหม — all = ทุกงานซ่อม · systems = เมื่อมีรายการ QC ของระบบงานในงานนี้ · off = ไม่บังคับ · RQ-26 งานค่าวินิจฉัยอย่างเดียว = ไม่ต้อง */
 async function qcRequired(job, t) {
   const { qc_mode: mode } = await common.getSettings(t);
   if (mode === 'off') return false;
+  if (await diagnosisOnly(job, t)) return false;
   if (mode === 'all') return true;
   const sys = Array.isArray(job.system_ids) ? job.system_ids : [];
   if (!sys.length) return false;
@@ -74,7 +84,8 @@ async function qcState(job, t) {
   if (!last) return { required, state: 'none', round: 0, check_id: null };
   let state = last.status === 'draft' ? 'draft' : last.result;
   if (state === 'pass' && last.work_key !== await workKey(job, t)) state = 'stale';
-  return { required, state, round: last.round, check_id: last.id, done_at: last.done_at };
+  // RQ-30: ช่างแจ้ง "แก้แล้ว" = ป้ายบนกระดานเท่านั้น ผู้ตรวจเปิดรอบใหม่ได้ทุกเมื่อ
+  return { required, state, round: last.round, check_id: last.id, done_at: last.done_at, rework_done_at: state === 'fail' ? last.rework_done_at : null };
 }
 
 /** ใช้ตอนปิดบิล (repairCloseService.close) */
@@ -94,9 +105,19 @@ function start(jobId, data, user) {
   const kind = common.oneOf(data.kind, KINDS, 'kind');
   return tx(null, async (t) => {
     const job = await lockRepair(jobId, t);
-    if (kind === 'inspection') await assertCanInspect(job, user, t); else await assertCanQc(job, user, t);
+    if (kind === 'qc') await assertCanQc(job, user, t); else await assertCanInspect(job, user, t);
     const draft = await JobCheck.findOne({ where: { job_id: job.id, kind, status: 'draft' }, transaction: t });
     if (draft) return draft.id;
+    if (kind === 'diagnosis') {
+      // C: เริ่มกวดวิเคราะได้เมื่อลูกค้าอนุมัติค่าวินิจฉัยแล้ว (RQ-24) · ไม่มีรายการตั้งต้น
+      if (job.closed_at) throw conflict('BILL_CLOSED', 'The bill is already closed');
+      const ok = await JobEstimateLine.count({ where: { job_id: job.id, is_diagnosis: true, status: 'approved' }, transaction: t });
+      if (!ok) throw conflict('DIAGNOSIS_NOT_APPROVED', 'The customer has not approved the diagnosis fee yet');
+      const round = (await JobCheck.count({ where: { job_id: job.id, kind }, transaction: t })) + 1;
+      const check = await JobCheck.create({ job_id: job.id, kind, round, status: 'draft', inspector_id: user.id }, { transaction: t });
+      await common.audit(user, 'check_start', 'job_order', job.id, { check: check.id, kind, round }, t);
+      return check.id;
+    }
     let round = 1;
     let carry = new Map();
     if (kind === 'qc') {
@@ -133,7 +154,7 @@ async function lockDraft(checkId, user, t) {
   if (!check) throw notFound('Check');
   const job = await lockRepair(check.job_id, t);
   if (check.status !== 'draft') throw conflict('CHECK_DONE', 'This check is finished and cannot be changed');
-  if (check.kind === 'inspection') await assertCanInspect(job, user, t); else await assertCanQc(job, user, t);
+  if (check.kind === 'qc') await assertCanQc(job, user, t); else await assertCanInspect(job, user, t);
   return { check, job };
 }
 
@@ -144,10 +165,58 @@ function valueOf(v, name) {
   return d.toNumber();
 }
 
-async function applyResults(check, data, t) {
+/** F / RQ-29: ข้อ QC ไม่ผ่าน — รายการงาน (บรรทัดที่อนุมัติของงานนี้) / ช่างที่ต้องแก้ (อยู่ในงาน) / วิธีแก้ ไม่บังคับ */
+async function reworkFields(job, x, i, t) {
+  const patch = {};
+  if (x.estimate_line_id !== undefined) {
+    if (x.estimate_line_id === null || x.estimate_line_id === '') patch.estimate_line_id = null;
+    else {
+      const id = money.int(x.estimate_line_id, `results[${i}].estimate_line_id`, 1);
+      const ok = await JobEstimateLine.count({ where: { id, job_id: job.id, status: 'approved' }, transaction: t });
+      if (!ok) throw bad('INVALID_LINE', `results[${i}].estimate_line_id is not approved work of this job`, { field: `results[${i}].estimate_line_id` });
+      patch.estimate_line_id = id;
+    }
+  }
+  if (x.assignee_id !== undefined) {
+    if (x.assignee_id === null || x.assignee_id === '') patch.assignee_id = null;
+    else {
+      const id = money.int(x.assignee_id, `results[${i}].assignee_id`, 1);
+      const ok = await JobTechnician.count({ where: { job_id: job.id, user_id: id }, transaction: t });
+      if (!ok) throw bad('NOT_ASSIGNED', `results[${i}].assignee_id is not a technician on this job`, { field: `results[${i}].assignee_id` });
+      patch.assignee_id = id;
+    }
+  }
+  if (x.action !== undefined) patch.action = x.action ? String(x.action).trim().slice(0, 255) || null : null;
+  return patch;
+}
+
+async function applyResults(check, data, t, job) {
   if (data.results != null && !Array.isArray(data.results)) throw bad('INVALID_VALUE', 'results must be an array', { field: 'results' });
+  if (data.remove != null && !Array.isArray(data.remove)) throw bad('INVALID_VALUE', 'remove must be an array', { field: 'remove' });
   const rows = new Map((await JobCheckResult.findAll({ where: { check_id: check.id }, transaction: t })).map((r) => [r.id, r]));
+  // ผลวินิจฉัย: ลบคำแนะนำ (ใบยังเป็นร่าง จึงยังไม่มีบรรทัดใบประเมินจากข้อนี้)
+  if (check.kind === 'diagnosis') {
+    for (const [i, rid] of (data.remove || []).entries()) {
+      const r = rows.get(Number(rid));
+      if (!r) throw bad('INVALID_LINE', `remove[${i}] is not in this check`, { field: `remove[${i}]` });
+      await r.destroy({ transaction: t });
+      rows.delete(r.id);
+    }
+  }
+  let sort = Math.max(0, ...[...rows.values()].map((r) => r.sort || 0));
   for (const [i, x] of (data.results || []).entries()) {
+    // ผลวินิจฉัย: แถวไม่มี id = คำแนะนำใหม่ (ชื่อ + ควรดู/เร่งด่วน)
+    if (check.kind === 'diagnosis' && (x?.id == null || x.id === '')) {
+      const name = String(x?.name ?? '').trim().slice(0, 150);
+      if (!name) throw bad('REQUIRED', `results[${i}].name is required`, { field: `results[${i}].name` });
+      sort += 10;
+      const created = await JobCheckResult.create({
+        check_id: check.id, name, sort, status: common.oneOf(x.status || 'watch', STATUS.diagnosis, `results[${i}].status`),
+        note: x.note ? String(x.note).trim().slice(0, 255) || null : null,
+      }, { transaction: t });
+      rows.set(created.id, created);
+      continue;
+    }
     const r = rows.get(Number(x?.id));
     if (!r) throw bad('INVALID_LINE', `results[${i}].id is not in this check`, { field: `results[${i}].id` });
     const patch = {};
@@ -155,12 +224,23 @@ async function applyResults(check, data, t) {
       if (x.status === null && check.kind === 'qc') patch.status = null;
       else patch.status = common.oneOf(x.status, STATUS[check.kind], `results[${i}].status`);
     }
+    if (check.kind === 'diagnosis' && x.name !== undefined) {
+      const name = String(x.name ?? '').trim().slice(0, 150);
+      if (!name) throw bad('REQUIRED', `results[${i}].name is required`, { field: `results[${i}].name` });
+      patch.name = name;
+    }
     if (x.value !== undefined) patch.value = r.unit ? valueOf(x.value, `results[${i}].value`) : null;
     if (x.note !== undefined) patch.note = x.note ? String(x.note).trim().slice(0, 255) || null : null;
+    if (check.kind === 'qc') {
+      Object.assign(patch, await reworkFields(job, x, i, t));
+      // ข้อที่ไม่ใช่ "ไม่ผ่าน" ไม่มีงานต้องแก้
+      if ((patch.status !== undefined ? patch.status : r.status) !== 'fail') Object.assign(patch, { estimate_line_id: null, assignee_id: null, action: null });
+    }
     if (Object.keys(patch).length) await r.update(patch, { transaction: t });
   }
   const patch = {};
   if (data.note !== undefined) patch.note = data.note ? String(data.note).trim().slice(0, 500) || null : null;
+  if (check.kind === 'diagnosis') for (const k of ['findings', 'procedure', 'recommendation']) if (data[k] !== undefined) patch[k] = longText(data[k]);
   if (data.odometer !== undefined) {
     if (data.odometer === null || data.odometer === '') patch.odometer = null;
     else patch.odometer = money.int(data.odometer, 'odometer', 0, 9999999);
@@ -172,8 +252,8 @@ async function applyResults(check, data, t) {
 /** บันทึกร่าง (กดได้หลายครั้ง) */
 function save(checkId, data, user) {
   return tx(null, async (t) => {
-    const { check } = await lockDraft(checkId, user, t);
-    await applyResults(check, data, t);
+    const { check, job } = await lockDraft(checkId, user, t);
+    await applyResults(check, data, t, job);
     return check.job_id;
   });
 }
@@ -182,8 +262,10 @@ function save(checkId, data, user) {
 function finish(checkId, data, user) {
   return tx(null, async (t) => {
     const { check, job } = await lockDraft(checkId, user, t);
-    const rows = await applyResults(check, data, t);
+    const rows = await applyResults(check, data, t, job);
     const fresh = await JobCheckResult.findAll({ where: { check_id: check.id }, transaction: t });
+    // C: ปิดผลวินิจฉัยต้องมี "สิ่งที่พบ"
+    if (check.kind === 'diagnosis' && !check.findings) throw bad('REQUIRED', 'Write what was found', { field: 'findings' });
     const patch = { status: 'done', done_at: new Date(), inspector_id: user.id };
     const summary = {};
     for (const r of fresh) summary[r.status || 'unanswered'] = (summary[r.status || 'unanswered'] || 0) + 1;
@@ -218,18 +300,46 @@ function setPhoto(resultId, path, user) {
 async function addToEstimate(resultId, user) {
   const r = await JobCheckResult.findByPk(resultId, { include: [{ model: JobCheck, as: 'check' }] });
   if (!r) throw notFound('Check item');
-  if (r.check.kind !== 'inspection' || r.check.status !== 'done') throw conflict('CHECK_NOT_DONE', 'Finish the inspection first');
+  // C3: ผลวินิจฉัยใช้ปุ่มเดียวกัน → บรรทัดใบเสนอราคาซ่อมรอลูกค้าตอบ
+  if (!['inspection', 'diagnosis'].includes(r.check.kind) || r.check.status !== 'done') throw conflict('CHECK_NOT_DONE', 'Finish the inspection first');
   if (!['watch', 'critical'].includes(r.status)) throw conflict('NOT_A_FINDING', 'Only items marked watch or critical can be added');
   const estimate = require('./repairEstimateService'); // ไม่ require ตอนโหลด (กันวงวน)
-  const description = `${r.name} (ຈາກໃບກວດ)`.slice(0, 255);
+  const description = `${r.name} (${r.check.kind === 'diagnosis' ? 'ຈາກຜົນກວດວິເຄາະ' : 'ຈາກໃບກວດ'})`.slice(0, 255);
   return estimate.addLine(r.check.job_id, { line_type: 'labor', pricing: 'flat', description, qty: 1, unit_price_thb: 0 }, user, { check_result_id: r.id });
+}
+
+/**
+ * F / RQ-30: ช่างกด "แก้แล้ว ส่ง QC" บน QC รอบล่าสุดที่ไม่ผ่าน — แจ้งเท่านั้น (บันทึกผู้กด/เวลา) ผู้ตรวจไม่ต้องรอ
+ * ใครกดได้: ผู้จัดการ/เจ้าของ (jobs.approve) · ช่างที่ถูกระบุในข้อที่ไม่ผ่าน · ไม่มีใครถูกระบุ = ช่างทุกคนในงาน (RQ-29) · กดซ้ำ = ไม่เปลี่ยน
+ */
+function reworkDone(checkId, user) {
+  return tx(null, async (t) => {
+    const check = await JobCheck.findByPk(checkId, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!check || check.kind !== 'qc') throw notFound('QC check');
+    const job = await lockRepair(check.job_id, t);
+    const last = await JobCheck.findOne({ where: { job_id: job.id, kind: 'qc' }, order: [['round', 'DESC'], ['id', 'DESC']], transaction: t });
+    if (last.id !== check.id || check.status !== 'done' || check.result !== 'fail') throw conflict('NOT_REWORK', 'Only the latest failed QC can be marked as fixed');
+    if (check.rework_done_at) return job.id;
+    if (!can(user.role, 'jobs.approve')) {
+      const fails = await JobCheckResult.findAll({ where: { check_id: check.id, status: 'fail' }, attributes: ['assignee_id'], transaction: t });
+      const named = [...new Set(fails.map((f) => f.assignee_id).filter(Boolean))];
+      const allowed = named.length ? named.includes(user.id) : await assigned(job, user, t);
+      if (!allowed) throw forbidden('NOT_ASSIGNED', 'This rework is not assigned to you');
+    }
+    await check.update({ rework_done_at: new Date(), rework_by: user.id }, { transaction: t });
+    await common.audit(user, 'qc_rework_done', 'job_order', job.id, { check: check.id, round: check.round }, t);
+    return job.id;
+  });
 }
 
 /** ใบตรวจ + ผล ของงาน (หน้างาน) */
 async function forJob(job) {
   const checks = await JobCheck.findAll({
     where: { job_id: job.id }, order: [['kind', 'ASC'], ['round', 'ASC'], ['id', 'ASC']],
-    include: [{ model: JobCheckResult, as: 'results', separate: true, order: [['sort', 'ASC'], ['id', 'ASC']] }, { model: User, as: 'inspector', attributes: ['id', 'full_name'] }],
+    include: [
+      { model: JobCheckResult, as: 'results', separate: true, order: [['sort', 'ASC'], ['id', 'ASC']], include: [{ model: User, as: 'assignee', attributes: ['id', 'full_name'] }] },
+      { model: User, as: 'inspector', attributes: ['id', 'full_name'] }, { model: User, as: 'rework_user', attributes: ['id', 'full_name'] },
+    ],
   });
   const lines = await JobEstimateLine.findAll({ where: { job_id: job.id, check_result_id: { [Op.ne]: null } }, attributes: ['id', 'check_result_id', 'status'], raw: true });
   const linked = Object.fromEntries(lines.map((l) => [l.check_result_id, l]));
@@ -243,9 +353,9 @@ async function boardStates(rows) {
   const out = new Map();
   for (const j of jobs) {
     const q = await qcState(j);
-    if (q.required || q.state !== 'none') out.set(j.id, q.state === 'none' ? 'pending' : q.state);
+    if (q.required || q.state !== 'none') out.set(j.id, q.state === 'none' ? 'pending' : (q.state === 'fail' && q.rework_done_at ? 'fixed' : q.state));
   }
   return out;
 }
 
-module.exports = { start, save, finish, setPhoto, addToEstimate, forJob, qcState, assertQcPassed, boardStates, QC_MODES, KINDS };
+module.exports = { start, save, finish, setPhoto, addToEstimate, reworkDone, forJob, qcState, assertQcPassed, diagnosisOnly, boardStates, QC_MODES, KINDS };

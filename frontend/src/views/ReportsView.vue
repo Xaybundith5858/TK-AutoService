@@ -634,6 +634,8 @@ function exportExcel() {
           <KpiCard :label="$t('rep.deliveredJobs')" icon="mdi-car-arrow-right" tone="success" :value="num(data.delivered)" />
           <KpiCard :label="$t('rep.claimJobs')" icon="mdi-shield-refresh-outline" tone="violet" :value="num(data.claim_jobs)"
             :progress="{ pct: data.repeat_bp == null ? null : data.repeat_bp / 100, text: data.repeat_bp == null ? $t('rep.noDelivered') : $t('rep.repeatRate', { p: pct(data.repeat_bp) }) }" />
+          <KpiCard v-if="data.returned" :label="$t('rep.returnedJobs')" icon="mdi-car-arrow-left" tone="primary" :value="num(data.returned.total)"
+            :progress="{ pct: null, text: Object.entries(data.returned.by_reason).map(([k, n]) => `${$t(`ret.reason.${k}`)} ${n}`).join(' · ') || $t('rep.noReturned') }" />
         </div>
         <div class="card mb-4">
           <div class="card-pad section-title mb-0">{{ $t('rep.byStep') }}</div>
@@ -659,6 +661,21 @@ function exportExcel() {
                 <td>{{ $t(`rp.st.${x.repair_status}`) }}</td>
                 <td class="num" :class="{ 'text-warning': x.days > 3 }">{{ $t('rep.days', { n: x.days }) }}</td>
                 <td class="num">{{ x.approved ? thb(x.approved) : '' }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+        </div>
+        <div v-if="data.returned?.rows.length" class="card mb-4">
+          <div class="card-pad section-title mb-0">{{ $t('rep.returnedList') }}</div>
+          <v-table>
+            <thead><tr><th>{{ $t('c.date') }}</th><th>{{ $t('c.docNo') }}</th><th>{{ $t('veh.plate') }}</th><th>{{ $t('c.customer') }}</th><th>{{ $t('ret.reasonLabel') }}</th><th>{{ $t('ret.by') }}</th></tr></thead>
+            <tbody>
+              <tr v-for="x in data.returned.rows" :key="x.id">
+                <td>{{ date(x.returned_at) }}</td>
+                <td><router-link :to="`/repairs/${x.id}`" class="link">{{ x.number }}</router-link></td>
+                <td>{{ x.plate || '–' }}</td><td>{{ x.customer || '–' }}</td>
+                <td>{{ $t(`ret.reason.${x.return_reason}`) }}<div v-if="x.return_note" class="small muted">{{ x.return_note }}</div></td>
+                <td>{{ x.returned_by || '–' }}</td>
               </tr>
             </tbody>
           </v-table>

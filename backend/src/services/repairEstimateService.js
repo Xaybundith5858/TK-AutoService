@@ -44,6 +44,7 @@ async function buildLine(input, job, user, t) {
   const row = {
     line_type, service_id: null, product_id: null, pricing: 'flat', qty: 1,
     unit_price_thb: 0, discount_thb: 0, line_total_thb: 0, warranty_days: 0, warranty_km: 0, description,
+    is_diagnosis: false, scope: null, expected_minutes: null,
   };
   let list = null; // ราคาตั้งต่อหน่วย (ต่ำกว่านี้หรือมีส่วนลด ต้องมีสิทธิ์ sales.price_override)
   if (line_type === 'customer_part') {
@@ -81,6 +82,11 @@ async function buildLine(input, job, user, t) {
     // RQ-2: ประกันตั้งต้นจากบริการ (0 ถ้าไม่ได้ตั้ง) แก้ได้ในบรรทัด
     row.warranty_days = input.warranty_days == null || input.warranty_days === '' ? (s?.warranty_days || 0) : money.int(input.warranty_days, 'warranty_days', 0, 3650);
     row.warranty_km = input.warranty_km == null || input.warranty_km === '' ? (s?.warranty_km || 0) : money.int(input.warranty_km, 'warranty_km', 0, 1000000);
+    // B/C RQ-24: ค่าวินิจฉัย = ค่าแรงที่ติ๊ก (ตั้งต้นจากบริการ) · ขอบเขตงาน + เวลาที่คาด · ไม่มีประกันงาน
+    row.is_diagnosis = input.is_diagnosis == null ? !!s?.is_diagnosis : input.is_diagnosis === true || input.is_diagnosis === 1 || input.is_diagnosis === '1' || input.is_diagnosis === 'true';
+    row.scope = input.scope ? String(input.scope).trim().slice(0, 500) || null : null;
+    row.expected_minutes = input.expected_minutes == null || input.expected_minutes === '' ? null : money.int(input.expected_minutes, 'expected_minutes', 1, 10000);
+    if (row.is_diagnosis) { row.warranty_days = 0; row.warranty_km = 0; }
   }
   // R-3 / RQ-13: เคลมประกัน — ค่าแรงและอะไหล่ราคา 0 (ร้านรับต้นทุนอะไหล่) ไม่ออกประกันใหม่ · ยังต้องให้ลูกค้าตอบ (C27)
   if (input.warranty_id != null && input.warranty_id !== '') {
@@ -134,7 +140,8 @@ function updateLine(jobId, lineId, data, user) {
     const merged = {
       line_type: line.line_type, service_id: line.service_id, product_id: line.product_id, pricing: line.pricing,
       description: line.description, qty: line.qty, unit_price_thb: line.unit_price_thb, discount_thb: line.discount_thb,
-      warranty_days: line.warranty_days, warranty_km: line.warranty_km, warranty_id: line.warranty_id, ...data,
+      warranty_days: line.warranty_days, warranty_km: line.warranty_km, warranty_id: line.warranty_id,
+      is_diagnosis: line.is_diagnosis, scope: line.scope, expected_minutes: line.expected_minutes, ...data,
     };
     const row = await buildLine(merged, job, user, t);
     const before = { qty: line.qty, unit_price_thb: line.unit_price_thb, discount_thb: line.discount_thb, total_thb: line.line_total_thb };

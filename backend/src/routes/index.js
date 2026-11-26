@@ -165,11 +165,13 @@ r.post('/jobs/:id/deposit-waiver', need('jobs.approve'), h(oc.waiveDeposit));
 r.post('/jobs/:id/part-issues', need('jobs.approve', 'jobs.work', 'stock.manage'), h(oc.issueParts));
 r.post('/jobs/:id/repair-close', need('jobs.manage'), h(oc.closeRepair));
 r.post('/jobs/:id/handover', need('jobs.manage', 'sales.manage'), h(oc.handover));
+r.post('/jobs/:id/return', need('jobs.manage', 'sales.manage'), h(oc.returnCar)); // A / RQ-28 ส่งรถคืนไม่ซ่อม
 crudRoutes('/deposit-rules', 'depositRules', ['jobs.view', 'products.manage'], ['settings.manage']);
 // R-5: ใบตรวจรถ (ผู้จัดการใบงาน/ช่างในงาน) + QC (RQ-19 ตรวจสิทธิ์ละเอียดใน checkService) · เพิ่มเข้าใบประเมิน = ผู้จัดการใบงาน
 r.post('/jobs/:id/checks', need('jobs.manage', 'jobs.work', 'jobs.approve'), h(oc.startCheck));
 r.put('/job-checks/:id', need('jobs.manage', 'jobs.work', 'jobs.approve'), h(oc.saveCheck));
 r.post('/job-checks/:id/finish', need('jobs.manage', 'jobs.work', 'jobs.approve'), h(oc.finishCheck));
+r.post('/job-checks/:id/rework-done', need('jobs.work', 'jobs.approve'), h(oc.qcReworkDone)); // F / RQ-30 ช่างที่ต้องแก้ หรือผู้จัดการ
 r.post('/job-check-results/:id/photo', need('jobs.manage', 'jobs.work', 'jobs.approve'), upload, h(oc.checkResultPhoto));
 r.post('/job-check-results/:id/estimate', need('jobs.manage'), h(oc.checkResultToEstimate));
 crudRoutes('/check-items', 'checkItems', ['jobs.view', 'jobs.work', 'products.manage'], ['products.manage', 'settings.manage']);

@@ -1,6 +1,6 @@
 # Audit: workflow A, B, C, F ของงานซ่อม (2026-11-26)
 
-> สถานะ: **audit เสร็จ — รอเจ้าของตอบ RQ-24…RQ-30 ก่อนเริ่มเขียนโค้ด** · ที่มา: prompt "Implement missing auto repair workflows A, B, C, F"
+> สถานะ: **ทำแล้ว (2026-11-26)** — เจ้าของเลือกค่าแนะนำ RQ-24…RQ-30 · ผลตรวจ QA_REPORT ข้อ 47 · ต่างจากแผน: ส่งคืนไม่ซ่อมเก็บเป็น `cancelled` + `returned_at` (ไม่เพิ่มสถานะ `returned`) · C4 (หักค่าวินิจฉัย) ไม่ทำตาม RQ-25 · ที่มา: prompt "Implement missing auto repair workflows A, B, C, F"
 > ตรวจจากโค้ดจริงบน branch `repair-qc` (commit `1ba6141`) และฐานทดสอบ · ไม่สร้างตาราง/API/หน้าซ้ำของเดิม
 
 ## 1. ระบบที่มีอยู่แล้ว (สิ่งที่ prompt ถามหา → ของเดิมที่ตรงกัน)

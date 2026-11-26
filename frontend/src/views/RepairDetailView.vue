@@ -2,6 +2,7 @@
 // หน้างานซ่อม: ใบรับรถ, ขั้นตอน (ย้ายได้), ช่าง, รูป, ประวัติรถ (R-1) + ใบประเมิน/คำตอบลูกค้า/มัดจำ (R-2)
 // + ปิดงาน/ออกบิล, ส่งรถ/รับเงิน, ใบรับประกันวัน+กม. (R-3 · docs/REPAIR_R3_DESIGN.md)
 // + ใบตรวจรถ/QC ก่อนปิดบิล (R-5 · components/RepairChecks.vue)
+// + ส่งรถคืนไม่ซ่อม (workflow A/B, RQ-27/28) · ปิดบิลค่าวินิจฉัยอย่างเดียวโดยไม่เริ่มซ่อม (workflow C, RQ-25/26)
 import { ref, computed, onMounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
@@ -78,6 +79,33 @@ async function cancel() {
   busy.value = true;
   try { await api.post(`/jobs/${props.id}/cancel`); await load(); } catch (e) { app.fail(e); } finally { busy.value = false; }
 }
+// ----- ส่งรถคืน ไม่ซ่อม (RQ-27/28): ยังไม่มีบิลที่มีรายการอนุมัติ · แยกจากยกเลิก -----
+const RETURN_REASONS = ['not_wanted', 'diagnosis_declined', 'repair_declined', 'other'];
+const hasBill = computed(() => !!(j.value?.order && j.value.order.status !== 'cancelled'));
+const canReturn = computed(() => (manage || app.can('sales.manage')) && open.value && !j.value.closed_at && !hasBill.value && !(j.value.part_issues || []).length);
+const rt = ref({ show: false });
+function openReturn() {
+  const lines = j.value.estimate_lines || [];
+  const declinedDiag = lines.some((l) => l.is_diagnosis && l.status === 'declined');
+  const declinedAny = lines.some((l) => l.status === 'declined');
+  rt.value = { show: true, reason: declinedDiag ? 'diagnosis_declined' : declinedAny ? 'repair_declined' : 'not_wanted', note: '', odometer_out: '' };
+}
+const rtOk = computed(() => {
+  const x = rt.value;
+  if (x.reason === 'other' && !x.note.trim()) return false;
+  if (x.odometer_out !== '' && j.value.odometer_in != null && Number(x.odometer_out) < j.value.odometer_in) return false;
+  return true;
+});
+async function doReturn() {
+  const x = rt.value;
+  busy.value = true;
+  try {
+    onChanged(await api.post(`/jobs/${props.id}/return`, { reason: x.reason, note: x.note.trim() || null, odometer_out: x.odometer_out === '' ? null : Number(x.odometer_out) }));
+    rt.value.show = false; app.ok(t('ret.done', { n: plateOf(j.value.vehicle) }));
+  } catch (e) { app.fail(e); } finally { busy.value = false; }
+}
+const statusKey = computed(() => (j.value?.returned_at ? 'returned' : j.value?.repair_status));
+
 async function doCancel() {
   const c = cx.value;
   const forfeit = c.deposit_action === 'forfeit';
@@ -113,7 +141,12 @@ async function doPay() {
   } catch (e) { app.fail(e); } finally { busy.value = false; }
 }
 // ----- ปิดงาน / ออกบิล (R-3) -----
-const canClose = computed(() => manage && open.value && !!j.value?.started_at && !j.value.closed_at);
+// C (RQ-25/26): งานค่าวินิจฉัยอย่างเดียวที่ปิดผลวินิจฉัยแล้ว ออกบิลได้โดยไม่ต้องเริ่มซ่อม (server ตรวจซ้ำ)
+const diagOnlyDone = computed(() => {
+  const ap = (j.value?.estimate_lines || []).filter((l) => l.status === 'approved');
+  return ap.length > 0 && ap.every((l) => l.is_diagnosis) && (j.value.checks || []).some((c) => c.kind === 'diagnosis' && c.status === 'done');
+});
+const canClose = computed(() => manage && open.value && (!!j.value?.started_at || diagOnlyDone.value) && !j.value.closed_at);
 const canHandover = computed(() => (manage || app.can('sales.manage')) && open.value && !!j.value?.closed_at && j.value.repair_status === 'ready');
 const approvedLines = computed(() => (j.value?.estimate_lines || []).filter((l) => l.status === 'approved'));
 const pendingCount = computed(() => (j.value?.estimate_lines || []).filter((l) => l.status === 'pending').length);
@@ -341,11 +374,12 @@ async function removePhoto(p) {
     <template v-else-if="j">
       <PageHeader :title="`${j.number} · ${plateOf(j.vehicle)}`" back="/repairs">
         <template #subtitle>
-          <span class="chip" :class="`tone-${laneOf(j.repair_status)?.tone || 'neutral'}`">{{ $t(`rp.st.${j.repair_status}`) }}</span>
+          <span class="chip" :class="`tone-${laneOf(j.repair_status)?.tone || 'neutral'}`">{{ $t(`rp.st.${statusKey}`) }}</span>
           <span>{{ j.customer?.name }}<template v-if="j.customer?.phone"> · {{ j.customer.phone }}</template></span>
           <span v-if="carOf(j.vehicle)">· {{ carOf(j.vehicle) }}</span>
         </template>
         <v-btn v-if="manage && open && !j.closed_at" variant="outlined" color="error" :disabled="busy" @click="cancel">{{ $t('job.cancel') }}</v-btn>
+        <v-btn v-if="canReturn" variant="outlined" prepend-icon="mdi-car-arrow-left" :disabled="busy" @click="openReturn">{{ $t('ret.btn') }}</v-btn>
         <v-btn v-if="manage && open && !j.closed_at" variant="outlined" prepend-icon="mdi-pencil-outline" @click="openEdit">{{ $t('rp.editIntake') }}</v-btn>
         <template v-if="j.order_id && j.closed_at && showPrice">
           <v-btn variant="outlined" prepend-icon="mdi-file-document-outline" @click="openInvoice">{{ $t('rc.invoice') }}</v-btn>
@@ -386,6 +420,13 @@ async function removePhoto(p) {
             · {{ w.job?.number }}
           </div>
           <div v-if="!j.closed_at && manage" class="small muted mt-1">{{ $t('rc.alertClaim') }}</div>
+        </div>
+      </div>
+
+      <div v-if="j.returned_at" class="alert tone-neutral mb-4">
+        <v-icon icon="mdi-car-arrow-left" />
+        <div><b>{{ $t('ret.title') }}</b> · {{ $t(`ret.reason.${j.return_reason}`) }}<template v-if="j.return_note"> — {{ j.return_note }}</template>
+          <div class="small muted">{{ dateTime(j.returned_at) }} · {{ $t('est.by', { n: j.returned_user?.full_name || '–' }) }}<template v-if="j.odometer_out != null"> · {{ $t('ret.odoOut') }} {{ num(j.odometer_out) }} km</template></div>
         </div>
       </div>
 
@@ -506,7 +547,7 @@ async function removePhoto(p) {
             <router-link v-for="h in history" :key="h.id" :to="h.job_type === 'repair' ? `/repairs/${h.id}` : `/jobs/${h.id}`" class="hist">
               <span class="ic-tile" :class="h.job_type === 'repair' ? 'tone-primary' : 'tone-violet'"><v-icon :icon="h.job_type === 'repair' ? 'mdi-car-wrench' : 'mdi-wrench-outline'" /></span>
               <div class="min0">
-                <div class="font-weight-medium">{{ h.number }} <span class="small muted">· {{ h.job_type === 'repair' ? $t(`rp.st.${h.repair_status}`) : $t(`st.${h.status}`) }}</span></div>
+                <div class="font-weight-medium">{{ h.number }} <span class="small muted">· {{ h.job_type === 'repair' ? $t(`rp.st.${h.returned_at ? 'returned' : h.repair_status}`) : $t(`st.${h.status}`) }}</span></div>
                 <div class="small muted ell">{{ date(h.scheduled_at) }}<template v-if="h.odometer_in != null"> · {{ num(h.odometer_in) }} km</template><template v-if="h.symptom"> · {{ h.symptom }}</template></div>
               </div>
             </router-link>
@@ -661,6 +702,29 @@ async function removePhoto(p) {
           <v-card-actions class="px-5 pb-4">
             <v-spacer /><v-btn variant="text" @click="waive.show = false">{{ $t('c.cancel') }}</v-btn>
             <v-btn variant="flat" color="primary" :loading="busy" :disabled="!waive.reason.trim()" @click="doWaive">{{ $t('dep.waive') }}</v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
+
+      <v-dialog v-model="rt.show" max-width="480" persistent>
+        <v-card v-if="rt.show">
+          <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5 text-wrap">{{ $t('ret.title') }} · {{ j.number }} · {{ plateOf(j.vehicle) }}</v-card-title>
+          <v-card-text class="px-5 d-flex flex-column ga-3">
+            <div class="small muted">{{ $t('ret.hint') }}</div>
+            <v-radio-group v-model="rt.reason" hide-details density="compact" :label="`${$t('ret.reasonLabel')} *`">
+              <v-radio v-for="x in RETURN_REASONS" :key="x" :value="x" :label="$t(`ret.reason.${x}`)" color="primary" />
+            </v-radio-group>
+            <v-textarea v-model="rt.note" :label="rt.reason === 'other' ? `${$t('c.note')} *` : $t('c.note')" rows="2" auto-grow maxlength="255" hide-details="auto" />
+            <v-text-field
+              v-model="rt.odometer_out" :label="$t('ret.odoOut')" suffix="km" inputmode="numeric" hide-details="auto"
+              :hint="j.odometer_in != null ? $t('ret.odoIn', { n: num(j.odometer_in) }) : ''" persistent-hint
+              :error-messages="rt.odometer_out !== '' && j.odometer_in != null && Number(rt.odometer_out) < j.odometer_in ? [$t('err.ODOMETER_LOWER', { odometer_in: num(j.odometer_in) })] : []"
+              @update:model-value="(v) => (rt.odometer_out = String(v || '').replace(/\D/g, '').slice(0, 7))"
+            />
+          </v-card-text>
+          <v-card-actions class="px-5 pb-4">
+            <v-spacer /><v-btn variant="text" @click="rt.show = false">{{ $t('c.back') }}</v-btn>
+            <v-btn variant="flat" color="primary" prepend-icon="mdi-car-arrow-left" :loading="busy" :disabled="!rtOk" @click="doReturn">{{ $t('ret.confirm') }}</v-btn>
           </v-card-actions>
         </v-card>
       </v-dialog>
