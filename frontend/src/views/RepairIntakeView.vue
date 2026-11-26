@@ -57,6 +57,8 @@ watch(vehicleId, async (id) => {
     ]);
   } catch (e) { app.fail(e); }
 });
+// C41: ใบงานซ่อมที่เปิดอยู่และยังไม่ปิดบิลของรถคันนี้ → ไม่เปิดใบใหม่ ให้ไปเพิ่มรายการในใบเดิม (server ตรวจซ้ำ)
+const openJob = computed(() => history.value.find((h) => h.job_type === 'repair' && !h.closed_at && !['delivered', 'cancelled'].includes(h.repair_status)) || null);
 const lastOdo = computed(() => Math.max(0, ...history.value.map((j) => j.odometer_in || 0)));
 
 // ----- ฟอร์ม -----
@@ -74,7 +76,7 @@ const photos = ref([]); // { file, url }
 const busy = ref(false);
 const odoNum = computed(() => (odometer.value === '' ? null : Number(odometer.value)));
 const odoLow = computed(() => odoNum.value != null && lastOdo.value > 0 && odoNum.value < lastOdo.value);
-const ready = computed(() => customer.value && vehicleId.value && odoNum.value != null && symptom.value.trim());
+const ready = computed(() => customer.value && vehicleId.value && !openJob.value && odoNum.value != null && symptom.value.trim());
 const FUEL = computed(() => [t('rp.fuel0'), '¼', '½', '¾', t('rp.fuel4')]);
 
 onMounted(async () => {
@@ -119,6 +121,14 @@ async function save() {
       <v-btn variant="flat" color="primary" prepend-icon="mdi-check" :disabled="!ready" :loading="busy" @click="save">{{ $t('rp.save') }}</v-btn>
     </PageHeader>
 
+    <div v-if="openJob" class="alert tone-error mb-4">
+      <v-icon icon="mdi-car-wrench" />
+      <div class="flex-grow-1">
+        <b>{{ $t('err.REPAIR_OPEN_JOB', { number: openJob.number }) }}</b>
+        <div class="small">{{ $t('rp.openJobHint') }}</div>
+      </div>
+      <v-btn variant="flat" color="primary" size="small" :to="`/repairs/${openJob.id}`" append-icon="mdi-arrow-right">{{ $t('rp.openJobGo', { n: openJob.number }) }}</v-btn>
+    </div>
     <div v-if="warranties.length" class="alert tone-warning mb-4">
       <v-icon icon="mdi-shield-alert-outline" />
       <div>

@@ -33,6 +33,9 @@ const fail = async (role, method, url, body, status, code) => {
 };
 const qtyOf = async (productId) => (await ok('owner', 'get', `/products/${productId}`)).stock_qty;
 // เงินฐานใน API เป็นสตางค์ (570000 = 5,700.00 บาท) จ่ายเป็นบาทเงินสด
+// C41: รถ 1 คันมีใบงานซ่อมที่ยังไม่ปิดบิลได้ใบเดียว — เทสต์ที่ไม่ได้ทดสอบเรื่องรถ ใช้รถคันใหม่ต่อใบงาน
+let carN = 0;
+const freshCar = async () => (await ok('sales', 'post', '/vehicles', { customer_id: S.cust.id, brand: 'Toyota', model: 'Hilux', plate: `ທດ ${1000 + (carN += 1)}` })).id;
 const cashThb = (satang) => [{ method: 'cash', currency: 'THB', amount: (satang / 100).toFixed(2) }];
 
 before(async () => {
@@ -2165,7 +2168,10 @@ test('งานซ่อม R-1: ใบรับรถ (ไม่มีบิล
   const j = await ok('sales', 'post', '/repairs', { ...base, belongings: 'ກ້ອງໜ້າລົດ', technician_ids: [tech.id] });
   assert.match(j.number, /^RP-\d{4}-\d{5}$/);
   assert.deepEqual([j.job_type, j.repair_status, j.status, j.order_id, j.odometer_in, j.fuel_level, j.system_ids], ['repair', 'inspecting', 'scheduled', null, 85000, 2, [engine.id]]);
-  const j2 = await ok('sales', 'post', '/repairs', { ...base, symptom: 'ແອຣ໌ບໍ່ເຢັນ', system_ids: [] });
+  // C41: รถคันเดิมมีใบงานซ่อมเปิดอยู่ (ยังไม่ปิดบิล) → เปิดใบใหม่ไม่ได้ บอกเลขใบเดิม
+  const dup = await fail('sales', 'post', '/repairs', { ...base, symptom: 'ແອຣ໌ບໍ່ເຢັນ' }, 409, 'REPAIR_OPEN_JOB');
+  assert.equal(dup.error.details.number, j.number);
+  const j2 = await ok('sales', 'post', '/repairs', { ...base, vehicle_id: await freshCar(), symptom: 'ແອຣ໌ບໍ່ເຢັນ', system_ids: [] });
 
   // รายการ: แยกจากงานติดตั้ง · กระดาน open=1 · ป้ายประกัน (รถมีประกันจากงานอื่นที่ยังไม่หมด)
   const ids = async (qs) => (await ok('sales', 'get', `/jobs?${qs}&limit=200`)).rows.map((x) => x.id);
@@ -2184,8 +2190,12 @@ test('งานซ่อม R-1: ใบรับรถ (ไม่มีบิล
   assert.deepEqual([r.repair_status, r.status, r.started_at], ['awaiting_approval', 'in_progress', null]);
   // R-2: เริ่มซ่อมต้องมีคำตอบลูกค้าก่อน (C27) — อะไหล่ลูกค้าเอามา (ไม่เข้าบิล ไม่แตะเงิน) อนุมัติหน้าร้าน
   await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' }, 409, 'APPROVAL_REQUIRED');
+  // C42: ลูกค้าปฏิเสธทุกรายการ → มีคำตอบแล้วแต่ยังเริ่มซ่อมไม่ได้
+  const rej = await ok('sales', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'customer_part', description: 'ລາຍການທີ່ລູກຄ້າບໍ່ເອົາ' });
+  await ok('sales', 'post', `/jobs/${j.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: [], declined_ids: rej.estimate_lines.map((x) => x.id) });
+  await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' }, 409, 'NO_APPROVED_WORK');
   const cp = await ok('sales', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'customer_part', description: 'ຜ້າເບຣກລູກຄ້າເອົາມາ' });
-  await ok('sales', 'post', `/jobs/${j.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: cp.estimate_lines.map((x) => x.id) });
+  await ok('sales', 'post', `/jobs/${j.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: cp.estimate_lines.filter((x) => x.status === 'pending').map((x) => x.id) });
   r = await ok('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' });
   assert.ok(r.started_at, 'เริ่มซ่อม = เวลาเริ่ม');
   await fail('technician', 'post', `/jobs/${j.id}/start`, null, 409, 'JOB_TYPE');
@@ -2215,7 +2225,7 @@ test('งานซ่อม R-2: ใบประเมิน (ค่าแรง
   const stockCount = async () => (await q('SELECT COUNT(*) n FROM stock_movements'))[0].n;
   const stockBefore = await stockCount();
   const tech = await m.User.findOne({ where: { username: 'technician' } });
-  const newJob = (extra = {}) => ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: S.vehicle.id, odometer_in: 90000, symptom: 'ແອຣ໌ບໍ່ເຢັນ', technician_ids: [tech.id], ...extra });
+  const newJob = async (extra = {}) => ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: await freshCar(), odometer_in: 90000, symptom: 'ແອຣ໌ບໍ່ເຢັນ', technician_ids: [tech.id], ...extra });
   const line = (j, body, role = 'manager') => ok(role, 'post', `/jobs/${j.id}/estimate-lines`, body);
   const last = (r) => r.estimate_lines[r.estimate_lines.length - 1];
   const detail = (row) => (typeof row.detail === 'string' ? JSON.parse(row.detail) : row.detail);
@@ -2424,7 +2434,7 @@ test('งานซ่อม R-3: เบิก/คืนอะไหล่ (FIFO,
   });
   const svcFlat = await ok('owner', 'post', '/services', { name: 'ປ່ຽນຄອມແອ R3', price: 200000, pricing: 'flat', warranty_days: 90, warranty_km: 5000 });
   const svcHour = await ok('owner', 'post', '/services', { name: 'ກວດໄຟແອ R3', price: 0, pricing: 'hourly', hourly_rate_thb: 40000 });
-  const newJob = (odometer_in = 90000) => ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: S.vehicle.id, odometer_in, symptom: 'ແອບໍ່ເຢັນ R3', technician_ids: [tech.id] });
+  const newJob = async (odometer_in = 90000, car = null) => ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: car || await freshCar(), odometer_in, symptom: 'ແອບໍ່ເຢັນ R3', technician_ids: [tech.id] });
   const add = (j, body) => ok('manager', 'post', `/jobs/${j.id}/estimate-lines`, body);
   const approveAll = (j, lines) => ok('manager', 'post', `/jobs/${j.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: lines.filter((x) => x.status === 'pending').map((x) => x.id) });
   const byDesc = (r, d) => r.estimate_lines.find((x) => x.description.startsWith(d));
@@ -2574,7 +2584,7 @@ test('งานซ่อม R-3: เบิก/คืนอะไหล่ (FIFO,
   assert.equal(await qtyOf(gas.id), beforeC);
 
   // ----- งาน D: รถกลับมาในประกัน (RQ-13) ที่ 91,000 km → ประกันค่าแรงยังคุ้มครอง เหลือ 4,012 km -----
-  const D = await newJob(91000);
+  const D = await newJob(91000, A.vehicle_id); // เคลมประกันต้องเป็นรถคันเดียวกับงาน A (ส่งรถแล้ว จึงเปิดใบใหม่ได้)
   r = await ok('sales', 'get', `/jobs/${D.id}`);
   const wLabor = r.vehicle_warranties.find((w) => w.id === ws[0].id);
   assert.deepEqual([wLabor.active, wLabor.km_left], [true, 4012]);
@@ -2623,7 +2633,7 @@ test('งานซ่อม R-4: ค่าคอมช่าง (ค่าแร
   const part = await ok('owner', 'post', '/products', { name: 'ອາໄຫຼ່ R4', price_retail: 50000 });
   await m.sequelize.transaction((t) => stockSvc.addLot({ warehouse_id: wh.id, source_type: 'adjust', type: 'adjust_in', ref: { type: 'test', id: 0, no: 'R4' }, product_id: part.id, qty: 1, unit_cost_thb: 30000 }, t));
   const svc = await ok('owner', 'post', '/services', { name: 'ຄ່າແຮງ R4', price: 200000, pricing: 'flat' });
-  const J = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: S.vehicle.id, odometer_in: 95000, symptom: 'R4', technician_ids: [tech.id, tech2.id] });
+  const J = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: await freshCar(), odometer_in: 95000, symptom: 'R4', technician_ids: [tech.id, tech2.id] });
   // ค่าแรง 2,000 ลด 200 = 1,800 · อะไหล่ 500 (ไม่คิดคอม)
   await ok('manager', 'post', `/jobs/${J.id}/estimate-lines`, { line_type: 'labor', service_id: svc.id, discount_thb: 20000 });
   let r = await ok('manager', 'post', `/jobs/${J.id}/estimate-lines`, { line_type: 'part', product_id: part.id, qty: 1 });
@@ -2709,7 +2719,7 @@ test('งานซ่อม R-5: ใบตรวจรถฟรี (ไม่ส
   const before = await counts();
   const part = await ok('owner', 'post', '/products', { name: 'ອາໄຫຼ່ R5', price_retail: 50000 });
   await m.sequelize.transaction((t) => stockSvc.addLot({ warehouse_id: wh.id, source_type: 'adjust', type: 'adjust_in', ref: { type: 'test', id: 0, no: 'R5' }, product_id: part.id, qty: 3, unit_cost_thb: 30000 }, t));
-  const J = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: S.vehicle.id, odometer_in: 120000, symptom: 'ຊ່ວງລ່າງມີສຽງ R5', system_ids: [susp.id], technician_ids: [tech.id] });
+  const J = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: await freshCar(), odometer_in: 120000, symptom: 'ຊ່ວງລ່າງມີສຽງ R5', system_ids: [susp.id], technician_ids: [tech.id] });
   const afterJob = await counts();
   const draftOf = (job, kind) => job.checks.find((c) => c.kind === kind && c.status === 'draft');
   const res = (check, name) => check.results.find((x) => x.name === name);
@@ -2826,7 +2836,7 @@ test('งานซ่อม R-5: ใบตรวจรถฟรี (ไม่ส
   await fail('technician2', 'post', `/jobs/${J.id}/checks`, { kind: 'qc' }, 409, 'BILL_CLOSED');
 
   // ⑦ qc_self_check เปิด = ช่างในงานตรวจเองได้ · systems = เฉพาะงานที่มีรายการ QC ของระบบ · off = ไม่บังคับ
-  const K = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: S.vehicle.id, odometer_in: 121000, symptom: 'R5 K', system_ids: [], technician_ids: [tech.id] });
+  const K = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: await freshCar(), odometer_in: 121000, symptom: 'R5 K', system_ids: [], technician_ids: [tech.id] });
   r = await ok('manager', 'post', `/jobs/${K.id}/estimate-lines`, { line_type: 'labor', description: 'ກວດທົ່ວໄປ R5', unit_price_thb: 20000 });
   await ok('manager', 'post', `/jobs/${K.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: r.estimate_lines.map((x) => x.id) });
   await ok('technician', 'post', `/jobs/${K.id}/repair-status`, { status: 'repairing' });
@@ -2852,7 +2862,7 @@ test('งานซ่อม A/B/C/F: ส่งรถคืนไม่ซ่อ�
   const day = require('../src/utils/money').today();
   const range = `from=${day}&to=${day}`;
   await ok('owner', 'put', '/settings', { qc_mode: 'all', qc_self_check: false });
-  const newJob = (symptom) => ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: S.vehicle.id, odometer_in: 130000, symptom, system_ids: [], technician_ids: [tech.id] });
+  const newJob = async (symptom) => ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: await freshCar(), odometer_in: 130000, symptom, system_ids: [], technician_ids: [tech.id] });
   const draftOf = (job, kind) => job.checks.find((c) => c.kind === kind && c.status === 'draft');
   const audit = async (id, action) => q(`SELECT user_id, detail FROM audit_logs WHERE entity = 'job_order' AND entity_id = ${id} AND action = '${action}'`);
 
@@ -2944,7 +2954,7 @@ test('งานซ่อม A/B/C/F: ส่งรถคืนไม่ซ่อ�
   assert.equal((await counts()).c - cC.c, 1, 'รับเงินค่าวินิจฉัย 1 รายการ');
 
   // ---------- F: QC ไม่ผ่าน → งานต้องแก้ (รายการ/ช่าง/วิธีแก้) → ช่างแจ้งแก้แล้ว → QC รอบใหม่ ----------
-  const F = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: S.vehicle.id, odometer_in: 131000, symptom: 'ປ່ຽນໂຊ້ກ F', system_ids: [], technician_ids: [tech.id] });
+  const F = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: await freshCar(), odometer_in: 131000, symptom: 'ປ່ຽນໂຊ້ກ F', system_ids: [], technician_ids: [tech.id] });
   r = await ok('manager', 'post', `/jobs/${F.id}/estimate-lines`, { line_type: 'labor', service_id: diag.id });
   r = await ok('manager', 'post', `/jobs/${F.id}/estimate-lines`, { line_type: 'labor', description: 'ປ່ຽນໂຊ້ກໜ້າ', unit_price_thb: 100000 });
   r = await ok('manager', 'post', `/jobs/${F.id}/estimate-lines`, { line_type: 'labor', description: 'ລ້າງລົດ', unit_price_thb: 10000 });
@@ -2990,7 +3000,7 @@ test('งานซ่อม A/B/C/F: ส่งรถคืนไม่ซ่อ�
   assert.equal(r.order.total_thb, 150000, 'ค่าวินิจฉัย 500 + ค่าซ่อม 1,000 คิดแยก ไม่หัก');
 
   // ช่างไม่ได้ระบุคน (RQ-29) = ช่างทุกคนในงานกดแจ้งได้
-  const G = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: S.vehicle.id, odometer_in: 132000, symptom: 'G', system_ids: [], technician_ids: [tech.id] });
+  const G = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: await freshCar(), odometer_in: 132000, symptom: 'G', system_ids: [], technician_ids: [tech.id] });
   r = await ok('manager', 'post', `/jobs/${G.id}/estimate-lines`, { line_type: 'labor', description: 'ງານ G', unit_price_thb: 10000 });
   await ok('manager', 'post', `/jobs/${G.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: [r.estimate_lines[0].id] });
   await ok('technician', 'post', `/jobs/${G.id}/repair-status`, { status: 'repairing' });

@@ -128,6 +128,7 @@ const onChanged = (job) => { j.value = { ...j.value, ...job }; };
 const startBlock = computed(() => {
   if (!j.value || !open.value || j.value.started_at || j.value.repair_status === 'repairing') return '';
   if (!(j.value.approvals || []).length) return t('dep.needAnswer');
+  if (!(j.value.estimate_lines || []).some((l) => l.status === 'approved' && !l.is_diagnosis)) return t('err.NO_APPROVED_WORK');
   if (dep.value && dep.value.short_thb > 0 && !dep.value.waived) return t('dep.blocked', { a: `฿${thb(dep.value.short_thb)}` });
   return '';
 });

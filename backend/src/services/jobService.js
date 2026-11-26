@@ -142,6 +142,14 @@ function createRepair(data, user) {
     const vehicle = data.vehicle_id ? await Vehicle.findByPk(data.vehicle_id, { transaction: t }) : null;
     if (!vehicle) throw bad('VEHICLE_REQUIRED', 'vehicle_id is required', { field: 'vehicle_id' });
     if (vehicle.customer_id !== customer.id) throw bad('VEHICLE_NOT_CUSTOMER', 'Vehicle does not belong to this customer', { field: 'vehicle_id' });
+    // C41 (ตาม RQ-15/C32): รถที่มีใบงานซ่อมเปิดอยู่และยังไม่ปิดบิล → งานเพิ่มใส่ในใบประเมินของใบงานเดิม (รอบใหม่)
+    // ปิดบิลแล้ว (รอรับรถ) → เปิดใบงานใหม่ได้ · ล็อกแถวรถกันกดสร้างพร้อมกัน 2 ใบ
+    await Vehicle.findByPk(vehicle.id, { transaction: t, lock: t.LOCK.UPDATE });
+    const busyJob = await JobOrder.findOne({
+      where: { job_type: 'repair', vehicle_id: vehicle.id, closed_at: null, repair_status: { [Op.notIn]: REPAIR_CLOSED } },
+      attributes: ['id', 'number'], transaction: t,
+    });
+    if (busyJob) throw conflict('REPAIR_OPEN_JOB', `Vehicle already has open repair job ${busyJob.number}`, { id: busyJob.id, number: busyJob.number });
     const fields = await repairFields(data, false, t);
     const number = await common.nextNumber('RP', t);
     const job = await JobOrder.create({

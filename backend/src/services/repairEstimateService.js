@@ -280,6 +280,11 @@ function waiveDeposit(jobId, data, user) {
 /** ก่อนย้ายไป "กำลังซ่อม": ต้องมีคำตอบลูกค้าแล้ว (C27) และมัดจำครบ หรือผู้จัดการอนุญาต (RQ-1) */
 async function assertCanStart(job, t) {
   if (!(await approvalCount(job.id, t))) throw conflict('APPROVAL_REQUIRED', 'Record the customer answer to the estimate first');
+  // C42: ลูกค้าไม่อนุมัติรายการซ่อมเลย (ปฏิเสธทั้งหมด หรืออนุมัติแค่ค่ากวดวิเคราะ) → เริ่มซ่อมไม่ได้
+  // ทางออก: เพิ่มรายการแล้วขอคำตอบใหม่ · ปิดบิลค่ากวดวิเคราะ · หรือส่งรถคืนไม่ซ่อม
+  if (!(await JobEstimateLine.count({ where: { job_id: job.id, status: 'approved', is_diagnosis: false }, transaction: t }))) {
+    throw conflict('NO_APPROVED_WORK', 'The customer approved no repair work');
+  }
   const dep = await depositInfo(job, t);
   if (dep.short_thb > 0 && !job.deposit_waived_at) {
     throw conflict('DEPOSIT_REQUIRED', `Deposit ${dep.required_thb} required, received ${dep.paid_thb}`, { required_thb: dep.required_thb, paid_thb: dep.paid_thb, short_thb: dep.short_thb });
