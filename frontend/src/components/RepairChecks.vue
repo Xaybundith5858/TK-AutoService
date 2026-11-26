@@ -99,6 +99,23 @@ const counts = (c) => {
 };
 const findings = computed(() => (insDone.value?.results || []).filter((r) => ['critical', 'watch'].includes(r.status))
   .sort((a, b) => (a.status === b.status ? a.sort - b.sort : a.status === 'critical' ? -1 : 1)));
+// รายการที่กวดแล้วตามผล (กดกล่องสรุปเพื่อดู) — ข้อที่ "ดี" ก็เก็บไว้ทุกข้อ
+const insShow = ref('');
+const qcShow = ref(false);
+const insOlder = computed(() => byKind('inspection').filter((c) => c.status === 'done' && c.id !== insDone.value?.id).reverse());
+const qcOlder = computed(() => qcList.value.filter((c) => c.status === 'done' && c.id !== qcLast.value?.id).reverse());
+const grouped = (c, keep) => {
+  const out = [];
+  for (const r of (c?.results || []).filter(keep).slice().sort((a, b) => a.sort - b.sort)) {
+    const name = r.group_name || '';
+    let g = out.find((x) => x.name === name);
+    if (!g) { g = { name, rows: [] }; out.push(g); }
+    g.rows.push(r);
+  }
+  return out;
+};
+const insItems = computed(() => (insShow.value ? grouped(insDone.value, (r) => (r.status || 'not_checked') === insShow.value) : []));
+const qcItems = computed(() => (qcShow.value ? grouped(qcLast.value, () => true) : []));
 const label = (r) => `${locName(r, locale.value)}${r.unit && r.value != null ? ` ${num(r.value)} ${r.unit}` : ''}`;
 
 const busy = ref(false);
@@ -238,8 +255,10 @@ function sendWhatsApp() {
   const c = insDone.value;
   const k = counts(c);
   const rows = findings.value.map((r) => `• ${t(`ck.st.${r.status}`)}: ${label(r)}${r.note ? ` — ${r.note}` : ''}`);
+  const goods = (c.results || []).filter((r) => r.status === 'good').sort((a, b) => a.sort - b.sort).map((r) => `✓ ${label(r)}`);
   const text = [app.settings?.shop_name || '', t('ck.waGreeting', { no: j.value.number, car: [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' ') }), '',
-    INS.map((s) => `${t(`ck.st.${s}`)} ${k[s]}`).join(' · '), ...(rows.length ? ['', ...rows] : ['', t('ck.waNoFinding')]), '', t('ck.waEnd')].join('\n');
+    INS.map((s) => `${t(`ck.st.${s}`)} ${k[s]}`).join(' · '), ...(rows.length ? ['', ...rows] : ['', t('ck.waNoFinding')]),
+    ...(goods.length ? ['', `${t('ck.waGood')}:`, ...goods] : []), '', t('ck.waEnd')].join('\n');
   window.open(`https://wa.me/${waPhone.value}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 }
 
@@ -308,7 +327,20 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
       <div v-if="!insDone && !insDraft" class="small muted">{{ $t('ck.insEmpty') }}</div>
       <template v-if="insDone">
         <div class="sum4">
-          <div v-for="s in INS" :key="s" class="s4" :class="`tone-${TONE[s]}`"><b class="tn">{{ counts(insDone)[s] }}</b><span>{{ $t(`ck.st.${s}`) }}</span></div>
+          <button
+            v-for="s in INS" :key="s" type="button" class="s4" :class="[`tone-${TONE[s]}`, { on: insShow === s }]"
+            :disabled="!counts(insDone)[s]" :aria-pressed="insShow === s" :title="$t('ck.showItems')" @click="insShow = insShow === s ? '' : s"
+          ><b class="tn">{{ counts(insDone)[s] }}</b><span>{{ $t(`ck.st.${s}`) }} <v-icon v-if="counts(insDone)[s]" :icon="insShow === s ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="14" /></span></button>
+        </div>
+        <div v-if="insShow" class="items mt-2">
+          <div class="lbl">{{ $t('ck.itemsOf', { s: $t(`ck.st.${insShow}`), n: counts(insDone)[insShow] }) }}</div>
+          <div v-for="g in insItems" :key="g.name">
+            <div v-if="g.name" class="grp">{{ g.name }}</div>
+            <div v-for="r in g.rows" :key="r.id" class="ir">
+              <v-icon :icon="insShow === 'good' ? 'mdi-check' : insShow === 'not_checked' ? 'mdi-minus' : 'mdi-alert-circle-outline'" size="16" :class="TONE[insShow] === 'neutral' ? 'muted' : `text-${TONE[insShow]}`" />
+              <span class="min0">{{ label(r) }}<span v-if="r.note" class="small muted"> — {{ r.note }}</span></span>
+            </div>
+          </div>
         </div>
         <div v-if="findings.length" class="mt-3">
           <div class="lbl">{{ $t('ck.findings') }}</div>
@@ -323,7 +355,21 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
             <v-btn v-else-if="manage && open && !j.closed_at" variant="text" size="small" color="primary" prepend-icon="mdi-plus" :loading="busy" @click="toEstimate(r)">{{ $t('ck.toEstimate') }}</v-btn>
           </div>
         </div>
-        <div v-else class="small text-success mt-3"><v-icon icon="mdi-check-circle-outline" size="16" /> {{ $t('ck.noFinding') }}</div>
+        <div v-else class="small text-success mt-3 d-flex align-center ga-1 flex-wrap">
+          <v-icon icon="mdi-check-circle-outline" size="16" /> {{ $t('ck.noFinding') }}
+          <v-btn v-if="counts(insDone).good && insShow !== 'good'" variant="text" size="small" color="primary" @click="insShow = 'good'">{{ $t('ck.seeChecked', { n: counts(insDone).good }) }}</v-btn>
+        </div>
+        <v-menu v-if="insOlder.length">
+          <template #activator="{ props: mp }">
+            <v-btn v-bind="mp" variant="text" size="small" class="mt-2" prepend-icon="mdi-history" append-icon="mdi-chevron-down">{{ $t('ck.olderRounds') }} ({{ insOlder.length }})</v-btn>
+          </template>
+          <v-list density="compact">
+            <v-list-item v-for="c in insOlder" :key="c.id" prepend-icon="mdi-printer-outline" @click="openPrint(c)">
+              <v-list-item-title>{{ dateTime(c.done_at) }} · {{ c.inspector?.full_name || '–' }}</v-list-item-title>
+              <v-list-item-subtitle>{{ INS.map((s) => `${$t(`ck.st.${s}`)} ${counts(c)[s]}`).join(' · ') }}</v-list-item-subtitle>
+            </v-list-item>
+          </v-list>
+        </v-menu>
       </template>
     </section>
 
@@ -344,7 +390,28 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
         <div class="small muted">
           {{ $t('ck.qcRound', { n: qcLast.round }) }} · {{ $t('ck.st.pass') }} {{ counts(qcLast).pass }} · {{ $t('ck.st.fail') }} {{ counts(qcLast).fail }} · {{ $t('ck.st.na') }} {{ counts(qcLast).na }}
           · {{ qcLast.inspector?.full_name || '–' }} · {{ dateTime(qcLast.done_at) }}
+          <v-btn variant="text" size="x-small" color="primary" :append-icon="qcShow ? 'mdi-chevron-up' : 'mdi-chevron-down'" @click="qcShow = !qcShow">{{ $t('ck.seeAll', { n: qcLast.results?.length || 0 }) }}</v-btn>
         </div>
+        <div v-if="qcShow" class="items mt-2">
+          <div v-for="g in qcItems" :key="g.name">
+            <div v-if="g.name" class="grp">{{ g.name }}</div>
+            <div v-for="r in g.rows" :key="r.id" class="ir">
+              <span class="chip sm" :class="`tone-${TONE[r.status || 'na']}`">{{ $t(`ck.st.${r.status || 'na'}`) }}</span>
+              <span class="min0">{{ locName(r, locale) }}<span v-if="r.note" class="small muted"> — {{ r.note }}</span></span>
+            </div>
+          </div>
+        </div>
+        <v-menu v-if="qcOlder.length">
+          <template #activator="{ props: mp }">
+            <v-btn v-bind="mp" variant="text" size="small" class="mt-2" prepend-icon="mdi-history" append-icon="mdi-chevron-down">{{ $t('ck.olderRounds') }} ({{ qcOlder.length }})</v-btn>
+          </template>
+          <v-list density="compact">
+            <v-list-item v-for="c in qcOlder" :key="c.id" prepend-icon="mdi-printer-outline" @click="openPrint(c)">
+              <v-list-item-title>{{ $t('ck.qcRound', { n: c.round }) }} · {{ dateTime(c.done_at) }}</v-list-item-title>
+              <v-list-item-subtitle>{{ $t('ck.st.pass') }} {{ counts(c).pass }} · {{ $t('ck.st.fail') }} {{ counts(c).fail }} · {{ $t('ck.st.na') }} {{ counts(c).na }}</v-list-item-subtitle>
+            </v-list-item>
+          </v-list>
+        </v-menu>
         <div v-if="qc.state === 'fail' && qcFails.length" class="lbl mt-3">{{ $t('ck.reworkTitle') }}</div>
         <div v-for="r in qcFails" :key="r.id" class="f-row">
           <span class="chip tone-error">{{ $t('ck.st.fail') }}</span>
@@ -509,6 +576,14 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
 .sum4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }
 .s4 { border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); }
 .s4 b { font-size: var(--fs-lg); line-height: 1.2; }
+button.s4 { font: inherit; font-size: var(--fs-xs); text-align: left; border: 1px solid transparent; cursor: pointer; }
+button.s4:hover:not(:disabled) { border-color: var(--c-border); }
+button.s4:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
+button.s4.on { border-color: currentColor; }
+button.s4:disabled { cursor: default; }
+.items { border: 1px solid var(--c-border); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
+.ir { display: flex; align-items: center; gap: var(--sp-2); padding: 4px 0; font-size: var(--fs-sm); }
+.chip.sm { height: 20px; padding: 0 8px; font-size: 11px; }
 .f-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); }
 .grp { font-size: var(--fs-xs); font-weight: 700; color: var(--c-muted); padding: var(--sp-3) 0 var(--sp-1); }
 .it { display: grid; grid-template-columns: minmax(0, 1fr) auto 112px auto; gap: var(--sp-2) var(--sp-3); align-items: center; padding: 6px 0; border-top: 1px solid var(--c-border); }
