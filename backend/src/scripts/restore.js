@@ -6,6 +6,7 @@
 //   - มีโปรแกรมอื่นต่อฐานอยู่ (เช่น backend เปิดอยู่) = ไม่ทำ
 //   - ไฟล์ต้องเป็นไฟล์สำรองที่จบครบ ("Dump completed")
 //   - --uploads=<โฟลเดอร์ uploads-...> คืนรูปด้วย (รูปเดิมย้ายไปเก็บไว้ ไม่ลบ)
+//   - --only-if-new ใช้ตอนติดตั้งครั้งแรก (first-install.cmd): มีฐานอยู่แล้ว = ไม่ทำ กันข้อมูลร้านถูกทับด้วยไฟล์เก่า
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -34,6 +35,9 @@ async function main() {
     const [others] = await conn.query('SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE DB = ? AND ID <> CONNECTION_ID()', [env.DB_NAME]);
     if (others[0].n > 0) throw new Error(`${others[0].n} other connection(s) to ${env.DB_NAME} — close the shop program (backend) first`);
     const [exists] = await conn.query('SELECT COUNT(*) AS n FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?', [env.DB_NAME]);
+    if (exists[0].n > 0 && process.argv.includes('--only-if-new')) {
+      throw new Error(`${env.DB_NAME} already exists — first install was done already. To replace the data on purpose use: npm run db:restore -- --file=... --yes-real`);
+    }
     if (exists[0].n > 0) {
       const safety = await backup();
       console.log(`safety backup of current data: ${safety.file}`);

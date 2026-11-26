@@ -1,7 +1,8 @@
 // สำรองฐานข้อมูลเป็นไฟล์ .sql: npm run db:backup (ฐานจริง) / npm run db:backup:test
 // ไฟล์อยู่ที่ <project>/backups/<db>-YYYYMMDD-HHmm.sql (ไม่ขึ้น git) รหัสผ่านส่งผ่าน MYSQL_PWD ไม่อยู่ใน command line
 // สำรองประจำวัน: npm run backup:daily → ฐาน + รูป (uploads) + ลบไฟล์เก่าเกิน BACKUP_KEEP ชุด (ค่าตั้งต้น 30)
-//   BACKUP_DIR = โฟลเดอร์ปลายทาง (เช่น ไดรฟ์ USB D:\TK-Backup) ไม่ตั้ง = <project>/backups
+//   BACKUP_DIR = โฟลเดอร์ปลายทาง ไม่ตั้ง = <project>/backups
+//   BACKUP_COPY_DIR = สำเนาชุดเดียวกันไปอีกที่ (USB เช่น E:\TK-Backup) ไม่ได้เสียบ = ข้าม (WARN) ไม่ถือว่าสำรองพัง
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -56,8 +57,7 @@ function backupUploads() {
 }
 
 /** เก็บไว้ล่าสุด keep ชุดต่อฐาน (ไฟล์ .sql และโฟลเดอร์ uploads) ที่เหลือลบ · ไม่แตะไฟล์ของฐานอื่น */
-function prune(keep) {
-  const dir = backupDir();
+function prune(keep, dir = backupDir()) {
   const removed = [];
   const groups = [
     { re: new RegExp(`^${env.DB_NAME}-\\d{8}-\\d{4}\\.sql$`), dir: false },
@@ -73,7 +73,17 @@ function prune(keep) {
   return removed;
 }
 
-module.exports = { backup, backupUploads, prune, findTool, backupDir, stamp };
+/** คัดลอกชุดที่เพิ่งสำรองไป BACKUP_COPY_DIR (USB) · ไดรฟ์ไม่อยู่ = ข้าม คืน null */
+function copyOut(items, keep, copyDir = process.env.BACKUP_COPY_DIR) {
+  if (!copyDir) return null;
+  const dir = path.resolve(copyDir);
+  if (!fs.existsSync(path.parse(dir).root)) return { dir, skipped: true };
+  fs.mkdirSync(dir, { recursive: true });
+  for (const src of items.filter(Boolean)) fs.cpSync(src, path.join(dir, path.basename(src)), { recursive: true });
+  return { dir, skipped: false, removed: prune(keep, dir) };
+}
+
+module.exports = { backup, backupUploads, prune, copyOut, findTool, backupDir, stamp };
 
 if (require.main === module) {
   const daily = process.argv.includes('--daily');
@@ -86,6 +96,9 @@ if (require.main === module) {
       const keep = Math.max(1, Number(process.env.BACKUP_KEEP || 30));
       const removed = prune(keep);
       console.log(`kept last ${keep} · removed ${removed.length}${removed.length ? `: ${removed.join(', ')}` : ''}`);
+      const c = copyOut([file, up.target], keep);
+      if (c && c.skipped) console.warn(`WARN copy skipped: drive for ${c.dir} not found (USB not plugged in?) — local backup is OK`);
+      else if (c) console.log(`copy ok: ${c.dir} · removed ${c.removed.length} old`);
     }
   })().catch((e) => { console.error(`BACKUP FAILED: ${e.message}`); process.exit(1); });
 }

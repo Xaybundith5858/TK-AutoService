@@ -5,7 +5,7 @@ chcp 65001 >nul
 cd /d "%~dp0..\..\backend"
 if not exist "..\backups" mkdir "..\backups"
 echo [%date% %time%] backup start >> "..\backups\backup-log.txt"
-call npm run backup:daily >> "..\backups\backup-log.txt" 2>&1
+node src\scripts\backup.js --daily >> "..\backups\backup-log.txt" 2>&1
 if errorlevel 1 (
   echo [%date% %time%] BACKUP FAILED >> "..\backups\backup-log.txt"
   exit /b 1

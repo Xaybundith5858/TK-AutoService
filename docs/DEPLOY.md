@@ -3,7 +3,7 @@
 แบบที่เตรียมไว้: **คอมเครื่องหลักในร้าน (Windows) เป็นเครื่องแม่** ส่วนเครื่องอื่นในร้าน (แท็บเล็ต มือถือ คอมหน้าร้าน) เปิดผ่าน Wi-Fi/LAN เดียวกัน
 โปรแกรมเปิดพอร์ตเดียวคือ `4100` ทั้ง API และหน้าจอ ไม่ต้องเปิด dev server ของหน้าจอแยก
 
-> ยังไม่ได้ติดตั้งจริง ต้องรอเจ้าของตอบคำถาม PD-D1…D5 (หัวข้อ 8) ก่อน
+> เจ้าของเลือกค่าแนะนำ PD-D1…D5 ทั้งหมด (2026-11-26, หัวข้อ 8) · เครื่องมือติดตั้งพร้อมและซ้อมติดตั้งบนเครื่องพัฒนาแล้ว · การติดตั้งบนเครื่องร้านต้องทำที่เครื่องนั้น (หัวข้อ 2)
 
 ## 1. ภาพรวม
 
@@ -26,19 +26,36 @@
 
 ## 2. ติดตั้งครั้งแรก
 
+**ที่เครื่องพัฒนา** — สร้างชุดติดตั้ง (โปรแกรมจาก commit ล่าสุด + ข้อมูลจริงตอนนี้ + รูป):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\windows\make-package.ps1
+```
+
+ได้ `backups\package\TK-AutoService-YYYYMMDD-HHmm.zip` — มีข้อมูลร้านจริง คัดลอกด้วย USB เท่านั้น ไม่ส่งทาง chat/อีเมล
+หลังสร้างชุดติดตั้งแล้ว **ห้ามขาย/บันทึกบนเครื่องพัฒนาอีก** (ข้อมูลจะไม่ตามไปเครื่องร้าน) ถ้าจำเป็นให้สร้างชุดใหม่
+
+**ที่เครื่องร้าน**
+
 | # | ทำอะไร | หมายเหตุ |
 |---|---|---|
-| 1 | ติดตั้ง **MySQL 8** (Server + Shell/Client) | ตั้งรหัส root ที่เดายาก จดเก็บไว้ที่ปลอดภัย |
+| 1 | ติดตั้ง **MySQL 8.0** (Server) | ตั้งรหัส root ที่เดายาก จดเก็บไว้ที่ปลอดภัย |
 | 2 | ติดตั้ง **Node.js LTS** (20 ขึ้นไป) | เลือก "Add to PATH" |
-| 3 | คัดลอกโฟลเดอร์โปรเจกต์ไปไว้ เช่น `C:\TK-AutoService` | ไม่ต้องเอา `node_modules`, `backups`, `uploads/test` |
-| 4 | สร้าง `backend\.env` จาก `backend\.env.example` | ดูหัวข้อ 3 |
-| 5 | ดับเบิลคลิก `tools\windows\update.cmd` | ติดตั้ง package → สำรอง → migration → build หน้าจอ |
-| 6 | ครั้งแรกเท่านั้น: `cd backend` แล้ว `npm run db:init` | สร้างฐาน + บัญชี owner จาก `ADMIN_*` (ถ้าย้ายฐานเดิมมา ใช้ `db:restore` แทน หัวข้อ 6) |
-| 7 | ดับเบิลคลิก `tools\windows\start-shop.cmd` | หน้าต่างนี้ต้องเปิดค้างไว้ (ปิด = ระบบหยุด) |
-| 8 | เปิด `http://localhost:4100` บนเครื่องแม่ แล้วเข้าสู่ระบบ | เปลี่ยนรหัสผ่าน owner ทันที (เมนูผู้ใช้มุมขวาบน) |
-| 9 | ตั้งค่าก่อนเริ่มขาย | เรต LAK/USD, ยอดยกมาทุกบัญชีเงิน, ราคาขายสินค้า, ผู้ใช้ของพนักงาน |
+| 3 | แตกไฟล์ zip ไปที่ `C:\TK-AutoService` | ได้โฟลเดอร์ `backend`, `frontend`, `tools`, `docs`, `transfer` |
+| 4 | เปิด PowerShell แบบ **Run as Administrator** แล้วรัน `setup-shop.ps1` (ด้านล่าง) | สร้าง `backend\.env` (ถามรหัส MySQL, สุ่ม JWT_SECRET), เปิด firewall 4100 เฉพาะ Private, ตั้ง Task Scheduler "TK Start" + "TK Backup" 22:00, ตั้งสำเนา USB, บอก IP เครื่อง |
+| 5 | ดับเบิลคลิก `tools\windowsirst-install.cmd` | ติดตั้ง package → คืนข้อมูลจาก `transfer` → สำรอง → migration → build หน้าจอ · **มีฐานอยู่แล้ว = ไม่ทำ** (กันทับข้อมูลร้าน) |
+| 6 | ดับเบิลคลิก `tools\windows\start-shop.cmd` (ครั้งต่อไปเปิดเองเมื่อ log on) | หน้าต่างนี้ต้องเปิดค้างไว้ (ปิด = ระบบหยุด) |
+| 7 | เปิด `http://localhost:4100` แล้วเข้าสู่ระบบด้วยบัญชีเดิมของฐานจริง | เปลี่ยนรหัสผ่านทันที (เมนูผู้ใช้มุมขวาบน) |
+| 8 | ตั้ง IP คงที่ที่ router + ตั้ง Wi-Fi ร้านเป็น Private network | เครื่องอื่นเปิด `http://<IP>:4100` |
+| 9 | ดับเบิลคลิก `backup-daily.cmd` หนึ่งครั้ง | `backupsackup-log.txt` ต้องมี `backup done` (และ `copy ok` ถ้าเสียบ USB) |
+| 10 | ตั้งค่าก่อนเริ่มขาย | เรต LAK/USD, ยอดยกมาทุกบัญชีเงิน, ราคาขายสินค้า (Profender 36 รายการยังเป็น 0), ผู้ใช้ของพนักงาน |
 
-> ข้อ 6 ห้ามรัน `db:init` ซ้ำบนฐานที่มีข้อมูลแล้ว
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\TK-AutoService	ools\windows\setup-shop.ps1 -UsbDir E:\TK-Backup
+```
+
+- เปลี่ยน `E:` เป็นอักษรไดรฟ์ USB จริง · ลองดูก่อนโดยไม่เปลี่ยนอะไร: เติม `-DryRun`
+- เริ่มฐานใหม่แทนการย้ายข้อมูล (ไม่ใช่ค่าที่เลือก): ข้ามข้อ 5 แล้วรัน `npm ci --omit=dev` + `npm run db:init` ใน `backend` แล้ว `update.cmd`
 
 ## 3. ไฟล์ `backend\.env` บนเครื่องร้าน
 
@@ -52,7 +69,8 @@
 | `JWT_SECRET` | สุ่มยาว 48 ตัวขึ้นไป: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` — ห้ามใช้ค่าเดียวกับเครื่องพัฒนา |
 | `JWT_EXPIRES_IN` | `12h` (ล็อกอินใหม่วันละครั้ง) |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | ใช้ตอน `db:init` ครั้งแรกเท่านั้น หลังเปลี่ยนรหัสในหน้าจอแล้วลบค่านี้ทิ้งได้ |
-| `BACKUP_DIR` (ไม่บังคับ) | โฟลเดอร์สำรอง เช่น `E:\TK-Backup` |
+| `BACKUP_DIR` (ไม่บังคับ) | โฟลเดอร์สำรองหลัก ไม่ตั้ง = `backups` ในโปรเจกต์ |
+| `BACKUP_COPY_DIR` (setup-shop ตั้งให้) | สำเนาที่สอง เช่น `E:\TK-Backup` (USB) · ไม่ได้เสียบ = ข้ามพร้อม `WARN` ในบันทึก สำรองหลักยังสำเร็จ |
 | `BACKUP_KEEP` (ไม่บังคับ) | จำนวนชุดที่เก็บ ค่าตั้งต้น 30 |
 
 ไฟล์ `.env` ห้ามส่งทาง chat/อีเมล และห้ามขึ้น git
@@ -74,12 +92,14 @@ New-NetFirewallRule -DisplayName "TK Auto Service 4100" -Direction Inbound -Prot
 
 ## 5. เปิดเองเมื่อเปิดเครื่อง + สำรองทุกวัน (Task Scheduler)
 
-ผู้ใช้ตั้งเองที่ Task Scheduler (Windows › Task Scheduler › Create Task):
+`setup-shop.ps1` ตั้งให้ (ตั้งเองได้ที่ Windows › Task Scheduler ถ้าไม่ใช้สคริปต์):
 
-| งาน | Trigger | Action | ตั้งค่าเพิ่ม |
+| งาน | Trigger | Action | ตั้งค่า |
 |---|---|---|---|
-| `TK Start` | At log on (ผู้ใช้ร้าน) | `C:\TK-AutoService\tools\windows\start-shop.cmd` | ไม่ต้องติ๊ก "Stop the task if it runs longer than" |
-| `TK Backup` | Daily 22:00 | `C:\TK-AutoService\tools\windows\backup-daily.cmd` | "Run whether user is logged on or not", "Run task as soon as possible after a scheduled start is missed" |
+| `TK Start` | At log on (ผู้ใช้ที่รันสคริปต์) | `tools\windows\start-shop.cmd` | ไม่จำกัดเวลา |
+| `TK Backup` | Daily 22:00 | `tools\windowsackup-daily.cmd` | รันด้วย SYSTEM (ไม่ต้อง log on), เครื่องปิดตอน 22:00 = รันทันทีเมื่อเปิดเครื่อง |
+
+ให้ Windows ล็อกอินผู้ใช้ร้านอัตโนมัติ และตั้ง Power › ไม่ให้ sleep เมื่อเสียบไฟ (ตั้งเองที่เครื่อง)
 
 - start-shop.cmd เปิดใหม่เองใน 5 วินาทีถ้าโปรแกรมหลุด บันทึกอยู่ที่ `backups\server-log.txt`
 - สำรองทุกวันได้ไฟล์ `tk_autoservice-YYYYMMDD-HHmm.sql` + โฟลเดอร์ `uploads-tk_autoservice-…` (รูป) เก็บล่าสุด 30 ชุด ผลอยู่ที่ `backups\backup-log.txt` ถ้าพังจะมีคำว่า `BACKUP FAILED`
@@ -115,15 +135,15 @@ New-NetFirewallRule -DisplayName "TK Auto Service 4100" -Direction Inbound -Prot
 3. ดับเบิลคลิก `update.cmd` — สำรองก่อน แล้ว migration และ build หน้าจอ หยุดทันทีถ้าขั้นใดผิด
 4. เปิด start-shop.cmd → เครื่องอื่นกดรีเฟรชหน้าเว็บหนึ่งครั้ง
 
-## 8. คำถามที่รอเจ้าของ (PD-D)
+## 8. ค่าที่เจ้าของเลือก (PD-D, 2026-11-26: ใช้ค่าแนะนำทั้งหมด)
 
-| # | คำถาม | ค่าแนะนำ |
-|---|---|---|
-| PD-D1 | ใช้เครื่องไหนเป็นเครื่องแม่? เปิดทั้งวันได้ไหม? มี UPS ไหม? | คอมหน้าร้านที่เปิดทั้งวัน + UPS กันไฟตก |
-| PD-D2 | ต้องเปิดดูจากนอกร้าน (บ้าน/มือถือ 4G) ไหม? | ยังไม่เปิด — ถ้าต้องการ ต้องทำ HTTPS + VPN (เช่น Tailscale) หรือย้ายขึ้น server เช่า เป็นงานแยก |
-| PD-D3 | เก็บไฟล์สำรองนอกเครื่องที่ไหน? ใครรับผิดชอบ? | USB ประจำร้าน + คัดลอกกลับบ้านทุกสัปดาห์ โดยเจ้าของ |
-| PD-D4 | เวลาสำรองประจำวัน | 22:00 หลังปิดร้าน |
-| PD-D5 | ย้ายข้อมูลจากเครื่องพัฒนาไปเครื่องร้าน หรือเริ่มฐานใหม่? | ย้ายฐานจริงปัจจุบัน (มีสินค้า Profender 36 รายการ + PO-2026-00001) ด้วย `db:backup` → `db:restore` |
+| # | เรื่อง | ที่ตัดสิน | ทำแล้วในเครื่องมือ |
+|---|---|---|---|
+| PD-D1 | เครื่องแม่ | คอมหน้าร้านที่เปิดทั้งวัน + UPS กันไฟตก | ติดตั้งทั้งหมดบนเครื่องนี้ · UPS เจ้าของจัดหา |
+| PD-D2 | เปิดจากนอกร้าน | ยังไม่เปิด (ใช้ใน LAN เท่านั้น) | firewall เปิด 4100 เฉพาะ Private ไม่มี port forward · ถ้าต้องการภายหลัง = งานแยก (HTTPS + VPN) |
+| PD-D3 | สำรองนอกเครื่อง | USB ประจำร้าน + เจ้าของคัดลอกกลับบ้านทุกสัปดาห์ | `BACKUP_COPY_DIR` คัดลอกทุกวันไป USB อัตโนมัติ (เก็บ 30 ชุดเหมือนกัน) · การนำ USB กลับบ้านเจ้าของทำเอง |
+| PD-D4 | เวลาสำรอง | 22:00 | งาน `TK Backup` 22:00 + รันย้อนเมื่อเปิดเครื่อง |
+| PD-D5 | ข้อมูลเริ่มต้น | ย้ายฐานจริงปัจจุบันไปเครื่องร้าน | `make-package.ps1` → `first-install.cmd` |
 
 ## 9. ตรวจหลังติดตั้ง (checklist)
 
