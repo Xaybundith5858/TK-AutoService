@@ -108,6 +108,7 @@ export default {
   'nav.finance': ['ການເງິນ', 'การเงิน', 'Finance'],
   'nav.reports': ['ລາຍງານ', 'รายงาน', 'Reports'],
   'nav.master': ['ຂໍ້ມູນຫຼັກ', 'ข้อมูลหลัก', 'Master data'],
+  'nav.manual': ['ຄູ່ມືການໃຊ້ງານ', 'คู่มือการใช้งาน', 'User guide'],
   'nav.settings': ['ຕັ້ງຄ່າ', 'ตั้งค่า', 'Settings'],
 
   'role.owner': ['ເຈົ້າຂອງຮ້ານ', 'เจ้าของร้าน', 'Owner'],

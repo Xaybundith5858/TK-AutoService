@@ -142,6 +142,7 @@ async function changePassword() {
         </button>
       </template>
       <v-list density="compact" min-width="200">
+        <v-list-item prepend-icon="mdi-book-open-page-variant-outline" :title="$t('nav.manual')" to="/manual" />
         <v-list-item prepend-icon="mdi-key-outline" :title="$t('auth.changePassword')" @click="pw.show = true" />
         <v-list-item prepend-icon="mdi-logout" :title="$t('auth.logout')" @click="logout" />
       </v-list>

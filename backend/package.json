@@ -13,7 +13,10 @@
     "db:migrate": "node src/scripts/migrate.js",
     "db:migrate:test": "node src/scripts/migrate.js --env=.env.test",
     "db:backup": "node src/scripts/backup.js",
-    "db:backup:test": "node src/scripts/backup.js --env=.env.test"
+    "db:backup:test": "node src/scripts/backup.js --env=.env.test",
+    "backup:daily": "node src/scripts/backup.js --daily",
+    "db:restore": "node src/scripts/restore.js",
+    "db:restore:test": "node src/scripts/restore.js --env=.env.test"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

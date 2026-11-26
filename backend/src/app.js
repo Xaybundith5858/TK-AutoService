@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
 const cors = require('cors');
@@ -7,7 +9,15 @@ const { notFoundHandler, errorHandler } = require('./middleware');
 
 const app = express();
 app.disable('x-powered-by');
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+// CSP สำหรับหน้าจอที่ backend เสิร์ฟเอง (ใช้งานจริงในร้าน): ไม่บังคับ https (ร้านใช้ http ใน LAN) · รูปตัวอย่างก่อนอัปโหลดเป็น blob:
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  hsts: false,
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: { 'img-src': ["'self'", 'data:', 'blob:'], 'upgrade-insecure-requests': null },
+  },
+}));
 app.use(cors({ origin: [/^http:\/\/localhost:\d+$/, /^http:\/\/127\.0\.0\.1:\d+$/, ...(process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : [])] }));
 app.use(express.json({ limit: '1mb' }));
 
@@ -19,6 +29,14 @@ app.get('/api/health', async (req, res) => {
 });
 app.use('/uploads', express.static(env.UPLOAD_DIR, { maxAge: '7d', index: false }));
 app.use('/api', routes);
+
+// หน้าจอ (frontend/dist หลัง npm run build) เสิร์ฟจาก backend พอร์ตเดียว — เครื่องในร้านเปิด http://<IP เครื่องหลัก>:4100
+// ไม่มี dist (ตอนพัฒนาใช้ vite) หรือ SERVE_FRONTEND=0 = ไม่เสิร์ฟ
+const DIST = path.resolve(__dirname, '../../frontend/dist');
+if (process.env.SERVE_FRONTEND !== '0' && fs.existsSync(path.join(DIST, 'index.html'))) {
+  app.use(express.static(DIST, { index: false, maxAge: '30d', setHeaders: (res, file) => { if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache'); } }));
+  app.get(/^\/(?!api\/|uploads\/).*/, (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(DIST, 'index.html')); });
+}
 app.use(notFoundHandler);
 app.use(errorHandler);
 
