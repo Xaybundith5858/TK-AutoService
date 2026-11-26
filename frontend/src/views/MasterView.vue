@@ -1,5 +1,5 @@
 <script setup>
-// ข้อมูลหลัก: หมวดสินค้า (+ช่องสเปก), ยี่ห้อ, บริการ, supplier, คลัง, หมวดรายรับ-รายจ่าย
+// ข้อมูลหลัก: หมวดสินค้า (+ช่องสเปก), ยี่ห้อ, บริการ, supplier, คลัง, หมวดรายรับ-รายจ่าย, รายการใบตรวจรถ/QC (R-5 RQ-16)
 import { ref, computed, onMounted } from 'vue';
 import api from '../api';
 import { useI18n } from 'vue-i18n';
@@ -22,6 +22,11 @@ const active = () => ({ key: 'is_active', label: t('c.active'), type: 'switch', 
 const nameCol = () => ({ key: 'name', title: t('c.name') });
 const activeCol = () => ({ key: 'is_active', title: t('c.status') });
 
+// รายการตรวจ: กลุ่มที่มีอยู่จริง (เลือกหรือพิมพ์ใหม่) + ลำดับถัดไป · ระบบงานซ่อมสำหรับ QC เฉพาะระบบ
+const systems = ref([]);
+const checkRows = ref([]);
+const groupsOf = (kind) => [...new Set(checkRows.value.filter((x) => x.kind === kind).map((x) => x.group_name).filter(Boolean))];
+const nextSort = computed(() => Object.fromEntries(['inspection', 'qc'].map((k) => [k, Math.max(0, ...checkRows.value.filter((x) => x.kind === k).map((x) => x.sort || 0)) + 10])));
 const defs = computed(() => [
   {
     key: 'categories', perm: app.can('products.manage'), endpoint: '/categories', write: app.can('products.manage'),
@@ -37,6 +42,19 @@ const defs = computed(() => [
     key: 'repairSystems', perm: app.can('products.manage'), endpoint: '/repair-systems', write: app.can('products.manage'),
     headers: [nameCol(), activeCol()], fields: [...names(), active()],
   },
+  // R-5: รายการใบตรวจรถ / QC — แก้ชื่อภายหลังไม่กระทบใบเก่า (เก็บสแนปช็อต) · ปิดใช้แทนการลบ
+  ...['inspection', 'qc'].map((kind) => ({
+    key: kind === 'qc' ? 'checkQc' : 'checkInspection', perm: app.can('products.manage', 'settings.manage'), endpoint: '/check-items',
+    write: app.can('products.manage', 'settings.manage'), params: { kind }, defaults: { kind, sort: nextSort.value[kind] },
+    headers: [{ key: 'sort', title: '#', align: 'end' }, { key: 'group_name', title: t('ck.group') }, nameCol(),
+      kind === 'qc' ? { key: 'repair_system_id', title: t('ck.system') } : { key: 'unit', title: t('ck.unit') }, activeCol()],
+    fields: [{ key: 'kind', showIf: () => false }, { key: 'group_name', label: t('ck.group'), required: true, cols: 12 }, ...names(),
+      kind === 'qc'
+        ? { key: 'repair_system_id', label: t('ck.system'), type: 'select', hint: t('ck.systemHint'), options: systems.value.map((x) => ({ value: x.id, title: locName(x, locale.value) })) }
+        : { key: 'unit', label: t('ck.unit'), hint: t('ck.unitHint') },
+      { key: 'sort', label: t('ck.sort'), type: 'int', default: 0 }, active()],
+    transform: (b) => ({ ...b, repair_system_id: b.repair_system_id || null, unit: b.unit || null }),
+  })),
   {
     key: 'brands', perm: app.can('products.manage'), endpoint: '/brands', write: app.can('products.manage'),
     headers: [nameCol(), activeCol()], fields: [{ key: 'name', label: t('c.name'), required: true }, active()],
@@ -80,9 +98,14 @@ const def = computed(() => defs.value.find((d) => d.key === tab.value));
 const addSpec = (form) => { form.spec_schema = [...(form.spec_schema || []), { key: `spec_${Date.now().toString(36)}`, label: '', label_th: '', label_en: '', unit: '', options: [] }]; };
 // หน่วยที่เคยใช้จริงในช่องสเปกของทุกหมวด (เลือกได้ หรือพิมพ์ใหม่)
 const specUnits = ref([]);
+async function loadChecks() {
+  try { checkRows.value = (await api.get('/check-items', { limit: 500 })).rows; } catch (e) { app.fail(e); }
+}
 onMounted(async () => {
   if (!app.can('products.manage')) return;
   try { specUnits.value = (await api.get('/products/value-options')).spec_units; } catch (e) { app.fail(e); }
+  try { systems.value = (await api.get('/repair-systems', { limit: 100 })).rows; } catch (e) { app.fail(e); }
+  loadChecks();
 });
 </script>
 
@@ -93,7 +116,10 @@ onMounted(async () => {
       <v-tab v-for="d in defs" :key="d.key" :value="d.key">{{ $t(`m.${d.key}`) }}</v-tab>
     </v-tabs>
 
-    <CrudTable v-if="def" :key="def.key" :endpoint="def.endpoint" :headers="def.headers" :fields="def.fields" :can-write="def.write" :transform="def.transform" :width="def.key === 'categories' ? 820 : 640">
+    <CrudTable
+      v-if="def" :key="def.key" :endpoint="def.endpoint" :headers="def.headers" :fields="def.fields" :can-write="def.write" :transform="def.transform"
+      :params="def.params" :defaults="def.defaults" :width="def.key === 'categories' ? 820 : 640" @saved="def.params?.kind && loadChecks()"
+    >
       <template #item.name="{ item }">
         <span class="font-weight-medium">{{ locName(item, locale) }}</span>
         <span v-if="locale !== 'lo' && item.name !== locName(item, locale)" class="muted text-caption"> · {{ item.name }}</span>
@@ -104,6 +130,12 @@ onMounted(async () => {
       <template #item.pricing="{ item }">{{ item.pricing === 'hourly' ? $t('est.hourly') : $t('est.flat') }}</template>
       <template #item.warranty_days="{ item }"><span class="num">{{ item.warranty_days || '–' }}</span></template>
       <template #item.kind="{ item }">{{ $t(`fin.${item.kind}`) }}</template>
+      <template #item.sort="{ item }"><span class="num muted">{{ item.sort }}</span></template>
+      <template #item.repair_system_id="{ item }"><span v-if="item.system" class="chip-s">{{ locName(item.system, locale) }}</span><span v-else class="muted text-caption">{{ $t('ck.general') }}</span></template>
+      <template #item.unit="{ item }">{{ item.unit || '–' }}</template>
+      <template #field-group_name="{ form, field }">
+        <v-combobox v-model="form.group_name" :items="groupsOf(form.kind)" :label="`${field.label} *`" :return-object="false" hide-no-data :hint="$t('ck.groupHint')" persistent-hint />
+      </template>
 
       <!-- ช่องสเปกของหมวดสินค้า -->
       <template #field-spec_schema="{ form }">
@@ -126,6 +158,7 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.chip-s { font-size: var(--fs-xs); padding: 2px 8px; border-radius: 999px; background: var(--c-primary-soft); color: var(--c-primary-text); }
 .spec-box { border: 1px solid var(--c-border); border-radius: var(--r-sm, 6px); padding: var(--sp-3); margin-bottom: var(--sp-3); }
 .spec { display: grid; grid-template-columns: 1fr 160px 36px; gap: var(--sp-2); margin-bottom: var(--sp-2); align-items: start; }
 .spec.tr { grid-template-columns: 1fr 1fr 1fr 140px 36px; }

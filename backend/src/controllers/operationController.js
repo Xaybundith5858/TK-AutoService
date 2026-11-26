@@ -6,6 +6,7 @@ const sales = require('../services/salesService');
 const jobs = require('../services/jobService');
 const estimate = require('../services/repairEstimateService');
 const repairClose = require('../services/repairCloseService');
+const checks = require('../services/checkService');
 const finance = require('../services/financeService');
 const accounts = require('../services/accountService');
 const reports = require('../services/reportService');
@@ -110,6 +111,18 @@ module.exports = {
     try { return await jobs.addPhoto(id(req), req.body.kind, uploadUrl(req.file), req.user); } catch (e) { removeUpload(req.file.path); throw e; }
   },
   removeJobPhoto: async (req) => { removeUpload(await jobs.removePhoto(id(req), req.params.photoId, req.user)); },
+  // R-5: ใบตรวจรถ + QC (ทุกคำสั่งคืนใบงานทั้งใบ หน้าจอหาใบร่างจาก job.checks)
+  startCheck: async (req) => { await checks.start(id(req), req.body, req.user); return hidePrices(req, await jobs.get(id(req), req.user)); },
+  saveCheck: async (req) => hidePrices(req, await jobs.get(await checks.save(id(req), req.body, req.user), req.user)),
+  finishCheck: async (req) => hidePrices(req, await jobs.get(await checks.finish(id(req), req.body, req.user), req.user)),
+  checkResultPhoto: async (req) => {
+    if (!req.file) throw bad('INVALID_FILE', 'file is required');
+    let out;
+    try { out = await checks.setPhoto(id(req), uploadUrl(req.file), req.user); } catch (e) { removeUpload(req.file.path); throw e; }
+    if (out.old) removeUpload(out.old);
+    return hidePrices(req, await jobs.get(out.job_id, req.user));
+  },
+  checkResultToEstimate: async (req) => hidePrices(req, await jobs.get(await checks.addToEstimate(id(req), req.user), req.user)),
   listWarranties: (req) => jobs.warranties(req.query),
   setTechnicianShares: async (req) => hidePrices(req, await jobs.get(await jobs.setShares(id(req), req.body, req.user), req.user)),
   updateWarranty: (req) => jobs.updateWarranty(id(req), req.body, req.user),

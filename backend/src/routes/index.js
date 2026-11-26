@@ -166,6 +166,13 @@ r.post('/jobs/:id/part-issues', need('jobs.approve', 'jobs.work', 'stock.manage'
 r.post('/jobs/:id/repair-close', need('jobs.manage'), h(oc.closeRepair));
 r.post('/jobs/:id/handover', need('jobs.manage', 'sales.manage'), h(oc.handover));
 crudRoutes('/deposit-rules', 'depositRules', ['jobs.view', 'products.manage'], ['settings.manage']);
+// R-5: ใบตรวจรถ (ผู้จัดการใบงาน/ช่างในงาน) + QC (RQ-19 ตรวจสิทธิ์ละเอียดใน checkService) · เพิ่มเข้าใบประเมิน = ผู้จัดการใบงาน
+r.post('/jobs/:id/checks', need('jobs.manage', 'jobs.work', 'jobs.approve'), h(oc.startCheck));
+r.put('/job-checks/:id', need('jobs.manage', 'jobs.work', 'jobs.approve'), h(oc.saveCheck));
+r.post('/job-checks/:id/finish', need('jobs.manage', 'jobs.work', 'jobs.approve'), h(oc.finishCheck));
+r.post('/job-check-results/:id/photo', need('jobs.manage', 'jobs.work', 'jobs.approve'), upload, h(oc.checkResultPhoto));
+r.post('/job-check-results/:id/estimate', need('jobs.manage'), h(oc.checkResultToEstimate));
+crudRoutes('/check-items', 'checkItems', ['jobs.view', 'jobs.work', 'products.manage'], ['products.manage', 'settings.manage']);
 r.post('/jobs/:id/photos', need(...JOB_WORK), upload, h(oc.addJobPhoto));
 r.delete('/jobs/:id/photos/:photoId', need(...JOB_WORK), h(oc.removeJobPhoto));
 r.get('/warranties', need(...JOB_READ), h(oc.listWarranties));

@@ -1,0 +1,350 @@
+<script setup>
+// งานซ่อม R-5: ใบตรวจรถ (ฟรี ไม่สร้างเงิน) + QC ก่อนปิดบิล — docs/REPAIR_R5_DESIGN.md · กฎ Q1–Q8, RQ-16…RQ-23
+// หน้าตรวจแบบ A (เจ้าของเลือก): รายการจัดกลุ่ม 4 ปุ่มต่อข้อ · ข้อที่ไม่กด = ไม่ได้ตรวจ (ไม่ใช่ดี)
+import { ref, computed } from 'vue';
+import { useI18n } from 'vue-i18n';
+import api from '../api';
+import { useApp } from '../stores/app';
+import PrintDoc from './PrintDoc.vue';
+import { dateTime, date, num, locName } from '../utils/format';
+import { plateOf, carOf } from '../utils/repair';
+
+const props = defineProps({ job: { type: Object, required: true } });
+const emit = defineEmits(['changed']);
+const app = useApp();
+const { t, locale } = useI18n();
+
+const INS = ['good', 'watch', 'critical', 'not_checked'];
+const QC = ['pass', 'fail', 'na'];
+const TONE = { good: 'success', watch: 'warning', critical: 'error', not_checked: 'neutral', pass: 'success', fail: 'error', na: 'neutral' };
+
+const j = computed(() => props.job);
+const open = computed(() => !['delivered', 'cancelled'].includes(j.value.repair_status));
+const manage = app.can('jobs.manage');
+const assigned = computed(() => j.value.technicians.some((x) => x.user_id === app.user.id));
+const canInspect = computed(() => open.value && (manage || assigned.value));
+// RQ-19: ผู้จัดการ/เจ้าของ หรือช่างที่ไม่ได้อยู่ในงาน (ค่าตั้ง qc_self_check เปิด = ช่างในงานตรวจเองได้) — server ตรวจซ้ำ
+const canQc = computed(() => open.value && !!j.value.started_at && !j.value.closed_at
+  && (app.can('jobs.approve') || ((app.can('jobs.work') || manage) && (!assigned.value || app.settings?.qc_self_check))));
+const qcSelfBlocked = computed(() => open.value && !!j.value.started_at && !j.value.closed_at && !app.can('jobs.approve') && assigned.value && !app.settings?.qc_self_check);
+
+const checks = computed(() => j.value.checks || []);
+const byKind = (kind) => checks.value.filter((c) => c.kind === kind);
+const insDraft = computed(() => byKind('inspection').find((c) => c.status === 'draft'));
+const insDone = computed(() => byKind('inspection').filter((c) => c.status === 'done').at(-1) || null);
+const qcList = computed(() => byKind('qc'));
+const qcDraft = computed(() => qcList.value.find((c) => c.status === 'draft'));
+const qcLast = computed(() => qcList.value.filter((c) => c.status === 'done').at(-1) || null);
+const qc = computed(() => j.value.qc || { required: false, state: 'none', round: 0 });
+
+const counts = (c) => {
+  const o = { good: 0, watch: 0, critical: 0, not_checked: 0, pass: 0, fail: 0, na: 0, open: 0 };
+  for (const r of c?.results || []) o[r.status || 'open'] += 1;
+  return o;
+};
+const findings = computed(() => (insDone.value?.results || []).filter((r) => ['critical', 'watch'].includes(r.status))
+  .sort((a, b) => (a.status === b.status ? a.sort - b.sort : a.status === 'critical' ? -1 : 1)));
+const label = (r) => `${locName(r, locale.value)}${r.unit && r.value != null ? ` ${num(r.value)} ${r.unit}` : ''}`;
+
+const busy = ref(false);
+async function run(fn, okText) {
+  busy.value = true;
+  try { const job = await fn(); emit('changed', job); if (okText !== false) app.ok(okText); return job; } catch (e) { app.fail(e); return null; } finally { busy.value = false; }
+}
+
+// ----- หน้าต่างตรวจ (ใช้ทั้งใบตรวจรถและ QC) -----
+const dlg = ref({ show: false, id: null, kind: 'inspection', rows: {}, odometer: '', note: '', filter: 'all', noteOpen: {} });
+const cur = computed(() => checks.value.find((c) => c.id === dlg.value.id) || null);
+function fill(c) {
+  dlg.value = {
+    show: true, id: c.id, kind: c.kind, filter: 'all', noteOpen: {},
+    rows: Object.fromEntries(c.results.map((r) => [r.id, { status: r.status, value: r.value == null ? '' : String(r.value), note: r.note || '' }])),
+    odometer: c.odometer != null ? String(c.odometer) : '', note: c.note || '',
+  };
+}
+async function openCheck(kind) {
+  const draft = kind === 'qc' ? qcDraft.value : insDraft.value;
+  if (draft) return fill(draft);
+  const job = await run(() => api.post(`/jobs/${j.value.id}/checks`, { kind }), false);
+  const c = job && (job.checks || []).find((x) => x.kind === kind && x.status === 'draft');
+  if (c) fill(c);
+}
+const groups = computed(() => {
+  const out = [];
+  for (const r of cur.value?.results || []) {
+    const s = dlg.value.rows[r.id]?.status;
+    if (dlg.value.filter === 'open' && !(s == null || s === 'not_checked')) continue;
+    if (dlg.value.filter === 'found' && !['watch', 'critical', 'fail'].includes(s)) continue;
+    let g = out.at(-1);
+    if (!g || g.name !== (r.group_name || '')) out.push((g = { name: r.group_name || '', rows: [] }));
+    g.rows.push(r);
+  }
+  return out;
+});
+const dlgCounts = computed(() => {
+  const rows = Object.values(dlg.value.rows);
+  return {
+    all: rows.length,
+    open: rows.filter((x) => x.status == null || x.status === 'not_checked').length,
+    found: rows.filter((x) => ['watch', 'critical', 'fail'].includes(x.status)).length,
+  };
+});
+const valueOk = (v) => v === '' || /^\d{1,10}(\.\d{1,2})?$/.test(v);
+const dlgValid = computed(() => Object.values(dlg.value.rows).every((x) => valueOk(x.value)) && /^\d{0,7}$/.test(dlg.value.odometer));
+const qcUnanswered = computed(() => (dlg.value.kind === 'qc' ? dlgCounts.value.open : 0));
+const dlgResult = computed(() => (Object.values(dlg.value.rows).some((x) => x.status === 'fail') ? 'fail' : 'pass'));
+function body() {
+  const d = dlg.value;
+  return {
+    odometer: d.odometer === '' ? null : Number(d.odometer), note: d.note || null,
+    results: (cur.value?.results || []).map((r) => {
+      const x = d.rows[r.id];
+      return { id: r.id, status: x.status ?? null, value: r.unit ? (x.value === '' ? null : x.value) : undefined, note: x.note || null };
+    }),
+  };
+}
+const saveDraft = () => run(() => api.put(`/job-checks/${dlg.value.id}`, body()), t('ck.saved'));
+async function finish() {
+  const kind = dlg.value.kind;
+  if (kind === 'inspection' && dlgCounts.value.open && !(await app.confirm(t('ck.finishOpenTitle'), t('ck.finishOpenText', { n: dlgCounts.value.open })))) return;
+  const job = await run(() => api.post(`/job-checks/${dlg.value.id}/finish`, body()), false);
+  if (!job) return;
+  dlg.value.show = false;
+  if (kind === 'qc') { if (job.qc?.state === 'pass') app.ok(t('ck.qcPassed')); else app.warn(t('ck.qcFailed')); } else app.ok(t('ck.insDone'));
+}
+const uploading = ref(null);
+async function photo(r, e) {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f) return;
+  uploading.value = r.id;
+  try { emit('changed', await api.upload(`/job-check-results/${r.id}/photo`, f)); } catch (err) { app.fail(err); } finally { uploading.value = null; }
+}
+const toEstimate = (r) => run(() => api.post(`/job-check-results/${r.id}/estimate`), t('ck.addedToEstimate', { n: locName(r, locale.value) }));
+const prevOf = (r) => {
+  // QC รอบก่อน: ข้อที่คัดลอกมา (ผ่าน/ไม่เกี่ยว) หรือผลรอบก่อนของข้อเดียวกัน
+  const prev = qcList.value.filter((c) => c.status === 'done' && c.round < (cur.value?.round || 0)).at(-1);
+  return prev?.results.find((x) => x.item_id && x.item_id === r.item_id) || null;
+};
+
+// ----- พิมพ์ A4 + WhatsApp (RQ-23) -----
+const printDoc = ref(null);
+const doPrint = () => window.print();
+function openPrint(c) {
+  const k = counts(c);
+  const isQc = c.kind === 'qc';
+  printDoc.value = {
+    title: isQc ? t('ck.qcTitle', { n: c.round }) : t('ck.insTitle'), number: j.value.number,
+    party: { label: t('doc.signCustomer'), name: j.value.customer?.name, lines: [j.value.customer?.phone, [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' · ')] },
+    meta: [
+      [t('c.date'), dateTime(c.done_at || c.updated_at)], [t('ck.inspector'), c.inspector?.full_name || ''],
+      [t('ck.odometer'), c.odometer != null ? `${num(c.odometer)} km` : (j.value.odometer_in != null ? `${num(j.value.odometer_in)} km` : '')],
+      [t('ck.summary'), isQc ? `${t('ck.st.pass')} ${k.pass} · ${t('ck.st.fail')} ${k.fail} · ${t('ck.st.na')} ${k.na}` : INS.map((s) => `${t(`ck.st.${s}`)} ${k[s]}`).join(' · ')],
+    ],
+    columns: [{ key: 'group', title: t('ck.group') }, { key: 'item', title: t('c.item') }, { key: 'status', title: t('ck.result') }, { key: 'note', title: t('c.note') }],
+    rows: c.results.map((r) => ({ group: r.group_name || '', item: label(r), status: r.status ? t(`ck.st.${r.status}`) : '–', note: r.note || '' })),
+    note: [isQc ? (c.result === 'pass' ? t('ck.qcPassNote') : t('ck.qcFailNote')) : t('ck.printFree'), c.note || ''].filter(Boolean).join('\n'),
+    signatures: [t('ck.inspector'), t('doc.signCustomer')],
+  };
+}
+const waPhone = computed(() => {
+  let p = String(j.value.customer?.phone || '').replace(/\D/g, '');
+  if (p.startsWith('0')) p = `856${p.slice(1)}`;
+  return p;
+});
+function sendWhatsApp() {
+  const c = insDone.value;
+  const k = counts(c);
+  const rows = findings.value.map((r) => `• ${t(`ck.st.${r.status}`)}: ${label(r)}${r.note ? ` — ${r.note}` : ''}`);
+  const text = [app.settings?.shop_name || '', t('ck.waGreeting', { no: j.value.number, car: [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' ') }), '',
+    INS.map((s) => `${t(`ck.st.${s}`)} ${k[s]}`).join(' · '), ...(rows.length ? ['', ...rows] : ['', t('ck.waNoFinding')]), '', t('ck.waEnd')].join('\n');
+  window.open(`https://wa.me/${waPhone.value}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+}
+
+const qcText = computed(() => {
+  const s = qc.value.state;
+  if (s === 'none') return qc.value.required ? t('ck.qcNone') : t('ck.qcOptional');
+  return t(`ck.qcState.${s}`, { n: qc.value.round });
+});
+const qcTone = computed(() => ({ pass: 'success', fail: 'error', stale: 'warning', draft: 'primary', none: qc.value.required ? 'warning' : 'neutral' }[qc.value.state] || 'neutral'));
+const showQc = computed(() => !!j.value.started_at || qcList.value.length);
+</script>
+
+<template>
+  <div class="d-flex flex-column ga-4">
+    <!-- ใบตรวจรถ (ฟรี) -->
+    <section class="card card-pad">
+      <div class="d-flex align-center ga-2 mb-2 flex-wrap">
+        <div class="section-title mb-0"><v-icon icon="mdi-clipboard-check-outline" size="18" class="muted" /> {{ $t('ck.insTitle') }}</div>
+        <span v-if="insDraft" class="chip tone-primary">{{ $t('ck.draft') }}</span>
+        <span v-else-if="insDone" class="small muted">{{ $t('ck.doneAt', { d: dateTime(insDone.done_at), n: insDone.inspector?.full_name || '–' }) }}</span>
+        <v-spacer />
+        <template v-if="insDone && !insDraft">
+          <v-btn variant="text" size="small" prepend-icon="mdi-printer-outline" @click="openPrint(insDone)">{{ $t('ck.viewPrint') }}</v-btn>
+          <v-btn variant="text" size="small" prepend-icon="mdi-whatsapp" :disabled="!waPhone" :title="waPhone ? '' : $t('est.noPhone')" @click="sendWhatsApp">{{ $t('est.whatsapp') }}</v-btn>
+        </template>
+        <v-btn v-if="canInspect && insDraft" variant="flat" color="primary" size="small" prepend-icon="mdi-pencil-outline" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.continue') }}</v-btn>
+        <v-btn v-else-if="canInspect && !insDone" variant="flat" color="primary" size="small" prepend-icon="mdi-clipboard-plus-outline" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.startIns') }}</v-btn>
+        <v-btn v-else-if="canInspect && !j.closed_at" variant="text" size="small" prepend-icon="mdi-refresh" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.again') }}</v-btn>
+      </div>
+      <div v-if="!insDone && !insDraft" class="small muted">{{ $t('ck.insEmpty') }}</div>
+      <template v-if="insDone">
+        <div class="sum4">
+          <div v-for="s in INS" :key="s" class="s4" :class="`tone-${TONE[s]}`"><b class="tn">{{ counts(insDone)[s] }}</b><span>{{ $t(`ck.st.${s}`) }}</span></div>
+        </div>
+        <div v-if="findings.length" class="mt-3">
+          <div class="lbl">{{ $t('ck.findings') }}</div>
+          <div v-for="r in findings" :key="r.id" class="f-row">
+            <span class="chip" :class="`tone-${TONE[r.status]}`">{{ $t(`ck.st.${r.status}`) }}</span>
+            <div class="min0 flex-grow-1">
+              <div class="font-weight-medium">{{ label(r) }}</div>
+              <div v-if="r.note" class="small muted">{{ r.note }}</div>
+            </div>
+            <a v-if="r.photo_path" :href="r.photo_path" target="_blank" rel="noopener" class="small"><v-icon icon="mdi-image-outline" size="16" /></a>
+            <span v-if="r.estimate_line" class="small text-success nowrap"><v-icon icon="mdi-check" size="14" /> {{ $t('ck.inEstimate') }}</span>
+            <v-btn v-else-if="manage && open && !j.closed_at" variant="text" size="small" color="primary" prepend-icon="mdi-plus" :loading="busy" @click="toEstimate(r)">{{ $t('ck.toEstimate') }}</v-btn>
+          </div>
+        </div>
+        <div v-else class="small text-success mt-3"><v-icon icon="mdi-check-circle-outline" size="16" /> {{ $t('ck.noFinding') }}</div>
+      </template>
+    </section>
+
+    <!-- QC ก่อนปิดบิล -->
+    <section v-if="showQc" class="card card-pad">
+      <div class="d-flex align-center ga-2 mb-2 flex-wrap">
+        <div class="section-title mb-0"><v-icon icon="mdi-shield-check-outline" size="18" class="muted" /> {{ $t('ck.qc') }}</div>
+        <span class="chip" :class="`tone-${qcTone}`">{{ qcText }}</span>
+        <v-spacer />
+        <v-btn v-if="qcLast" variant="text" size="small" prepend-icon="mdi-printer-outline" @click="openPrint(qcLast)">{{ $t('ck.viewPrint') }}</v-btn>
+        <v-btn
+          v-if="canQc && qc.state !== 'pass'" variant="flat" color="primary" size="small" prepend-icon="mdi-shield-check-outline" :loading="busy"
+          @click="openCheck('qc')"
+        >{{ qcDraft ? $t('ck.continue') : $t('ck.startQc', { n: qc.round + 1 }) }}</v-btn>
+      </div>
+      <div v-if="qcSelfBlocked && qc.state !== 'pass'" class="small muted">{{ $t('ck.qcSelfHint') }}</div>
+      <template v-if="qcLast">
+        <div class="small muted">
+          {{ $t('ck.qcRound', { n: qcLast.round }) }} · {{ $t('ck.st.pass') }} {{ counts(qcLast).pass }} · {{ $t('ck.st.fail') }} {{ counts(qcLast).fail }} · {{ $t('ck.st.na') }} {{ counts(qcLast).na }}
+          · {{ qcLast.inspector?.full_name || '–' }} · {{ dateTime(qcLast.done_at) }}
+        </div>
+        <div v-for="r in qcLast.results.filter((x) => x.status === 'fail')" :key="r.id" class="f-row">
+          <span class="chip tone-error">{{ $t('ck.st.fail') }}</span>
+          <div class="min0"><div class="font-weight-medium">{{ locName(r, locale) }}</div><div v-if="r.note" class="small muted">{{ r.note }}</div></div>
+        </div>
+      </template>
+      <div v-if="qc.state === 'stale'" class="small text-warning mt-2">{{ $t('ck.staleHint') }}</div>
+    </section>
+
+    <!-- หน้าต่างตรวจ (แบบ A) -->
+    <v-dialog v-model="dlg.show" max-width="820" persistent scrollable>
+      <v-card v-if="dlg.show && cur">
+        <v-card-title class="pt-4 px-5 d-flex align-center ga-2 flex-wrap text-wrap">
+          <span class="text-subtitle-1 font-weight-bold">{{ dlg.kind === 'qc' ? $t('ck.qcTitle', { n: cur.round }) : $t('ck.insTitle') }} · {{ j.number }} · {{ plateOf(j.vehicle) }}</span>
+          <v-spacer />
+          <span class="small muted">{{ $t('ck.progress', { a: dlgCounts.all - dlgCounts.open, b: dlgCounts.all }) }}</span>
+        </v-card-title>
+        <div class="px-5 pb-2 d-flex ga-2 flex-wrap align-center">
+          <v-btn-toggle v-model="dlg.filter" mandatory density="compact" variant="outlined" divided color="primary">
+            <v-btn value="all" size="small">{{ $t('c.all') }} {{ dlgCounts.all }}</v-btn>
+            <v-btn value="open" size="small">{{ dlg.kind === 'qc' ? $t('ck.unanswered') : $t('ck.st.not_checked') }} {{ dlgCounts.open }}</v-btn>
+            <v-btn value="found" size="small">{{ $t('ck.found') }} {{ dlgCounts.found }}</v-btn>
+          </v-btn-toggle>
+          <v-spacer />
+          <v-text-field
+            v-model="dlg.odometer" :label="$t('ck.odometer')" suffix="km" inputmode="numeric" density="compact" hide-details style="max-width: 180px"
+            @update:model-value="(v) => (dlg.odometer = String(v || '').replace(/\D/g, '').slice(0, 7))"
+          />
+        </div>
+        <v-divider />
+        <v-card-text class="px-5 py-2">
+          <div v-if="!groups.length" class="small muted pa-4 text-center">{{ $t('ck.filterEmpty') }}</div>
+          <div v-for="g in groups" :key="g.name">
+            <div class="grp">{{ g.name }}</div>
+            <div v-for="r in g.rows" :key="r.id" class="it">
+              <div class="min0">
+                <div class="font-weight-medium">{{ locName(r, locale) }}</div>
+                <div v-if="dlg.kind === 'qc' && r.copied" class="small muted">{{ $t('ck.copied') }}</div>
+                <div v-else-if="dlg.kind === 'qc' && prevOf(r)?.status === 'fail'" class="small text-error">{{ $t('ck.prevFail') }}<template v-if="prevOf(r).note"> — {{ prevOf(r).note }}</template></div>
+              </div>
+              <div class="seg" role="group" :aria-label="locName(r, locale)">
+                <button
+                  v-for="s in (dlg.kind === 'qc' ? QC : INS)" :key="s" type="button" :class="[`s-${TONE[s]}`, { on: dlg.rows[r.id].status === s }]"
+                  @click="dlg.rows[r.id].status = s"
+                >{{ $t(`ck.st.${s}`) }}</button>
+              </div>
+              <v-text-field
+                v-if="r.unit" v-model="dlg.rows[r.id].value" :suffix="r.unit" placeholder="0" inputmode="decimal" density="compact" hide-details class="val"
+                :error="!valueOk(dlg.rows[r.id].value)" :aria-label="`${locName(r, locale)} (${r.unit})`"
+              />
+              <span v-else class="val" />
+              <div class="acts">
+                <v-btn icon size="small" variant="text" :color="dlg.rows[r.id].note ? 'primary' : undefined" :aria-label="$t('c.note')" @click="dlg.noteOpen[r.id] = !dlg.noteOpen[r.id]"><v-icon icon="mdi-note-text-outline" /></v-btn>
+                <v-btn icon size="small" variant="text" tag="label" :color="r.photo_path ? 'primary' : undefined" :loading="uploading === r.id" :aria-label="$t('job.addPhoto')">
+                  <v-icon :icon="r.photo_path ? 'mdi-image-check-outline' : 'mdi-camera-outline'" />
+                  <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden @change="photo(r, $event)">
+                </v-btn>
+              </div>
+              <v-text-field
+                v-if="dlg.noteOpen[r.id] || dlg.rows[r.id].note" v-model="dlg.rows[r.id].note" :placeholder="$t('c.note')" density="compact" hide-details
+                maxlength="255" class="note"
+              />
+            </div>
+          </div>
+          <v-text-field v-model="dlg.note" :label="$t('ck.overallNote')" density="compact" hide-details maxlength="500" class="mt-4" />
+        </v-card-text>
+        <v-divider />
+        <v-card-actions class="px-5 py-3 ga-2 flex-wrap">
+          <span v-if="dlg.kind === 'inspection'" class="small muted">{{ $t('ck.unpressedHint') }}</span>
+          <span v-else-if="qcUnanswered" class="small text-warning">{{ $t('ck.qcAnswerAll', { n: qcUnanswered }) }}</span>
+          <span v-else class="small" :class="dlgResult === 'pass' ? 'text-success' : 'text-error'">{{ dlgResult === 'pass' ? $t('ck.willPass') : $t('ck.willFail') }}</span>
+          <v-spacer />
+          <v-btn variant="text" @click="dlg.show = false">{{ $t('c.close') }}</v-btn>
+          <v-btn variant="outlined" :loading="busy" :disabled="!dlgValid" @click="saveDraft">{{ $t('ck.saveDraft') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!dlgValid || qcUnanswered > 0" @click="finish">{{ dlg.kind === 'qc' ? $t('ck.saveQc') : $t('ck.finishIns') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog :model-value="!!printDoc" max-width="900" class="dlg-view" @update:model-value="(v) => { if (!v) printDoc = null; }">
+      <v-card v-if="printDoc">
+        <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" /></v-card-text>
+        <v-card-actions class="px-5 pb-4 no-print">
+          <v-spacer /><v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
+          <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+  </div>
+</template>
+
+<style scoped>
+.chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tn { font-variant-numeric: tabular-nums; }
+.min0 { min-width: 0; } .nowrap { white-space: nowrap; }
+.lbl { font-size: var(--fs-xs); color: var(--c-muted); margin-bottom: 4px; }
+.sum4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }
+.s4 { border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); }
+.s4 b { font-size: var(--fs-lg); line-height: 1.2; }
+.f-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); }
+.grp { font-size: var(--fs-xs); font-weight: 700; color: var(--c-muted); padding: var(--sp-3) 0 var(--sp-1); }
+.it { display: grid; grid-template-columns: minmax(0, 1fr) auto 112px auto; gap: var(--sp-2) var(--sp-3); align-items: center; padding: 6px 0; border-top: 1px solid var(--c-border); }
+.it .note { grid-column: 1 / -1; }
+.val { width: 112px; }
+.acts { display: flex; }
+.seg { display: inline-flex; border: 1px solid var(--c-border); border-radius: var(--r-sm); overflow: hidden; }
+.seg button { padding: 0 10px; height: 32px; font: inherit; font-size: var(--fs-xs); color: var(--c-muted); background: var(--c-surface); border: 0; border-right: 1px solid var(--c-border); cursor: pointer; white-space: nowrap; }
+.seg button:last-child { border-right: 0; }
+.seg button:hover { background: var(--c-hover); color: var(--c-text); }
+.seg button:focus-visible { outline: 2px solid var(--c-primary); outline-offset: -2px; }
+.seg button.on { font-weight: 700; }
+.seg button.on.s-success { background: var(--c-success-soft); color: var(--c-success); }
+.seg button.on.s-warning { background: var(--c-warning-soft); color: var(--c-warning); }
+.seg button.on.s-error { background: var(--c-error-soft); color: var(--c-error); }
+.seg button.on.s-neutral { background: var(--c-hover); color: var(--c-text); }
+@media (max-width: 760px) {
+  .it { grid-template-columns: minmax(0, 1fr) auto; }
+  .it .seg { grid-column: 1 / -1; justify-self: start; }
+  .val { width: 100%; }
+}
+@media (max-width: 600px) { .sum4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>

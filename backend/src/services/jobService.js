@@ -316,10 +316,14 @@ const jobInclude = (full) => [
     { model: JobPartIssue, as: 'part_issues', include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }, { model: Warehouse, as: 'warehouse', attributes: ['id', 'name'] }] }] : []),
 ];
 
+/** R-5 RQ-19: งานซ่อมที่เริ่มแล้วแต่ยังไม่ปิดบิล — ช่างคนอื่น (ไม่ได้อยู่ในงาน) เปิดดูได้เพื่อทำ QC (ช่างไม่เห็นราคาอยู่แล้ว) */
+const inQcPhase = (job) => job.job_type === 'repair' && !!job.started_at && !job.closed_at && !['delivered', 'cancelled'].includes(job.repair_status);
+const QC_PHASE_WHERE = { job_type: 'repair', started_at: { [Op.ne]: null }, closed_at: null, repair_status: { [Op.notIn]: ['delivered', 'cancelled'] } };
+
 async function get(id, user) {
   const job = await JobOrder.findByPk(id, { include: jobInclude(true) });
   if (!job) throw notFound('Job order');
-  if (!can(user.role, 'jobs.view') && !job.technicians.some((x) => x.user_id === user.id)) throw forbidden('NOT_ASSIGNED', 'You are not assigned to this job');
+  if (!can(user.role, 'jobs.view') && !job.technicians.some((x) => x.user_id === user.id) && !inQcPhase(job)) throw forbidden('NOT_ASSIGNED', 'You are not assigned to this job');
   if (job.job_type === 'repair') {
     for (const [k, v] of Object.entries(await estimate.meta(job))) job.setDataValue(k, v);
     job.setDataValue('vehicle_warranties', await repairClose.vehicleWarranties(job));
@@ -331,6 +335,10 @@ async function get(id, user) {
       for (const r of rows) onHand[r.product_id] = Number(r.qty) || 0;
     }
     job.setDataValue('parts_on_hand', onHand);
+    // R-5: ใบตรวจรถ / QC + สถานะ QC (ปุ่มปิดบิลบอกเหตุผล)
+    const c = await require('./checkService').forJob(job);
+    job.setDataValue('checks', c.checks);
+    job.setDataValue('qc', c.qc);
   }
   return job;
 }
@@ -360,7 +368,10 @@ async function list(query, user) {
   const techId = can(user.role, 'jobs.view') ? query.technician_id : user.id;
   if (techId) {
     const mine = await JobTechnician.findAll({ where: { user_id: techId }, attributes: ['job_id'], raw: true });
-    where.id = { [Op.in]: mine.map((x) => x.job_id) };
+    const own = { id: { [Op.in]: mine.map((x) => x.job_id) } };
+    // ช่างดูกระดานงานซ่อม: งานตัวเอง + งานคนอื่นที่รอ QC (RQ-19) · ผู้จัดการกรองตามช่าง = งานของช่างคนนั้นเท่านั้น
+    if (!can(user.role, 'jobs.view') && query.job_type === 'repair') where[Op.and] = [{ [Op.or]: [own, QC_PHASE_WHERE] }];
+    else Object.assign(where, own);
   }
   const { rows, count } = await JobOrder.findAndCountAll({
     where, limit, offset, distinct: true, include: jobInclude(false),
@@ -373,6 +384,9 @@ async function list(query, user) {
     const ws = await Warranty.findAll({ where: { vehicle_id: { [Op.in]: vIds }, [Op.or]: [{ end_date: null }, { end_date: { [Op.gte]: money.today() } }] }, attributes: ['vehicle_id', 'job_id', 'end_date', 'end_km'], raw: true });
     for (const r of rows) r.setDataValue('active_warranty', ws.some((w) => w.vehicle_id === r.vehicle_id && w.job_id !== r.id && repairClose.warrantyActive(w, r.odometer_in)));
   }
+  // R-5 RQ-21: ป้าย QC บนกระดาน (ไม่เพิ่มคอลัมน์) pending|draft|fail|pass|stale
+  const qc = await require('./checkService').boardStates(rows);
+  for (const r of rows) if (qc.has(r.id)) r.setDataValue('qc_state', qc.get(r.id));
   return { rows, count, page, limit };
 }
 

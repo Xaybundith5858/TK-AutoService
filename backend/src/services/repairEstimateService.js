@@ -105,12 +105,16 @@ async function buildLine(input, job, user, t) {
 
 const approvalCount = (jobId, t) => JobApproval.count({ where: { job_id: jobId }, transaction: t });
 
-function addLine(jobId, data, user) {
+/** link.check_result_id (R-5 Q7): บรรทัดที่สร้างจากข้อในใบตรวจรถ — ข้อละครั้ง (ล็อกงานแล้วจึงตรวจซ้ำได้แน่นอน) */
+function addLine(jobId, data, user, link = {}) {
   return tx(null, async (t) => {
     const job = await lockRepair(jobId, t);
+    if (link.check_result_id && await JobEstimateLine.count({ where: { job_id: job.id, check_result_id: link.check_result_id }, transaction: t })) {
+      throw conflict('ALREADY_IN_ESTIMATE', 'This finding is already in the estimate');
+    }
     const row = await buildLine(data, job, user, t);
     const round = (await approvalCount(job.id, t)) + 1;
-    const line = await JobEstimateLine.create({ ...row, job_id: job.id, round, status: 'pending', user_id: user.id }, { transaction: t });
+    const line = await JobEstimateLine.create({ ...row, job_id: job.id, round, status: 'pending', user_id: user.id, check_result_id: link.check_result_id || null }, { transaction: t });
     await common.audit(user, 'estimate_add', 'job_order', job.id, { line: line.id, type: row.line_type, description: row.description, qty: row.qty, total_thb: row.line_total_thb, round }, t);
     return job.id;
   });

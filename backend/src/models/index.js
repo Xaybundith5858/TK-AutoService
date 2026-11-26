@@ -474,6 +474,7 @@ const JobEstimateLine = def('JobEstimateLine', 'job_estimate_lines', {
   issued_qty: qty(), issued_cost_thb: thb('issued_cost_thb'), used_qty: { type: T.INTEGER, allowNull: true },
   actual_hours: { type: T.DECIMAL(10, 2), allowNull: true, get() { const v = this.getDataValue('actual_hours'); return v == null ? null : Number(v); } },
   warranty_id: fk(),
+  check_result_id: fk(), // R-5: บรรทัดที่สร้างจากข้อในใบตรวจรถ (กดเพิ่มได้ครั้งเดียวต่อข้อ)
 }, { indexes: [{ fields: ['job_id'] }] });
 // เบิก (+) / คืน (−) อะไหล่ของงานซ่อมต่อล็อต (R-3) เพิ่มอย่างเดียว
 const JobPartIssue = def('JobPartIssue', 'job_part_issues', {
@@ -496,6 +497,24 @@ const JobTechnician = def('JobTechnician', 'job_technicians', { job_id: fk(false
 const JobPhoto = def('JobPhoto', 'job_photos', {
   job_id: fk(false), kind: { type: T.ENUM('before', 'after'), allowNull: false }, path: str(255, false), user_id: fk(),
 });
+// R-5 (RQ-16…23): ใบตรวจรถ (ฟรี) + QC · รายการตั้งในข้อมูลหลัก · ผลเก็บสแนปช็อตชื่อ/หมวด/หน่วย ณ วันตรวจ
+const CHECK_STATUSES = ['good', 'watch', 'critical', 'not_checked', 'pass', 'fail', 'na'];
+const CheckItem = def('CheckItem', 'check_items', {
+  kind: { type: T.ENUM('inspection', 'qc'), allowNull: false }, group_name: str(100), name: str(150, false), name_th: str(150), name_en: str(150),
+  unit: str(20), repair_system_id: fk(), sort: qty(), is_active: bool(),
+}, { indexes: [{ fields: ['kind', 'is_active'] }] });
+const JobCheck = def('JobCheck', 'job_checks', {
+  job_id: fk(false), kind: { type: T.ENUM('inspection', 'qc'), allowNull: false }, round: qty(1),
+  status: { type: T.ENUM('draft', 'done'), allowNull: false, defaultValue: 'draft' }, result: { type: T.ENUM('pass', 'fail'), allowNull: true },
+  inspector_id: fk(), done_at: { type: T.DATE, allowNull: true }, odometer: { type: T.INTEGER, allowNull: true }, note: str(500),
+  work_key: str(40), // QC: เลขเบิกอะไหล่/บรรทัดใบประเมินล่าสุดตอนปิดใบ — เปลี่ยน = ต้อง QC ใหม่ (Q5)
+}, { indexes: [{ fields: ['job_id', 'kind'] }] });
+const JobCheckResult = def('JobCheckResult', 'job_check_results', {
+  check_id: fk(false), item_id: fk(), group_name: str(100), name: str(150, false), name_th: str(150), name_en: str(150), unit: str(20), sort: qty(),
+  status: { type: T.ENUM(...CHECK_STATUSES), allowNull: true }, // QC ว่าง = ยังไม่ตอบ
+  value: { type: T.DECIMAL(12, 2), allowNull: true, get() { const v = this.getDataValue('value'); return v == null ? null : Number(v); } },
+  note: str(255), photo_path: str(255), copied: bool(false),
+}, { indexes: [{ fields: ['check_id'] }] });
 const Warranty = def('Warranty', 'warranties', {
   job_id: fk(false), order_item_id: fk(), customer_id: fk(), vehicle_id: fk(),
   description: str(255, false), start_date: { type: T.DATEONLY, allowNull: false }, end_date: { type: T.DATEONLY, allowNull: true }, // ว่าง = ไม่จำกัดวัน (ประกัน กม. อย่างเดียว)
@@ -651,6 +670,10 @@ link(JobPartIssue, JobEstimateLine, 'estimate_line_id', 'line', 'issues');
 link(JobEstimateLine, Warranty, 'warranty_id', 'claim_warranty');
 link(JobOrder, User, 'deposit_waived_by', 'waived_by');
 link(DepositRule, RepairSystem, 'repair_system_id', 'system');
+link(CheckItem, RepairSystem, 'repair_system_id', 'system');
+link(JobCheck, JobOrder, 'job_id', 'job', 'checks');
+link(JobCheck, User, 'inspector_id', 'inspector');
+link(JobCheckResult, JobCheck, 'check_id', 'check', 'results');
 link(Warranty, JobOrder, 'job_id', 'job', 'warranties');
 link(Warranty, Customer, 'customer_id', 'customer');
 link(Warranty, Vehicle, 'vehicle_id', 'vehicle');
@@ -746,5 +769,6 @@ module.exports = {
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem,
   JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue,
+  CheckItem, JobCheck, JobCheckResult, CHECK_STATUSES,
   FinanceCategory, FinanceEntry, CashTransaction, FinancialAccount, AccountTransfer,
 };

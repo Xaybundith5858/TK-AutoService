@@ -155,6 +155,7 @@ function close(jobId, data, user) {
     if (!job.started_at) throw conflict('NOT_STARTED', 'Start the repair first');
     const pending = await JobEstimateLine.count({ where: { job_id: job.id, status: 'pending' }, transaction: t });
     if (pending) throw conflict('PENDING_LINES', 'Some estimate lines still wait for the customer answer', { pending });
+    await require('./checkService').assertQcPassed(job, t); // R-5 Q4/Q5: QC ต้องผ่าน (ตามค่าตั้ง qc_mode) และงานไม่เปลี่ยนหลังผ่าน
     const lines = await JobEstimateLine.findAll({ where: { job_id: job.id, status: 'approved' }, order: [['id', 'ASC']], transaction: t, lock: t.LOCK.UPDATE });
     const input = new Map();
     if (data.lines != null) {

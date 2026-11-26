@@ -77,6 +77,16 @@ async function saveRepair() {
     await app.loadMeta(); app.ok();
   } catch (e) { app.fail(e); } finally { repair.value.busy = false; }
 }
+// R-5 (RQ-18/19): QC ก่อนปิดบิล ทุกงาน / เฉพาะระบบที่มีรายการ QC / ไม่บังคับ · ช่างในงานตรวจงานตัวเองได้ไหม
+const qcSet = ref({ qc_mode: app.settings?.qc_mode || 'all', qc_self_check: !!app.settings?.qc_self_check, busy: false });
+const qcModes = computed(() => ['all', 'systems', 'off'].map((v) => ({ value: v, title: t(`set.qcMode.${v}`) })));
+async function saveQc() {
+  qcSet.value.busy = true;
+  try {
+    await api.put('/settings', { qc_mode: qcSet.value.qc_mode, qc_self_check: qcSet.value.qc_self_check });
+    await app.loadMeta(); app.ok();
+  } catch (e) { app.fail(e); } finally { qcSet.value.busy = false; }
+}
 const repairSystems = ref([]);
 onMounted(async () => { if (tabs.some((x) => x.key === 'repair')) { try { repairSystems.value = (await api.get('/repair-systems', { limit: 100 })).rows; } catch (e) { app.fail(e); } } });
 const sysName = (id) => { const r = repairSystems.value.find((x) => x.id === id); return r ? (locale.value === 'th' && r.name_th) || (locale.value === 'en' && r.name_en) || r.name : t('set.depAll'); };
@@ -214,6 +224,18 @@ const auditHeaders = computed(() => [
           <MoneyInput v-model="repair.repair_extra_auto_approve_thb" satang suffix="THB" :label="$t('set.extraLimit')" :hint="$t('set.extraHint')" persistent-hint />
         </div>
         <div class="d-flex justify-end mt-4"><v-btn variant="flat" color="primary" :loading="repair.busy" @click="saveRepair">{{ $t('c.save') }}</v-btn></div>
+      </div>
+      <div class="card card-pad narrow mb-4">
+        <div class="section-title">{{ $t('set.qc') }}</div>
+        <div class="hw-grid">
+          <v-select v-model="qcSet.qc_mode" :items="qcModes" :label="$t('set.qcModeLabel')" :hint="$t(`set.qcModeHint.${qcSet.qc_mode}`)" persistent-hint />
+          <v-switch v-model="qcSet.qc_self_check" color="primary" :label="$t('set.qcSelf')" :hint="$t('set.qcSelfHint')" persistent-hint inset />
+        </div>
+        <div class="d-flex align-center mt-4 ga-2 flex-wrap">
+          <router-link to="/master" class="small">{{ $t('set.qcItemsLink') }}</router-link>
+          <v-spacer />
+          <v-btn variant="flat" color="primary" :loading="qcSet.busy" @click="saveQc">{{ $t('c.save') }}</v-btn>
+        </div>
       </div>
       <div class="section-title">{{ $t('set.depositRules') }}</div>
       <div class="text-caption muted mb-2">{{ $t('set.depositHint') }}</div>

@@ -87,14 +87,15 @@ const staffOptions = (query) => m.User.findAll({
 // ---------- settings & rates ----------
 const { HW_SETTINGS, HW_KEYS } = require('../config/hardware');
 const { REPAIR_MONEY_KEYS } = require('./commonService');
-const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', ...REPAIR_MONEY_KEYS];
+const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', 'qc_mode', 'qc_self_check', ...REPAIR_MONEY_KEYS];
 async function updateSettings(data, actor) {
   for (const k of SETTING_KEYS) {
     if (data[k] === undefined) continue;
     let value = String(data[k]);
     // งานซ่อม (RQ-5, RQ-6): ยอดเงินเป็นสตางค์จำนวนเต็ม ว่าง = 0
     if (REPAIR_MONEY_KEYS.includes(k)) value = String(data[k] === '' || data[k] === null ? 0 : money.int(data[k], k, 0, 1e10));
-    if (k === 'vat_enabled' || k === 'credit_enabled') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
+    if (k === 'qc_mode') value = common.oneOf(data[k], ['all', 'systems', 'off'], k);
+    if (k === 'vat_enabled' || k === 'credit_enabled' || k === 'qc_self_check') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
     if (k === 'vat_rate') {
       const n = Number(data[k]);
       if (!(n >= 0 && n <= 100)) throw bad('INVALID_NUMBER', 'vat_rate must be 0-100');
@@ -277,6 +278,22 @@ const depositRules = crud(m.DepositRule, {
     if (isCreate || row.percent !== undefined) row.percent = money.int(row.percent, 'percent', 1, 100);
     if (row.min_total_thb === '' || row.min_total_thb === null) row.min_total_thb = 0;
     return satangFields(row, ['min_total_thb']);
+  },
+});
+// R-5: รายการใบตรวจรถ / QC (RQ-16) · แก้ชื่อภายหลังไม่กระทบใบเก่า (เก็บสแนปช็อต) · ปิดใช้แทนการลบ
+const checkItems = crud(m.CheckItem, {
+  fields: ['kind', 'group_name', 'name', 'name_th', 'name_en', 'unit', 'repair_system_id', 'sort', 'is_active'],
+  required: ['name'], search: ['name', 'name_th', 'name_en', 'group_name'], order: [['kind', 'ASC'], ['repair_system_id', 'ASC'], ['sort', 'ASC'], ['id', 'ASC']],
+  include: [{ model: m.RepairSystem, as: 'system', attributes: ['id', 'name', 'name_th', 'name_en'] }],
+  clean: (row, isCreate) => {
+    if (isCreate || row.kind !== undefined) common.oneOf(row.kind, ['inspection', 'qc'], 'kind');
+    if (isCreate || row.group_name !== undefined) row.group_name = text(row.group_name, 'group_name');
+    for (const k of ['name', 'name_th', 'name_en', 'group_name', 'unit']) if (typeof row[k] === 'string') row[k] = row[k].trim().slice(0, { unit: 20, group_name: 100 }[k] || 150) || null;
+    if (row.repair_system_id === 0) row.repair_system_id = null;
+    if (row.repair_system_id != null) row.repair_system_id = money.int(row.repair_system_id, 'repair_system_id', 1);
+    if (row.sort != null) row.sort = money.int(row.sort, 'sort', 0, 9999);
+    else if (isCreate) row.sort = 0;
+    return row;
   },
 });
 const suppliers = crud(m.Supplier, {
@@ -586,6 +603,6 @@ async function getCustomer(id) {
 module.exports = {
   login, publicUser, createUser, updateUser, changeOwnPassword, listUsers, staffOptions,
   updateSettings, setRate, listRates, currentRates, listCurrencies, updateCurrency,
-  categories, units, repairSystems, depositRules, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
+  categories, units, repairSystems, depositRules, checkItems, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
   listProducts, getProduct, createProduct, updateProduct, fitmentOptions, prepFitments, saveFitments, addProductImage, removeProductImage, getCustomer, customerHistory, vehicleValueOptions,
 };

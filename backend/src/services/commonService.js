@@ -67,6 +67,8 @@ async function getSettings(t) {
     ...s, vat_enabled: s.vat_enabled === 'true', vat_rate: Number(s.vat_rate || 0), credit_enabled: s.credit_enabled === 'true',
     ...hwValues(s), // ค่าตั้งอุปกรณ์หน้าร้าน (config/hardware.js)
     ...Object.fromEntries(REPAIR_MONEY_KEYS.map((k) => [k, Number.parseInt(s[k] || '0', 10) || 0])),
+    // R-5 RQ-18/19: QC ก่อนปิดบิล all | systems | off (ไม่มีค่า = all) · ช่างในงาน QC งานตัวเองได้ไหม (ไม่มีค่า = ไม่ได้)
+    qc_mode: ['all', 'systems', 'off'].includes(s.qc_mode) ? s.qc_mode : 'all', qc_self_check: s.qc_self_check === 'true',
   };
 }
 

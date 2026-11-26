@@ -1,6 +1,7 @@
 <script setup>
 // หน้างานซ่อม: ใบรับรถ, ขั้นตอน (ย้ายได้), ช่าง, รูป, ประวัติรถ (R-1) + ใบประเมิน/คำตอบลูกค้า/มัดจำ (R-2)
 // + ปิดงาน/ออกบิล, ส่งรถ/รับเงิน, ใบรับประกันวัน+กม. (R-3 · docs/REPAIR_R3_DESIGN.md)
+// + ใบตรวจรถ/QC ก่อนปิดบิล (R-5 · components/RepairChecks.vue)
 import { ref, computed, onMounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
@@ -9,6 +10,7 @@ import { useApp } from '../stores/app';
 import PageHeader from '../components/PageHeader.vue';
 import DateField from '../components/DateField.vue';
 import RepairEstimate from '../components/RepairEstimate.vue';
+import RepairChecks from '../components/RepairChecks.vue';
 import PaymentLines from '../components/PaymentLines.vue';
 import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
@@ -42,7 +44,7 @@ onMounted(async () => {
     // ล้าง ?act ออกจากแถบที่อยู่โดยไม่เปลี่ยน route (router-view ใช้ fullPath เป็น key — เปลี่ยน query = สร้างหน้าใหม่ dialog หาย)
     const act = route.query.act;
     if (act) window.history.replaceState(window.history.state, '', route.path);
-    if (act === 'close' && canClose.value) { if (pendingCount.value) app.warn(t('rc.pendingBlock', { n: pendingCount.value })); else openClose(); }
+    if (act === 'close' && canClose.value) { if (closeBlock.value) app.warn(closeBlock.value); else openClose(); }
     if (act === 'handover' && canHandover.value) openHandover();
     if (act === 'close' && j.value && !canClose.value && !j.value.closed_at) app.warn(t('err.NOT_STARTED'));
   });
@@ -115,6 +117,13 @@ const canClose = computed(() => manage && open.value && !!j.value?.started_at &&
 const canHandover = computed(() => (manage || app.can('sales.manage')) && open.value && !!j.value?.closed_at && j.value.repair_status === 'ready');
 const approvedLines = computed(() => (j.value?.estimate_lines || []).filter((l) => l.status === 'approved'));
 const pendingCount = computed(() => (j.value?.estimate_lines || []).filter((l) => l.status === 'pending').length);
+// เหตุที่ยังปิดบิลไม่ได้: รายการรอลูกค้าตอบ · QC ยังไม่ผ่าน (R-5 Q4/Q5 ตามค่าตั้ง qc_mode — server ตรวจซ้ำ)
+const qcBlock = computed(() => {
+  const q = j.value?.qc;
+  if (!q || !q.required || q.state === 'pass') return '';
+  return t(`ck.block.${q.state}`, { n: q.round });
+});
+const closeBlock = computed(() => (pendingCount.value ? t('rc.pendingBlock', { n: pendingCount.value }) : qcBlock.value));
 const cl = ref({ show: false, rows: {} });
 function openClose() {
   cl.value = {
@@ -210,7 +219,7 @@ function stepClick(s) {
 }
 const stepDisabled = (s) => {
   if (!open.value || busy.value || s === j.value.repair_status) return true;
-  if (s === 'ready') return !canClose.value || !!pendingCount.value;
+  if (s === 'ready') return !canClose.value || !!closeBlock.value;
   if (s === 'delivered') return !canHandover.value;
   return !mine.value || !!j.value.closed_at || (s === 'repairing' && !!startBlock.value);
 };
@@ -343,7 +352,7 @@ async function removePhoto(p) {
           <v-btn variant="outlined" prepend-icon="mdi-printer-outline" :to="`/receipt/${j.order_id}`" target="_blank">{{ $t('rc.receipt') }}</v-btn>
         </template>
         <v-btn v-if="showNext" variant="flat" color="primary" :prepend-icon="nextLane.icon" :loading="busy" :disabled="nextLane.key === 'repairing' && !!startBlock" @click="move(nextLane.key)">{{ $t('rp.next', { s: $t(`rp.st.${nextLane.key}`) }) }}</v-btn>
-        <v-btn v-if="canClose && j.repair_status !== 'ready'" variant="flat" color="primary" prepend-icon="mdi-receipt-text-check-outline" :loading="busy" :disabled="!!pendingCount" :title="pendingCount ? $t('rc.pendingBlock', { n: pendingCount }) : ''" @click="openClose">{{ $t('rc.close') }}</v-btn>
+        <v-btn v-if="canClose && j.repair_status !== 'ready'" variant="flat" color="primary" prepend-icon="mdi-receipt-text-check-outline" :loading="busy" :disabled="!!closeBlock" :title="closeBlock" @click="openClose">{{ $t('rc.close') }}</v-btn>
         <v-btn v-if="canHandover" variant="flat" color="primary" prepend-icon="mdi-car-key" :loading="busy" @click="openHandover">{{ $t('rc.handover') }}</v-btn>
       </PageHeader>
 
@@ -362,9 +371,9 @@ async function removePhoto(p) {
         <div class="txt">{{ startBlock }}</div>
       </div>
 
-      <div v-if="canClose && pendingCount && j.repair_status === 'repairing'" class="alert tone-warning mb-4">
+      <div v-if="open && j.started_at && !j.closed_at && closeBlock" class="alert tone-warning mb-4">
         <v-icon icon="mdi-lock-outline" />
-        <div class="txt">{{ $t('rc.pendingBlock', { n: pendingCount }) }}</div>
+        <div class="txt">{{ $t('ck.cannotClose') }} {{ closeBlock }}</div>
       </div>
 
       <div v-if="open && activeWarranties.length" class="alert tone-warning mb-4">
@@ -389,6 +398,8 @@ async function removePhoto(p) {
               <span v-for="n in sysNames" :key="n" class="chip tone-primary">{{ n }}</span>
             </div>
           </section>
+
+          <RepairChecks :job="j" @changed="onChanged" />
 
           <RepairEstimate :job="j" @changed="onChanged" />
 

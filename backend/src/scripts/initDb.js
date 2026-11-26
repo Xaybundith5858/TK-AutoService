@@ -38,6 +38,8 @@ async function initDb({ reset = false } = {}) {
   for (const f of seed.financeCategories) await m.FinanceCategory.findOrCreate({ where: { name: f.name, kind: f.kind }, defaults: f });
   for (const name of require('../migrations/013_count_units').COUNT_UNITS) await m.Unit.findOrCreate({ where: { name }, defaults: { name } });
   for (const r of require('../migrations/016_repair_jobs').REPAIR_SYSTEMS) await m.RepairSystem.findOrCreate({ where: { name: r.name }, defaults: r });
+  // R-5 (RQ-16): รายการใบตรวจรถ + QC ตั้งต้น (ใส่เฉพาะเมื่อยังไม่มี · ต้องมีระบบงานซ่อมก่อน)
+  await require('../migrations/020_repair_checks').up(m.sequelize);
   await m.Warehouse.findOrCreate({ where: { code: 'MAIN' }, defaults: { name: 'ສາງຫຼັກ (ໜ້າຮ້ານ)' } });
   // บัญชีเงินตั้งต้น 6 บัญชี (ฐานทดสอบที่ล้างใหม่ ไม่รัน migration ซ้ำจึงต้องสร้างที่นี่) แล้วผูกแถว ledger ที่ยังไม่มีบัญชี
   const accounts = require('../migrations/004_financial_accounts');

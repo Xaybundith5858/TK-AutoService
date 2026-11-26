@@ -9,6 +9,7 @@ import PageHeader from '../components/PageHeader.vue';
 import { LANES, plateOf, carOf, since, initial } from '../utils/repair';
 import { num, thb } from '../utils/format';
 
+const QC_TONE = { pending: 'warning', draft: 'primary', fail: 'error', stale: 'warning', pass: 'success' };
 const app = useApp();
 const router = useRouter();
 const { t } = useI18n();
@@ -111,6 +112,8 @@ function onDrop(lane) {
           <div class="row1">
             <span class="plate">{{ plateOf(j.vehicle) }}</span>
             <span v-if="j.active_warranty" class="chip tone-warning" :title="$t('rp.inWarranty')"><v-icon icon="mdi-shield-check-outline" size="14" /><span class="chip-t">{{ $t('rp.inWarranty') }}</span></span>
+            <!-- R-5 RQ-21: ป้าย QC (งานเริ่มซ่อมแล้ว ยังไม่ปิดบิล) -->
+            <span v-if="j.qc_state" class="chip" :class="`tone-${QC_TONE[j.qc_state]}`" :title="$t(`ck.board.${j.qc_state}`)"><v-icon icon="mdi-shield-check-outline" size="14" /><span class="chip-t">{{ $t(`ck.board.${j.qc_state}`) }}</span></span>
             <v-spacer />
             <v-menu v-if="j.closed_at ? canHandover : canMove(j)" location="bottom end">
               <template #activator="{ props: p }">
