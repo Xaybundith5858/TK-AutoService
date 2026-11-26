@@ -95,10 +95,10 @@ if (require.main === module) {
       console.log(up.target ? `uploads ok: ${up.target} (${up.files} files)` : 'uploads: none');
       const keep = Math.max(1, Number(process.env.BACKUP_KEEP || 30));
       const removed = prune(keep);
-      console.log(`kept last ${keep} · removed ${removed.length}${removed.length ? `: ${removed.join(', ')}` : ''}`);
+      console.log(`kept last ${keep} - removed ${removed.length}${removed.length ? `: ${removed.join(', ')}` : ''}`);
       const c = copyOut([file, up.target], keep);
       if (c && c.skipped) console.warn(`WARN copy skipped: drive for ${c.dir} not found (USB not plugged in?) — local backup is OK`);
-      else if (c) console.log(`copy ok: ${c.dir} · removed ${c.removed.length} old`);
+      else if (c) console.log(`copy ok: ${c.dir} - removed ${c.removed.length} old`);
     }
   })().catch((e) => { console.error(`BACKUP FAILED: ${e.message}`); process.exit(1); });
 }

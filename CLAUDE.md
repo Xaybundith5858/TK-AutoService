@@ -41,7 +41,7 @@
 - ชุดตรวจแยกเมื่อ 4101/5181 ถูกใช้: `backend-test` จะได้ 4102 อัตโนมัติ + `frontend-verify` (5182 อ่าน `frontend/.env.verify` → `API_PORT=4102`)
 - E2E: เปิด backend-verify (4102 คงที่) + frontend-verify (5182) แล้ว `cd frontend && npx playwright test` (ใช้ Edge ในเครื่อง, ไม่รันถ้าไม่ใช่ฐานทดสอบ, สร้างข้อมูลชื่อ "E2E …" ในฐานทดสอบ — สำรองก่อนถ้าอยากคืน)
 - สำรองประจำวัน: `npm run backup:daily` (ฐาน+รูป เก็บ `BACKUP_KEEP` ชุด, `BACKUP_DIR` = ปลายทาง) · คืนข้อมูล: `npm run db:restore -- --file=<sql> [--uploads=<folder>] --yes-real` / `npm run db:restore:test -- --file=…` (ปิด backend ก่อน, สำรองฐานปัจจุบันให้เอง)
-- ใช้งานจริงที่ร้าน: `tools/windows/update.cmd` → `start-shop.cmd` (backend ส่งหน้าจอจาก `frontend/dist` ที่ 4100 พอร์ตเดียว) · ขั้นตอนเต็มใน `docs/DEPLOY.md`
+- ใช้งานจริงที่ร้าน: สร้างชุดติดตั้ง `tools/windows/make-package.ps1` (commit ล่าสุด + ฐานจริง + รูป → `backups/package/*.zip`) → เครื่องร้าน `setup-shop.ps1` (Admin: .env, firewall, Task Scheduler 22:00, USB) → `first-install.cmd` (ครั้งแรก ไม่ยอมทับฐานที่มีอยู่) → `start-shop.cmd` · อัปเดตครั้งต่อไป `update.cmd` · backend ส่งหน้าจอ `frontend/dist` ที่ 4100 พอร์ตเดียว · ขั้นตอนเต็มใน `docs/DEPLOY.md`
 - รัน: ดู `.claude/launch.json` (backend, frontend, backend-test, frontend-test)
 - บัญชีทดสอบ (ฐาน `_test`): owner, manager, sales, warehouse, technician, technician2, accountant, auditor — รหัสใน `backend/.env.test` (`TEST_PASSWORD`)
 - บัญชีจริง: `ADMIN_USERNAME` / `ADMIN_PASSWORD` ใน `backend/.env`
@@ -49,7 +49,7 @@
 ## สถานะล่าสุด
 - 2026-11-14: Phase 1–7 เสร็จ — backend เทสต์ 23/23, frontend 18 หน้า 3 ภาษา, sweep 108 หน้าผ่าน, กดทดสอบผ่านหน้าจอ 8 โฟลว์, audit แก้ 3 จุด (ย้อนวันที่, ตัวเลขล้น, ช่างเห็นราคา) รายละเอียดใน `docs/QA_REPORT.md`
 - รอเจ้าของตัดสิน: ข้อ "ยังไม่แก้" 6 ข้อใน QA_REPORT, ข้อสมมติ C1–C14, ที่อยู่ร้าน (โลโก้ได้แล้ว 2026-11-20), ชุดสี (แก้ที่ `frontend/src/styles/tokens.css`)
-- ยังไม่ทำ: ติดตั้งจริงที่ร้าน (รอ PD-D1…D5 ใน `docs/DEPLOY.md`), รายการ "ยังไม่ได้ตรวจ" ใน QA_REPORT
+- ยังไม่ทำ: ติดตั้งบนเครื่องร้านจริง (ต้องทำที่เครื่องนั้นตาม `docs/DEPLOY.md` หัวข้อ 2), รายการ "ยังไม่ได้ตรวจ" ใน QA_REPORT
 - 2026-11-15: หน้าขาย POS ใหม่ (`/sell`), ชุดสินค้า, ค้นหาหลายคำ+สเปก, นำเข้าสินค้า+ยอดยกมาจาก Excel, ค่าขนส่งใน PO, migration + สคริปต์สำรอง — กฎที่ตัดสิน D1–D11 ใน `BUSINESS_RULES.md`
 - 2026-11-15 (2): ราคาสินค้าเป็นบาทได้, จ่าย 2 ทาง (เงินสด / โอน-QR), ทอนหลายสกุล + เศษต่ำกว่า 500 ไม่ทอน — กฎ D12–D15
 - 2026-11-15 (3): THB เป็นสกุลฐาน — เรตเก็บประวัติ (หน้าตั้งค่า), ทอนหลายสกุลตาม change_step, client_ref กันรับซ้ำ, คืนเงินตามสกุลที่รับ, รายงานกำไร THB/LAK/USD, เงินสดแยกสกุล + กำไร/ขาดทุนอัตราแลกเปลี่ยน · migration 003 · ผลตรวจ QA_REPORT ข้อ 7 · branch `thb-base`
@@ -89,4 +89,5 @@
 - 2026-11-26 (2): งานซ่อม Phase R-3 — เบิก/คืนอะไหล่ (ตัด stock ตอนเบิก FIFO, ช่าง/คลัง/ผู้จัดการ), ปิดบิล (ชั่วโมงจริงไม่เกินอนุมัติ, ไม่ได้ใช้ออกจากบิลคืนคลัง), ส่งรถ+รับเงินครบ (มัดจำเกิน = คืน), ประกันวัน+กม. เริ่มวันส่งรถ, เคลมประกันราคา 0 · เจ้าของยืนยัน RQ-8…15 · ข้อสมมติ C33–C37 · migration 018 รันแล้วทั้ง 2 ฐาน (สำรอง `backups/tk_autoservice-20261126-0222.sql`, `backups/tk_autoservice_test-20261126-0222.sql` · 68 → 69 ตาราง, 787 → 809 คอลัมน์ · ข้อมูลเดิมไม่เปลี่ยน แถวเพิ่มเฉพาะ schema_migrations 1) · เทสต์ 63 · `docs/REPAIR_R3_DESIGN.md`, QA_REPORT ข้อ 42
 - 2026-11-26 (3): ตรวจ R-3 ที่ค้างผ่านหน้าจอ (คืนมัดจำเกินบิล, ปิดบิล ฿0, แก้เคลม) + ใบแจ้งหนี้งานซ่อม A4 + แก้ใบเสร็จ 80mm ให้แสดงมัดจำก่อนหน้า/เงินคืน · งานซ่อม Phase R-4 — % คอมช่างต่อคน (ตั้งค่า › ผู้ใช้) + สัดส่วนต่องาน, รายงานค่าคอม / ส่วนงาน 3 ส่วน / งานซ่อม-เคลม · ข้อสมมติ C38–C40 · migration 019 รันแล้วทั้ง 2 ฐาน (สำรอง `backups/tk_autoservice_test-20261126-1016.sql`, `backups/tk_autoservice-20261126-1107.sql` · ฐานจริง 274 → 275 แถว = schema_migrations +1, 812 คอลัมน์ตรงฐานทดสอบ) · เทสต์ 64 · QA_REPORT ข้อ 43
 - 2026-11-26 (4): Phase 8 — `backup:daily` (ฐาน+รูป+ลบชุดเก่า), `db:restore` (ฐานจริงต้อง `--yes-real`, สำรองก่อนคืน, ปฏิเสธเมื่อมีการเชื่อมต่อ), backend ส่งหน้าจอ `frontend/dist` พอร์ตเดียว (CSP สำหรับ LAN HTTP), `tools/windows/*.cmd`, `docs/DEPLOY.md` (PD-D1…D5), คู่มือผู้ใช้ภาษาลาว `/manual` + ลิงก์เมนูผู้ใช้ · ไม่มี migration · เทสต์ 64 · QA_REPORT ข้อ 44
-- ขั้นถัดไป: เจ้าของตอบ PD-D1…D5 แล้วติดตั้งเครื่องร้าน · ให้เจ้าของลองใช้ชุดทดสอบ (4101/5181) แล้วเก็บข้อแก้ไข
+- 2026-11-26 (5): เจ้าของเลือกค่าแนะนำ PD-D1…D5 (เครื่องหน้าร้าน+UPS, LAN เท่านั้น, สำเนา USB ทุกวัน, สำรอง 22:00, ย้ายฐานจริง) · `setup-shop.ps1`, `first-install.cmd`, `make-package.ps1`, `BACKUP_COPY_DIR`, `restore --only-if-new` · ซ้อมติดตั้งจากชุดติดตั้งบนเครื่องพัฒนาแล้ว · QA_REPORT ข้อ 45 · **หลังสร้างชุดติดตั้ง ห้ามบันทึกบนฐานจริงเครื่องพัฒนาอีก** (ไม่ตามไปเครื่องร้าน)
+- ขั้นถัดไป: ติดตั้งเครื่องร้านด้วยชุดติดตั้ง `backups/package/TK-AutoService-20261126-1132.zip` · ให้เจ้าของลองใช้ชุดทดสอบ (4101/5181) แล้วเก็บข้อแก้ไข
