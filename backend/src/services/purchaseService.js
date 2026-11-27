@@ -379,15 +379,26 @@ function addLandedCosts(receiptId, data, user) {
   });
 }
 
-/** จ่ายเงิน supplier (สกุลเดียวกับ PO) จ่ายเกินยอด PO ไม่ได้ */
+/** มูลค่าสินค้าที่คืน supplier แล้วของ PO นี้ (สกุล PO, DECIMAL ไม่ผ่าน float) */
+async function returnedValue(poId, t) {
+  const rows = await SupplierReturn.findAll({ where: { po_id: poId }, attributes: ['amount'], transaction: t });
+  return rows.reduce((a, r) => a.add(r.amount), money.dec(0));
+}
+
+/**
+ * จ่ายเงิน supplier (สกุลเดียวกับ PO) · เพดาน = ยอด PO − มูลค่าที่คืนแล้ว (กฎ C48)
+ * จ่ายล่วงหน้าก่อนรับของยังได้ แต่จ่ายค่าของที่คืนไปแล้วไม่ได้
+ */
 function pay(poId, data, user) {
   return tx(null, async (t) => {
     const po = await lockPO(poId, t);
     if (po.status === 'cancelled') throw conflict('PO_CLOSED', 'PO is cancelled');
     const amount = money.amount(data.amount, 'amount');
     const paid = money.dec(po.paid_amount).add(amount);
-    if (paid.gt(po.total_amount)) {
-      throw conflict('OVER_PAYMENT', 'Payment exceeds PO total', { remaining: money.dec(po.total_amount).minus(po.paid_amount).toFixed(2) });
+    const cap = money.dec(po.total_amount).minus(await returnedValue(po.id, t));
+    if (paid.gt(cap)) {
+      const remaining = cap.minus(po.paid_amount);
+      throw conflict('OVER_PAYMENT', 'Payment exceeds PO total less returned goods', { remaining: (remaining.gt(0) ? remaining : money.dec(0)).toFixed(2) });
     }
     const pay_date = common.docDate(data.pay_date, user, 'pay_date');
     const exchange_rate = await common.givenOrShopRate(po.currency, data.exchange_rate, pay_date, t);

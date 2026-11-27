@@ -3216,3 +3216,23 @@ test('MED-4 / C47: คืนของ supplier หลังจ่ายครบ
   assert.ok(!pack.balances.payables.some((x) => x.id === po.id));
   assert.ok(pack.checks.filter((x) => x.key === 'payables_now').every((x) => x.ok));
 });
+
+test('C48: จ่าย supplier ได้ไม่เกินยอด PO − มูลค่าที่คืน · จ่ายล่วงหน้าก่อนรับของยังได้', async () => {
+  const p = await ok('owner', 'post', '/products', { name: 'Audit C48', price_retail: 50000 });
+  const mk = () => ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p.id, qty: 10, unit_price: 100 }] });
+  // คืนของก่อนจ่าย → จ่ายได้แค่ 700
+  const po = await mk();
+  await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 10 }] });
+  await ok('manager', 'post', `/purchase-orders/${po.id}/return`, { items: [{ po_item_id: po.items[0].id, qty: 3 }] });
+  const over = await fail('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 700.01 }, 409, 'OVER_PAYMENT');
+  assert.equal(over.error.details.remaining, '700.00');
+  await ok('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 400 });
+  assert.equal((await fail('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 300.01 }, 409, 'OVER_PAYMENT')).error.details.remaining, '300.00');
+  const done = await ok('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 300 });
+  assert.deepEqual([done.received_amount, done.paid_amount], ['700.00', '700.00']);
+  await fail('accountant', 'post', `/purchase-orders/${po.id}/refund`, { amount: 1 }, 409, 'NO_REFUND_DUE');
+  // จ่ายล่วงหน้าก่อนรับของ (ยังไม่คืน) ได้เต็มยอด PO
+  const pre = await mk();
+  await ok('accountant', 'post', `/purchase-orders/${pre.id}/pay`, { amount: 1000 });
+  await fail('accountant', 'post', `/purchase-orders/${pre.id}/pay`, { amount: 0.01 }, 409, 'OVER_PAYMENT');
+});

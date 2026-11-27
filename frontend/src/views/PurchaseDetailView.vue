@@ -53,7 +53,9 @@ const lotOf = (ri) => {
 const showMoney = computed(() => po.value?.total_amount !== undefined);
 const open = computed(() => ['ordered', 'partial'].includes(po.value?.status));
 const payable = computed(() => (showMoney.value ? Number(D.sub(po.value.received_amount, po.value.paid_amount)) : 0));
-const unpaid = computed(() => (showMoney.value ? Number(D.sub(po.value.total_amount, po.value.paid_amount)) : 0));
+// ยังจ่ายได้อีก = ยอด PO − มูลค่าที่คืนแล้ว − จ่ายแล้ว (กฎ C48 ตรงกับเพดานฝั่ง server)
+const returnedValue = computed(() => (po.value?.returns || []).reduce((a, r) => D.sub(a, D.sub('0', r.amount || 0)), '0'));
+const unpaid = computed(() => (showMoney.value ? Number(D.sub(D.sub(po.value.total_amount, returnedValue.value), po.value.paid_amount)) : 0));
 // จ่ายเกินมูลค่าที่รับ (หลังคืนของ) = supplier ต้องคืนเงิน (กฎ C47)
 const refundDue = computed(() => (showMoney.value && Number(po.value.received_amount) > 0 ? Math.max(0, -payable.value) : 0));
 const methods = computed(() => (app.meta?.methods || []).map((m) => ({ value: m, title: t(`method.${m}`) })));
