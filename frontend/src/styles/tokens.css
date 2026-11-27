@@ -11,36 +11,66 @@
   unicode-range: U+0E80-0EFF, U+200B-200D, U+25CC;
 }
 :root {
-  /* ธีมมืด (เจ้าของเลือกแบบ B 2026-11-16): กราไฟต์ + สีเน้นส้มสีเดียว — ดู docs/mockups/dashboard-direction.html */
-  --c-bg: #0f1115;
-  --c-surface: #171a20;
-  --c-surface-2: #1d2128;
-  --c-side: #121418;
-  --c-border: #262b33;
-  --c-border-strong: #353b45;
-  --c-hover: rgba(255, 255, 255, 0.035);
-  --c-text: #eef1f5;
-  --c-muted: #98a2b3;
-  --c-faint: #838d9e; /* ≥4.5:1 บนพื้นทุกชั้นของธีมมืด (เดิม #6b7586 = 3.5–4.0) */
+  /* ===== TK OFFROAD brand (2026-11-28) — สีจากโลโก้: แดงแข่ง + คาร์บอนดำ + เงินโลหะ =====
+     แดงใช้น้อย: ปุ่มหลัก, เมนูที่เลือก, จุดเน้นสำคัญ — ห้ามพื้นแดงผืนใหญ่ · ธีมมืดเป็นค่าเริ่มต้น */
+  --brand-red: #e0242c;        /* แดงโลโก้ (อ้างอิง ไม่ใช้เป็นตัวอักษรบนพื้นมืดโดยตรง) */
+  --brand-carbon: #0b0c0e;     /* คาร์บอนดำ */
+  --brand-steel: #a7b0bc;      /* เงินโลหะ */
 
-  --c-primary: #f07a33;
-  /* พื้นสีส้มที่มีตัวอักษรขาวทับ (ปุ่มหลัก, เมนูที่เลือก, chip/ปุ่มที่เลือก) ต้อง ≥4.5:1 → ส้มเข้มขึ้น; ตัวอักษร/ขอบยังใช้ --c-primary */
-  --c-primary-fill: #c4520f;
+  /* พื้น (คาร์บอน) */
+  --c-bg: #0d0e11;
+  --c-surface: #15171b;
+  --c-surface-2: #1c1f24;
+  --c-surface-3: #23272d;      /* หัวตาราง/แถบรอง/ปุ่มกด */
+  --c-border: #262a31;
+  --c-border-strong: #363b44;
+  --c-hover: rgba(255, 255, 255, 0.04);
+  --c-active: rgba(255, 255, 255, 0.07);
+  --c-text: #f1f3f6;
+  --c-muted: #9aa3b0;
+  --c-faint: #858e9c;          /* ≥4.5:1 บนพื้นทุกชั้นของธีมมืด */
+
+  /* แถบเมนูซ้าย: คาร์บอนเข้มสุดทั้งสองธีม (โลโก้เด่นบนพื้นมืด) */
+  --c-side: #0a0b0d;
+  --c-side-border: #1d2026;
+  --c-side-text: #e9ecf0;
+  --c-side-muted: #9aa3b0;
+  --c-side-faint: #7d8694;
+  --c-side-hover: rgba(255, 255, 255, 0.05);
+  --c-side-active: rgba(255, 255, 255, 0.08);
+  --c-side-accent: #ff4f58;    /* แดงบนพื้นคาร์บอน (ไอคอนเมนูที่เลือก, คำว่า OFFROAD) */
+  --c-side-scroll: #2b3038;
+
+  /* แดงแข่ง (primary) */
+  --c-primary: #ef3b45;        /* ขอบ, ไอคอน, เส้นเน้น บนพื้นมืด */
+  --c-primary-fill: #d1202a;   /* พื้นปุ่มหลักที่มีตัวอักษรขาว (≥5:1) */
+  --c-primary-hover: #e12a34;
+  --c-primary-active: #b81a23;
   --c-on-primary: #ffffff;
-  --c-primary-soft: rgba(240, 122, 51, 0.14);
-  --c-primary-text: #ff9d5c;
-  --c-accent: #f07a33;
-  --c-navy: #7ea6d8;
-  --c-navy-soft: rgba(126, 166, 216, 0.13);
+  --c-primary-soft: rgba(239, 59, 69, 0.14);
+  --c-primary-text: #ff6870;   /* ตัวอักษรแดงบนพื้นมืด ≥4.5:1 */
+  --c-focus: #ff6870;          /* ขอบ focus */
+  /* ตัวเลือกที่เลือก (ช่วงวันที่, หมวด, วิธีจ่าย, toggle): เงินโลหะกลับสี — แดงเก็บไว้ให้ปุ่มยืนยัน */
+  --c-select-bg: #e6eaef;
+  --c-select-on: #0d0e11;
+
+  /* เงินโลหะ (accent / secondary) */
+  --c-steel: #b4bdc9;
+  --c-steel-soft: rgba(180, 189, 201, 0.12);
+  --c-accent: #b4bdc9;
+  /* สีรองสำหรับกราฟ/ป้าย (เดิม navy, violet) — โทนเหล็กฟ้า ไม่แย่งแดง */
+  --c-navy: #8fb0d6;
+  --c-navy-soft: rgba(143, 176, 214, 0.13);
   --c-violet: #a98bff;
   --c-violet-soft: rgba(169, 139, 255, 0.13);
 
+  /* สถานะ — error เป็นแดงอมส้ม (ต่างจากแดงแบรนด์) และมีไอคอนเสมอ */
   --c-success: #3ccb8f;
   --c-success-soft: rgba(60, 203, 143, 0.13);
   --c-warning: #f5b14c;
   --c-warning-soft: rgba(245, 177, 76, 0.13);
-  --c-error: #ff7a59;
-  --c-error-soft: rgba(255, 122, 89, 0.13);
+  --c-error: #ff7f5c;
+  --c-error-soft: rgba(255, 127, 92, 0.13);
   --c-info: #6aa3ff;
   --c-info-soft: rgba(106, 163, 255, 0.13);
 
@@ -60,35 +90,50 @@
   --sp-6: 24px;
   --sp-8: 32px;
 
-  /* รัศมี 2 ค่า */
-  --r-sm: 8px;
-  --r-md: 12px;
+  /* รัศมี 2 ค่า — แข็งแรงแบบเครื่องยนต์ ไม่กลมมน */
+  --r-sm: 6px;
+  --r-md: 10px;
 
-  --shadow-overlay: 0 12px 36px rgba(0, 0, 0, 0.55);
+  /* เงา: เฉพาะ overlay (dialog, เมนู) และแถบลอย */
+  --shadow-overlay: 0 14px 40px rgba(0, 0, 0, 0.6);
+  --shadow-raise: 0 -8px 20px -14px rgba(0, 0, 0, 0.7);
   --font: 'Phetsarath OT', 'Noto Sans Lao', 'Leelawadee UI', 'Noto Sans Thai', 'Segoe UI', system-ui, sans-serif;
-  --scroll-thumb: #2a303a;
+  --scroll-thumb: #2b3038;
   color-scheme: dark;
 }
 
-/* ธีมสว่าง (สลับที่ปุ่มแถบบน เก็บต่อเครื่องใน localStorage tk_theme) — ชื่อ token เดียวกัน ค่าต่างกัน */
+/* ธีมสว่าง (สลับที่ปุ่มแถบบน เก็บต่อเครื่องใน localStorage tk_theme) — ชื่อ token เดียวกัน ค่าต่างกัน
+   แถบเมนูซ้ายยังเป็นคาร์บอน (--c-side-*) ให้แบรนด์และโลโก้ชัดเหมือนกันทั้งสองธีม */
 :root[data-theme='light'] {
-  --c-bg: #f4f5f7;
+  --c-bg: #f3f4f6;
   --c-surface: #ffffff;
   --c-surface-2: #f6f7f9;
-  --c-side: #ffffff;
-  --c-border: #e3e6eb;
-  --c-border-strong: #cfd4dc;
-  --c-hover: rgba(16, 24, 40, 0.035);
-  --c-text: #1b2430;
-  --c-muted: #5b6577;
-  --c-faint: #687183; /* ≥4.5:1 บน --c-bg (เดิม #8a93a3 = 2.8–3.1) */
+  --c-surface-3: #eef0f3;
+  --c-border: #e1e4e9;
+  --c-border-strong: #cbd0d8;
+  --c-hover: rgba(16, 24, 40, 0.04);
+  --c-active: rgba(16, 24, 40, 0.07);
+  --c-text: #16191e;
+  --c-muted: #565f6d;
+  --c-faint: #646d7b;          /* ≥4.5:1 บน --c-bg */
 
-  --c-primary: #e8691f;
-  --c-primary-fill: #c4520f;
+  --c-side: #121418;
+  --c-side-border: #121418;
+
+  --c-primary: #c8102e;
+  --c-primary-fill: #c8102e;
+  --c-primary-hover: #b30e29;
+  --c-primary-active: #9c0c24;
   --c-on-primary: #ffffff;
-  --c-primary-soft: rgba(232, 105, 31, 0.11);
-  --c-primary-text: #c4520f;
-  --c-accent: #e8691f;
+  --c-primary-soft: rgba(200, 16, 46, 0.08);
+  --c-primary-text: #b00e28;
+  --c-focus: #c8102e;
+  --c-select-bg: #1d2127;
+  --c-select-on: #ffffff;
+
+  --c-steel: #5a6573;
+  --c-steel-soft: rgba(90, 101, 115, 0.1);
+  --c-accent: #5a6573;
   --c-navy: #2f5d8f;
   --c-navy-soft: rgba(47, 93, 143, 0.1);
   --c-violet: #6e56cf;
@@ -96,15 +141,16 @@
 
   --c-success: #1c8f60;
   --c-success-soft: rgba(28, 143, 96, 0.1);
-  --c-warning: #b26b00;
+  --c-warning: #a86400;
   --c-warning-soft: rgba(214, 140, 20, 0.13);
-  --c-error: #cf4527;
-  --c-error-soft: rgba(207, 69, 39, 0.1);
+  --c-error: #c2410c;
+  --c-error-soft: rgba(194, 65, 12, 0.09);
   --c-info: #2f6fb0;
   --c-info-soft: rgba(47, 111, 176, 0.1);
 
   --shadow-overlay: 0 12px 32px rgba(16, 24, 40, 0.16);
-  --scroll-thumb: #cfd4dc;
+  --shadow-raise: 0 -8px 20px -14px rgba(16, 24, 40, 0.3);
+  --scroll-thumb: #cbd0d8;
   color-scheme: light;
 }
 
@@ -178,7 +224,7 @@ small { font-size: 12px !important; }
 .tone-neutral { background: var(--c-surface-2); color: var(--c-muted); }
 
 /* แถบสรุปเหนือตาราง */
-.stat-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--sp-4); margin-bottom: var(--sp-4); }
+.stat-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--sp-4); margin-bottom: var(--sp-4); }
 .stat { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-4); background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-md); min-width: 0; }
 .stat-label { font-size: var(--fs-xs); color: var(--c-muted); }
 .stat-value { font-size: var(--fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.25; white-space: nowrap; }
@@ -212,7 +258,7 @@ small { font-size: 12px !important; }
   .print-area {
     --c-text: #111; --c-muted: #555; --c-faint: #777; --c-border: #d0d4da; --c-border-strong: #9aa1ab;
     --c-surface: #fff; --c-surface-2: #f4f5f7; --c-hover: transparent;
-    --c-success: #1c7a52; --c-error: #c03d20; --c-warning: #9a5c00; --c-primary-text: #b54a0d; --c-info: #2f6fb0;
+    --c-success: #1c7a52; --c-error: #c03d20; --c-warning: #9a5c00; --c-primary-text: #b00e28; --c-info: #2f6fb0;
     --v-theme-surface: 255, 255, 255; --v-theme-background: 255, 255, 255; --v-theme-on-surface: 17, 17, 17; --v-theme-on-background: 17, 17, 17;
     --v-border-color: 0, 0, 0; --v-high-emphasis-opacity: 1; --v-medium-emphasis-opacity: 0.75;
     color: #111 !important; background: #fff !important;
@@ -256,3 +302,32 @@ small { font-size: 12px !important; }
 :root .bg-primary { background-color: var(--c-primary-fill) !important; color: var(--c-on-primary) !important; }
 /* ขอบ focus บนพื้นสีเต็ม: ใช้สีตัวอักษร (ส้มบนส้มมองไม่เห็น) */
 :root .bg-primary:focus-visible { outline: 2px solid var(--c-text); outline-offset: 2px; }
+
+/* ===== TK OFFROAD: สถานะปุ่ม/โฟกัส/หัวตาราง (ใช้ token ทั้งหมด) ===== */
+:root .bg-primary:not(.v-btn--disabled):hover { background-color: var(--c-primary-hover) !important; }
+:root .bg-primary:not(.v-btn--disabled):active { background-color: var(--c-primary-active) !important; }
+.v-btn .v-btn__overlay { transition: opacity 0.12s; }
+/* โฟกัสคีย์บอร์ด: วงแดงชัดทุกปุ่ม/ลิงก์ (พนักงานใช้ Tab/Enter ในหน้าขาย) */
+:where(a, button, [role='button'], .v-btn, .v-tab, .v-list-item):focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.v-field--focused .v-field__outline { --v-field-border-opacity: 1; color: var(--c-primary); }
+.v-table > .v-table__wrapper > table > thead > tr > th { background: var(--c-surface-2); }
+.v-tab.v-tab--selected { font-weight: 700; }
+.text-primary { color: var(--c-primary-text) !important; }
+/* ลิงก์ในเนื้อหา: แดงอ่านได้ ไม่ขีดเส้นใต้จนกว่าชี้ */
+a.lnk { color: var(--c-primary-text); text-decoration: none; }
+a.lnk:hover { text-decoration: underline; }
+/* ชื่อที่กดเข้าไปดูได้ในตาราง: สีตัวอักษรปกติ ชี้แล้วแดง+ขีดเส้นใต้ (ไม่ทำทั้งคอลัมน์เป็นแดง) */
+.link { color: inherit; text-decoration: none; }
+.link:hover { color: var(--c-primary-text); text-decoration: underline; }
+
+/* ===== โลโก้ร้าน: ใช้ไฟล์เดิม ไม่ตัด/ยืด (object-fit: contain) — กล่องคาร์บอนรองหลังเมื่อพื้นสว่าง ===== */
+.tk-logo { display: inline-grid; place-items: center; flex-shrink: 0; background: var(--brand-carbon); border-radius: var(--r-md); }
+.tk-logo img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.tk-wordmark { font-weight: 800; line-height: 1.1; color: var(--c-text); }
+.tk-wordmark .r { color: var(--c-primary); }
+/* เส้นแดงบางเป็นเอกลักษณ์ (หัวหน้า/หัวเอกสาร) — ไม่ใช้พื้นแดง */
+.tk-rule { height: 3px; width: 32px; border-radius: 2px; background: var(--c-primary-fill); }
+
+/* ตัวเลือกแบบกลุ่ม (v-btn-toggle) ที่เลือก: กลับสีเงิน/คาร์บอน ชัดแต่ไม่ใช้แดง */
+.v-btn-group .v-btn.v-btn--active:not(.v-btn--disabled) { background: var(--c-select-bg) !important; color: var(--c-select-on) !important; font-weight: 700; }
+.v-btn-group .v-btn.v-btn--active .v-btn__overlay { opacity: 0 !important; }

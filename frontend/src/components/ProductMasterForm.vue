@@ -567,7 +567,7 @@ const errCount = (s) => issues.value.filter((i) => i.s === s).length;
 .sup2 { grid-template-columns: repeat(4, 1fr); margin-bottom: 0; }
 .vrow { border: 1px solid var(--c-border); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3) var(--sp-3); margin-bottom: var(--sp-2); cursor: pointer; transition: border-color .15s; }
 .vrow:hover { border-color: rgba(var(--v-theme-primary), .45); }
-.vrow.on { border-color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .04); }
+.vrow.on { border-color: var(--c-steel); background: var(--c-steel-soft); }
 .vrow-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
 .vsku { font-weight: 600; font-size: var(--fs-sm, 13px); }
 .vpick { position: sticky; top: calc(-1 * var(--sp-4)); z-index: 2; display: flex; align-items: center; gap: var(--sp-2); overflow: hidden; white-space: nowrap; padding: var(--sp-2) 0; margin: calc(-1 * var(--sp-3)) 0 var(--sp-3); background: rgb(var(--v-theme-surface)); border-bottom: 1px solid var(--c-border); }

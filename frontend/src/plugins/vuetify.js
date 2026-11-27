@@ -19,7 +19,7 @@ function readTheme(name) {
   return {
     dark,
     colors: {
-      primary: css('--c-primary'), secondary: css('--c-muted'), accent: css('--c-accent'),
+      primary: css('--c-primary'), secondary: css('--c-steel'), accent: css('--c-accent'),
       background: css('--c-bg'), surface: css('--c-surface'), 'surface-bright': css('--c-surface-2'),
       'surface-variant': css('--c-surface-2'), 'on-surface-variant': css('--c-text'),
       'on-primary': '#ffffff', 'on-surface': css('--c-text'), 'on-background': css('--c-text'),

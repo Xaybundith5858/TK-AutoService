@@ -138,7 +138,7 @@ figcaption { padding: 6px 12px; font-size: var(--fs-xs); color: var(--c-muted, i
 .ha-callout { margin: 0; padding: var(--sp-3) var(--sp-4) var(--sp-3) calc(var(--sp-4) + 1.2em); border-radius: var(--r-sm); border: 1px solid var(--c-border); font-size: var(--fs-sm); }
 .ha-callout li { margin-bottom: 4px; }
 .ha-callout.warn { background: var(--c-warning-soft, var(--c-surface-2)); }
-.ha-callout.tip { background: var(--c-primary-soft); }
+.ha-callout.tip { background: var(--c-info-soft); }
 .ha-related { display: flex; flex-wrap: wrap; gap: 8px; }
 .ha-link { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--c-border); border-radius: 999px; font-size: var(--fs-sm); color: var(--c-primary-text, var(--c-primary)); background: var(--c-surface); }
 .ha-link:hover { background: var(--c-hover); }

@@ -71,6 +71,4 @@ const openCustomer = (id, vehicleId) => router.push({ path: `/customers/${id}`, 
 </template>
 
 <style scoped>
-.link { color: var(--c-primary); text-decoration: none; }
-.link:hover { text-decoration: underline; }
 </style>

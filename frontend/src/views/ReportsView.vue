@@ -1116,6 +1116,4 @@ function exportExcel() {
 .foot td { font-weight: 700; border-top: 2px solid var(--c-border); }
 .small { font-size: var(--fs-xs); }
 .acc-cell { min-width: 160px; white-space: nowrap; }
-.link { color: inherit; text-decoration: none; }
-.link:hover { text-decoration: underline; color: var(--c-primary); }
 </style>

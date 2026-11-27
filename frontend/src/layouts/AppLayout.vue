@@ -1,8 +1,8 @@
 <script setup>
 import { LOGO_SMALL } from '../utils/brand';
 import { lak } from '../utils/format';
-import { computed, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useDisplay, useTheme } from 'vuetify';
 import { THEME_KEY, applyThemeAttr } from '../plugins/vuetify';
 import { useI18n } from 'vue-i18n';
@@ -14,9 +14,18 @@ import HelpButton from '../components/help/HelpButton.vue';
 
 const app = useApp();
 const router = useRouter();
+const route = useRoute();
 const { mdAndUp } = useDisplay();
 const { locale, t } = useI18n();
 const drawer = ref(null);
+// ยุบแถบเมนูเหลือไอคอน (จอใหญ่) เก็บต่อเครื่อง
+const RAIL_KEY = 'tk_rail';
+const rail = ref((() => { try { return localStorage.getItem(RAIL_KEY) === '1'; } catch { return false; } })());
+function toggleRail() {
+  rail.value = !rail.value;
+  try { localStorage.setItem(RAIL_KEY, rail.value ? '1' : '0'); } catch { /* โหมดส่วนตัว */ }
+}
+const isRail = computed(() => mdAndUp.value && rail.value);
 // สลับธีม มืด/สว่าง เก็บต่อเครื่อง
 const theme = useTheme();
 const isDark = computed(() => theme.global.name.value === 'dark');
@@ -72,6 +81,11 @@ const visible = computed(() => groups
 
 const initials = computed(() => (app.user?.full_name || app.user?.username || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase());
 
+// เมนูที่เลือกอยู่ล่างสุด (การเงิน/ตั้งค่า) ต้องเห็นเสมอ: เลื่อนแถบเมนูไปหาเมื่อเปลี่ยนหน้า
+const revealActive = () => nextTick(() => document.querySelector('.side .nav-item.on')?.scrollIntoView({ block: 'nearest' }));
+watch(() => route.path, revealActive);
+onMounted(revealActive);
+
 function logout() {
   app.clear();
   router.push({ name: 'login' });
@@ -91,27 +105,44 @@ async function changePassword() {
 </script>
 
 <template>
-  <v-navigation-drawer v-model="drawer" :permanent="mdAndUp" width="244" class="side" border="0">
-    <div class="brand">
-      <img class="brand-mark" :src="LOGO_SMALL" alt="TK Offroad" width="40" height="40" />
-      <div class="brand-txt">
-        <div class="brand-name">TK Auto Service</div>
-        <div class="brand-sub">{{ app.settings.shop_name }}</div>
-      </div>
-    </div>
-    <nav class="nav">
+  <v-navigation-drawer
+    v-model="drawer" :permanent="mdAndUp" :rail="isRail" width="248" rail-width="72" class="side" :class="{ 'is-rail': isRail }" border="0"
+  >
+    <template #prepend>
+      <router-link to="/" class="brand" aria-label="TK Offroad">
+        <span class="tk-logo brand-mark"><img :src="LOGO_SMALL" alt="" width="44" height="44" /></span>
+        <div v-if="!isRail" class="brand-txt">
+          <div class="brand-name">TK <span class="r">OFFROAD</span></div>
+          <div class="brand-sub">Auto Service</div>
+        </div>
+      </router-link>
+    </template>
+    <nav class="nav" :aria-label="$t('nav.menu')">
       <template v-for="(g, gi) in visible" :key="gi">
-        <div v-if="g.title" class="nav-group">{{ $t(g.title) }}</div>
-        <router-link v-for="i in g.items" :key="i.to" :to="i.to" class="nav-item" :class="{ on: isOn(i.to, $route.path) }">
-          <v-icon :icon="i.icon" size="20" /><span>{{ $t(i.label) }}</span>
+        <div v-if="g.title && !isRail" class="nav-group">{{ $t(g.title) }}</div>
+        <div v-else-if="gi > 0 && isRail" class="nav-sep" />
+        <router-link
+          v-for="i in g.items" :key="i.to" :to="i.to" class="nav-item" :class="{ on: isOn(i.to, $route.path) }"
+          :title="isRail ? $t(i.label) : undefined" :aria-label="isRail ? $t(i.label) : undefined"
+        >
+          <v-icon :icon="i.icon" size="20" /><span v-if="!isRail">{{ $t(i.label) }}</span>
         </router-link>
       </template>
     </nav>
+    <template v-if="mdAndUp" #append>
+      <button type="button" class="rail-btn" :title="$t(isRail ? 'nav.expand' : 'nav.collapse')" :aria-label="$t(isRail ? 'nav.expand' : 'nav.collapse')" @click="toggleRail">
+        <v-icon :icon="isRail ? 'mdi-chevron-double-right' : 'mdi-chevron-double-left'" size="20" />
+        <span v-if="!isRail">{{ $t('nav.collapse') }}</span>
+      </button>
+    </template>
   </v-navigation-drawer>
 
   <v-app-bar flat height="60" class="topbar">
     <v-app-bar-nav-icon v-if="!mdAndUp" :aria-label="$t('nav.menu')" @click="drawer = !drawer" />
-    <div class="ml-4 d-flex align-center ga-3">
+    <router-link v-if="!mdAndUp" to="/" class="top-brand" aria-label="TK Offroad">
+      <span class="tk-logo"><img :src="LOGO_SMALL" alt="" width="34" height="34" /></span>
+    </router-link>
+    <div class="ml-2 ml-md-4 d-flex align-center ga-3 min-w-0">
       <GlobalSearch />
       <v-chip v-if="isTest" color="warning" prepend-icon="mdi-flask-outline">{{ $t('c.testMode') }}</v-chip>
     </div>
@@ -173,18 +204,34 @@ async function changePassword() {
 </template>
 
 <style scoped>
-.side { background: var(--c-side) !important; border-right: 1px solid var(--c-border) !important; }
-.brand { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-5); height: 60px; }
-.brand-mark { width: 40px; height: 40px; object-fit: contain; flex-shrink: 0; }
+.side { background: var(--c-side) !important; border-right: 1px solid var(--c-side-border) !important; color: var(--c-side-text); }
+.side :deep(.v-navigation-drawer__content) { scrollbar-width: thin; scrollbar-color: var(--c-side-scroll) transparent; }
+.brand { text-decoration: none; display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-4); height: 68px; border-bottom: 1px solid var(--c-side-border); }
+.is-rail .brand { padding: 0; justify-content: center; }
+.brand-mark { width: 44px; height: 44px; padding: 2px; }
 .brand-txt { min-width: 0; }
-.brand-name { font-weight: 700; font-size: 15px; line-height: 1.2; color: var(--c-text); }
-.brand-sub { font-size: 12px; color: var(--c-faint); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-2) var(--sp-3) var(--sp-6); }
-.nav-group { font-size: 12.5px; font-weight: 600; color: var(--c-faint); padding: var(--sp-4) var(--sp-3) var(--sp-1); }
-.nav-item { display: flex; align-items: center; gap: var(--sp-3); padding: 9px var(--sp-3); border-radius: var(--r-sm); color: var(--c-muted); text-decoration: none; font-size: var(--fs-sm); transition: background 0.15s, color 0.15s; }
-.nav-item:hover { background: var(--c-hover); color: var(--c-text); }
-.nav-item.on { background: var(--c-primary-fill); color: var(--c-on-primary); font-weight: 600; }
-.nav-item:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
+.brand-name { font-weight: 800; font-size: 16px; line-height: 1.15; color: var(--c-side-text); }
+.brand-name .r { color: var(--c-side-accent); }
+.brand-sub { font-size: 12px; color: var(--c-side-faint); line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-2) var(--sp-3) var(--sp-4); }
+.is-rail .nav { padding: var(--sp-2) var(--sp-2) var(--sp-4); }
+.nav-group { font-size: 12px; font-weight: 600; color: var(--c-side-faint); padding: var(--sp-4) var(--sp-3) var(--sp-1); }
+.nav-sep { height: 1px; background: var(--c-side-border); margin: var(--sp-2) var(--sp-2); }
+.nav-item { position: relative; display: flex; align-items: center; gap: var(--sp-3); padding: 9px var(--sp-3); border-radius: var(--r-sm); color: var(--c-side-muted); text-decoration: none; font-size: var(--fs-sm); transition: background 0.12s, color 0.12s; }
+.is-rail .nav-item { justify-content: center; padding: 10px 0; }
+.nav-item:hover { background: var(--c-side-hover); color: var(--c-side-text); }
+/* เมนูที่เลือก: พื้นเทาอ่อน + แถบแดงซ้าย + ไอคอนแดง (แดงใช้น้อย ไม่ระบายทั้งแถบ) */
+.nav-item.on { background: var(--c-side-active); color: var(--c-side-text); font-weight: 700; }
+.nav-item.on::before { content: ''; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--c-primary-fill); }
+.is-rail .nav-item.on::before { left: -8px; }
+.nav-item.on .v-icon { color: var(--c-side-accent); }
+.nav-item:focus-visible { outline: 2px solid var(--c-side-accent); outline-offset: 1px; }
+.rail-btn { display: flex; align-items: center; gap: var(--sp-3); width: 100%; padding: var(--sp-3) var(--sp-5); border-top: 1px solid var(--c-side-border); color: var(--c-side-faint); font-size: var(--fs-xs); }
+.is-rail .rail-btn { justify-content: center; padding: var(--sp-3) 0; }
+.rail-btn:hover { color: var(--c-side-text); background: var(--c-side-hover); }
+.top-brand { display: inline-flex; margin-left: 2px; }
+.top-brand .tk-logo { width: 38px; height: 38px; padding: 2px; }
+.min-w-0 { min-width: 0; }
 .topbar { background: var(--c-bg) !important; border-bottom: 1px solid var(--c-border) !important; }
 .rates { gap: var(--sp-4); font-size: var(--fs-xs); color: var(--c-muted); margin-right: var(--sp-3); font-variant-numeric: tabular-nums; }
 .rates b { color: var(--c-text); font-weight: 600; }
@@ -192,5 +239,5 @@ async function changePassword() {
 .user:hover { background: var(--c-hover); }
 .user b { font-size: 13px; font-weight: 600; line-height: 1.2; }
 .user small { font-size: 12px; color: var(--c-muted); line-height: 1.2; }
-.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--c-navy-soft); color: var(--c-navy); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--c-steel-soft); color: var(--c-text); border: 1px solid var(--c-border-strong); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
 </style>

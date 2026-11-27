@@ -45,7 +45,7 @@ defineExpose({ reload: load });
 .st-btn { text-align: left; transition: border-color 0.15s, background 0.15s; }
 .st-btn:not(:disabled):hover { border-color: var(--c-border-strong); }
 .st-btn:disabled { cursor: default; }
-.st-btn.on { border-color: var(--c-primary); box-shadow: inset 0 0 0 1px var(--c-primary); }
+.st-btn.on { border-color: var(--c-text); box-shadow: inset 0 0 0 1px var(--c-text); }
 .st-btn:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
 .st-txt { display: flex; flex-direction: column; min-width: 0; }
 </style>

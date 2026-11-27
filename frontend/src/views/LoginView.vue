@@ -33,40 +33,44 @@ async function submit() {
 <template>
   <div class="wrap">
     <div class="panel">
-      <div class="brand">
-        <img class="mark" :src="LOGO" alt="TK Offroad" width="128" height="128" />
-        <div>
-          <div class="name">TK Auto Service</div>
-          <div class="muted sub">{{ $t('auth.tagline') }}</div>
-        </div>
+      <div class="head">
+        <span class="tk-logo mark"><img :src="LOGO" alt="TK Offroad" width="120" height="120" /></span>
+        <div class="name">TK <span class="r">OFFROAD</span></div>
+        <div class="sub">{{ $t('auth.tagline') }}</div>
       </div>
 
-      <v-form class="d-flex flex-column ga-4" @submit.prevent="submit">
-        <v-text-field v-model="username" :label="$t('auth.username')" autocomplete="username" autofocus prepend-inner-icon="mdi-account-outline" />
-        <v-text-field
-          v-model="password" :label="$t('auth.password')" :type="show ? 'text' : 'password'" autocomplete="current-password"
-          prepend-inner-icon="mdi-lock-outline" :append-inner-icon="show ? 'mdi-eye-off-outline' : 'mdi-eye-outline'" @click:append-inner="show = !show"
-        />
-        <v-alert v-if="error" type="error" variant="tonal" density="compact" :text="error" />
-        <v-btn variant="flat" type="submit" color="primary" size="large" block :loading="busy" :disabled="!username || !password">{{ $t('auth.login') }}</v-btn>
-      </v-form>
+      <div class="body">
+        <v-form class="d-flex flex-column ga-4" @submit.prevent="submit">
+          <v-text-field v-model="username" :label="$t('auth.username')" autocomplete="username" autofocus prepend-inner-icon="mdi-account-outline" />
+          <v-text-field
+            v-model="password" :label="$t('auth.password')" :type="show ? 'text' : 'password'" autocomplete="current-password"
+            prepend-inner-icon="mdi-lock-outline" :append-inner-icon="show ? 'mdi-eye-off-outline' : 'mdi-eye-outline'" @click:append-inner="show = !show"
+          />
+          <v-alert v-if="error" type="error" variant="tonal" density="compact" :text="error" />
+          <v-btn variant="flat" type="submit" color="primary" size="large" block :loading="busy" :disabled="!username || !password">{{ $t('auth.login') }}</v-btn>
+        </v-form>
 
-      <div class="langs">
-        <button v-for="l in LOCALES" :key="l.code" type="button" :class="{ on: l.code === locale }" @click="setLocale(l.code)">{{ l.name }}</button>
+        <div class="langs">
+          <button v-for="l in LOCALES" :key="l.code" type="button" :class="{ on: l.code === locale }" @click="setLocale(l.code)">{{ l.name }}</button>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.wrap { min-height: 100vh; display: grid; place-items: center; padding: var(--sp-4); background: radial-gradient(1200px 600px at 50% -10%, rgba(240, 122, 51, 0.10), transparent 60%), var(--c-bg); }
-.panel { width: 100%; max-width: 400px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 16px; padding: var(--sp-8); box-shadow: var(--shadow-overlay); }
-.brand { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-2); margin-bottom: var(--sp-6); }
-.mark { width: 128px; height: 128px; object-fit: contain; }
-.name { font-size: var(--fs-lg); font-weight: 700; line-height: 1.2; }
-.sub { font-size: var(--fs-xs); }
-.langs { display: flex; justify-content: center; gap: var(--sp-4); margin-top: var(--sp-6); }
+.wrap { min-height: 100vh; display: grid; place-items: center; padding: var(--sp-4); background: var(--c-bg); }
+.panel { width: 100%; max-width: 410px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-md); overflow: hidden; box-shadow: var(--shadow-overlay); }
+/* หัวคาร์บอนทั้งสองธีม: โลโก้เด่นเสมอ + เส้นแดงบางเป็นเอกลักษณ์ */
+.head { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-1); padding: var(--sp-6) var(--sp-6) var(--sp-5); background: var(--brand-carbon); border-bottom: 3px solid var(--c-primary-fill); }
+.mark { width: 120px; height: 120px; background: transparent; margin-bottom: var(--sp-2); }
+.name { font-size: 22px; font-weight: 800; line-height: 1.2; color: var(--c-side-text); }
+.name .r { color: var(--c-side-accent); }
+.sub { font-size: var(--fs-xs); color: var(--c-side-muted); }
+.body { padding: var(--sp-6); }
+.langs { display: flex; justify-content: center; gap: var(--sp-4); margin-top: var(--sp-5); }
 .langs button { font-size: var(--fs-xs); color: var(--c-muted); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); }
-.langs button:hover, .langs button:focus-visible { color: var(--c-text); background: var(--c-bg); }
-.langs button.on { color: var(--c-primary); font-weight: 600; }
+.langs button:hover, .langs button:focus-visible { color: var(--c-text); background: var(--c-hover); }
+.langs button.on { color: var(--c-primary-text); font-weight: 700; }
+@media (max-width: 480px) { .body { padding: var(--sp-5); } .mark { width: 96px; height: 96px; } }
 </style>

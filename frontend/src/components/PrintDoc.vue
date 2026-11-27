@@ -69,7 +69,7 @@ const app = useApp();
 
 <style scoped>
 .doc { background: #fff; color: #111; padding: 32px; border: 1px solid var(--c-border); border-radius: var(--r-md); font-size: 13px; max-width: 820px; margin: 0 auto; }
-.head { display: flex; justify-content: space-between; gap: 24px; border-bottom: 2px solid #111; padding-bottom: 12px; }
+.head { display: flex; justify-content: space-between; gap: 24px; border-bottom: 3px solid var(--brand-red); padding-bottom: 12px; } /* เส้นแดงแบรนด์ (เครื่องพิมพ์ขาวดำออกเป็นเส้นเทาเข้ม) */
 .shop { font-size: 17px; font-weight: 700; }
 .shop-box { display: flex; align-items: center; gap: 12px; }
 .logo { width: 22mm; height: 22mm; object-fit: contain; flex-shrink: 0; }

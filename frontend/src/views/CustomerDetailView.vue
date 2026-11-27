@@ -193,8 +193,6 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
 .entry-head, .job-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
 .job-line { margin: var(--sp-2) 0 0 26px; padding: var(--sp-2) var(--sp-3); background: var(--c-bg); border-radius: var(--r-sm); }
 .items { list-style: none; margin: var(--sp-1) 0 0 26px; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); }
-.link { color: var(--c-primary); text-decoration: none; }
-.link:hover { text-decoration: underline; }
 .warranty { color: var(--c-success); }
 .entry.void { opacity: .55; }
 .entry.void .num { text-decoration: line-through; }

@@ -2,6 +2,7 @@
 import { ref, watch, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { useApp } from './stores/app';
+import { LOGO_SMALL } from './utils/brand';
 
 const app = useApp();
 const router = useRouter();
@@ -27,7 +28,8 @@ onBeforeUnmount(() => clearInterval(timer));
   <v-app>
     <!-- server ไม่ตอบตอนเปิดหน้า (เช่น เพิ่งเปิด backend): รอแล้วลองเองทุก 5 วินาที ไม่ทำให้หลุดออกจากระบบ -->
     <div v-if="app.offline" class="tk-offline">
-      <v-icon icon="mdi-lan-disconnect" size="40" class="muted" />
+      <span class="tk-logo off-logo"><img :src="LOGO_SMALL" alt="TK Offroad" width="72" height="72" /></span>
+      <v-icon icon="mdi-lan-disconnect" size="28" class="muted" />
       <div class="text-h6 font-weight-bold">{{ $t('err.SERVER_DOWN') }}</div>
       <div class="muted">{{ $t('c.autoRetry') }}</div>
       <v-btn variant="flat" color="primary" :loading="retrying" prepend-icon="mdi-refresh" @click="retry">{{ $t('c.retry') }}</v-btn>
@@ -67,4 +69,5 @@ onBeforeUnmount(() => clearInterval(timer));
   min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 12px; padding: 24px; text-align: center; background: rgb(var(--v-theme-background));
 }
+.off-logo { width: 80px; height: 80px; padding: 4px; margin-bottom: 8px; }
 </style>

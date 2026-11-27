@@ -88,6 +88,8 @@ export default {
   'gs.customers': ['ລູກຄ້າ', 'ลูกค้า', 'Customers'],
   'gs.jobs': ['ໃບງານ', 'ใบงาน', 'Jobs'],
   'nav.menu': ['ເມນູ', 'เมนู', 'Menu'],
+  'nav.collapse': ['ຫຍໍ້ເມນູ', 'ย่อเมนู', 'Collapse menu'],
+  'nav.expand': ['ຂະຫຍາຍເມນູ', 'ขยายเมนู', 'Expand menu'],
   'nav.dashboard': ['ໜ້າຫຼັກ', 'หน้าหลัก', 'Dashboard'],
   'nav.gSales': ['ຂາຍສິນຄ້າ', 'ขายสินค้า', 'Product sales'],
   'nav.gInstall': ['ຕິດຕັ້ງ ແລະ ຕົກແຕ່ງ', 'ติดตั้งและตกแต่ง', 'Installation & customization'],

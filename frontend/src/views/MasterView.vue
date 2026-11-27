@@ -161,7 +161,7 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.chip-s { font-size: var(--fs-xs); padding: 2px 8px; border-radius: 999px; background: var(--c-primary-soft); color: var(--c-primary-text); }
+.chip-s { font-size: var(--fs-xs); padding: 2px 8px; border-radius: 999px; background: var(--c-steel-soft); color: var(--c-text); }
 .spec-box { border: 1px solid var(--c-border); border-radius: var(--r-sm, 6px); padding: var(--sp-3); margin-bottom: var(--sp-3); }
 .spec { display: grid; grid-template-columns: 1fr 160px 36px; gap: var(--sp-2); margin-bottom: var(--sp-2); align-items: start; }
 .spec.tr { grid-template-columns: 1fr 1fr 1fr 140px 36px; }
