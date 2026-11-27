@@ -8,7 +8,10 @@ const money = require('../utils/money');
 /** เลขเอกสารรันต่อเนื่องต่อ prefix/ปี เช่น SO-2026-00001 (ล็อกแถวกันเลขซ้ำ) */
 async function nextNumber(prefix, t) {
   const year = Number(money.today().slice(0, 4));
-  await DocSequence.findOrCreate({ where: { prefix, year }, defaults: { last_no: 0 }, transaction: t });
+  // แถวตัวนับสร้างนอก transaction ด้วย INSERT IGNORE (แบบเดียวกับ SKU) — findOrCreate ใน transaction
+  // ชนกันเป็น deadlock เมื่อเอกสารแรกของปีถูกสร้างพร้อมกัน 2 คำขอ (re-audit RA-INV-02)
+  const [have] = await DocSequence.sequelize.query('SELECT 1 FROM doc_sequences WHERE prefix = ? AND year = ?', { replacements: [prefix, year], transaction: t });
+  if (!have.length) await DocSequence.sequelize.query('INSERT IGNORE INTO doc_sequences (prefix, year, last_no, created_at, updated_at) VALUES (?, ?, 0, NOW(), NOW())', { replacements: [prefix, year] });
   const row = await DocSequence.findOne({ where: { prefix, year }, transaction: t, lock: t.LOCK.UPDATE });
   row.last_no += 1;
   await row.save({ transaction: t });

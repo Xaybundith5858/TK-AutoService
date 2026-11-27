@@ -129,11 +129,14 @@ const PRICE_KEYS = ['unit_price_thb', 'line_total_thb', 'total_thb', 'paid_thb',
 const hidePrices = (req, data) => (req.can('sales.view') ? data : omitDeep(plain(data), PRICE_KEYS));
 /** ผู้ไม่มีสิทธิ์ cost.view จะไม่ได้รับ field ต้นทุน/กำไร */
 const hideCost = (req, data, purchase = false) => (req.can('cost.view') ? data : omitDeep(plain(data), purchase ? PURCHASE_KEYS : COST_KEYS));
-/** ใบงาน: ซ่อนราคา (ไม่มี sales.view) และต้นทุน (ไม่มี cost.view) — ฝ่ายขายเห็นราคาแต่ไม่เห็นต้นทุนอะไหล่ที่เบิก (SEC-02) */
-const hideJob = (req, data) => hideCost(req, hidePrices(req, data));
 // ข้อมูลติดต่อลูกค้า: บทบาทที่ไม่มีสิทธิ์ดูลูกค้า (ช่าง) ไม่ได้รับเบอร์/ที่อยู่/เลขภาษี (SEC-17)
 const CUSTOMER_READ = ['customers.manage', 'sales.view', 'jobs.view', 'finance.view'];
 const CONTACT_KEYS = ['phone', 'address', 'tax_id', 'email'];
 const hideContacts = (req, data) => (CUSTOMER_READ.some((p) => req.can(p)) ? data : omitDeep(plain(data), CONTACT_KEYS));
+/**
+ * ใบงาน: ซ่อนราคา (ไม่มี sales.view), ต้นทุน (ไม่มี cost.view) และข้อมูลติดต่อลูกค้า (ช่าง)
+ * ฝ่ายขายเห็นราคาแต่ไม่เห็นต้นทุนอะไหล่ที่เบิก (SEC-02) · ช่างเห็นทะเบียน/รุ่นรถ ไม่เห็นเบอร์ลูกค้า (SEC-17, re-audit RA-EXPO-technician)
+ */
+const hideJob = (req, data) => hideContacts(req, hideCost(req, hidePrices(req, data)));
 
 module.exports = { auth, need, needAll, h, upload, uploadUrl, removeUpload, notFoundHandler, errorHandler, hideCost, hidePrices, hideJob, hideContacts, CUSTOMER_READ };
