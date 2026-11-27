@@ -51,10 +51,13 @@ function print80() {
   if (!window.open(`/receipt/${o.value.id}?auto=1`, `receipt-${o.value.id}`, 'popup,width=420,height=760')) app.warn(t('cd.blocked'));
 }
 const lastPayment = computed(() => [...(o.value?.payments || [])].reverse().find((x) => x.status === 'posted' && x.type === 'payment'));
-const canDeliver = computed(() => app.can('sales.manage') && ['open', 'partial'].includes(o.value?.status));
+// บิลงานซ่อม: ส่งมอบ/ยกเลิกทำที่หน้างานซ่อมเท่านั้น (backend ตอบ REPAIR_BILL) · คืนสินค้าได้หลังส่งรถแล้ว
+const repairJob = computed(() => (o.value?.jobs || []).find((j) => j.job_type === 'repair'));
+const repairOpen = computed(() => !!repairJob.value && !['delivered', 'cancelled'].includes(repairJob.value.repair_status));
+const canDeliver = computed(() => app.can('sales.manage') && !repairJob.value && ['open', 'partial'].includes(o.value?.status));
 const canPay = computed(() => app.can('sales.pay') && active.value && o.value.balance_thb > 0);
-const canReturn = computed(() => app.can('sales.manage') && active.value && o.value.items.some((i) => i.delivered_qty - i.returned_qty > 0));
-const canCancel = computed(() => app.can('sales.manage') && o.value?.status === 'open');
+const canReturn = computed(() => app.can('sales.manage') && active.value && !repairOpen.value && o.value.items.some((i) => i.delivered_qty - i.returned_qty > 0));
+const canCancel = computed(() => app.can('sales.manage') && !repairJob.value && o.value?.status === 'open');
 const canJob = computed(() => app.can('jobs.manage') && active.value);
 const showCost = computed(() => o.value?.items?.[0]?.cost_thb !== undefined);
 const methods = computed(() => (app.meta?.methods || []).map((m) => ({ value: m, title: t(`method.${m}`) })));

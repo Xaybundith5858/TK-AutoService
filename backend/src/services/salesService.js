@@ -364,9 +364,21 @@ async function deliverInner(order, data, user, t) {
   return delivery.id;
 }
 
+/**
+ * บิลของงานซ่อม: ส่งมอบ/ยกเลิกต้องทำผ่านหน้างานซ่อมเท่านั้น (ปิดบิล = ส่งมอบจากล็อตที่ช่างเบิก, ยกเลิกงาน = คืนอะไหล่ที่เบิก)
+ * ถ้าส่งมอบผ่านหน้าบิลขาย อะไหล่ที่เบิกไปแล้วจะถูกตัด stock ซ้ำ · ยกเลิกผ่านหน้าบิลขาย อะไหล่ที่เบิกไม่กลับเข้าคลัง (audit 2026-11-27)
+ * openOnly = true → กันเฉพาะงานที่ยังไม่ส่งรถ (คืนสินค้าหลังส่งรถทำได้ตามปกติ)
+ */
+async function assertNotRepairBill(order, t, { openOnly = false } = {}) {
+  const job = await JobOrder.findOne({ where: { order_id: order.id, job_type: 'repair' }, attributes: ['id', 'number', 'repair_status'], transaction: t });
+  if (!job || (openOnly && ['delivered', 'cancelled'].includes(job.repair_status))) return;
+  throw conflict('REPAIR_BILL', `This bill belongs to repair job ${job.number}; use the repair job page`, { job_id: job.id, job_number: job.number });
+}
+
 function deliver(orderId, data, user, t0) {
   return tx(t0, async (t) => {
     const order = await lockOrder(orderId, t);
+    await assertNotRepairBill(order, t);
     if (Array.isArray(data.payments) && data.payments.length) await payInner(order, { lines: data.payments, change_currency: data.change_currency, pay_date: data.delivery_date, type: 'payment' }, user, t);
     return deliverInner(order, { ...data, skipCreditCheck: false }, user, t);
   });
@@ -514,6 +526,7 @@ function returnItems(orderId, data, user) {
   return tx(null, async (t) => {
     const order = await lockOrder(orderId, t);
     if (order.status === 'cancelled') throw conflict('ORDER_CLOSED', 'Order is cancelled');
+    await assertNotRepairBill(order, t, { openOnly: true });
     if (!Array.isArray(data.items) || data.items.length === 0) throw bad('NO_ITEMS', 'At least one item is required');
     const items = await SalesOrderItem.findAll({ where: { order_id: order.id }, transaction: t, lock: t.LOCK.UPDATE });
     const byId = new Map(items.map((x) => [x.id, x]));
@@ -578,6 +591,7 @@ function cancelOrder(orderId, data, user, t0) {
   return tx(t0, async (t) => {
     const order = await lockOrder(orderId, t);
     if (order.status !== 'open') throw conflict('ORDER_CLOSED', `Order is ${order.status}; use return instead`);
+    if (!t0) await assertNotRepairBill(order, t); // งานซ่อมยกเลิกผ่าน jobService.cancel (ส่ง t0 มา) ซึ่งคืนอะไหล่ก่อน
     const reason = data.reason == null ? '' : String(data.reason).trim().slice(0, 255);
     let forfeited = 0;
     if (order.paid_thb > 0) {
@@ -648,7 +662,7 @@ async function getOrder(id) {
       { model: Payment, as: 'payments', include: [{ model: PaymentLine, as: 'lines' }, { model: User, as: 'user', attributes: ['id', 'full_name'] }] },
       { model: Installment, as: 'installments' },
       { model: SalesReturn, as: 'returns', include: [{ model: SalesReturnItem, as: 'items' }] },
-      { model: JobOrder, as: 'jobs', attributes: ['id', 'number', 'status', 'scheduled_at'] },
+      { model: JobOrder, as: 'jobs', attributes: ['id', 'number', 'status', 'scheduled_at', 'job_type', 'repair_status'] },
       { model: DepositForfeit, as: 'forfeit', include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] },
       { model: OrderContact, as: 'contacts', include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] },
     ],

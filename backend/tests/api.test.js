@@ -3019,3 +3019,55 @@ test('งานซ่อม A/B/C/F: ส่งรถคืนไม่ซ่อ�
   assert.ok(rp.returned.by_reason.not_wanted >= 1 && rp.returned.by_reason.diagnosis_declined >= 1);
   assert.equal(rp.returned.total, rp.returned.rows.length);
 });
+
+test('audit 2026-11-27: PO กีบใช้เรตกีบต่อบาท · บิลงานซ่อมส่งมอบ/ยกเลิก/คืนผ่านหน้าบิลขายไม่ได้ (stock ไม่ถูกตัดซ้ำ)', async () => {
+  // ① PO กีบ: ต้นทุนล็อต = ยอดกีบ ÷ เรต (เดิมใช้เรต 1 → ต้นทุนสูง 600 เท่า)
+  const lakRate = Number((await ok('owner', 'get', '/meta')).rates.LAK);
+  const supLak = await ok('owner', 'post', '/suppliers', { name: 'LAK Co audit', currency: 'LAK' });
+  const pLak = await ok('owner', 'post', '/products', { name: 'Audit LAK part', price_retail: 200000 });
+  const po = await ok('owner', 'post', '/purchase-orders', { supplier_id: supLak.id, currency: 'LAK', items: [{ product_id: pLak.id, qty: 2, unit_price: lakRate * 1000 }] });
+  assert.equal(Number(po.exchange_rate), lakRate);
+  const rcv = await ok('owner', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 2 }] });
+  const gr = rcv.receipts[0];
+  assert.equal(Number(gr.exchange_rate), lakRate);
+  assert.equal(gr.goods_thb, 200000, '2 × 1,000 บาท');
+  assert.equal(gr.items[0].unit_cost_thb, 100000);
+  // เรตที่กรอกตอนรับ (เช่น 650) ใช้แทนเรต PO
+  const po2 = await ok('owner', 'post', '/purchase-orders', { supplier_id: supLak.id, currency: 'LAK', items: [{ product_id: pLak.id, qty: 1, unit_price: 650000 }] });
+  const gr2 = (await ok('owner', 'post', `/purchase-orders/${po2.id}/receive`, { exchange_rate: 650, items: [{ po_item_id: po2.items[0].id, qty: 1 }] })).receipts[0];
+  assert.equal(gr2.items[0].unit_cost_thb, 100000);
+
+  // ② บิลงานซ่อม: เบิกอะไหล่แล้ว → ส่งมอบ/ยกเลิก/คืนผ่าน /sales-orders ไม่ได้ (REPAIR_BILL) · stock เท่าเดิม
+  await ok('owner', 'put', '/settings', { qc_mode: 'off' });
+  const tech = await m.User.findOne({ where: { username: 'technician' } });
+  const job = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: await freshCar(), odometer_in: 1000, symptom: 'audit', technician_ids: [tech.id] });
+  let r = await ok('manager', 'post', `/jobs/${job.id}/estimate-lines`, { line_type: 'part', product_id: pLak.id, qty: 2 });
+  r = await ok('manager', 'post', `/jobs/${job.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: r.estimate_lines.map((x) => x.id) });
+  await ok('sales', 'post', `/sales-orders/${r.order_id}/pay`, { lines: cashThb(400000) });
+  await ok('technician', 'post', `/jobs/${job.id}/repair-status`, { status: 'repairing' });
+  await ok('technician', 'post', `/jobs/${job.id}/part-issues`, { estimate_line_id: r.estimate_lines[0].id, qty: 2 });
+  const afterIssue = await qtyOf(pLak.id);
+  assert.equal(afterIssue, 1);
+  await fail('sales', 'post', `/sales-orders/${r.order_id}/deliver`, {}, 409, 'REPAIR_BILL');
+  await fail('sales', 'post', `/sales-orders/${r.order_id}/cancel`, { refund_method: 'cash' }, 409, 'REPAIR_BILL');
+  assert.equal(await qtyOf(pLak.id), afterIssue, 'stock ไม่ถูกตัดซ้ำ/ไม่หาย');
+  // ปิดบิลที่หน้างานซ่อม (ส่งมอบจากล็อตที่เบิก) → ก่อนส่งรถยังคืนผ่านบิลขายไม่ได้ · ส่งรถแล้วคืนได้
+  await ok('manager', 'post', `/jobs/${job.id}/repair-close`, {});
+  assert.equal(await qtyOf(pLak.id), afterIssue, 'ปิดบิลไม่ตัด stock เพิ่ม');
+  const od = await ok('owner', 'get', `/sales-orders/${r.order_id}`);
+  assert.equal(od.jobs[0].job_type, 'repair');
+  await fail('sales', 'post', `/sales-orders/${r.order_id}/return`, { items: [{ order_item_id: od.items[0].id, qty: 1 }], refund_method: 'cash' }, 409, 'REPAIR_BILL');
+  await ok('sales', 'post', `/jobs/${job.id}/handover`, {});
+  await ok('sales', 'post', `/sales-orders/${r.order_id}/return`, { items: [{ order_item_id: od.items[0].id, qty: 1 }], refund_method: 'cash', refund_currency: 'THB' });
+  assert.equal(await qtyOf(pLak.id), afterIssue + 1);
+  // ยกเลิกงานซ่อมที่หน้างาน (คืนอะไหล่) ยังทำได้ตามเดิม
+  const job2 = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: await freshCar(), odometer_in: 1000, symptom: 'audit2', technician_ids: [tech.id] });
+  let r2 = await ok('manager', 'post', `/jobs/${job2.id}/estimate-lines`, { line_type: 'part', product_id: pLak.id, qty: 1 });
+  r2 = await ok('manager', 'post', `/jobs/${job2.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: r2.estimate_lines.map((x) => x.id) });
+  await ok('technician', 'post', `/jobs/${job2.id}/repair-status`, { status: 'repairing' });
+  await ok('technician', 'post', `/jobs/${job2.id}/part-issues`, { estimate_line_id: r2.estimate_lines[0].id, qty: 1 });
+  const s1 = await qtyOf(pLak.id);
+  await ok('manager', 'post', `/jobs/${job2.id}/cancel`, {});
+  assert.equal(await qtyOf(pLak.id), s1 + 1, 'ยกเลิกงานคืนอะไหล่');
+  await ok('owner', 'put', '/settings', { qc_mode: 'all' });
+});

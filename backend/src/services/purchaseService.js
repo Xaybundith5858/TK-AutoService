@@ -250,7 +250,8 @@ function receive(poId, data, user, t0) {
     if (!['ordered', 'partial'].includes(po.status)) throw conflict('PO_CLOSED', `PO is ${po.status}`);
     const warehouse = await stock.mustWarehouse(data.warehouse_id || (await stock.defaultWarehouseId(t)), t);
     const receipt_date = common.docDate(data.receipt_date, user, 'receipt_date', { allowBackdate: true });
-    const exchange_rate = po.currency === 'LAK' ? '1' : money.rate(data.exchange_rate || po.exchange_rate);
+    // THB = 1 · LAK = กีบต่อ 1 บาท (600) · USD = บาทต่อ 1 ดอลลาร์ (กฎ E4) — เดิม LAK ใช้ '1' (ค้างจากยุคกีบเป็นฐาน) ทำให้ต้นทุนล็อตสูง 600 เท่า
+    const exchange_rate = po.currency === 'THB' ? '1' : money.rate(data.exchange_rate || po.exchange_rate);
     if (!Array.isArray(data.items) || data.items.length === 0) throw bad('NO_ITEMS', 'At least one item is required');
 
     const poItems = await PurchaseOrderItem.findAll({ where: { po_id: po.id }, transaction: t, lock: t.LOCK.UPDATE });
