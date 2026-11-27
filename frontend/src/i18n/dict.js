@@ -466,6 +466,7 @@ export default {
   'pay.history': ['ປະຫວັດການຊຳລະ', 'ประวัติการชำระ', 'Payment history'],
   'pay.void': ['ຍົກເລີກລາຍການ', 'ยกเลิกรายการ', 'Void'],
   'pay.voidTitle': ['ຍົກເລີກ {n}?', 'ยกเลิก {n}?', 'Void {n}?'],
+  'pay.voidDelivered': ['ບິນນີ້ສົ່ງເຄື່ອງແລ້ວ — ຍົກເລີກແລ້ວຍອດ ฿{a} ຈະກັບເປັນຄ້າງຈ່າຍ ຕ້ອງໃສ່ເຫດຜົນ', 'บิลนี้ส่งของแล้ว — ยกเลิกแล้วยอด ฿{a} จะกลับเป็นค้างจ่าย ต้องใส่เหตุผล', 'This bill is delivered — ฿{a} becomes unpaid again. A reason is required.'],
   'pay.voidText': ['ຍອດເງິນຈະຖືກຖອນອອກຈາກບັນຊີ ແລະ ຍົກເລີກບໍ່ສາມາດກັບຄືນໄດ້', 'ยอดเงินจะถูกถอนออกจากบัญชี และยกเลิกแล้วย้อนกลับไม่ได้', 'The amount is reversed. This cannot be undone.'],
 
   // ----- เอกสาร -----

@@ -294,7 +294,8 @@ test('ผ่อนชำระ: ผลรวมงวดต้องเท่า
   assert.deepEqual(p.order.installments.map((i) => i.paid_thb), [1000000, 1500000, 500000]);
   // void แล้วงวดต้องย้อนกลับ
   await fail('sales', 'post', `/payments/${p.payment_id}/void`, null, 403);
-  await ok('accountant', 'post', `/payments/${p.payment_id}/void`);
+  await fail('accountant', 'post', `/payments/${p.payment_id}/void`, {}, 400, 'REASON_REQUIRED'); // C46 บิลส่งของแล้ว
+  await ok('accountant', 'post', `/payments/${p.payment_id}/void`, { reason: 'wrong amount' });
   const after1 = await ok('owner', 'get', `/sales-orders/${o.id}`);
   assert.equal(after1.paid_thb, 1000000);
   assert.deepEqual(after1.installments.map((i) => i.paid_thb), [1000000, 0, 0]);
@@ -3145,4 +3146,27 @@ test('audit 2026-11-27 (2): MED-1 ยอดยกมาติดลบไม่�
   const wh2 = await ok('owner', 'post', '/warehouses', { code: 'WHLOW7', name: 'LOW-7' });
   await fail('warehouse', 'post', '/stock/transfers', { from_warehouse_id: wh.id, to_warehouse_id: wh2.id, transfer_date: y, items: [{ product_id: S.led.id, qty: 1 }] }, 403, 'BACKDATE_DENIED');
   await ok('manager', 'post', '/stock/adjustments', { type: 'adjust', adjust_date: y, warehouse_id: wh.id, items: [{ product_id: S.led.id, qty: 1 }] });
+});
+
+test('MED-3 / C46: ยกเลิกรับเงินของบิลที่ส่งของแล้ว ต้องใส่เหตุผล · เหตุผลขึ้นในรายงานรายการยกเลิก', async () => {
+  const p = await ok('owner', 'post', '/products', { name: 'Audit MED-3', price_retail: 50000 });
+  const wh = (await ok('owner', 'get', '/warehouses')).rows[0];
+  await m.sequelize.transaction((t) => require('../src/services/stockService').addLot({ product_id: p.id, warehouse_id: wh.id, qty: 2, unit_cost_thb: 20000, source_type: 'adjust', type: 'adjust_in', ref: { type: 'test', id: 0, no: 'MED3' } }, t));
+  const so = await ok('sales', 'post', '/sales-orders', { customer_id: S.retail.id, deliver_now: true, items: [{ item_type: 'product', product_id: p.id, qty: 1 }], payments: cashThb(50000) });
+  const pay = so.payments[0];
+  await fail('accountant', 'post', `/payments/${pay.id}/void`, {}, 400, 'REASON_REQUIRED');
+  await fail('accountant', 'post', `/payments/${pay.id}/void`, { reason: '   ' }, 400, 'REASON_REQUIRED');
+  assert.equal((await ok('owner', 'get', `/sales-orders/${so.id}`)).paid_thb, 50000, 'ไม่ถูกยกเลิก');
+  await ok('accountant', 'post', `/payments/${pay.id}/void`, { reason: 'ກົດຮັບເງິນຜິດບິນ' });
+  const after = await ok('owner', 'get', `/sales-orders/${so.id}`);
+  assert.deepEqual([after.paid_thb, after.balance_thb], [0, 50000]);
+  const v = await ok('owner', 'get', `/reports/voids?from=${today}&to=${today}`);
+  const row = v.rows.find((r) => r.entity === 'payment' && r.entity_id === pay.id);
+  assert.equal(row.reason, 'ກົດຮັບເງິນຜິດບິນ');
+  // มัดจำของบิลที่ยังไม่ส่งของ: ไม่บังคับเหตุผล (กฎเดิม)
+  const pre = await ok('sales', 'post', '/sales-orders', { customer_id: S.retail.id, items: [{ item_type: 'product', product_id: p.id, qty: 1 }], payments: cashThb(10000) });
+  await ok('accountant', 'post', `/payments/${pre.payments[0].id}/void`, {});
+  await ok('sales', 'post', `/sales-orders/${pre.id}/cancel`, {});
+  // รับเงินใหม่ให้บิลที่ค้าง (เคลียร์ยอด)
+  await ok('sales', 'post', `/sales-orders/${so.id}/pay`, { lines: cashThb(50000) });
 });

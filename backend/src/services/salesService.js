@@ -490,7 +490,7 @@ function pay(orderId, data, user) {
   }, () => tx(null, async (t) => payInner(await lockOrder(orderId, t), data, user, t)));
 }
 
-function voidPayment(paymentId, user) {
+function voidPayment(paymentId, data, user) {
   return tx(null, async (t) => {
     const p = await Payment.findByPk(paymentId, { transaction: t, lock: t.LOCK.UPDATE });
     if (!p) throw notFound('Payment');
@@ -499,11 +499,16 @@ function voidPayment(paymentId, user) {
     const order = await lockOrder(p.order_id, t);
     if (order.status === 'cancelled') throw conflict('ORDER_CLOSED', 'Order is cancelled; its payments are settled (refunded or kept)');
     if (order.paid_thb < p.total_thb) throw conflict('PAYMENT_ALREADY_REFUNDED', 'Part of this payment was refunded');
+    // MED-3 (เจ้าของเลือก 2026-11-27, กฎ C46): บิลที่ส่งของแล้ว ยกเลิกเงินแล้วยอดกลายเป็นค้างจ่าย → ต้องมีเหตุผล (ขึ้นในรายงานรายการยกเลิก)
+    const reason = data?.reason == null ? '' : String(data.reason).trim().slice(0, 255);
+    if (!reason && ['partial', 'delivered'].includes(order.status)) {
+      throw bad('REASON_REQUIRED', 'A reason is required to void a payment of a delivered bill', { field: 'reason' });
+    }
     await order.update({ paid_thb: order.paid_thb - p.total_thb }, { transaction: t });
     await p.update({ status: 'void', voided_by: user.id }, { transaction: t });
     await common.voidCash('payment', p.id, t);
     await recomputeInstallments(order, t);
-    await common.audit(user, 'void', 'payment', p.id, { number: p.number, total_thb: p.total_thb }, t);
+    await common.audit(user, 'void', 'payment', p.id, { number: p.number, total_thb: p.total_thb, order: order.number, reason: reason || undefined }, t);
     return p.id;
   });
 }

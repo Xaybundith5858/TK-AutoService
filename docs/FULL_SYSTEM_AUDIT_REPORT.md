@@ -1,6 +1,6 @@
 # TK Auto Service — Full System Audit Report
 
-วันที่: 2026-11-27 · branch `repair-qc` · ผู้ตรวจ: Claude (session audit) · สถานะ: **รอบ 1 แก้ CRITICAL/HIGH 3 จุด · รอบ 2 (เจ้าของอนุมัติ 2026-11-27) แก้ MED-1, MED-2, LOW-1…7 · เหลือ MED-3, MED-4 รอเจ้าของเลือกทาง**
+วันที่: 2026-11-27 · branch `repair-qc` · ผู้ตรวจ: Claude (session audit) · สถานะ: **รอบ 1 แก้ CRITICAL/HIGH 3 จุด · รอบ 2 (เจ้าของอนุมัติ 2026-11-27) แก้ MED-1, MED-2, LOW-1…7 · รอบ 3 แก้ MED-3 (ต้องใส่เหตุผล) · เหลือ MED-4 รอเจ้าของเลือกทาง**
 
 ---
 
@@ -10,7 +10,7 @@
 |---|---|---|---|
 | CRITICAL | 2 | 2 | 0 |
 | HIGH | 1 | 1 | 0 |
-| MEDIUM | 4 | 2 (รอบ 2) | 2 (MED-3, MED-4) |
+| MEDIUM | 4 | 3 (รอบ 2–3) | 1 (MED-4) |
 | LOW | 7 | 7 (รอบ 2) | 0 |
 | INFO / ตามออกแบบ | 4 | — | — |
 
@@ -53,7 +53,7 @@
 | HIGH-1 | HIGH | ยกเลิกบิลงานซ่อมผ่านหน้าบิลขาย → อะไหล่ที่เบิกหาย, ใบงานค้าง | **แก้แล้ว** (รวมกันคืนสินค้าก่อนส่งรถ) |
 | MED-1 | MEDIUM | แก้ยอดยกมาของบัญชีให้ต่ำกว่าเงินที่ใช้ไปแล้ว → ยอดติดลบ (ข้ามกฎ F9) | **แก้แล้ว (รอบ 2)** |
 | MED-2 | MEDIUM | บิลสั่งจองที่ไม่รับเงิน ส่งซ้ำด้วย client_ref เดิม → ได้ 2 บิล | **แก้แล้ว (รอบ 2)** |
-| MED-3 | MEDIUM | ยกเลิกรับเงินของบิลที่ส่งของแล้ว → กลายเป็นลูกหนี้ แม้ปิดขายติดหนี้ (ไม่ต้องใส่เหตุผล) | รอเจ้าของตัดสิน |
+| MED-3 | MEDIUM | ยกเลิกรับเงินของบิลที่ส่งของแล้ว → กลายเป็นลูกหนี้ แม้ปิดขายติดหนี้ (ไม่ต้องใส่เหตุผล) | **แก้แล้ว (รอบ 3)** ต้องใส่เหตุผล |
 | MED-4 | MEDIUM | คืนของให้ supplier หลังจ่ายเงินครบ → จ่ายเกินยอดรับ ไม่มีที่บันทึกเงินคืน/เครดิตจาก supplier | รอเจ้าของตัดสิน |
 | LOW-1 | LOW | ตัวเลขฐาน 16 เช่น `"0x10"` ผ่านการตรวจ (ได้ 16) ทั้งจำนวนและยอดเงิน | **แก้แล้ว (รอบ 2)** |
 | LOW-2 | LOW | `description` ที่ไม่ใช่ข้อความ → 500 แทน 400 | **แก้แล้ว (รอบ 2)** |
@@ -97,7 +97,7 @@
 |---|---|---|---|---|
 | MED-1 | `accountService.update` · `PUT /finance/accounts/:id` | แก้ `opening_balance`/`opening_date` ไม่ตรวจยอดหลังแก้ (probe: ยกมา 100 ใช้ไป 80 แก้เป็น 0 → ยอด −80) | หลังแก้ เรียก `assertFunds` → ติดลบ = 409 `INSUFFICIENT_FUNDS` พร้อมบอกขาดเท่าไร | C-F9-02 |
 | MED-2 | `salesService.createOrder` · `POST /sales-orders` | `client_ref` เก็บในตาราง payments เท่านั้น บิลที่ไม่มีเงินจึงกันซ้ำไม่ได้ (probe ได้บิล 13 และ 14) | เพิ่มคอลัมน์ `client_ref` UNIQUE ใน `sales_orders` (migration ต้องสำรองก่อน) หรือให้หน้าจอส่งเฉพาะตอนมีเงิน + กันปุ่มกดซ้ำ | P-DUP-03 |
-| MED-3 | `salesService.voidPayment` · `POST /payments/:id/void` | ยกเลิกเงินของบิลที่ส่งของแล้วได้เสมอ → ยอดค้าง แม้ปิดขายติดหนี้ (D16) | เจ้าของเลือก: (ก) ต้องใส่เหตุผล (ข) ห้ามเมื่อปิดขายติดหนี้ ให้ใช้คืนสินค้าแทน (ค) คงเดิม | — |
+| MED-3 | `salesService.voidPayment` · `POST /payments/:id/void` | ยกเลิกเงินของบิลที่ส่งของแล้วได้เสมอ → ยอดค้าง แม้ปิดขายติดหนี้ (D16) | เจ้าของเลือก: (ก) ต้องใส่เหตุผล (ข) ห้ามเมื่อปิดขายติดหนี้ ให้ใช้คืนสินค้าแทน (ค) คงเดิม | เจ้าของเลือก (ก) → แก้รอบ 3 |
 | MED-4 | `purchaseService.returnToSupplier` | ลด `received_amount` แต่ไม่มีเงินคืนจาก supplier | เจ้าของเลือก: บันทึก "เงินคืนจาก supplier" เข้าบัญชี หรือยอดเครดิตใช้กับ PO ถัดไป | — |
 | LOW-1 | `utils/money.js` `int()` / `amount()` | `Number("0x10")`, `new Decimal("0x10")` รับเลขฐาน 16 | ตรวจด้วย regex `^-?\d+(\.\d+)?$` ก่อนแปลง | V-QTY-10, V-PAY-07 |
 | LOW-2 | `salesService.buildItems` | `(it.description \|\| …).slice` กับตัวเลข | `String()` + จำกัดความยาว | V-DESC-01 |
@@ -126,6 +126,13 @@ Migration 022 (เพิ่มคอลัมน์ว่าง + unique index �
 - ฐานทดสอบ: สำรอง `backups/tk_autoservice_test-20261127-1440.sql` → รันแล้ว 1,655 → 1,656 แถว (= schema_migrations +1)
 - ฐานจริง: สำรอง `backups/tk_autoservice-20261127-1440.sql` → รันแล้ว 317 → 318 แถว (= schema_migrations +1)
 - ทั้ง 2 ฐาน 870 → 871 คอลัมน์ ตรงกัน
+
+### 7.2 รอบ 3 — MED-3 (เจ้าของเลือก "ต้องใส่เหตุผล", กฎ C46)
+
+| แก้ที่ | สิ่งที่เปลี่ยน | ทดสอบ |
+|---|---|---|
+| `salesService.voidPayment`, `operationController` | ยกเลิกรายการรับเงินของบิลที่ส่งของแล้ว (สถานะ partial/delivered) ต้องมีเหตุผล ไม่มีหรือมีแต่ช่องว่าง = 400 `REASON_REQUIRED` ข้อมูลไม่เปลี่ยน · เหตุผล (≤255 ตัว) เก็บใน audit log และขึ้นในรายงานรายการยกเลิก · มัดจำของบิลที่ยังไม่ส่งของไม่บังคับ (เหมือนเดิม) | ไม่มีเหตุผล → 400 · `"   "` → 400 · ยอดรับยังเป็น 500.00 · ใส่เหตุผล → ยกเลิกได้ ยอดค้าง 500.00 · รายงานยกเลิกแสดงเหตุผล · มัดจำบิลเปิดยกเลิกได้โดยไม่ใส่ |
+| `OrderDetailView.vue`, `i18n/dict.js` | ปุ่มยกเลิกรับเงินเปิดหน้าต่างยืนยัน มีช่องเหตุผล (บังคับเมื่อบิลส่งของแล้ว ปุ่มกดไม่ได้จนกว่าจะใส่) + คำเตือน "ยกเลิกแล้วยอด ฿… จะกลับเป็นค้างจ่าย" 3 ภาษา | เปิดดูบนหน้าจอชุดตรวจ 5182 (ไม่กดบันทึก) ปุ่มปิดอยู่เมื่อช่องว่าง |
 
 ## 8. Input validation matrix (ทดสอบจริง)
 
@@ -197,7 +204,7 @@ Migration 022 (เพิ่มคอลัมน์ว่าง + unique index �
 
 - ชุดเทสต์เดิม `npm test` บนฐานทิ้ง: ก่อนแก้ 66/66 · หลังแก้ **67/67** (เพิ่มเทสต์ `audit 2026-11-27`)
 - probe `tests/audit.test.js` 108 เคส: ก่อนแก้ 97 ผ่าน / 11 ไม่ผ่าน · หลังรอบ 1 **100 / 8** · หลังรอบ 2 **108 / 0** (S-IDOR-01 เปลี่ยนเป็นตรวจว่าช่างที่เปิดงานช่วง QC ไม่เห็นราคา/ต้นทุน ตาม RQ-19)
-- `npm test` หลังรอบ 2: **68/68**
+- `npm test` หลังรอบ 2: **68/68** · หลังรอบ 3: **69/69**
 - รัน: `cd backend && DB_NAME=tk_autoservice_audit_test node --test tests/audit.test.js` (ฐานต้องลงท้าย `_test` และไม่ใช่ `tk_autoservice_test`) แล้วลบฐานทิ้ง
 - Playwright E2E 6 เคสเดิม: รอบนี้ไม่ได้รัน (ไม่ได้แก้ส่วนที่ E2E ครอบคลุม นอกจากปุ่มหน้าบิล ซึ่งตรวจบนจอแล้ว)
 
@@ -326,8 +333,9 @@ Migration 022 (เพิ่มคอลัมน์ว่าง + unique index �
 - ทดสอบโหลดจำนวนมาก (หลายเครื่องพร้อมกันนาน ๆ)
 
 ยังรอเจ้าของเลือก:
-1. MED-3 ยกเลิกเงินบิลที่ส่งของแล้ว: (ก) ต้องใส่เหตุผล (ข) ห้ามเมื่อปิดขายติดหนี้ ให้ใช้คืนสินค้าแทน (ค) คงเดิม
-2. MED-4 คืนของ supplier หลังจ่ายครบ: บันทึกเงินคืนเข้าบัญชี หรือ เครดิตใช้กับ PO ถัดไป
+1. MED-4 คืนของ supplier หลังจ่ายครบ: บันทึกเงินคืนเข้าบัญชี หรือ เครดิตใช้กับ PO ถัดไป
+
+ไฟล์ที่เปลี่ยนรอบ 3: `backend/src/services/salesService.js`, `controllers/operationController.js`, `frontend/src/views/OrderDetailView.vue`, `frontend/src/i18n/dict.js`, `backend/tests/api.test.js`
 
 ไฟล์ที่เปลี่ยนรอบ 2: `backend/src/utils/money.js`, `utils/passwordVersion.js` (ใหม่), `middleware/index.js`, `routes/index.js`, `controllers/masterController.js`, `services/masterService.js`, `services/accountService.js`, `services/salesService.js`, `services/stockService.js`, `models/index.js`, `migrations/022_order_client_ref.js` (ใหม่), `migrations/index.js`, `frontend/src/layouts/AppLayout.vue`, `frontend/src/views/SaleFormView.vue`, `backend/tests/api.test.js`, `backend/tests/audit.test.js`
 

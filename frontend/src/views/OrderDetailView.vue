@@ -147,10 +147,11 @@ const saveCall = () => run(() => api.post(`/sales-orders/${props.id}/contacts`, 
 const dl = ref({ edit: false, date: '' });
 const saveDeadline = (v) => run(() => api.put(`/sales-orders/${props.id}/pickup-deadline`, { date: v || null }), () => { dl.value.edit = false; });
 
-async function voidPayment(p) {
-  if (!(await app.confirm(t('pay.voidTitle', { n: p.number }), t('pay.voidText'), true))) return;
-  await run(() => api.post(`/payments/${p.id}/void`));
-}
+// ยกเลิกรายการรับเงิน: บิลที่ส่งของแล้วต้องใส่เหตุผล (กฎ C46) เพราะยอดจะกลับเป็นค้างจ่าย
+const vp = ref({ show: false, p: null, reason: '' });
+const voidNeedsReason = computed(() => ['partial', 'delivered'].includes(o.value?.status));
+const voidPayment = (p) => { vp.value = { show: true, p, reason: '' }; };
+const doVoidPayment = () => run(() => api.post(`/payments/${vp.value.p.id}/void`, { reason: vp.value.reason.trim() || null }), () => { vp.value.show = false; });
 
 // ----- สร้างใบงาน -----
 const job = ref({ show: false, scheduled_at: '', technician_ids: [], technicians: [] });
@@ -516,6 +517,22 @@ const doPrint = () => window.print();
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="cancel.show = false">{{ $t('c.back') }}</v-btn>
           <v-btn variant="flat" color="error" :loading="busy" :disabled="forfeiting && !cancel.reason.trim()" @click="doCancel">{{ $t('sale.cancelOrder') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- ยกเลิกรายการรับเงิน -->
+    <v-dialog v-model="vp.show" max-width="460">
+      <v-card v-if="o && vp.p">
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('pay.voidTitle', { n: vp.p.number }) }}</v-card-title>
+        <v-card-text class="px-5 d-flex flex-column ga-3">
+          <v-alert type="warning" variant="tonal" density="compact">{{ $t('pay.voidText') }}<div v-if="voidNeedsReason" class="small mt-1">{{ $t('pay.voidDelivered', { a: thb(vp.p.total_thb) }) }}</div></v-alert>
+          <v-textarea v-model="vp.reason" :label="voidNeedsReason ? `${$t('c.reason')} *` : $t('c.reason')" maxlength="255" rows="2" autofocus
+            :error-messages="voidNeedsReason && !vp.reason.trim() ? [' '] : []" />
+        </v-card-text>
+        <v-card-actions class="px-5 pb-4">
+          <v-spacer /><v-btn variant="text" @click="vp.show = false">{{ $t('c.back') }}</v-btn>
+          <v-btn variant="flat" color="error" :loading="busy" :disabled="voidNeedsReason && !vp.reason.trim()" @click="doVoidPayment">{{ $t('pay.void') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
