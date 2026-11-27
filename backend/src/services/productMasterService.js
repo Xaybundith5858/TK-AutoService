@@ -383,6 +383,7 @@ function updateMaster(id, data, actor) {
         if (v.sku !== undefined && v.sku !== variant.sku) throw bad('SKU_LOCKED', 'SKU cannot be changed', { field: `variants[${i}].sku` });
         const row = prepVariant({ ...v, sku: undefined }, i);
         const before = { price_retail: variant.price_retail, price_wholesale: variant.price_wholesale, price_dealer: variant.price_dealer };
+        common.assertPriceEdit(actor, variant, row); // SEC-10
         await variant.update({ ...row, name: variantName(pm, { variant_name: row.variant_name !== undefined ? row.variant_name : variant.variant_name }) }, { transaction: t });
         await saveVariantParts(variant, v, t);
         changes.updated.push({ sku: variant.sku, before, after: { price_retail: variant.price_retail, price_wholesale: variant.price_wholesale, price_dealer: variant.price_dealer } });

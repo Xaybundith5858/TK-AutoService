@@ -142,7 +142,7 @@ async function saveWarranty() {
               <tbody>
                 <tr v-for="w in j.warranties" :key="w.id">
                   <td>{{ w.description }}</td><td>{{ date(w.start_date) }}</td><td>{{ date(w.end_date) }}</td>
-                  <td class="text-right"><v-btn v-if="manage" icon="mdi-pencil-outline" variant="text" size="small" :aria-label="$t('c.edit')" @click="wEdit = { show: true, id: w.id, end_date: w.end_date }" /></td>
+                  <td class="text-right"><v-btn v-if="app.can('jobs.approve')" icon="mdi-pencil-outline" variant="text" size="small" :aria-label="$t('c.edit')" @click="wEdit = { show: true, id: w.id, end_date: w.end_date }" /></td>
                 </tr>
               </tbody>
             </v-table>

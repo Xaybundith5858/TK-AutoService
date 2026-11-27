@@ -88,7 +88,10 @@ test('ข้อมูลหลัก: supplier, สินค้า, ลูกค
   await fail('owner', 'post', '/products', { name: 'float price', price_retail: 10.5 }, 400, 'INVALID_NUMBER');
   await fail('sales', 'post', '/products', { name: 'no perm' }, 403);
 
-  S.cust = await ok('sales', 'post', '/customers', { name: 'Garage One', type: 'garage', price_level: 'dealer', phone: '020-555', credit_limit: 5000000, credit_days: 30 });
+  // ระดับราคา/วงเงิน: ฝ่ายขายตั้งไม่ได้ (security SEC-01/05) · ผู้จัดการตั้งได้
+  await fail('sales', 'post', '/customers', { name: 'Garage One', type: 'garage', price_level: 'dealer', phone: '020-555' }, 403, 'PRICE_LEVEL_DENIED');
+  await fail('sales', 'post', '/customers', { name: 'Garage One', type: 'garage', phone: '020-555', credit_limit: 5000000 }, 403, 'CREDIT_TERMS_DENIED');
+  S.cust = await ok('manager', 'post', '/customers', { name: 'Garage One', type: 'garage', price_level: 'dealer', phone: '020-555', credit_limit: 5000000, credit_days: 30 });
   assert.match(S.cust.code, /^CUS-/);
   S.retail = await ok('sales', 'post', '/customers', { name: 'Retail walk-in', type: 'general', price_level: 'retail', phone: '020-777' });
   S.vehicle = await ok('sales', 'post', '/vehicles', { customer_id: S.cust.id, brand: 'Toyota', model: 'Hilux', year: 2022, plate: 'ກກ 1234', vin: 'VIN123' });

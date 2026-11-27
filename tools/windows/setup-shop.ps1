@@ -1,4 +1,4 @@
-# TK Auto Service - one-time setup of the main shop PC (owner-approved defaults PD-D1..D5, 2026-11-26)
+﻿# TK Auto Service - one-time setup of the main shop PC (owner-approved defaults PD-D1..D5, 2026-11-26)
 # Run in PowerShell "Run as Administrator":
 #   powershell -ExecutionPolicy Bypass -File tools\windows\setup-shop.ps1 -UsbDir E:\TK-Backup
 # Preview without changing anything:
@@ -7,10 +7,14 @@
 # opens port 4100 for Private networks only, adds Task Scheduler jobs:
 #   "TK Start"  - start-shop.cmd at log on
 #   "TK Backup" - backup-daily.cmd every day at -BackupTime (default 22:00), runs later if the PC was off
+# Security (audit 2026-11-27): backend\.env and backups\ readable only by Administrators, SYSTEM and this user (SEC-09)
+#   -CreateDbUser : MySQL account tk_app with rights on tk_autoservice only (no DROP/GRANT/other DBs) and
+#                   backend\.env switched from root to tk_app (SEC-07). root stays for db:restore (see docs\DEPLOY.md)
 param(
   [string]$UsbDir = '',
   [string]$BackupTime = '22:00',
   [int]$Port = 4100,
+  [switch]$CreateDbUser,
   [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
@@ -71,6 +75,41 @@ Step "Firewall: allow TCP $Port on Private networks only"
 $ruleName = "TK Auto Service $Port"
 if (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue) { Write-Host '   rule exists' }
 else { Do-Change "add inbound rule '$ruleName'" { New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort $Port -Profile Private -Action Allow | Out-Null } }
+
+Step 'Protect secrets and backups (Administrators, SYSTEM, this user only)'
+$me = "$env:USERDOMAIN\$env:USERNAME"
+$backupDir = Join-Path $root 'backups'
+foreach ($target in @($backupDir, $envFile)) {
+  if (-not (Test-Path $target)) { if ($target -eq $backupDir) { Do-Change "create $target" { New-Item -ItemType Directory -Force $target | Out-Null } } else { continue } }
+  $inherit = if ($target -eq $backupDir) { '(OI)(CI)' } else { '' }
+  Do-Change "restrict $target" {
+    icacls $target /inheritance:r /grant:r "*S-1-5-32-544:$($inherit)F" "*S-1-5-18:$($inherit)F" "$($me):$($inherit)F" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls failed on $target" }
+  }
+}
+
+if ($CreateDbUser) {
+  Step 'MySQL account tk_app (rights on tk_autoservice only)'
+  $mysqlExe = 'C:\Program Files\MySQL\MySQL Server 8.0in\mysql.exe'
+  if (-not (Test-Path $mysqlExe)) { $mysqlExe = (Get-Command mysql -ErrorAction Stop).Source }
+  $bytes = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+  $appPw = ([Convert]::ToBase64String($bytes) -replace '[^A-Za-z0-9]', '') + 'a1'
+  Do-Change 'create/refresh tk_app@localhost and switch backend\.env to it' {
+    $rootPw = Read-Host 'MySQL root password of this PC' -AsSecureString
+    $env:MYSQL_PWD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($rootPw))
+    $sql = @"
+CREATE USER IF NOT EXISTS 'tk_app'@'localhost' IDENTIFIED BY '$appPw';
+ALTER USER 'tk_app'@'localhost' IDENTIFIED BY '$appPw';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES, LOCK TABLES, SHOW VIEW, TRIGGER, CREATE TEMPORARY TABLES ON ``tk_autoservice``.* TO 'tk_app'@'localhost';
+FLUSH PRIVILEGES;
+"@
+    try { $sql | & $mysqlExe -u root -h localhost; if ($LASTEXITCODE -ne 0) { throw 'mysql failed' } } finally { Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue }
+    $t = Get-Content $envFile -Raw
+    $t = $t -replace '(?m)^DB_USER=.*$', 'DB_USER=tk_app'
+    $t = $t -replace '(?m)^DB_PASSWORD=.*$', ('DB_PASSWORD=' + $appPw)
+    [IO.File]::WriteAllText($envFile, $t, (New-Object Text.UTF8Encoding($false)))
+  }
+}
 
 Step 'Task Scheduler'
 $start = Join-Path $PSScriptRoot 'start-shop.cmd'

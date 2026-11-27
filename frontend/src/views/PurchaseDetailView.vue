@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { thb, cur, date, rateLabel, rateUnit } from '../utils/format';
+import { thb, cur, date, rateLabel, rateUnit, newRef } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import StatusChip from '../components/StatusChip.vue';
 import MoneyInput from '../components/MoneyInput.vue';
@@ -96,10 +96,11 @@ const doLanded = () => run(() => api.post(`/goods-receipts/${lc.value.receipt.id
 
 // ----- จ่ายเงิน -----
 const pay = ref({ show: false, refund: false, amount: null, exchange_rate: null, method: 'transfer', account_id: null, note: '' });
-const openPay = () => { pay.value = { show: true, amount: unpaid.value > 0 ? String(payable.value > 0 ? payable.value : unpaid.value) : null, exchange_rate: po.value.currency === 'THB' ? null : String(Number(app.rates[po.value.currency] || po.value.exchange_rate)), method: 'transfer', account_id: null, note: '' }; };
-const openRefund = () => { pay.value = { show: true, refund: true, amount: refundDue.value.toFixed(2), exchange_rate: po.value.currency === 'THB' ? null : String(Number(app.rates[po.value.currency] || po.value.exchange_rate)), method: 'transfer', account_id: null, note: '' }; };
+// 1 ครั้งที่เปิดหน้าต่าง = 1 client_ref: กดซ้ำ/เน็ตหลุดแล้วส่งใหม่ server ไม่จ่ายซ้ำ (SEC-04)
+const openPay = () => { pay.value = { show: true, ref: newRef(), amount: unpaid.value > 0 ? String(payable.value > 0 ? payable.value : unpaid.value) : null, exchange_rate: po.value.currency === 'THB' ? null : String(Number(app.rates[po.value.currency] || po.value.exchange_rate)), method: 'transfer', account_id: null, note: '' }; };
+const openRefund = () => { pay.value = { show: true, ref: newRef(), refund: true, amount: refundDue.value.toFixed(2), exchange_rate: po.value.currency === 'THB' ? null : String(Number(app.rates[po.value.currency] || po.value.exchange_rate)), method: 'transfer', account_id: null, note: '' }; };
 const payLimit = computed(() => (pay.value.refund ? refundDue.value : unpaid.value));
-const doPay = () => run(() => api.post(`/purchase-orders/${props.id}/${pay.value.refund ? 'refund' : 'pay'}`, { ...pay.value, refund: undefined, amount: String(pay.value.amount), exchange_rate: pay.value.exchange_rate || undefined }), () => { pay.value.show = false; });
+const doPay = () => run(() => api.post(`/purchase-orders/${props.id}/${pay.value.refund ? 'refund' : 'pay'}`, { ...pay.value, refund: undefined, ref: undefined, client_ref: pay.value.ref, amount: String(pay.value.amount), exchange_rate: pay.value.exchange_rate || undefined }), () => { pay.value.show = false; });
 async function voidPay(p) {
   if (!(await app.confirm(t('pay.voidTitle', { n: p.number }), t('pay.voidText'), true))) return;
   await run(() => api.post(`/supplier-payments/${p.id}/void`));

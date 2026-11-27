@@ -5,7 +5,7 @@ const common = require('../services/commonService');
 const { ROLES, ROLE_NAMES } = require('../config/permissions');
 const { HW_SETTINGS } = require('../config/hardware');
 const { AuditLog, User } = require('../models');
-const { uploadUrl, removeUpload, hideCost } = require('../middleware');
+const { uploadUrl, removeUpload, hideCost, hidePrices, hideContacts } = require('../middleware');
 const { bad } = require('../utils/errors');
 
 /** ผู้ไม่มีสิทธิ์ดูต้นทุน แก้ต้นทุนอ้างอิงของรุ่นย่อยไม่ได้ (เหมือน PUT /products) */
@@ -36,13 +36,15 @@ module.exports = {
 
   /** สร้าง handler ชุด list/get/create/update จาก crud service */
   crud: (name) => ({
-    list: (req) => master[name].list(req.query),
-    get: (req) => master[name].get(req.params.id),
+    // รถ: ช่าง (ไม่มีสิทธิ์ลูกค้า) ไม่ได้รับเบอร์/ที่อยู่ลูกค้า (SEC-17)
+    list: async (req) => (name === 'vehicles' ? hideContacts(req, await master[name].list(req.query)) : master[name].list(req.query)),
+    get: async (req) => (name === 'vehicles' ? hideContacts(req, await master[name].get(req.params.id)) : master[name].get(req.params.id)),
     create: (req) => master[name].create(req.body, req.user),
     update: (req) => master[name].update(req.params.id, req.body, req.user),
   }),
-  getCustomer: (req) => master.getCustomer(req.params.id),
-  customerHistory: (req) => master.customerHistory(req.params.id, req.query),
+  // ไม่มี sales.view (คลัง) = ไม่ได้ยอดเงินของบิล/ยอดค้าง (SEC-03)
+  getCustomer: async (req) => hidePrices(req, await master.getCustomer(req.params.id)),
+  customerHistory: async (req) => hidePrices(req, await master.customerHistory(req.params.id, req.query)),
   vehicleValueOptions: () => master.vehicleValueOptions(),
 
   listProducts: async (req) => hideCost(req, await master.listProducts(req.query)),

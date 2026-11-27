@@ -154,3 +154,15 @@ New-NetFirewallRule -DisplayName "TK Auto Service 4100" -Direction Inbound -Prot
 - [ ] รัน backup-daily.cmd หนึ่งครั้ง มีไฟล์ `.sql` และ `backup-log.txt` เขียนว่า `backup done`
 - [ ] ทดลองคืนไฟล์สำรองลงฐานทดสอบ: `npm run db:restore:test -- --file=...` สำเร็จ
 - [ ] พิมพ์ใบเสร็จ 80mm และเอกสาร A4 จากเครื่องหน้าร้าน
+
+## 10. ความปลอดภัยของเครื่องร้าน (security audit 2026-11-27)
+
+ผลตรวจเต็มอยู่ที่ `docs/security/SECURITY_AUDIT_REPORT.md`
+
+| เรื่อง | ทำอย่างไร |
+|---|---|
+| บัญชี MySQL (SEC-07) | รัน `setup-shop.ps1 -CreateDbUser` → สร้าง `tk_app@localhost` สิทธิ์เฉพาะฐาน `tk_autoservice` (ไม่มี DROP / GRANT / ฐานอื่น) และเปลี่ยน `DB_USER` ใน `backend\.env` เป็น `tk_app` · `root` เก็บไว้ใช้คืนข้อมูลเท่านั้น: เปิด PowerShell แล้ว `$env:DB_USER='root'; $env:DB_PASSWORD='<รหัส root>'; npm run db:restore -- --file=... --yes-real` |
+| `.env` และ `backups\` (SEC-09) | `setup-shop.ps1` ตั้งสิทธิ์ให้อ่านได้เฉพาะ Administrators, SYSTEM และผู้ใช้ที่ติดตั้ง · USB สำรองควรเปิด BitLocker To Go และเก็บในที่ล็อกได้ · ห้ามส่งไฟล์ `.sql` / ชุดติดตั้งทางแชตหรืออีเมล |
+| เครือข่าย (SEC-08) | ร้านใช้ HTTP ใน LAN: เครื่องหน้าร้านต่อสาย LAN หรือ Wi-Fi ของพนักงานที่ตั้งรหัส WPA2/WPA3 (ไม่ใช่ Wi-Fi ลูกค้า) · ตั้งเครือข่ายเป็น Private (firewall เปิดพอร์ต 4100 เฉพาะ Private) · ห้าม forward พอร์ต 4100 / 3306 ออกอินเทอร์เน็ต · ถ้าจะเปิดใช้จากนอกร้าน ต้องทำ HTTPS ก่อน (งานแยก) |
+| รหัสผ่าน (SEC-15) | รหัสใหม่ ≥ 8 ตัว มีตัวอักษรและตัวเลข · เปลี่ยนรหัส owner จากค่าตั้งต้นหลังติดตั้ง · พนักงานแต่ละคนใช้บัญชีตัวเอง (บันทึกการใช้งานผูกกับคน) |
+| `NODE_ENV` / `JWT_SECRET` | `production` และสุ่มใหม่ต่อเครื่อง (setup-shop.ps1 ทำให้) — ห้ามคัดลอก `.env` จากเครื่องพัฒนา |

@@ -331,7 +331,8 @@ const SupplierPayment = def('SupplierPayment', 'supplier_payments', {
   currency: CUR(), amount: amt(), exchange_rate: rate(), amount_thb: thb('amount_thb'),
   status: { type: T.ENUM('posted', 'void'), allowNull: false, defaultValue: 'posted' },
   note: str(255), user_id: fk(), voided_by: fk(),
-});
+  client_ref: { type: T.STRING(40), allowNull: true }, // กันกดจ่ายซ้ำ (SEC-04) — unique index supplier_payments_client_ref
+}, { indexes: [{ fields: ['client_ref'], unique: true, name: 'supplier_payments_client_ref' }] });
 
 const SupplierReturn = def('SupplierReturn', 'supplier_returns', {
   number: docNo(), supplier_id: fk(false), po_id: fk(false), warehouse_id: fk(false),
@@ -547,7 +548,8 @@ const FinanceEntry = def('FinanceEntry', 'finance_entries', {
   status: { type: T.ENUM('posted', 'void'), allowNull: false, defaultValue: 'posted' },
   note: str(255), user_id: fk(), voided_by: fk(),
   rate_lak: { type: T.DECIMAL(18, 6), allowNull: true }, rate_usd: { type: T.DECIMAL(18, 6), allowNull: true }, // เรตตอนออกเอกสาร (รายงานเป็นกีบ/ดอลลาร์ กฎ E7)
-});
+  client_ref: { type: T.STRING(40), allowNull: true }, // กันกดบันทึกซ้ำ (SEC-04) — unique index finance_entries_client_ref
+}, { indexes: [{ fields: ['client_ref'], unique: true, name: 'finance_entries_client_ref' }] });
 const CashTransaction = def('CashTransaction', 'cash_transactions', {
   txn_date: { type: T.DATEONLY, allowNull: false },
   direction: { type: T.ENUM('in', 'out'), allowNull: false },

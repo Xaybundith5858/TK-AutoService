@@ -45,7 +45,7 @@ const missingCol = (cur, doc) => (cur === 'THB' ? '0' : `SUM(${doc}.rate_${cur.t
 /** ยอดขายและกำไรขั้นต้นตามช่วงเวลา แยกสินค้า/บริการ */
 async function sales(query) {
   const cur = reportCurrency(query);
-  const rep = { ...range(query), fmt: FMT[query.group] || FMT.day };
+  const rep = { ...range(query), fmt: (Object.hasOwn(FMT, query.group) && FMT[query.group]) || FMT.day };
   const sold = await sequelize.query(`
     SELECT DATE_FORMAT(d.delivery_date, :fmt) AS period,
            ${sum(cur, "CASE WHEN di.item_type='product' THEN di.revenue_thb ELSE 0 END", 'd')} AS product_revenue,
@@ -111,7 +111,7 @@ async function profit(query) {
   const t = s.total;
   // แนวโน้มตามช่วงเวลา (อ่านอย่างเดียว ใช้ SQL ชุดเดียวกับยอดรวม ผลรวมทุกช่อง = ยอดรวม) · ช่วงสั้นเป็นวัน ยาวเป็นเดือน/ปี
   const days = (Date.parse(rep.to) - Date.parse(rep.from)) / 86400000 + 1;
-  const tg = FMT[query.group] && query.group !== 'week' ? query.group : days <= 62 ? 'day' : days <= 731 ? 'month' : 'year';
+  const tg = Object.hasOwn(FMT, query.group) && query.group !== 'week' ? query.group : days <= 62 ? 'day' : days <= 731 ? 'month' : 'year';
   const tr = { ...rep, fmt: FMT[tg] };
   const sp = await sales({ ...rep, group: tg, currency: cur });
   const ep = await sequelize.query(`
@@ -235,7 +235,7 @@ const BREAKDOWN = {
 };
 async function breakdown(query) {
   const by = String(query.by || 'category');
-  if (!BREAKDOWN[by]) throw bad('INVALID_VALUE', 'by must be category, brand, customer or line', { field: 'by' });
+  if (!Object.hasOwn(BREAKDOWN, by)) throw bad('INVALID_VALUE', 'by must be category, brand, customer or line', { field: 'by' });
   const cur = reportCurrency(query);
   const rep = range(query);
   const k = BREAKDOWN[by];

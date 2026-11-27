@@ -389,7 +389,29 @@ async function returnedValue(poId, t) {
  * จ่ายเงิน supplier (สกุลเดียวกับ PO) · เพดาน = ยอด PO − มูลค่าที่คืนแล้ว (กฎ C48)
  * จ่ายล่วงหน้าก่อนรับของยังได้ แต่จ่ายค่าของที่คืนไปแล้วไม่ได้
  */
+/**
+ * กันกดจ่าย/รับคืนซ้ำ (SEC-04): client_ref เดิม → คืนรายการเดิม ไม่สร้างใหม่ · ref ของ PO อื่น = DUPLICATE_REF
+ */
+async function onceSupplier(poId, data, fn) {
+  const ref = require('./salesService').clientRef(data.client_ref);
+  const prev = async () => {
+    if (!ref) return null;
+    const p = await SupplierPayment.findOne({ where: { client_ref: ref } });
+    if (p && p.po_id !== Number(poId)) throw conflict('DUPLICATE_REF', 'client_ref already used for another PO');
+    return p ? p.id : null;
+  };
+  const found = await prev();
+  if (found) return found;
+  try { return await fn(ref); } catch (e) {
+    if (e.name === 'SequelizeUniqueConstraintError' && ref) { const id = await prev(); if (id) return id; }
+    throw e;
+  }
+}
+
 function pay(poId, data, user) {
+  return onceSupplier(poId, data, (client_ref) => payInner(poId, data, user, client_ref));
+}
+function payInner(poId, data, user, client_ref) {
   return tx(null, async (t) => {
     const po = await lockPO(poId, t);
     if (po.status === 'cancelled') throw conflict('PO_CLOSED', 'PO is cancelled');
@@ -407,7 +429,7 @@ function pay(poId, data, user) {
     const number = await common.nextNumber('SP', t);
     const p = await SupplierPayment.create({
       number, supplier_id: po.supplier_id, po_id: po.id, pay_date, method, currency: po.currency, amount, exchange_rate, amount_thb,
-      note: data.note || null, user_id: user.id,
+      note: data.note || null, user_id: user.id, client_ref,
     }, { transaction: t });
     await po.update({ paid_amount: paid.toFixed(2) }, { transaction: t });
     await common.cash({
@@ -449,6 +471,9 @@ function refundDue(po) {
  * รับคืนได้ไม่เกินยอดจ่ายเกิน · paid_amount ลดลง (เจ้าหนี้ = รับ − จ่ายสุทธิ กลับเป็น 0)
  */
 function refund(poId, data, user) {
+  return onceSupplier(poId, data, (client_ref) => refundInner(poId, data, user, client_ref));
+}
+function refundInner(poId, data, user, client_ref) {
   return tx(null, async (t) => {
     const po = await lockPO(poId, t);
     const amount = money.amount(data.amount, 'amount');
@@ -462,7 +487,7 @@ function refund(poId, data, user) {
     const number = await common.nextNumber('SF', t);
     const p = await SupplierPayment.create({
       number, type: 'refund', supplier_id: po.supplier_id, po_id: po.id, pay_date, method, currency: po.currency, amount, exchange_rate, amount_thb,
-      note: data.note || null, user_id: user.id,
+      note: data.note || null, user_id: user.id, client_ref,
     }, { transaction: t });
     await po.update({ paid_amount: money.dec(po.paid_amount).minus(amount).toFixed(2) }, { transaction: t });
     await common.cash({

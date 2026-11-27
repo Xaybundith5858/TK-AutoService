@@ -10,7 +10,7 @@ const checks = require('../services/checkService');
 const finance = require('../services/financeService');
 const accounts = require('../services/accountService');
 const reports = require('../services/reportService');
-const { hideCost, hidePrices, uploadUrl, removeUpload } = require('../middleware');
+const { hideCost, hideJob, hideContacts, uploadUrl, removeUpload } = require('../middleware');
 const { bad, forbidden } = require('../utils/errors');
 
 const id = (req) => req.params.id;
@@ -79,17 +79,17 @@ module.exports = {
   voidPayment: async (req) => ({ id: await sales.voidPayment(id(req), req.body, req.user) }),
 
   // ----- jobs -----
-  listJobs: async (req) => hidePrices(req, await jobs.list(req.query, req.user)),
-  getJob: async (req) => hidePrices(req, await jobs.get(id(req), req.user)),
-  createJob: async (req) => hidePrices(req, await jobs.get(await jobs.create(req.body, req.user), req.user)),
-  updateJob: async (req) => hidePrices(req, await jobs.get(await jobs.update(id(req), req.body, req.user), req.user)),
-  startJob: async (req) => hidePrices(req, await jobs.get(await jobs.start(id(req), req.user), req.user)),
-  completeJob: async (req) => hidePrices(req, await jobs.get(await jobs.complete(id(req), req.body, req.user), req.user)),
-  cancelJob: async (req) => hidePrices(req, await jobs.get(await jobs.cancel(id(req), req.body, req.user), req.user)),
+  listJobs: async (req) => hideJob(req, await jobs.list(req.query, req.user)),
+  getJob: async (req) => hideJob(req, await jobs.get(id(req), req.user)),
+  createJob: async (req) => hideJob(req, await jobs.get(await jobs.create(req.body, req.user), req.user)),
+  updateJob: async (req) => hideJob(req, await jobs.get(await jobs.update(id(req), req.body, req.user), req.user)),
+  startJob: async (req) => hideJob(req, await jobs.get(await jobs.start(id(req), req.user), req.user)),
+  completeJob: async (req) => hideJob(req, await jobs.get(await jobs.complete(id(req), req.body, req.user), req.user)),
+  cancelJob: async (req) => hideJob(req, await jobs.get(await jobs.cancel(id(req), req.body, req.user), req.user)),
   // ----- ใบประเมินงานซ่อม (R-2) -----
-  addEstimateLine: async (req) => hidePrices(req, await jobs.get(await estimate.addLine(id(req), req.body, req.user), req.user)),
-  updateEstimateLine: async (req) => hidePrices(req, await jobs.get(await estimate.updateLine(id(req), req.params.lineId, req.body, req.user), req.user)),
-  removeEstimateLine: async (req) => hidePrices(req, await jobs.get(await estimate.removeLine(id(req), req.params.lineId, req.user), req.user)),
+  addEstimateLine: async (req) => hideJob(req, await jobs.get(await estimate.addLine(id(req), req.body, req.user), req.user)),
+  updateEstimateLine: async (req) => hideJob(req, await jobs.get(await estimate.updateLine(id(req), req.params.lineId, req.body, req.user), req.user)),
+  removeEstimateLine: async (req) => hideJob(req, await jobs.get(await estimate.removeLine(id(req), req.params.lineId, req.user), req.user)),
   approveEstimate: async (req) => {
     // multipart: ช่อง data = JSON ของคำตอบ + file = ภาพหน้าจอ (WhatsApp) ไม่บังคับสำหรับหน้าร้าน
     let data = req.body;
@@ -97,37 +97,37 @@ module.exports = {
       try { data = JSON.parse(req.body.data); } catch { if (req.file) removeUpload(req.file.path); throw bad('INVALID_VALUE', 'data must be JSON'); }
     }
     try {
-      return hidePrices(req, await jobs.get(await estimate.approve(id(req), data, req.file ? uploadUrl(req.file) : null, req.user), req.user));
+      return hideJob(req, await jobs.get(await estimate.approve(id(req), data, req.file ? uploadUrl(req.file) : null, req.user), req.user));
     } catch (e) { if (req.file) removeUpload(req.file.path); throw e; }
   },
-  waiveDeposit: async (req) => hidePrices(req, await jobs.get(await estimate.waiveDeposit(id(req), req.body, req.user), req.user)),
+  waiveDeposit: async (req) => hideJob(req, await jobs.get(await estimate.waiveDeposit(id(req), req.body, req.user), req.user)),
   // R-3: เบิก/คืนอะไหล่ · ปิดงาน/ออกบิล · ส่งรถ/รับเงิน
-  issueParts: async (req) => hidePrices(req, await jobs.get(await repairClose.issueParts(id(req), req.body, req.user), req.user)),
-  closeRepair: async (req) => hidePrices(req, await jobs.get(await repairClose.close(id(req), req.body, req.user), req.user)),
-  returnCar: async (req) => hidePrices(req, await jobs.get(await jobs.returnCar(id(req), req.body, req.user), req.user)),
-  handover: async (req) => hidePrices(req, await jobs.get(await repairClose.handover(id(req), req.body, req.user), req.user)),
-  createRepair: async (req) => hidePrices(req, await jobs.get(await jobs.createRepair(req.body, req.user), req.user)),
-  setRepairStatus: async (req) => hidePrices(req, await jobs.get(await jobs.setRepairStatus(id(req), req.body, req.user), req.user)),
+  issueParts: async (req) => hideJob(req, await jobs.get(await repairClose.issueParts(id(req), req.body, req.user), req.user)),
+  closeRepair: async (req) => hideJob(req, await jobs.get(await repairClose.close(id(req), req.body, req.user), req.user)),
+  returnCar: async (req) => hideJob(req, await jobs.get(await jobs.returnCar(id(req), req.body, req.user), req.user)),
+  handover: async (req) => hideJob(req, await jobs.get(await repairClose.handover(id(req), req.body, req.user), req.user)),
+  createRepair: async (req) => hideJob(req, await jobs.get(await jobs.createRepair(req.body, req.user), req.user)),
+  setRepairStatus: async (req) => hideJob(req, await jobs.get(await jobs.setRepairStatus(id(req), req.body, req.user), req.user)),
   addJobPhoto: async (req) => {
     if (!req.file) throw bad('INVALID_FILE', 'file is required');
     try { return await jobs.addPhoto(id(req), req.body.kind, uploadUrl(req.file), req.user); } catch (e) { removeUpload(req.file.path); throw e; }
   },
   removeJobPhoto: async (req) => { removeUpload(await jobs.removePhoto(id(req), req.params.photoId, req.user)); },
   // R-5: ใบตรวจรถ + QC (ทุกคำสั่งคืนใบงานทั้งใบ หน้าจอหาใบร่างจาก job.checks)
-  startCheck: async (req) => { await checks.start(id(req), req.body, req.user); return hidePrices(req, await jobs.get(id(req), req.user)); },
-  saveCheck: async (req) => hidePrices(req, await jobs.get(await checks.save(id(req), req.body, req.user), req.user)),
-  qcReworkDone: async (req) => hidePrices(req, await jobs.get(await checks.reworkDone(id(req), req.user), req.user)),
-  finishCheck: async (req) => hidePrices(req, await jobs.get(await checks.finish(id(req), req.body, req.user), req.user)),
+  startCheck: async (req) => { await checks.start(id(req), req.body, req.user); return hideJob(req, await jobs.get(id(req), req.user)); },
+  saveCheck: async (req) => hideJob(req, await jobs.get(await checks.save(id(req), req.body, req.user), req.user)),
+  qcReworkDone: async (req) => hideJob(req, await jobs.get(await checks.reworkDone(id(req), req.user), req.user)),
+  finishCheck: async (req) => hideJob(req, await jobs.get(await checks.finish(id(req), req.body, req.user), req.user)),
   checkResultPhoto: async (req) => {
     if (!req.file) throw bad('INVALID_FILE', 'file is required');
     let out;
     try { out = await checks.setPhoto(id(req), uploadUrl(req.file), req.user); } catch (e) { removeUpload(req.file.path); throw e; }
     if (out.old) removeUpload(out.old);
-    return hidePrices(req, await jobs.get(out.job_id, req.user));
+    return hideJob(req, await jobs.get(out.job_id, req.user));
   },
-  checkResultToEstimate: async (req) => hidePrices(req, await jobs.get(await checks.addToEstimate(id(req), req.user), req.user)),
-  listWarranties: (req) => jobs.warranties(req.query),
-  setTechnicianShares: async (req) => hidePrices(req, await jobs.get(await jobs.setShares(id(req), req.body, req.user), req.user)),
+  checkResultToEstimate: async (req) => hideJob(req, await jobs.get(await checks.addToEstimate(id(req), req.user), req.user)),
+  listWarranties: async (req) => hideContacts(req, await jobs.warranties(req.query)),
+  setTechnicianShares: async (req) => hideJob(req, await jobs.get(await jobs.setShares(id(req), req.body, req.user), req.user)),
   updateWarranty: (req) => jobs.updateWarranty(id(req), req.body, req.user),
 
   // ----- finance -----

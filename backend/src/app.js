@@ -9,6 +9,8 @@ const { notFoundHandler, errorHandler } = require('./middleware');
 
 const app = express();
 app.disable('x-powered-by');
+// query string แบบแบน (ไม่แปลง a[b]=1 เป็น object) — กัน object/operator เข้า where ของ Sequelize (security SEC-11)
+app.set('query parser', 'simple');
 // CSP สำหรับหน้าจอที่ backend เสิร์ฟเอง (ใช้งานจริงในร้าน): ไม่บังคับ https (ร้านใช้ http ใน LAN) · รูปตัวอย่างก่อนอัปโหลดเป็น blob:
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
@@ -25,7 +27,8 @@ app.use(express.json({ limit: '1mb' }));
 app.get('/api/health', async (req, res) => {
   let missing = null;
   try { missing = await require('./models').missingTables(); } catch { /* ต่อฐานไม่ได้ */ }
-  res.status(missing && missing.length ? 503 : 200).json({ ok: !!missing && !missing.length, db: env.DB_NAME, test: env.isTestDb, missing_tables: env.isTestDb ? missing : missing && missing.length });
+  // ไม่ต้องล็อกอิน: ไม่บอกชื่อฐาน/ชื่อตาราง (SEC-13) · ฐานทดสอบบอกรายชื่อตารางที่ขาดไว้หาสาเหตุ
+  res.status(missing && missing.length ? 503 : 200).json({ ok: !!missing && !missing.length, test: env.isTestDb, missing_tables: env.isTestDb ? missing : missing && missing.length });
 });
 app.use('/uploads', express.static(env.UPLOAD_DIR, { maxAge: '7d', index: false }));
 app.use('/api', routes);

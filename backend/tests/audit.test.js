@@ -126,8 +126,9 @@ test('V: input validation matrix (qty / price / discount / payment amount / stoc
     await probe(`V-ADJ-${String(n += 1).padStart(2, '0')}`, 'Stock/adjust', label, 'warehouse', 'post', '/stock/adjustments', { type: 'adjust', warehouse_id: S.wh.id, items: [{ product_id: S.p2.id, qty }] }, st);
   }
   await probe('V-ADJ-07', 'Stock/adjust', 'damage qty 3e9', 'warehouse', 'post', '/stock/adjustments', { type: 'damage', warehouse_id: S.wh.id, items: [{ product_id: S.p2.id, qty: 3e9 }] }, 400, 'INVALID_NUMBER');
-  await probe('V-CUS-01', 'Customers', 'credit_limit -1', 'sales', 'post', '/customers', { name: 'x', credit_limit: -1 }, 400);
-  await probe('V-CUS-02', 'Customers', 'credit_limit 1.5', 'sales', 'post', '/customers', { name: 'x', credit_limit: 1.5 }, 400);
+  // วงเงินเครดิตตั้งได้เฉพาะผู้มี sales.approve_credit (security SEC-05) → ตรวจค่าผิดด้วยผู้จัดการ
+  await probe('V-CUS-01', 'Customers', 'credit_limit -1', 'manager', 'post', '/customers', { name: 'x', credit_limit: -1 }, 400);
+  await probe('V-CUS-02', 'Customers', 'credit_limit 1.5', 'manager', 'post', '/customers', { name: 'x', credit_limit: 1.5 }, 400);
   await probe('V-CUS-03', 'Customers', 'name 300 chars', 'sales', 'post', '/customers', { name: 'x'.repeat(300) }, 400);
   await probe('V-SET-01', 'Settings', 'vat_rate 150', 'owner', 'put', '/settings', { vat_rate: 150 }, 400);
   await probe('V-SET-02', 'Settings', 'vat_rate "ABC"', 'owner', 'put', '/settings', { vat_rate: 'ABC' }, 400);

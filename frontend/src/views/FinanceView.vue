@@ -6,7 +6,7 @@ import api from '../api';
 import { syncQuery } from '../utils/routeQuery';
 import D from '../utils/decimal';
 import { useApp } from '../stores/app';
-import { thb, cur, date, today, monthStart, locName, rateLabel, lak } from '../utils/format';
+import { thb, cur, date, today, monthStart, locName, rateLabel, lak, newRef } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
 import FormDialog from '../components/FormDialog.vue';
@@ -49,9 +49,10 @@ const entryFields = computed(() => [
   { key: 'method', label: t('pay.method'), type: 'select', required: true, default: 'cash', options: (app.meta?.methods || []).map((m) => ({ value: m, title: t(`method.${m}`) })), cols: 4 },
   { key: 'note', label: t('c.note'), type: 'textarea', cols: 12 },
 ]);
+// 1 ครั้งที่เปิดหน้าต่าง = 1 client_ref: กดซ้ำ/เน็ตหลุดแล้วส่งใหม่ server ไม่บันทึกซ้ำ (SEC-04)
 async function saveEntry(form) {
   dlg.value.busy = true;
-  try { await api.post('/finance/entries', { ...form, amount: form.currency === 'LAK' ? Number(form.amount) : String(form.amount) }); dlg.value.show = false; app.ok(); entryTable.value?.reload(); } catch (e) { app.fail(e); } finally { dlg.value.busy = false; }
+  try { await api.post('/finance/entries', { ...form, client_ref: dlg.value.ref, amount: form.currency === 'LAK' ? Number(form.amount) : String(form.amount) }); dlg.value.show = false; app.ok(); entryTable.value?.reload(); } catch (e) { app.fail(e); } finally { dlg.value.busy = false; }
 }
 async function voidEntry(e) {
   if (!(await app.confirm(t('pay.voidTitle', { n: e.number }), t('pay.voidText'), true))) return;
@@ -100,8 +101,8 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
         <v-btn variant="flat" color="primary" prepend-icon="mdi-swap-horizontal" @click="accRef?.openTransfer()">{{ $t('acc.transferShort') }}</v-btn>
       </template>
       <template v-if="canManage && tab === 'entries'">
-        <v-btn variant="outlined" prepend-icon="mdi-plus" @click="dlg = { show: true, busy: false, kind: 'income' }">{{ $t('fin.addIncome') }}</v-btn>
-        <v-btn variant="flat" color="primary" prepend-icon="mdi-plus" @click="dlg = { show: true, busy: false, kind: 'expense' }">{{ $t('fin.addExpense') }}</v-btn>
+        <v-btn variant="outlined" prepend-icon="mdi-plus" @click="dlg = { show: true, busy: false, kind: 'income', ref: newRef() }">{{ $t('fin.addIncome') }}</v-btn>
+        <v-btn variant="flat" color="primary" prepend-icon="mdi-plus" @click="dlg = { show: true, busy: false, kind: 'expense', ref: newRef() }">{{ $t('fin.addExpense') }}</v-btn>
       </template>
     </PageHeader>
 

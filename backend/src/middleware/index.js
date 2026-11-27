@@ -41,7 +41,7 @@ const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res))
 // ---------- upload รูป ----------
 const EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
 fs.mkdirSync(env.UPLOAD_DIR, { recursive: true });
-const upload = multer({
+const multerUpload = multer({
   storage: multer.diskStorage({
     destination: env.UPLOAD_DIR,
     filename: (req, file, cb) => cb(null, `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${EXT[file.mimetype]}`),
@@ -49,6 +49,28 @@ const upload = multer({
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
   fileFilter: (req, file, cb) => (EXT[file.mimetype] ? cb(null, true) : cb(bad('INVALID_FILE', 'Only JPG, PNG or WEBP images are allowed'))),
 }).single('file');
+
+// ตรวจเนื้อไฟล์จริง (magic bytes) ไม่เชื่อ mimetype ที่ client บอก (security SEC-12) — ไม่ตรง = ลบไฟล์ + 400
+const MAGIC = {
+  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/png': (b) => b.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  'image/webp': (b) => b.slice(0, 4).toString('latin1') === 'RIFF' && b.slice(8, 12).toString('latin1') === 'WEBP',
+};
+function upload(req, res, next) {
+  multerUpload(req, res, async (err) => {
+    if (err || !req.file) return next(err);
+    try {
+      const fh = await fs.promises.open(req.file.path, 'r');
+      const buf = Buffer.alloc(12);
+      try { await fh.read(buf, 0, 12, 0); } finally { await fh.close(); }
+      if (!MAGIC[req.file.mimetype]?.(buf)) {
+        await fs.promises.unlink(req.file.path).catch(() => {});
+        return next(bad('INVALID_FILE', 'File content is not a JPG, PNG or WEBP image'));
+      }
+      return next();
+    } catch (e) { return next(e); }
+  });
+}
 
 const uploadUrl = (file) => `/uploads/${path.basename(file.path)}`;
 function removeUpload(url) {
@@ -87,7 +109,7 @@ function errorHandler(err, req, res, next) {
 }
 
 // ---------- ซ่อนต้นทุน/ราคาซื้อ ----------
-const COST_KEYS = ['cost_price', 'last_purchase_price', 'last_discount_amount', 'last_exchange_rate', 'unit_cost_thb', 'cost_thb', 'value_thb', 'total_value_thb', 'cost', 'gross_profit', 'product_profit', 'profit', 'profit_today', 'profit_month', 'margin_bp'];
+const COST_KEYS = ['issued_cost_thb', 'cost_price', 'last_purchase_price', 'last_discount_amount', 'last_exchange_rate', 'unit_cost_thb', 'cost_thb', 'value_thb', 'total_value_thb', 'cost', 'gross_profit', 'product_profit', 'profit', 'profit_today', 'profit_month', 'margin_bp'];
 const PURCHASE_KEYS = [...COST_KEYS, 'unit_price', 'line_total', 'discount_amount', 'tax_amount', 'total_amount', 'received_amount', 'paid_amount', 'amount', 'amount_thb', 'goods_thb', 'landed_thb', 'shipping_amount', 'shipping_thb', 'supplier_charge_amount', 'supplier_charge_note', 'charge_amount', 'charge_thb', 'goods_amount', 'exchange_rate', 'payments', 'landed_costs'];
 
 function omitDeep(value, keys) {
@@ -101,10 +123,17 @@ function omitDeep(value, keys) {
 }
 const plain = (data) => JSON.parse(JSON.stringify(data));
 const PRICE_KEYS = ['unit_price_thb', 'line_total_thb', 'total_thb', 'paid_thb', 'returned_thb', 'payment_term', 'rounding_thb',
-  'discount_thb', 'approved_thb', 'declined_thb', 'deposit', 'estimate_meta', 'issued_cost_thb', 'unit_cost_thb']; // ใบประเมินงานซ่อม (R-2)
+  'discount_thb', 'approved_thb', 'declined_thb', 'deposit', 'estimate_meta', 'issued_cost_thb', 'unit_cost_thb', // ใบประเมินงานซ่อม (R-2)
+  'spent_thb', 'outstanding_thb']; // ประวัติ/ยอดค้างลูกค้า (SEC-03)
 /** ผู้ไม่มีสิทธิ์ sales.view (เช่น ช่าง) จะไม่ได้รับราคาและยอดเงินของบิล */
 const hidePrices = (req, data) => (req.can('sales.view') ? data : omitDeep(plain(data), PRICE_KEYS));
 /** ผู้ไม่มีสิทธิ์ cost.view จะไม่ได้รับ field ต้นทุน/กำไร */
 const hideCost = (req, data, purchase = false) => (req.can('cost.view') ? data : omitDeep(plain(data), purchase ? PURCHASE_KEYS : COST_KEYS));
+/** ใบงาน: ซ่อนราคา (ไม่มี sales.view) และต้นทุน (ไม่มี cost.view) — ฝ่ายขายเห็นราคาแต่ไม่เห็นต้นทุนอะไหล่ที่เบิก (SEC-02) */
+const hideJob = (req, data) => hideCost(req, hidePrices(req, data));
+// ข้อมูลติดต่อลูกค้า: บทบาทที่ไม่มีสิทธิ์ดูลูกค้า (ช่าง) ไม่ได้รับเบอร์/ที่อยู่/เลขภาษี (SEC-17)
+const CUSTOMER_READ = ['customers.manage', 'sales.view', 'jobs.view', 'finance.view'];
+const CONTACT_KEYS = ['phone', 'address', 'tax_id', 'email'];
+const hideContacts = (req, data) => (CUSTOMER_READ.some((p) => req.can(p)) ? data : omitDeep(plain(data), CONTACT_KEYS));
 
-module.exports = { auth, need, needAll, h, upload, uploadUrl, removeUpload, notFoundHandler, errorHandler, hideCost, hidePrices };
+module.exports = { auth, need, needAll, h, upload, uploadUrl, removeUpload, notFoundHandler, errorHandler, hideCost, hidePrices, hideJob, hideContacts, CUSTOMER_READ };

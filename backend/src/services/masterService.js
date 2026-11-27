@@ -6,7 +6,8 @@ const { passwordVersion } = require('../utils/passwordVersion');
 const { ROLES, ROLE_NAMES } = require('../config/permissions');
 const m = require('../models');
 const { Op, tx } = m;
-const { bad, conflict, notFound, AppError } = require('../utils/errors');
+const { bad, conflict, notFound, forbidden, AppError } = require('../utils/errors');
+const { can } = require('../config/permissions');
 const money = require('../utils/money');
 const common = require('./commonService');
 const stock = require('./stockService');
@@ -20,11 +21,14 @@ const text = (v, name, max = 191) => {
 };
 
 // ---------- auth & users ----------
+const DUMMY_HASH = bcrypt.hashSync('tk-dummy-password-not-used', 10);
 async function login(username, password) {
   const fail = new AppError(401, 'INVALID_LOGIN', 'Wrong username or password');
   if (typeof username !== 'string' || typeof password !== 'string') throw fail;
   const user = await m.User.scope('withPassword').findOne({ where: { username } });
-  if (!user || !user.is_active || !(await bcrypt.compare(password, user.password_hash))) throw fail;
+  // ไม่มีผู้ใช้ก็ยังเทียบ bcrypt กับ hash หลอก — เวลาตอบเท่ากัน เดาชื่อผู้ใช้จากเวลาไม่ได้ (security SEC-14)
+  const match = await bcrypt.compare(password, user ? user.password_hash : DUMMY_HASH);
+  if (!user || !user.is_active || !match) throw fail;
   return { token: signToken(user), user: publicUser(user) };
 }
 /** token ผูกกับรหัสผ่านปัจจุบัน (pv) — เปลี่ยนรหัสแล้ว token เก่าใช้ไม่ได้ทันที (audit LOW-5) */
@@ -40,8 +44,11 @@ function payFields(data) {
 }
 const adminUser = (u) => ({ ...publicUser(u), commission_bp: u.commission_bp || 0, salary_thb: u.salary_thb ?? null });
 
+/** รหัสผ่านใหม่ (security SEC-15, เจ้าของอนุมัติ 2026-11-27): ≥ 8 ตัว มีตัวอักษรและตัวเลข ไม่ใช่ตัวเดียวซ้ำ · รหัสเดิมยังเข้าได้ */
 function checkPassword(pw) {
-  if (typeof pw !== 'string' || pw.length < 8) throw bad('WEAK_PASSWORD', 'Password must be at least 8 characters');
+  if (typeof pw !== 'string' || pw.length < 8 || pw.length > 128 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw) || /^(.)+$/.test(pw)) {
+    throw bad('WEAK_PASSWORD', 'Password must be at least 8 characters with letters and numbers');
+  }
   return pw;
 }
 
@@ -261,7 +268,7 @@ const categories = crud(m.Category, {
 const repairSystems = crud(m.RepairSystem, { fields: ['name', 'name_th', 'name_en', 'is_active'], order: [['id', 'ASC']] });
 const units = crud(m.Unit, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const brands = crud(m.Brand, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
-const services = crud(m.Service, {
+const serviceCrud = crud(m.Service, {
   fields: ['code', 'name', 'name_th', 'name_en', 'price', 'pricing', 'hourly_rate_thb', 'warranty_days', 'warranty_km', 'is_diagnosis', 'is_active'], search: ['name', 'code'], codePrefix: 'SV', order: [['id', 'ASC']],
   clean: (row) => {
     // R-2: แบบคิดเงิน เหมา/ชั่วโมง (RQ-5) · อัตราต่อชั่วโมงว่าง = ใช้อัตราร้าน · ประกันวัน/กม. ตั้งต้น 0 (RQ-2)
@@ -271,6 +278,17 @@ const services = crud(m.Service, {
     return satangFields(row, ['price', 'hourly_rate_thb']);
   },
 });
+// ราคาค่าแรงที่มีอยู่แล้ว แก้ได้เฉพาะผู้มีสิทธิ์ราคา (SEC-10)
+const services = {
+  ...serviceCrud,
+  async update(id, data, actor) {
+    const s = await m.Service.findByPk(id);
+    if (!s) throw notFound('Service');
+    const patch = satangFields(pick(data, ['price', 'hourly_rate_thb']), ['price', 'hourly_rate_thb']);
+    common.assertPriceEdit(actor, s, patch, ['price', 'hourly_rate_thb']);
+    return serviceCrud.update(id, data, actor);
+  },
+};
 // กฎมัดจำงานซ่อม (R4) — ไม่มีกฎ = ไม่เก็บมัดจำ · % 1–100 · ระบบว่าง = ทุกระบบ
 const depositRules = crud(m.DepositRule, {
   fields: ['repair_system_id', 'min_total_thb', 'percent', 'is_active'], required: [], search: [], order: [['id', 'ASC']],
@@ -303,7 +321,7 @@ const suppliers = crud(m.Supplier, {
   search: ['name', 'code', 'phone'], codePrefix: 'SUP',
   clean: (row) => { if (row.currency) common.oneOf(row.currency, common.CURRENCIES, 'currency'); return row; },
 });
-const customers = crud(m.Customer, {
+const customerCrud = crud(m.Customer, {
   fields: ['code', 'name', 'type', 'price_level', 'phone', 'address', 'tax_id', 'credit_limit', 'credit_days', 'note', 'is_active'],
   search: ['name', 'code', 'phone'], codePrefix: 'CUS',
   clean: (row) => {
@@ -312,6 +330,32 @@ const customers = crud(m.Customer, {
     return satangFields(row, ['credit_limit', 'credit_days']);
   },
 });
+/**
+ * ระดับราคา (ส่ง/ตัวแทน) = ราคาต่ำกว่าปลีก → ต้องมี sales.price_override (SEC-01)
+ * วงเงิน/วันเครดิต → ต้องมี sales.approve_credit (SEC-05) · ส่งค่าเดิมกลับมา = ไม่ถือว่าเปลี่ยน
+ */
+function assertCustomerTerms(actor, before, data) {
+  const level = data.price_level === '' || data.price_level == null ? null : data.price_level;
+  if (level !== null && level !== (before?.price_level || 'retail') && !can(actor.role, 'sales.price_override')) {
+    throw forbidden('PRICE_LEVEL_DENIED', 'Changing the customer price level needs price permission', { field: 'price_level' });
+  }
+  for (const k of ['credit_limit', 'credit_days']) {
+    if (data[k] === undefined || data[k] === null || data[k] === '') continue;
+    if (Number(data[k]) !== Number(before?.[k] || 0) && !can(actor.role, 'sales.approve_credit')) {
+      throw forbidden('CREDIT_TERMS_DENIED', 'Changing customer credit needs credit approval permission', { field: k });
+    }
+  }
+}
+const customers = {
+  ...customerCrud,
+  create(data, actor) { assertCustomerTerms(actor, null, data); return customerCrud.create(data, actor); },
+  async update(id, data, actor) {
+    const c = await m.Customer.findByPk(id);
+    if (!c) throw notFound('Customer');
+    assertCustomerTerms(actor, c, data);
+    return customerCrud.update(id, data, actor);
+  },
+};
 const vehicles = crud(m.Vehicle, {
   fields: ['customer_id', 'brand', 'model', 'year', 'plate', 'vin', 'color', 'note'], required: [],
   search: ['plate', 'vin', 'brand', 'model'], include: [{ model: m.Customer, as: 'customer', attributes: ['id', 'code', 'name', 'phone'] }],
@@ -491,6 +535,7 @@ async function updateProduct(id, data, actor) {
     const p = await m.Product.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE, include: [{ model: m.ProductFitment, as: 'fitments' }] });
     if (!p) throw notFound('Product');
     if (data.sku !== undefined && data.sku !== p.sku) throw bad('SKU_LOCKED', 'SKU cannot be changed', { field: 'sku' });
+    common.assertPriceEdit(actor, p, patch);
     const before = pick(p.toJSON(), ['price_retail', 'price_wholesale', 'price_dealer', 'cost_price', 'warranty_months', 'warranty_km', 'mpn', 'supplier_sku']);
     await p.update(patch, { transaction: t });
     await pms().syncLegacy(p, data, t);

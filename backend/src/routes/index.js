@@ -47,7 +47,7 @@ function crudRoutes(path, name, readPerms, writePerms) {
   r.post(path, need(...writePerms), h(c.create));
   r.put(`${path}/:id`, need(...writePerms), h(c.update));
 }
-const CUSTOMER_READ = ['customers.manage', 'sales.view', 'jobs.view', 'finance.view'];
+const { CUSTOMER_READ } = require('../middleware');
 crudRoutes('/categories', 'categories', null, ['products.manage']);
 crudRoutes('/brands', 'brands', null, ['products.manage']);
 crudRoutes('/services', 'services', null, ['products.manage']);
@@ -184,7 +184,7 @@ crudRoutes('/check-items', 'checkItems', ['jobs.view', 'jobs.work', 'products.ma
 r.post('/jobs/:id/photos', need(...JOB_WORK), upload, h(oc.addJobPhoto));
 r.delete('/jobs/:id/photos/:photoId', need(...JOB_WORK), h(oc.removeJobPhoto));
 r.get('/warranties', need(...JOB_READ), h(oc.listWarranties));
-r.put('/warranties/:id', need('jobs.manage'), h(oc.updateWarranty));
+r.put('/warranties/:id', need('jobs.approve'), h(oc.updateWarranty)); // SEC-06: ยืดประกัน = เคลมฟรีได้ → เจ้าของ/ผู้จัดการ
 
 // ----- finance -----
 r.get('/finance/entries', need('finance.view'), h(oc.listEntries));

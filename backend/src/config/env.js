@@ -23,5 +23,6 @@ module.exports = {
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || '',
   TEST_PASSWORD: process.env.TEST_PASSWORD || '',
   isTestDb: /_test$/.test(process.env.DB_NAME),
-  UPLOAD_DIR: path.resolve(__dirname, '../../uploads', /_test$/.test(process.env.DB_NAME) ? 'test' : 'main'),
+  // UPLOAD_DIR ตั้งเองได้ (ชุด probe บนฐานทิ้งใช้โฟลเดอร์ชั่วคราว ไม่ปนรูปของฐานทดสอบเจ้าของ)
+  UPLOAD_DIR: process.env.UPLOAD_DIR ? path.resolve(process.env.UPLOAD_DIR) : path.resolve(__dirname, '../../uploads', /_test$/.test(process.env.DB_NAME) ? 'test' : 'main'),
 };

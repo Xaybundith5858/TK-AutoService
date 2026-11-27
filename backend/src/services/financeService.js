@@ -7,7 +7,18 @@ const common = require('./commonService');
 const SELECT = { type: sequelize.QueryTypes.SELECT };
 const num = (rows, keys) => rows.map((r) => { const o = { ...r }; for (const k of keys) o[k] = Number(o[k] || 0); return o; });
 
-function createEntry(data, user) {
+/** กันกดบันทึกซ้ำ (SEC-04): client_ref เดิม → คืนรายการเดิม */
+async function createEntry(data, user) {
+  const ref = require('./salesService').clientRef(data.client_ref);
+  const prev = async () => (ref ? (await FinanceEntry.findOne({ where: { client_ref: ref }, attributes: ['id'] }))?.id : null);
+  const found = await prev();
+  if (found) return found;
+  try { return await createEntryInner(data, user, ref); } catch (e) {
+    if (e.name === 'SequelizeUniqueConstraintError' && ref) { const id = await prev(); if (id) return id; }
+    throw e;
+  }
+}
+function createEntryInner(data, user, client_ref) {
   return tx(null, async (t) => {
     const category = await FinanceCategory.findByPk(data.category_id, { transaction: t });
     if (!category) throw bad('INVALID_CATEGORY', 'Category not found');
@@ -21,7 +32,7 @@ function createEntry(data, user) {
     const snap = await common.rateSnapshot(entry_date, t); // รายงานเป็นกีบ/ดอลลาร์ (กฎ E7)
     const number = await common.nextNumber(kind === 'expense' ? 'EX' : 'IN', t);
     const e = await FinanceEntry.create({
-      number, kind, category_id: category.id, entry_date, method, currency, amount, exchange_rate, amount_thb, note: data.note || null, user_id: user.id,
+      number, kind, category_id: category.id, entry_date, method, currency, amount, exchange_rate, amount_thb, note: data.note || null, user_id: user.id, client_ref,
       ...snap, ...(currency === 'LAK' ? { rate_lak: exchange_rate } : {}), ...(currency === 'USD' ? { rate_usd: exchange_rate } : {}),
     }, { transaction: t });
     await common.cash({

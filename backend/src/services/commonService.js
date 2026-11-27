@@ -146,6 +146,17 @@ function docDate(value, user, name = 'date', { allowBackdate = false } = {}) {
   return d;
 }
 
+/**
+ * ราคาขาย (security SEC-10, เจ้าของอนุมัติ 2026-11-27): เปลี่ยนราคาขาย/ราคาค่าแรงของรายการที่มีอยู่แล้ว ต้องมี sales.price_override (เจ้าของ/ผู้จัดการ)
+ * ค่าที่ส่งมาเท่าเดิม หรือไม่ส่ง/ว่าง = ไม่ถือว่าเปลี่ยน (ฟอร์มส่งทุกช่องกลับมาได้)
+ */
+const SALE_PRICE_KEYS = ['price_retail', 'price_wholesale', 'price_dealer'];
+function assertPriceEdit(user, before, patch, keys = SALE_PRICE_KEYS) {
+  if (can(user?.role, 'sales.price_override')) return;
+  const changed = keys.filter((k) => patch[k] !== undefined && patch[k] !== null && patch[k] !== '' && Number(patch[k]) !== Number(before?.[k] ?? 0));
+  if (changed.length) throw forbidden('PRICE_EDIT_DENIED', `Changing ${changed.join(', ')} needs price permission`, { fields: changed });
+}
+
 function paging(q) {
   const limit = Math.min(Math.max(parseInt(q.limit, 10) || 50, 1), 500);
   const page = Math.max(parseInt(q.page, 10) || 1, 1);
@@ -162,4 +173,4 @@ function oneOf(v, list, name) {
 }
 const method = (v, name = 'method') => oneOf(v === 'qr' ? 'transfer' : v, METHODS, name);
 
-module.exports = { REPAIR_MONEY_KEYS, resolveAccount, accountType, docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, assertFunds, paging, oneOf, method, METHODS, CURRENCIES, shopRateRow, rateSnapshot, currencySteps, rateCutoff };
+module.exports = { SALE_PRICE_KEYS, assertPriceEdit, REPAIR_MONEY_KEYS, resolveAccount, accountType, docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, assertFunds, paging, oneOf, method, METHODS, CURRENCIES, shopRateRow, rateSnapshot, currencySteps, rateCutoff };

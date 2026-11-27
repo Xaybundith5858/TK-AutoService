@@ -265,6 +265,7 @@ function importProducts(data, user, { allowOpening }) {
         for (const k of ['barcode', 'model', 'mpn', 'supplier_sku', 'unit']) if (f[k] === null) delete f[k];
         if (!Object.keys(f.specs).length) delete f.specs;
         else f.specs = { ...(p.prev.specs || {}), ...f.specs };
+        common.assertPriceEdit(user, p.prev, f); // SEC-10 นำเข้าไฟล์ทับราคาขายเดิม ต้องมีสิทธิ์ราคา
         await p.prev.update(f, { transaction: t });
         product = p.prev;
       } else {
