@@ -214,7 +214,7 @@ small { font-size: 12px !important; }
 /* กรอบไอคอนสี (KPI, กิจกรรม) */
 .ic-tile { width: 36px; height: 36px; border-radius: 10px; display: inline-grid; place-items: center; flex-shrink: 0; }
 .ic-tile .v-icon { font-size: 19px; }
-.tone-primary { background: var(--c-primary-soft); color: var(--c-primary); }
+.tone-primary { background: var(--c-primary-soft); color: var(--c-primary-text); }
 .tone-success { background: var(--c-success-soft); color: var(--c-success); }
 .tone-warning { background: var(--c-warning-soft); color: var(--c-warning); }
 .tone-error { background: var(--c-error-soft); color: var(--c-error); }

@@ -1,7 +1,7 @@
 <script setup>
 // ฟอร์มเดียวใช้ 3 งาน: mode = order (ขาย/สั่งจอง), quotation (ใบเสนอราคา), job (ใบงานบริการ)
 import { ref, computed, watch, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRouter, onBeforeRouteLeave } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
@@ -29,6 +29,7 @@ const canAddCust = app.can('customers.manage');
 function onCustCreated(c) { customers.value = [c, ...customers.value]; customer.value = c; }
 const vehicles = ref([]);
 const vehicleId = ref(null);
+let pendingVehicle = null; // รถจากร่างบิล รอเลือกหลังโหลดรถของลูกค้า
 let custTimer;
 async function searchCustomers(q) {
   clearTimeout(custTimer);
@@ -40,7 +41,9 @@ watch(customer, async (c) => {
   vehicleId.value = null; vehicles.value = [];
   if (c) {
     try { vehicles.value = (await api.get('/vehicles', { customer_id: c.id, limit: 100 })).rows; } catch (e) { app.fail(e); }
-    if (vehicles.value.length === 1) vehicleId.value = vehicles.value[0].id;
+    if (pendingVehicle && vehicles.value.some((v) => v.id === pendingVehicle)) vehicleId.value = pendingVehicle;
+    else if (vehicles.value.length === 1) vehicleId.value = vehicles.value[0].id;
+    pendingVehicle = null;
   } else if (term.value !== 'cash') term.value = 'cash';
   // ราคาเปลี่ยนตามระดับลูกค้า (เฉพาะรายการที่ยังไม่ถูกแก้ราคาเอง)
   for (const it of items.value) if (it.item_type === 'product' && !it.touched) it.unit_price_thb = priceOf(it.product);
@@ -177,15 +180,18 @@ async function save(approve = false) {
       const body = payload();
       const r = await api.post('/quotations', { ...body, quote_date: orderDate.value, valid_until: validUntil.value || null });
       app.ok();
+      clearDraft();
       router.push({ name: 'quotations', query: { open: r.id } });
     } else if (props.mode === 'job') {
       const r = await api.post('/jobs', { scheduled_at: fromLocalInput(scheduledAt.value), technician_ids: technicianIds.value, note: note.value || null, order: payload() });
       app.ok();
+      clearDraft();
       router.push({ name: 'job', params: { id: r.id } });
     } else {
       const pays = payments.value.filter((l) => l.amount);
       const r = await api.post('/sales-orders', payload({ deliver_now: deliverNow.value, payments: pays, approve_credit: approve, change_currency: payCurrency(pays), client_ref: clientRef }));
       app.ok();
+      clearDraft();
       router.push({ name: 'order', params: { id: r.id } });
     }
   } catch (e) {
@@ -209,6 +215,38 @@ const depositDue = computed(() => (depositPct.value >= 100 ? total.value : Math.
 const backTo = computed(() => ({ order: '/orders', quotation: '/quotations', job: '/jobs' }[props.mode]));
 const custTitle = (c) => (c ? `${c.name}${c.phone ? ` · ${c.phone}` : ''}` : '');
 const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' ');
+
+// ----- ร่างบิล + กันออกจากหน้าโดยไม่ตั้งใจ (critique 2026-11-28) -----
+// เหมือนร่างตะกร้า POS: เก็บในเครื่องนี้ แยกตามผู้ใช้และชนิดเอกสาร ไม่เกิน 12 ชั่วโมง · ราคา/สต็อกตรวจซ้ำที่ server ตอนบันทึก
+// ไม่เก็บช่องรับเงิน (มัดจำ) — กลับมาแล้วต้องรับเงินใหม่ทุกครั้ง
+const DRAFT_KEY = `tk_sale_draft_${props.mode}_${app.user?.id || 0}`;
+const DRAFT_TTL = 12 * 3600e3;
+let saved = false;
+function clearDraft() { saved = true; try { localStorage.removeItem(DRAFT_KEY); } catch { /* ไม่มีที่เก็บ */ } }
+function saveDraft() {
+  if (saved) return;
+  try {
+    if (!items.value.length) { localStorage.removeItem(DRAFT_KEY); return; }
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({
+      at: Date.now(), items: items.value, customer: customer.value, vehicleId: vehicleId.value, discount: discount.value, note: note.value, channel: channel.value,
+    }));
+  } catch { /* เครื่องไม่ให้เก็บ → ไม่มีร่าง */ }
+}
+watch([items, customer, vehicleId, discount, note, channel], saveDraft, { deep: true });
+onMounted(() => {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    if (!d || !Array.isArray(d.items) || !d.items.length || Date.now() - d.at > DRAFT_TTL) { localStorage.removeItem(DRAFT_KEY); return; }
+    if (d.customer) { pendingVehicle = d.vehicleId || null; customer.value = d.customer; customers.value = [d.customer, ...customers.value.filter((c) => c.id !== d.customer.id)]; }
+    // ตั้งรายการหลังลูกค้า: watch ลูกค้าจะคิดราคาตามระดับใหม่ให้รายการที่ไม่ได้แก้ราคาเอง
+    items.value = d.items; discount.value = d.discount || 0; note.value = d.note || ''; channel.value = d.channel || 'store';
+    app.ok(t('sale.draftRestored', { n: d.items.length }));
+  } catch { /* ร่างเสีย → ข้าม */ }
+});
+onBeforeRouteLeave(async () => {
+  if (saved || !items.value.length) return true;
+  return app.confirm(t('sale.leaveTitle'), t('sale.leaveText', { n: items.value.length }));
+});
 </script>
 
 <template>

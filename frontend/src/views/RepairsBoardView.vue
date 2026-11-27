@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
 import PageHeader from '../components/PageHeader.vue';
-import { LANES, plateOf, carOf, since, initial } from '../utils/repair';
+import { LANES, plateOf, carOf, since, initial, isBackward } from '../utils/repair';
 import { num, thb } from '../utils/format';
 
 const QC_TONE = { pending: 'warning', draft: 'primary', fail: 'error', fixed: 'info', stale: 'warning', pass: 'success' };
@@ -58,6 +58,7 @@ async function move(j, to) {
   if (to === 'ready' || to === 'delivered') { router.push(`/repairs/${j.id}?act=${to === 'ready' ? 'close' : 'handover'}`); return; }
   if (j.closed_at) { app.warn(t('err.BILL_CLOSED')); return; }
   const from = j.repair_status;
+  if (isBackward(from, to) && !(await app.confirm(t('rp.backTitle', { n: plateOf(j.vehicle), s: t(`rp.st.${to}`) }), t('rp.backText', { c: t(`rp.st.${from}`) }), true))) return;
   j.repair_status = to; // แสดงผลทันที ถ้า server ไม่ยอมคืนค่าเดิม
   try {
     const r = await api.post(`/jobs/${j.id}/repair-status`, { status: to });

@@ -72,6 +72,8 @@ async function run(fn, done) {
 }
 
 // ----- ส่งสินค้า -----
+// โอน/QR ที่ยังไม่ติ๊ก "ได้รับแล้ว" ห้ามกดยืนยัน (เหมือนหน้าขาย POS)
+const hasUnconfirmed = (lines) => (lines || []).some((l) => l.method !== 'cash' && l.amount && !l.received);
 const dlv = ref({ show: false, lines: [], payments: [] });
 function openDeliver() {
   dlv.value = {
@@ -430,7 +432,7 @@ const doPrint = () => window.print();
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="dlv.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!dlv.lines.some((l) => l.qty > 0) || dlv.lines.some((l) => l.qty > l.left)" @click="doDeliver(false)">{{ $t('sale.deliver') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!dlv.lines.some((l) => l.qty > 0) || dlv.lines.some((l) => l.qty > l.left) || hasUnconfirmed(dlv.payments)" @click="doDeliver(false)">{{ $t('sale.deliver') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -442,7 +444,7 @@ const doPrint = () => window.print();
         <v-card-text class="px-5"><PaymentLines v-model="pay.lines" :due="o.balance_thb" /></v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="pay.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!pay.lines.some((l) => l.amount)" @click="doPay">{{ $t('pay.confirm') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!pay.lines.some((l) => l.amount) || hasUnconfirmed(pay.lines)" @click="doPay">{{ $t('pay.confirm') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

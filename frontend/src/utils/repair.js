@@ -13,6 +13,8 @@ export const LANES = [
 export const STEPS = [...LANES.map((l) => l.key), 'delivered'];
 export const laneOf = (key) => LANES.find((l) => l.key === key);
 export const OPEN = LANES.map((l) => l.key);
+/** ย้ายกลับไปขั้นก่อนหน้า (แตะพลาดบนแถบขั้นตอน/เมนูการ์ด) → ต้องถามยืนยันก่อน */
+export const isBackward = (from, to) => STEPS.indexOf(to) > -1 && STEPS.indexOf(to) < STEPS.indexOf(from);
 
 export const plateOf = (v) => v?.plate || '–';
 export const carOf = (v) => (v ? [v.brand, v.model, v.year].filter(Boolean).join(' ') : '');

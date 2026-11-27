@@ -20,7 +20,7 @@ import MoneyInput from '../components/MoneyInput.vue';
 import D from '../utils/decimal';
 import { payCurrency } from '../utils/changePlan';
 import { dateTime, date, num, thb, locName, toLocalInput, fromLocalInput, newRef, today } from '../utils/format';
-import { LANES, STEPS, laneOf, plateOf, carOf } from '../utils/repair';
+import { LANES, STEPS, laneOf, plateOf, carOf, isBackward } from '../utils/repair';
 
 const props = defineProps({ id: { type: String, required: true } });
 const app = useApp();
@@ -247,9 +247,14 @@ async function doHandover() {
     ho.value.show = false; app.ok(t('rc.handedOver', { n: plateOf(j.value.vehicle) }));
   } catch (e) { app.fail(e); } finally { busy.value = false; }
 }
-function stepClick(s) {
+async function stepClick(s) {
   if (s === 'ready' && canClose.value) return openClose();
   if (s === 'delivered' && canHandover.value) return openHandover();
+  // ขั้นที่ผ่านแล้วกดได้ (ย้ายกลับ) — แตะพลาดง่ายบนมือถือ จึงต้องยืนยันก่อน
+  if (isBackward(j.value.repair_status, s)) {
+    const ok = await app.confirm(t('rp.backTitle', { n: plateOf(j.value.vehicle), s: t(`rp.st.${s}`) }), t('rp.backText', { c: t(`rp.st.${j.value.repair_status}`) }), true);
+    if (!ok) return;
+  }
   return move(s);
 }
 const stepDisabled = (s) => {
@@ -396,7 +401,7 @@ async function removePhoto(p) {
         <button
           v-for="(s, i) in STEPS" :key="s" type="button" role="listitem" class="step"
           :class="{ done: j.repair_status !== 'cancelled' && i < stepIdx, cur: s === j.repair_status }"
-          :disabled="stepDisabled(s)" @click="stepClick(s)"
+          :disabled="stepDisabled(s)" :aria-current="s === j.repair_status ? 'step' : undefined" @click="stepClick(s)"
         >
           <v-icon v-if="j.repair_status !== 'cancelled' && i < stepIdx" icon="mdi-check" size="14" />{{ $t(`rp.st.${s}`) }}
         </button>
