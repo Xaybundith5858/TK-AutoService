@@ -1,0 +1,15 @@
+%% Repair job lifecycle — job_orders.repair_status (REPAIR_STATUSES in migration 016) + R-2…R-5 rules
+stateDiagram-v2
+  direction LR
+  [*] --> inspecting: Vehicle intake RP-…<br/>one open job per vehicle
+  inspecting --> awaiting_approval: Estimate (labour, shop parts,<br/>customer parts, diagnosis fee)
+  awaiting_approval --> awaiting_parts: Customer approves<br/>(counter / WhatsApp + file / within limit)
+  awaiting_approval --> repairing: Approved, parts in stock<br/>deposit rule met or manager waiver
+  awaiting_parts --> repairing: Parts received
+  repairing --> repairing: Issue / return parts (stock out FIFO)<br/>extra work → new approval
+  repairing --> ready: QC passed (not by the same technician<br/>unless allowed) → close bill
+  ready --> delivered: Handover + full payment<br/>warranty starts (days + km)
+  inspecting --> cancelled: Return vehicle without repair
+  awaiting_approval --> cancelled: Customer declines<br/>deposit kept or refunded
+  delivered --> [*]
+  cancelled --> [*]

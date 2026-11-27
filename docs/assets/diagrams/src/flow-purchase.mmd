@@ -1,0 +1,11 @@
+%% Purchasing — purchaseService: order → receive (lots) → landed cost → pay / return / refund
+flowchart TD
+  A["Purchase order PO-…<br/>supplier currency THB/LAK/USD<br/>line discount, VAT, purchase unit<br/>supplier charges (D34) · no drafts (D32)"] --> B["Receive goods GR-… (partial allowed)"]
+  B --> C["stock_lots per line<br/>DOT / lot no. · barcode labels (D35)"]
+  C --> D["Landed costs (shipping, import)<br/>spread over the lots → FIFO cost"]
+  A --> P["Supplier payment SP-…<br/>allowed before receiving<br/>cap = PO total − returned goods (C48)"]
+  C --> R["Return to supplier RT-… by lot<br/>stock_movements out"]
+  R --> S{"Already paid in full?"}
+  S -->|yes| T["Refund from supplier SF-…<br/>into a money account (C47)"]
+  S -->|no| U["Payable reduced"]
+  C --> L["Last purchase price shown per supplier + unit (D31)"]

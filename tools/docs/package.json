@@ -1,0 +1,20 @@
+{
+  "name": "tk-autoservice-docs-tools",
+  "private": true,
+  "description": "Build tools for documentation only (screenshots, PDF manuals, diagrams, client deck). Not part of the app runtime.",
+  "scripts": {
+    "seed": "node seed-demo.mjs",
+    "screens": "node screenshots.mjs",
+    "check": "node check-help.mjs",
+    "qa": "node qa-help.mjs",
+    "manuals": "node manuals.mjs",
+    "sysdocs": "node sysdocs.mjs && node sysdocs-pdf.mjs",
+    "deck": "node deck.mjs && powershell -ExecutionPolicy Bypass -File deck-export.ps1",
+    "all": "node check-help.mjs && node manuals.mjs && node sysdocs.mjs && node sysdocs-pdf.mjs && node deck.mjs"
+  },
+  "devDependencies": {
+    "marked": "18.3.0",
+    "mermaid": "11.12.1",
+    "pptxgenjs": "4.0.1"
+  }
+}

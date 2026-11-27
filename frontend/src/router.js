@@ -35,7 +35,10 @@ const routes = [
       page('accountant-pack', 'accountant-pack', () => import('./views/AccountantPackView.vue'), ['reports.finance']),
       page('reports', 'reports', () => import('./views/ReportsView.vue'), ['reports.sales', 'stock.view']),
       page('master', 'master', () => import('./views/MasterView.vue'), ['products.manage', 'suppliers.manage', 'stock.manage', 'finance.manage', 'purchase.view']),
-      page('manual', 'manual', () => import('./views/ManualView.vue')),
+      // ศูนย์ช่วยเหลือ (แทนคู่มือเดิม /manual) — ทุกบทบาทเปิดได้ เนื้อหาใน src/help/
+      page('help', 'help', () => import('./views/HelpCenterView.vue')),
+      page('help/:id', 'help-article', () => import('./views/HelpCenterView.vue'), [], true),
+      { path: 'manual', redirect: '/help' },
       page('settings', 'settings', () => import('./views/SettingsView.vue'), ['settings.manage', 'rates.manage', 'users.manage']),
     ],
   },

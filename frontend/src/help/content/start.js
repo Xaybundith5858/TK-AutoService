@@ -1,0 +1,83 @@
+// Help — Getting started · Dashboard. T(lo, th, en). [[dict.key]] = real UI label. Screenshots: public/help/screens/<src>.jpg
+const T = (lo, th, en) => ({ lo, th, en });
+const ALL = ['owner', 'manager', 'sales', 'warehouse', 'technician', 'accountant', 'auditor'];
+
+export default [
+  {
+    id: 'getting-started', icon: 'mdi-rocket-launch-outline', roles: ALL, status: 'implemented',
+    title: T('ເລີ່ມໃຊ້ງານລະບົບ', 'เริ่มใช้งานระบบ', 'Getting started'),
+    summary: T('ເຂົ້າສູ່ລະບົບ, ໃຊ້ເມນູ, ປ່ຽນພາສາ/ໜ້າຈໍ, ຄົ້ນຫາໄວ ແລະ ເປີດວິທີໃຊ້ໃນທຸກໜ້າ.',
+      'เข้าสู่ระบบ ใช้เมนู เปลี่ยนภาษา/ธีม ค้นหาเร็ว และเปิดวิธีใช้ในทุกหน้า',
+      'Sign in, use the menu, switch language/theme, search quickly and open help on any page.'),
+    when: T('ມື້ທຳອິດທີ່ໃຊ້ລະບົບ ຫຼື ເມື່ອມີພະນັກງານໃໝ່.', 'วันแรกที่ใช้ระบบ หรือเมื่อมีพนักงานใหม่', 'Your first day with the system, or when a new staff member starts.'),
+    steps: [
+      T('ເປີດ Chrome ຫຼື Edge ໄປທີ່ທີ່ຢູ່ຂອງລະບົບທີ່ຮ້ານໃຫ້ (ເຊັ່ນ `http://192.168.1.20:4100`) ແລ້ວບັນທຶກເປັນ bookmark.',
+        'เปิด Chrome หรือ Edge ไปที่ที่อยู่ของระบบที่ร้านให้ (เช่น `http://192.168.1.20:4100`) แล้วบันทึกเป็น bookmark',
+        'Open Chrome or Edge at the address your shop gave you (e.g. `http://192.168.1.20:4100`) and bookmark it.'),
+      T('ໃສ່ຊື່ຜູ້ໃຊ້ ແລະ ລະຫັດຜ່ານ ແລ້ວກົດ [[auth.login]].', 'ใส่ชื่อผู้ใช้และรหัสผ่าน แล้วกด [[auth.login]]', 'Enter your username and password, then press [[auth.login]].'),
+      T('ຄັ້ງທຳອິດ ໃຫ້ປ່ຽນລະຫັດຜ່ານ: ກົດຊື່ຂອງທ່ານມຸມຂວາເທິງ › [[auth.changePassword]].',
+        'ครั้งแรกให้เปลี่ยนรหัสผ่าน: กดชื่อของคุณมุมขวาบน › [[auth.changePassword]]',
+        'On first use, change your password: click your name (top right) › [[auth.changePassword]].'),
+      T('ເມນູດ້ານຊ້າຍສະແດງສະເພາະວຽກທີ່ບົດບາດຂອງທ່ານມີສິດ. ໜ້າຈໍນ້ອຍ ກົດ ☰ ເພື່ອເປີດເມນູ.',
+        'เมนูด้านซ้ายแสดงเฉพาะงานที่บทบาทของคุณมีสิทธิ์ จอเล็กกด ☰ เพื่อเปิดเมนู',
+        'The left menu only shows what your role may use. On small screens press ☰ to open it.'),
+      T('ຄົ້ນຫາສິນຄ້າ, ບິນ, ລູກຄ້າ, ໃບງານ ໄດ້ທຸກໜ້າ: ກົດ Ctrl + K.', 'ค้นหาสินค้า บิล ลูกค้า ใบงาน ได้ทุกหน้า: กด Ctrl + K', 'Search products, bills, customers and jobs from any page: press Ctrl + K.'),
+      T('ກົດ (?) ຢູ່ແຖບດ້ານເທິງ ຫຼື F1 ເພື່ອເປີດວິທີໃຊ້ຂອງໜ້າທີ່ກຳລັງເປີດ.', 'กด (?) ที่แถบด้านบน หรือ F1 เพื่อเปิดวิธีใช้ของหน้าที่กำลังเปิด', 'Press (?) in the top bar or F1 to open help for the page you are on.'),
+      T('ອອກຈາກລະບົບເມື່ອເລີກວຽກ: ກົດຊື່ › [[auth.logout]].', 'ออกจากระบบเมื่อเลิกงาน: กดชื่อ › [[auth.logout]]', 'Sign out at the end of your shift: click your name › [[auth.logout]].'),
+    ],
+    shots: [
+      { src: 'login', caption: T('ໜ້າເຂົ້າສູ່ລະບົບ', 'หน้าเข้าสู่ระบบ', 'Sign-in screen'),
+        marks: [T('ຊື່ຜູ້ໃຊ້', 'ชื่อผู้ใช้', 'Username'), T('ລະຫັດຜ່ານ', 'รหัสผ่าน', 'Password'), T('ປຸ່ມ [[auth.login]]', 'ปุ่ม [[auth.login]]', '[[auth.login]] button')] },
+      { src: 'topbar', caption: T('ແຖບດ້ານເທິງ', 'แถบด้านบน', 'Top bar'),
+        marks: [T('ຄົ້ນຫາທົ່ວລະບົບ (Ctrl + K)', 'ค้นหาทั้งระบบ (Ctrl + K)', 'Search everything (Ctrl + K)'), T('ວິທີໃຊ້ໜ້ານີ້ (F1)', 'วิธีใช้หน้านี้ (F1)', 'Help for this page (F1)'),
+          T('ສະຫຼັບໜ້າຈໍມືດ / ແຈ້ງ', 'สลับธีมมืด / สว่าง', 'Dark / light theme'), T('ປ່ຽນພາສາ ລາວ / ໄທ / English', 'เปลี่ยนภาษา ลาว / ไทย / English', 'Language: Lao / Thai / English')] },
+    ],
+    fields: [
+      { name: T('ເລດເງິນໃນແຖບເທິງ', 'เรตเงินในแถบบน', 'Rates in the top bar'), desc: T('1 THB = ? LAK ແລະ 1 USD = ? THB ທີ່ໃຊ້ຢູ່ຕອນນີ້ (ຕັ້ງຢູ່ ຕັ້ງຄ່າ › ອັດຕາແລກປ່ຽນ).', '1 THB = ? LAK และ 1 USD = ? THB ที่ใช้อยู่ตอนนี้ (ตั้งที่ ตั้งค่า › อัตราแลกเปลี่ยน)', 'Current 1 THB = ? LAK and 1 USD = ? THB (set in Settings › Exchange rates).') },
+    ],
+    rules: [
+      T('ເງິນຖານຂອງລະບົບແມ່ນ **ບາດ (THB)**. ກີບ ແລະ ໂດລາ ແປງດ້ວຍເລດທີ່ຕັ້ງໄວ້.', 'เงินฐานของระบบคือ **บาท (THB)** กีบและดอลลาร์แปลงด้วยเรตที่ตั้งไว้', 'The base currency is **Thai baht (THB)**; kip and dollars convert at the rates you set.'),
+      T('ກ່ອນເລີ່ມຂາຍວັນທຳອິດ ເຈົ້າຂອງຕ້ອງຕັ້ງ: ເລດກີບ/ໂດລາ, ຍອດຍົກມາຂອງທຸກບັນຊີເງິນ, ລາຄາຂາຍສິນຄ້າ.', 'ก่อนเริ่มขายวันแรก เจ้าของต้องตั้ง: เรตกีบ/ดอลลาร์ ยอดยกมาของทุกบัญชีเงิน ราคาขายสินค้า', 'Before the first sale the owner must set: LAK/USD rates, opening balances of every money account, and selling prices.'),
+      T('ຢ່າບອກລະຫັດຜ່ານໃຫ້ຄົນອື່ນ. ທຸກການບັນທຶກຖືກເກັບຊື່ຜູ້ເຮັດໄວ້ໃນບັນທຶກການໃຊ້ງານ.', 'อย่าบอกรหัสผ่านให้คนอื่น ทุกการบันทึกถูกเก็บชื่อผู้ทำไว้ในบันทึกการใช้งาน', 'Never share your password: every change is logged with the user who made it.'),
+    ],
+    mistakes: [
+      T('ເຂົ້າບໍ່ໄດ້ຫຼາຍຄັ້ງ → ລະບົບລັອກຊົ່ວຄາວ 15 ນາທີ. ລໍຖ້າ ຫຼື ໃຫ້ເຈົ້າຂອງຕັ້ງລະຫັດໃໝ່.', 'เข้าไม่ได้หลายครั้ง → ระบบล็อกชั่วคราว 15 นาที รอหรือให้เจ้าของตั้งรหัสใหม่', 'Too many failed sign-ins lock you out for 15 minutes; wait or ask the owner to reset your password.'),
+      T('ຂຶ້ນ "ລະບົບຍັງບໍ່ພ້ອມ" → ເຄື່ອງແມ່ (server) ຍັງບໍ່ເປີດ ຫຼື ກຳລັງເລີ່ມ. ລໍຖ້າແລ້ວກົດລອງໃໝ່.', 'ขึ้น "ระบบยังไม่พร้อม" → เครื่องแม่ (server) ยังไม่เปิดหรือกำลังเริ่ม รอแล้วกดลองใหม่', '"System not ready" means the server PC is off or still starting; wait and press Retry.'),
+    ],
+    result: T('ທ່ານເຂົ້າໜ້າຫຼັກ ເຫັນເມນູຕາມສິດຂອງທ່ານ.', 'คุณเข้าหน้าหลัก เห็นเมนูตามสิทธิ์ของคุณ', 'You land on the Dashboard and see the menu items your role allows.'),
+    related: ['dashboard', 'users-roles', 'settings'],
+    keywords: T('login ລະຫັດ', 'ล็อกอิน รหัสผ่าน ภาษา ธีม', 'login password language theme shortcut'),
+  },
+  {
+    id: 'dashboard', icon: 'mdi-view-dashboard-outline', roles: ALL, status: 'implemented',
+    title: T('ໜ້າຫຼັກ (Dashboard)', 'หน้าหลัก (Dashboard)', 'Dashboard'),
+    summary: T('ສະຫຼຸບຍອດຂາຍ, ເງິນຮັບ, ບັນຊີເງິນ, ງານຄ້າງ ແລະ ຂອງທີ່ລໍຖ້າລູກຄ້າມາຮັບ ໃນຊ່ວງວັນທີທີ່ເລືອກ.',
+      'สรุปยอดขาย เงินรับ บัญชีเงิน งานค้าง และของที่รอลูกค้ามารับ ในช่วงวันที่ที่เลือก',
+      'A summary of sales, money received, account balances, open jobs and items waiting for pickup for the chosen period.'),
+    when: T('ເປີດຮ້ານຕອນເຊົ້າ ແລະ ກ່ອນປິດຮ້ານ ເພື່ອເບິ່ງພາບລວມ.', 'เปิดร้านตอนเช้าและก่อนปิดร้าน เพื่อดูภาพรวม', 'When opening in the morning and before closing, to see the overall picture.'),
+    steps: [
+      T('ເລືອກຊ່ວງວັນທີ (ມື້ນີ້ / 7 ມື້ / ເດືອນນີ້ / ເດືອນກ່ອນ / 90 ມື້ / ປີນີ້ / ກຳນົດເອງ) ແລ້ວກົດ [[dsh.apply]]. ຕົວເລກທຽບກັບຊ່ວງກ່ອນໜ້າທີ່ຍາວເທົ່າກັນ.',
+        'เลือกช่วงวันที่ (วันนี้ / 7 วัน / เดือนนี้ / เดือนก่อน / 90 วัน / ปีนี้ / กำหนดเอง) แล้วกด [[dsh.apply]] ตัวเลขเทียบกับช่วงก่อนหน้าที่ยาวเท่ากัน',
+        'Choose a period (today / 7 days / this month / last month / 90 days / this year / custom) and press [[dsh.apply]]. Figures are compared with the previous period of the same length.'),
+      T('ອ່ານບັດຫຼັກ: [[dsh.k_sales]], [[dsh.k_profit]], [[dsh.k_orders]], [[dsh.k_avg]], [[dsh.k_received]]. ກົດບັດເພື່ອເປີດລາຍການເບື້ອງຫຼັງຕົວເລກ.',
+        'อ่านการ์ดหลัก: [[dsh.k_sales]] [[dsh.k_profit]] [[dsh.k_orders]] [[dsh.k_avg]] [[dsh.k_received]] กดการ์ดเพื่อเปิดรายการเบื้องหลังตัวเลข',
+        'Read the main cards: [[dsh.k_sales]], [[dsh.k_profit]], [[dsh.k_orders]], [[dsh.k_avg]], [[dsh.k_received]]. Click a card to open the records behind it.'),
+      T('ເລື່ອນລົງເບິ່ງ: [[dsh.trend]], [[dsh.payments]] (ຕາມວິທີ ແລະ ສະກຸນ), [[dsh.topProducts]], [[dsh.lowStock]], [[dsh.finance]] (ເງິນສົດ/ທະນາຄານ, ເຈົ້າໜີ້) ແລະ [[dash.upcomingJobs]].',
+        'เลื่อนลงดู: [[dsh.trend]] [[dsh.payments]] (ตามวิธีและสกุล) [[dsh.topProducts]] [[dsh.lowStock]] [[dsh.finance]] (เงินสด/ธนาคาร เจ้าหนี้) และ [[dash.upcomingJobs]]',
+        'Scroll down for [[dsh.trend]], [[dsh.payments]] (by method and currency), [[dsh.topProducts]], [[dsh.lowStock]], [[dsh.finance]] (cash/bank, payables) and [[dash.upcomingJobs]].'),
+      T('ແຖບແຈ້ງເຕືອນດ້ານເທິງບອກສິ່ງທີ່ຕ້ອງເຮັດ ເຊັ່ນ ບິນສົ່ງແລ້ວຍັງຈ່າຍບໍ່ຄົບ, ຍອດບັນຊີຕິດລົບ, ເອກະສານບໍ່ມີເລດ.',
+        'แถบแจ้งเตือนด้านบนบอกสิ่งที่ต้องทำ เช่น บิลส่งแล้วยังจ่ายไม่ครบ ยอดบัญชีติดลบ เอกสารไม่มีเรต',
+        'Alerts at the top tell you what needs action, e.g. delivered bills not fully paid, a negative balance, documents without a rate.'),
+      T('[[dsh.refresh]] ດຶງຕົວເລກໃໝ່ · [[dsh.export]] ບັນທຶກສະຫຼຸບເປັນໄຟລ໌ CSV · [[nav.sell]] ໄປໜ້າຂາຍ.', '[[dsh.refresh]] ดึงตัวเลขใหม่ · [[dsh.export]] บันทึกสรุปเป็นไฟล์ CSV · [[nav.sell]] ไปหน้าขาย', '[[dsh.refresh]] reloads · [[dsh.export]] saves a CSV summary · [[nav.sell]] opens the till.'),
+    ],
+    shots: [{ src: 'dashboard', caption: T('ໜ້າຫຼັກ (ຂໍ້ມູນຕົວຢ່າງ)', 'หน้าหลัก (ข้อมูลตัวอย่าง)', 'Dashboard (sample data)'),
+      marks: [T('ເມນູຕາມສິດຂອງທ່ານ', 'เมนูตามสิทธิ์ของคุณ', 'Menu for your role'), T('ເລືອກຊ່ວງວັນທີ', 'เลือกช่วงวันที่', 'Choose the period'), T('ປຸ່ມວິທີໃຊ້ (?)', 'ปุ่มวิธีใช้ (?)', 'Help button (?)')] }],
+    rules: [
+      T('ຕົວເລກໃນໜ້າຫຼັກມາຈາກລາຍງານດຽວກັນກັບໜ້າລາຍງານ — ບໍ່ມີການຄິດແຍກ.', 'ตัวเลขในหน้าหลักมาจากรายงานเดียวกับหน้ารายงาน ไม่มีการคิดแยก', 'Dashboard figures come from the same calculations as the Reports page.'),
+      T('ບົດບາດທີ່ບໍ່ມີສິດເບິ່ງການເງິນ ຈະບໍ່ເຫັນບັດເງິນ/ກຳໄລ.', 'บทบาทที่ไม่มีสิทธิ์ดูการเงิน จะไม่เห็นการ์ดเงิน/กำไร', 'Roles without finance permission do not see money or profit cards.'),
+      T('ຮ້ານປິດການຂາຍຕິດໜີ້ (ຄ່າເລີ່ມຕົ້ນ) → ບໍ່ສະແດງຍອດລູກໜີ້.', 'ร้านปิดการขายติดหนี้ (ค่าเริ่มต้น) → ไม่แสดงยอดลูกหนี้', 'With credit sales off (default) the receivables card is hidden.'),
+    ],
+    result: T('ເຫັນສະພາບຮ້ານໃນຊ່ວງທີ່ເລືອກ ແລະ ລາຍການທີ່ຕ້ອງຕິດຕາມ.', 'เห็นสถานะร้านในช่วงที่เลือก และรายการที่ต้องติดตาม', 'You see how the shop is doing and what needs follow-up.'),
+    related: ['reports', 'daily-close', 'finance'],
+  },
+];

@@ -1,0 +1,215 @@
+// Real screenshots of the running app for the Help Center, PDF manuals and the client deck.
+// Needs: backend on a throwaway *_docs_test DB (seeded by seed-demo.mjs) + vite in a mode whose API_PORT points at it.
+//   DOCS_WEB=http://localhost:5183 node tools/docs/screenshots.mjs [filter]
+// Output: frontend/public/help/screens/<name>.jpg (light theme, Lao UI, 1366×800) — numbered marks drawn on top.
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const require = createRequire(path.join(ROOT, 'frontend/package.json'));
+const { chromium } = require('@playwright/test');
+const WEB = process.env.DOCS_WEB || 'http://localhost:5183';
+const OUT = path.join(ROOT, 'frontend/public/help/screens');
+fs.mkdirSync(OUT, { recursive: true });
+const envTest = Object.fromEntries(fs.readFileSync(path.join(ROOT, 'backend/.env.test'), 'utf8')
+  .split(/\r?\n/).filter((l) => /^\w+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+const filter = process.argv[2] ? new RegExp(process.argv[2]) : null;
+
+const health = await (await fetch(`${WEB}/api/health`)).json();
+if (!/_docs_test$/.test(health.db)) throw new Error(`Refusing: screenshots only from a *_docs_test DB (got ${health.db})`);
+
+const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL || 'msedge' });
+async function session(user, { locale = 'lo', width = 1366, height = 800 } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  if (!user) { // signed-out session (login screen)
+    await page.addInitScript((l) => { localStorage.removeItem('tk_token'); localStorage.setItem('tk_locale', l); localStorage.setItem('tk_theme', 'light'); }, locale);
+    return { ctx, page };
+  }
+  const password = user === 'owner' ? envTest.ADMIN_PASSWORD : envTest.TEST_PASSWORD;
+  const res = await page.request.post(`${WEB}/api/auth/login`, { data: { username: user === 'owner' ? envTest.ADMIN_USERNAME : user, password } });
+  const { token } = await res.json();
+  await page.addInitScript(([t, l]) => {
+    localStorage.setItem('tk_token', t); localStorage.setItem('tk_locale', l); localStorage.setItem('tk_theme', 'light');
+  }, [token, locale]);
+  return { ctx, page };
+}
+
+async function settle(page) {
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(500);
+}
+
+// Numbered marks: [{ at: locator-producing fn | css, n }]
+async function mark(page, marks = []) {
+  const boxes = [];
+  for (const m of marks) {
+    const loc = typeof m.at === 'string' ? page.locator(m.at).first() : m.at(page).first();
+    const b = await loc.boundingBox().catch(() => null);
+    if (!b) { console.warn('  mark not found:', m.n, String(m.at)); continue; }
+    boxes.push({ ...b, n: m.n, pos: m.pos || 'tl' });
+  }
+  await page.evaluate((list) => {
+    for (const b of list) {
+      const ring = document.createElement('div');
+      ring.className = '__docmark';
+      Object.assign(ring.style, { position: 'fixed', left: `${b.x - 3}px`, top: `${b.y - 3}px`, width: `${b.width + 6}px`, height: `${b.height + 6}px`,
+        border: '2.5px solid #E5484D', borderRadius: '8px', zIndex: 99999, pointerEvents: 'none', boxShadow: '0 0 0 3px rgba(229,72,77,.18)' });
+      const dot = document.createElement('div');
+      dot.className = '__docmark';
+      dot.textContent = b.n;
+      const left = b.pos === 'tr' ? b.x + b.width - 8 : b.x - 14;
+      Object.assign(dot.style, { position: 'fixed', left: `${Math.max(2, left)}px`, top: `${Math.max(2, b.y - 14)}px`, width: '26px', height: '26px',
+        borderRadius: '50%', background: '#E5484D', color: '#fff', font: '700 14px/26px Arial, sans-serif', textAlign: 'center', zIndex: 100000,
+        pointerEvents: 'none', boxShadow: '0 1px 4px rgba(0,0,0,.35)' });
+      document.body.append(ring, dot);
+    }
+  }, boxes);
+}
+
+async function snap(page, name, marks, opts = {}) {
+  await settle(page);
+  if (marks?.length) await mark(page, marks);
+  const vp = page.viewportSize();
+  if (opts.full) { // grow the viewport to the content height so fixed sidebars/app bars stay in the picture
+    const h = await page.evaluate(() => Math.max(document.documentElement.scrollHeight, ...[...document.querySelectorAll('main, .v-main, .v-main__scroller')].map((e) => e.scrollHeight)));
+    await page.setViewportSize({ width: vp.width, height: Math.min(Math.max(h, vp.height), 3200) });
+    await page.waitForTimeout(400);
+  }
+  await page.screenshot({ path: path.join(OUT, `${name}.jpg`), type: 'jpeg', quality: 82, clip: opts.clip });
+  if (opts.full) await page.setViewportSize(vp);
+  await page.evaluate(() => document.querySelectorAll('.__docmark').forEach((e) => e.remove()));
+  console.log('  ✓', name);
+}
+const btn = (name) => (p) => p.getByRole('button', { name });
+const txt = (t) => (p) => p.getByText(t, { exact: false });
+const tab = (name) => (p) => p.getByRole('tab', { name });
+const go = async (page, url) => { await page.goto(WEB + url); await settle(page); };
+const closeDialogs = (page) => page.keyboard.press('Escape').then(() => page.waitForTimeout(300));
+
+const jobs = await (async () => {
+  const { ctx, page } = await session('owner');
+  await page.goto(WEB + '/');
+  const token = await page.evaluate(() => localStorage.getItem('tk_token'));
+  const api = async (u) => (await page.request.get(`${WEB}/api${u}`, { headers: { Authorization: `Bearer ${token}` } })).json();
+  const repairs = (await api('/jobs?job_type=repair&limit=50')).rows || [];
+  const installs = (await api('/jobs?job_type=install&limit=50')).rows || [];
+  const orders = (await api('/sales-orders?limit=50')).rows || [];
+  const pos = (await api('/purchase-orders?limit=50')).rows || [];
+  const customers = (await api('/customers?limit=50')).rows || [];
+  await ctx.close();
+  return { repairs, installs, orders, pos, customers };
+})();
+const repairBy = (s) => jobs.repairs.find((j) => j.symptom?.includes(s));
+
+const SHOTS = [
+  ['login', null, async (page) => {
+    await go(page, '/login');
+    await snap(page, 'login', [{ at: 'input[type=text], input[autocomplete=username]', n: 1 }, { at: 'input[type=password]', n: 2 }, { at: btn(/ເຂົ້າສູ່ລະບົບ/), n: 3 }]);
+  }],
+  ['dashboard', 'owner', async (page) => {
+    await go(page, '/');
+    await snap(page, 'dashboard', [{ at: '.v-navigation-drawer', n: 1 }, { at: '.presets', n: 2 }, { at: '[data-help-btn]', n: 3, pos: 'tr' }]);
+    await snap(page, 'dashboard-full', [], { full: true });
+  }],
+  ['topbar', 'owner', async (page) => {
+    await go(page, '/');
+    await snap(page, 'topbar', [{ at: '.gs-trigger', n: 1 }, { at: '[data-help-btn]', n: 2 }, { at: (p) => p.locator('.v-app-bar button').filter({ has: p.locator('.mdi-weather-sunny, .mdi-weather-night') }), n: 3 }, { at: (p) => p.locator('.v-app-bar button').filter({ has: p.locator('.mdi-translate') }), n: 4 }], { clip: { x: 0, y: 0, width: 1366, height: 64 } });
+  }],
+  ['pos', 'sales', async (page) => {
+    await go(page, '/sell');
+    await snap(page, 'pos', [{ at: 'input[aria-label]', n: 1 }, { at: '.cats, .cat-bar, [role=tablist]', n: 2 }]);
+    const tiles = page.locator('button[aria-label*="฿"]');
+    await tiles.nth(0).click(); await tiles.nth(2).click(); await tiles.nth(2).click();
+    await snap(page, 'pos-cart', [{ at: 'input[aria-label]', n: 1 }, { at: tiles.nth(0) ? (p) => p.locator('button[aria-label*="฿"]').nth(0) : 'body', n: 2 }, { at: '.cart, .cart-panel, aside', n: 3 }, { at: '[role=radiogroup]', n: 4 }]);
+  }],
+  ['sell-order', 'sales', async (page) => { await go(page, '/sell/order'); await snap(page, 'sell-order'); }],
+  ['orders', 'owner', async (page) => {
+    await go(page, '/orders');
+    await snap(page, 'orders', [{ at: 'input', n: 1 }, { at: 'tbody tr', n: 2 }]);
+    const pre = jobs.orders.find((o) => o.status === 'open' && !o.job_id) || jobs.orders[0];
+    await go(page, `/orders/${pre.id}`);
+    await snap(page, 'order-preorder');
+    const done = jobs.orders.find((o) => o.status === 'delivered');
+    await go(page, `/orders/${done.id}`);
+    await snap(page, 'order-detail', [{ at: '.page-header .actions', n: 1 }]);
+  }],
+  ['quotations', 'owner', async (page) => { await go(page, '/quotations'); await snap(page, 'quotations'); await go(page, '/quotations/new'); await snap(page, 'quotation-new'); }],
+  ['customers', 'owner', async (page) => {
+    await go(page, '/customers'); await snap(page, 'customers');
+    await go(page, `/customers/${jobs.customers.find((c) => c.name.includes('ສົມສັກ'))?.id || jobs.customers[0].id}`); await snap(page, 'customer-detail');
+  }],
+  ['products', 'owner', async (page) => {
+    await go(page, '/products'); await snap(page, 'products', [{ at: 'input', n: 1 }, { at: '.page-header .actions', n: 2 }]);
+    await page.locator('tbody tr').first().click(); await page.waitForTimeout(800);
+    await snap(page, 'product-form');
+    await closeDialogs(page);
+  }],
+  ['stock', 'owner', async (page) => {
+    await go(page, '/stock'); await snap(page, 'stock', [{ at: '[role=tablist]', n: 1 }, { at: '.page-header .actions', n: 2 }]);
+    await page.getByRole('tab').nth(1).click(); await snap(page, 'stock-movements');
+    await page.getByRole('tab').nth(2).click(); await snap(page, 'stock-adjustments');
+  }],
+  ['purchases', 'owner', async (page) => {
+    await go(page, '/purchases'); await snap(page, 'purchases', [{ at: '.page-header .actions', n: 1 }, { at: '[role=tablist]', n: 2 }]);
+    const part = jobs.pos.find((p) => p.status === 'partial') || jobs.pos[0];
+    await go(page, `/purchases/${part.id}`); await snap(page, 'purchase-detail', [{ at: '.page-header .actions', n: 1 }]);
+    const full = jobs.pos.find((p) => p.status === 'received');
+    if (full) { await go(page, `/purchases/${full.id}`); await snap(page, 'purchase-received', [], { full: true }); }
+  }],
+  ['jobs', 'owner', async (page) => {
+    await go(page, '/jobs'); await snap(page, 'jobs');
+    await go(page, '/jobs/new'); await snap(page, 'job-new');
+    const j = jobs.installs[0]; if (j) { await go(page, `/jobs/${j.id}`); await snap(page, 'job-detail'); }
+  }],
+  ['repairs', 'owner', async (page) => {
+    await go(page, '/repairs'); await snap(page, 'repairs-board', [{ at: '.page-header .actions', n: 1 }]);
+    await go(page, '/repairs/new'); await snap(page, 'repair-intake', [], { full: true });
+    const A = repairBy('ເບກມີສຽງ'); if (A) { await go(page, `/repairs/${A.id}`); await snap(page, 'repair-inspecting', [], { full: true }); }
+    const B = repairBy('ຊ່ວງລ່າງ'); if (B) { await go(page, `/repairs/${B.id}`); await snap(page, 'repair-estimate', [], { full: true }); }
+    const C = repairBy('ຜ້າເບກໝົດ'); if (C) { await go(page, `/repairs/${C.id}`); await snap(page, 'repair-repairing', [], { full: true }); }
+    const D = repairBy('ຕາມໄລຍະ'); if (D) { await go(page, `/repairs/${D.id}`); await snap(page, 'repair-delivered', [], { full: true }); }
+    const E = repairBy('ໄຟໜ້າປັດ'); if (E) { await go(page, `/repairs/${E.id}`); await snap(page, 'repair-diagnosis', [], { full: true }); }
+  }],
+  ['technician', 'technician', async (page) => {
+    const C = repairBy('ຜ້າເບກໝົດ'); if (C) { await go(page, `/repairs/${C.id}`); await snap(page, 'repair-technician'); }
+  }],
+  ['finance', 'owner', async (page) => {
+    await go(page, '/finance'); await snap(page, 'finance', [{ at: '[role=tablist]', n: 1 }, { at: '.page-header .actions', n: 2 }]);
+    const tabs = page.getByRole('tab'); const n = await tabs.count();
+    for (let i = 1; i < Math.min(n, 4); i += 1) { await tabs.nth(i).click(); await snap(page, `finance-tab${i}`); }
+  }],
+  ['reports', 'owner', async (page) => {
+    for (const t of ['sales', 'profit', 'stock', 'dailyClose', 'commission', 'repairs', 'voids']) {
+      await go(page, `/reports?tab=${t}`); await snap(page, `report-${t}`);
+    }
+  }],
+  ['accountant-pack', 'owner', async (page) => { await go(page, '/accountant-pack'); await snap(page, 'accountant-pack'); }],
+  ['master', 'owner', async (page) => { await go(page, '/master'); await snap(page, 'master', [{ at: '[role=tablist]', n: 1 }]); }],
+  ['settings', 'owner', async (page) => {
+    for (const t of ['rates', 'shop', 'repair', 'users', 'audit']) { await go(page, `/settings?tab=${t}`); await snap(page, `settings-${t}`); }
+  }],
+  ['receipt', 'owner', async (page) => {
+    const done = jobs.orders.find((o) => o.status === 'delivered');
+    await go(page, `/receipt/${done.id}`); await snap(page, 'receipt');
+  }],
+  ['customer-display', 'sales', async (page) => { await go(page, '/customer-display'); await snap(page, 'customer-display'); }],
+  ['help', 'owner', async (page) => {
+    await go(page, '/help'); await snap(page, 'help-center', [{ at: '.help-search input', n: 1 }, { at: '.help-modules', n: 2 }]);
+    await go(page, '/sell'); await page.locator('[data-help-btn]').click(); await page.waitForTimeout(700);
+    await snap(page, 'help-drawer', [{ at: '[data-help-btn]', n: 1 }, { at: '.help-drawer', n: 2 }]);
+  }],
+  ['mobile', 'owner', async (page) => { await go(page, '/'); await snap(page, 'mobile-dashboard'); await go(page, '/help'); await snap(page, 'mobile-help'); }, { width: 390, height: 844 }],
+];
+
+for (const [name, user, fn, size] of SHOTS) {
+  if (filter && !filter.test(name)) continue;
+  console.log(name);
+  const { ctx, page } = await session(user, size || {});
+  try { await fn(page); } catch (e) { console.error('  ✗', name, e.message.split('\n')[0]); }
+  await ctx.close();
+}
+await browser.close();

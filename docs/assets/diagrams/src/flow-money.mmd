@@ -1,0 +1,23 @@
+%% Money ledger — every movement is a cash_transactions row on a financial account (rule F2); balance = opening + in − out
+flowchart LR
+  subgraph In["Money in"]
+    S1["Sales payments & deposits"]
+    S2["Other income"]
+    S3["Supplier refund (SF-)"]
+  end
+  subgraph Accounts["financial_accounts (one currency each)"]
+    C1["Cash THB"]
+    C2["Cash LAK"]
+    C3["Cash USD"]
+    B1["Bank THB / LAK / USD"]
+  end
+  subgraph Out["Money out"]
+    O1["Change given · customer refunds"]
+    O2["Supplier payments (SP-)"]
+    O3["Expenses (finance_entries)"]
+  end
+  S1 & S2 & S3 --> Accounts
+  Accounts --> O1 & O2 & O3
+  C1 <-->|"transfer / exchange (TRF-)<br/>FX gain/loss vs shop rate"| B1
+  Accounts --> DC["Daily close: opening + in − out = closing<br/>counted cash recorded, balance not changed (C21)"]
+  Accounts --> AP["Accountant pack (Excel)<br/>reconciled with profit report R1–R9"]

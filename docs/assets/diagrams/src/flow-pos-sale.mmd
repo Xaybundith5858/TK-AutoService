@@ -1,0 +1,18 @@
+%% POS sale (/sell) — salesService.createOrder with deliver_now: create + pay + deliver in ONE transaction
+flowchart TD
+  A["Scan barcode or search<br/>(name · SKU · size · vehicle)"] --> B["Cart: qty, line discount<br/>customer optional (walk-in)"]
+  B --> C{"Payment"}
+  C -->|Cash| D["THB / LAK / USD at the current rate<br/>change can be multi-currency<br/>LAK remainder below change step not given"]
+  C -->|Transfer / QR| E["Into the chosen bank account"]
+  C -->|Split| F["Several lines, any mix"]
+  D --> G["POST /sales-orders deliver_now<br/>client_ref blocks double submit"]
+  E --> G
+  F --> G
+  G --> H["DB transaction"]
+  H --> H1["sales_orders + items<br/>(doc no. SO-…)"]
+  H --> H2["payments + payment_lines<br/>(rate and rate_id saved per line)"]
+  H --> H3["cash_transactions per money account<br/>F9: balance may not go negative"]
+  H --> H4["stock_movements out<br/>FIFO lots → cost of goods"]
+  H1 & H2 & H3 & H4 --> I["Bill delivered"]
+  I --> J["80mm receipt — print count<br/>2nd print onward = COPY"]
+  I --> K["Mistake? Return / void with reason<br/>never deleted"]

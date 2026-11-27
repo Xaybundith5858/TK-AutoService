@@ -1,0 +1,21 @@
+%% Installation & operations — matches docs/DEPLOY.md and tools/windows/*
+flowchart TB
+  subgraph Dev["Developer PC"]
+    MK["tools/windows/make-package.ps1<br/>latest commit + real DB dump + photos"]
+    ZIP["backups/package/TK-AutoService-YYYYMMDD-HHmm.zip"]
+    MK --> ZIP
+  end
+  ZIP -->|USB only| SETUP
+  subgraph Shop["Shop main PC (Windows + UPS)"]
+    SETUP["setup-shop.ps1 (Administrator)<br/>backend/.env · firewall 4100 Private<br/>Task Scheduler · USB copy folder"]
+    FIRST["first-install.cmd<br/>npm ci · restore --only-if-new · migrate · build"]
+    START["start-shop.cmd<br/>(task 'TK Start' at log on, auto-restart)"]
+    BACK["backup-daily.cmd<br/>(task 'TK Backup' 22:00, runs late if PC was off)"]
+    UPD["update.cmd<br/>backup → migrate → build"]
+    SETUP --> FIRST --> START
+    START -.->|next versions| UPD
+  end
+  BACK --> B1["backups/*.sql + uploads-*<br/>keep BACKUP_KEEP sets (30)"]
+  BACK --> B2["BACKUP_COPY_DIR on USB"]
+  B2 -->|owner takes home weekly| OFF["Off-site copy"]
+  B1 -->|npm run db:restore --yes-real<br/>backs up current DB first| RESTORE["Restore"]

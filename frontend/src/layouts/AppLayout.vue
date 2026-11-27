@@ -10,6 +10,7 @@ import { useApp } from '../stores/app';
 import { setLocale, LOCALES } from '../i18n';
 import api, { setToken } from '../api';
 import GlobalSearch from '../components/GlobalSearch.vue';
+import HelpButton from '../components/help/HelpButton.vue';
 
 const app = useApp();
 const router = useRouter();
@@ -119,6 +120,7 @@ async function changePassword() {
       <span v-if="app.rates.LAK">1 THB = <b>{{ lak(app.rates.LAK) }}</b> LAK</span>
       <span v-if="app.rates.USD">1 USD = <b>{{ Number(app.rates.USD).toFixed(2) }}</b> THB</span>
     </div>
+    <HelpButton />
     <v-btn
       :icon="isDark ? 'mdi-weather-sunny' : 'mdi-weather-night'" variant="text" size="small"
       :aria-label="$t(isDark ? 'c.themeLight' : 'c.themeDark')" :title="$t(isDark ? 'c.themeLight' : 'c.themeDark')" @click="toggleTheme"
@@ -143,7 +145,7 @@ async function changePassword() {
         </button>
       </template>
       <v-list density="compact" min-width="200">
-        <v-list-item prepend-icon="mdi-book-open-page-variant-outline" :title="$t('nav.manual')" to="/manual" />
+        <v-list-item prepend-icon="mdi-book-open-page-variant-outline" :title="$t('nav.manual')" to="/help" />
         <v-list-item prepend-icon="mdi-key-outline" :title="$t('auth.changePassword')" @click="pw.show = true" />
         <v-list-item prepend-icon="mdi-logout" :title="$t('auth.logout')" @click="logout" />
       </v-list>

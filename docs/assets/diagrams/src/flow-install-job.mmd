@@ -1,0 +1,8 @@
+%% Installation job — job_orders.status scheduled → in_progress → completed
+flowchart LR
+  A["New job JOB-…<br/>customer + vehicle<br/>services (labour) + products"] --> B["Schedule date + technicians<br/>deposit on the job's bill page"]
+  B --> C["scheduled"] --> D["Technician: Start<br/>photos before"] --> E["in_progress"]
+  E --> F["Technician: Complete<br/>photos after"]
+  F --> G["completed<br/>stock out FIFO at completion<br/>warranties issued"]
+  G --> H["Sales collects the balance<br/>on the job's bill"]
+  C -.->|past date, not done| O["Shown as overdue"]

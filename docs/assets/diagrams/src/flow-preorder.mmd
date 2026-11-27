@@ -1,0 +1,12 @@
+%% Pre-order with deposit (/sell/order) — rules D16–D19
+flowchart TD
+  A["Customer wants goods not in stock<br/>customer with phone required (D19)"] --> B["Create bill: items + deposit %"]
+  B --> C["Deposit paid → cash_transactions<br/>stock NOT deducted yet"]
+  C --> D["Purchase order / receive goods"]
+  D --> E["'Ready for pickup' card on Orders<br/>call log + optional pickup date (D18)"]
+  E --> F{"Customer"}
+  F -->|comes| G["Pay remaining balance → deliver<br/>stock out (FIFO) at delivery"]
+  F -->|cancels| H{"Deposit"}
+  H -->|default| I["Kept as income (D17)<br/>deposit_forfeits"]
+  H -->|owner chooses| J["Refunded from a money account"]
+  F -->|no show| K["System never cancels by itself"]

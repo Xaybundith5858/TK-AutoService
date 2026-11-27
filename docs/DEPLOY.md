@@ -43,15 +43,15 @@ powershell -ExecutionPolicy Bypass -File tools\windows\make-package.ps1
 | 2 | ติดตั้ง **Node.js LTS** (20 ขึ้นไป) | เลือก "Add to PATH" |
 | 3 | แตกไฟล์ zip ไปที่ `C:\TK-AutoService` | ได้โฟลเดอร์ `backend`, `frontend`, `tools`, `docs`, `transfer` |
 | 4 | เปิด PowerShell แบบ **Run as Administrator** แล้วรัน `setup-shop.ps1` (ด้านล่าง) | สร้าง `backend\.env` (ถามรหัส MySQL, สุ่ม JWT_SECRET), เปิด firewall 4100 เฉพาะ Private, ตั้ง Task Scheduler "TK Start" + "TK Backup" 22:00, ตั้งสำเนา USB, บอก IP เครื่อง |
-| 5 | ดับเบิลคลิก `tools\windowsirst-install.cmd` | ติดตั้ง package → คืนข้อมูลจาก `transfer` → สำรอง → migration → build หน้าจอ · **มีฐานอยู่แล้ว = ไม่ทำ** (กันทับข้อมูลร้าน) |
+| 5 | ดับเบิลคลิก `tools\windows\first-install.cmd` | ติดตั้ง package → คืนข้อมูลจาก `transfer` → สำรอง → migration → build หน้าจอ · **มีฐานอยู่แล้ว = ไม่ทำ** (กันทับข้อมูลร้าน) |
 | 6 | ดับเบิลคลิก `tools\windows\start-shop.cmd` (ครั้งต่อไปเปิดเองเมื่อ log on) | หน้าต่างนี้ต้องเปิดค้างไว้ (ปิด = ระบบหยุด) |
 | 7 | เปิด `http://localhost:4100` แล้วเข้าสู่ระบบด้วยบัญชีเดิมของฐานจริง | เปลี่ยนรหัสผ่านทันที (เมนูผู้ใช้มุมขวาบน) |
 | 8 | ตั้ง IP คงที่ที่ router + ตั้ง Wi-Fi ร้านเป็น Private network | เครื่องอื่นเปิด `http://<IP>:4100` |
-| 9 | ดับเบิลคลิก `backup-daily.cmd` หนึ่งครั้ง | `backupsackup-log.txt` ต้องมี `backup done` (และ `copy ok` ถ้าเสียบ USB) |
+| 9 | ดับเบิลคลิก `backup-daily.cmd` หนึ่งครั้ง | `backups\backup-log.txt` ต้องมี `backup done` (และ `copy ok` ถ้าเสียบ USB) |
 | 10 | ตั้งค่าก่อนเริ่มขาย | เรต LAK/USD, ยอดยกมาทุกบัญชีเงิน, ราคาขายสินค้า (Profender 36 รายการยังเป็น 0), ผู้ใช้ของพนักงาน |
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File C:\TK-AutoService	ools\windows\setup-shop.ps1 -UsbDir E:\TK-Backup
+powershell -ExecutionPolicy Bypass -File C:\TK-AutoService\tools\windows\setup-shop.ps1 -UsbDir E:\TK-Backup
 ```
 
 - เปลี่ยน `E:` เป็นอักษรไดรฟ์ USB จริง · ลองดูก่อนโดยไม่เปลี่ยนอะไร: เติม `-DryRun`
@@ -97,7 +97,7 @@ New-NetFirewallRule -DisplayName "TK Auto Service 4100" -Direction Inbound -Prot
 | งาน | Trigger | Action | ตั้งค่า |
 |---|---|---|---|
 | `TK Start` | At log on (ผู้ใช้ที่รันสคริปต์) | `tools\windows\start-shop.cmd` | ไม่จำกัดเวลา |
-| `TK Backup` | Daily 22:00 | `tools\windowsackup-daily.cmd` | รันด้วย SYSTEM (ไม่ต้อง log on), เครื่องปิดตอน 22:00 = รันทันทีเมื่อเปิดเครื่อง |
+| `TK Backup` | Daily 22:00 | `tools\windows\backup-daily.cmd` | รันด้วย SYSTEM (ไม่ต้อง log on), เครื่องปิดตอน 22:00 = รันทันทีเมื่อเปิดเครื่อง |
 
 ให้ Windows ล็อกอินผู้ใช้ร้านอัตโนมัติ และตั้ง Power › ไม่ให้ sleep เมื่อเสียบไฟ (ตั้งเองที่เครื่อง)
 

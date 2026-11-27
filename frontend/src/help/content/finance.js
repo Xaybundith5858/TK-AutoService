@@ -1,0 +1,107 @@
+// Help — Finance, daily close, reports, accountant pack. T(lo, th, en). [[dict.key]] = real UI label.
+const T = (lo, th, en) => ({ lo, th, en });
+const FIN = ['owner', 'manager', 'accountant', 'auditor'];
+
+export default [
+  {
+    id: 'finance', icon: 'mdi-wallet-outline', roles: FIN, status: 'implemented',
+    title: T('ການເງິນ: ບັນຊີເງິນ, ລາຍຮັບ-ລາຍຈ່າຍ, ໂອນ', 'การเงิน: บัญชีเงิน รายรับ-รายจ่าย โอน', 'Finance: accounts, income & expenses, transfers'),
+    summary: T('ບັນຊີເງິນສົດ/ທະນາຄານແຍກສະກຸນ, ບັນທຶກລາຍຈ່າຍ/ລາຍຮັບອື່ນ, ໂອນ/ຝາກ/ຖອນ/ແລກເງິນ, ກະແສເງິນ, ເຈົ້າໜີ້ ແລະ ເງິນມັດຈຳ.',
+      'บัญชีเงินสด/ธนาคารแยกสกุล บันทึกรายจ่าย/รายรับอื่น โอน/ฝาก/ถอน/แลกเงิน กระแสเงิน เจ้าหนี้ และเงินมัดจำ',
+      'Cash/bank accounts per currency, expenses/other income, transfers/deposits/withdrawals/exchange, cash flow, payables and deposits held.'),
+    when: T('ຈ່າຍຄ່າເຊົ່າ/ຄ່າໄຟ, ຝາກເງິນເຂົ້າທະນາຄານ, ແລກເງິນ ຫຼື ກວດຍອດ.', 'จ่ายค่าเช่า/ค่าไฟ ฝากเงินเข้าธนาคาร แลกเงิน หรือตรวจยอด', 'Paying rent/power, banking cash, exchanging money or checking balances.'),
+    steps: [
+      T('[[nav.gFinance]] › [[nav.finance]]. ແຖບ [[acc.tab]]: ຍອດແຕ່ລະບັນຊີ ແລະ [[acc.statement]].', '[[nav.gFinance]] › [[nav.finance]] แท็บ [[acc.tab]]: ยอดแต่ละบัญชีและ [[acc.statement]]', '[[nav.gFinance]] › [[nav.finance]]. [[acc.tab]] tab: balance per account and [[acc.statement]].'),
+      T('[[fin.addExpense]] / [[fin.addIncome]]: ໝວດ, ສະກຸນທີ່ຈ່າຍຈິງ (ເຊັ່ນ ກີບ ສຳລັບຄ່າໄຟ), ຈຳນວນ, ບັນຊີເງິນ.', '[[fin.addExpense]] / [[fin.addIncome]]: หมวด สกุลที่จ่ายจริง (เช่น กีบ สำหรับค่าไฟ) จำนวน บัญชีเงิน', '[[fin.addExpense]] / [[fin.addIncome]]: category, the currency actually paid (e.g. kip for power), amount, money account.'),
+      T('[[acc.transfer]]: [[acc.from]] → [[acc.to]], [[acc.fromAmount]] ແລະ [[acc.toAmount]] (ຂ້າມສະກຸນ = ແລກເງິນ).', '[[acc.transfer]]: [[acc.from]] → [[acc.to]] [[acc.fromAmount]] และ [[acc.toAmount]] (ข้ามสกุล = แลกเงิน)', '[[acc.transfer]]: [[acc.from]] → [[acc.to]], [[acc.fromAmount]] and [[acc.toAmount]] (different currencies = exchange).'),
+      T('ແຖບ [[fin.cash]], [[fin.payables]], [[fin.deposits]] ເພື່ອກວດເງິນເຂົ້າ-ອອກ ແລະ ຍອດຄ້າງ.', 'แท็บ [[fin.cash]] [[fin.payables]] [[fin.deposits]] เพื่อตรวจเงินเข้า-ออกและยอดค้าง', 'Use [[fin.cash]], [[fin.payables]] and [[fin.deposits]] to check money in/out and what is outstanding.'),
+      T('ບັນທຶກຜິດ: [[pay.void]] (ລະບົບບໍ່ລຶບ).', 'บันทึกผิด: [[pay.void]] (ระบบไม่ลบ)', 'Wrong entry: [[pay.void]] (nothing is deleted).'),
+    ],
+    shots: [{ src: 'finance', caption: T('ການເງິນ (ຂໍ້ມູນຕົວຢ່າງ)', 'การเงิน (ข้อมูลตัวอย่าง)', 'Finance (sample data)'), marks: [T('ແຖບ', 'แท็บ', 'Tabs'), T('ເພີ່ມບັນຊີ / ໂອນ / ລາຍຮັບ / ລາຍຈ່າຍ', 'เพิ่มบัญชี / โอน / รายรับ / รายจ่าย', 'Add account / transfer / income / expense')] },
+      { src: 'finance-tab1', caption: T('ບັນຊີເງິນແຍກສະກຸນ', 'บัญชีเงินแยกสกุล', 'Accounts per currency') }],
+    fields: [
+      { k: 'acc.opening', desc: T('ເງິນທີ່ນັບໄດ້ຕອນເລີ່ມໃຊ້ລະບົບ (ສະກຸນຂອງບັນຊີ). ຕ້ອງໃສ່ກ່ອນເລີ່ມຂາຍ.', 'เงินที่นับได้ตอนเริ่มใช้ระบบ (สกุลของบัญชี) ต้องใส่ก่อนเริ่มขาย', 'Money counted when starting (account currency). Must be set before the first sale.') },
+      { k: 'acc.fxResult', desc: T('ກຳໄລ/ຂາດທຶນຈາກການແລກ ທຽບກັບເລດຂອງຮ້ານ.', 'กำไร/ขาดทุนจากการแลก เทียบกับเรตของร้าน', 'Gain/loss from the exchange versus the shop rate.') },
+    ],
+    rules: [
+      T('ທຸກລາຍການເງິນຕ້ອງມີບັນຊີ. ຍອດບັນຊີ = ຍອດຍົກມາ + ເຂົ້າ − ອອກ (ບໍ່ເກັບຍອດກົງໆ).', 'ทุกรายการเงินต้องมีบัญชี ยอดบัญชี = ยอดยกมา + เข้า − ออก (ไม่เก็บยอดตรง ๆ)', 'Every money record has an account. Balance = opening + in − out (never stored directly).'),
+      T('ຍອດບັນຊີຫ້າມຕິດລົບ — ຈ່າຍ/ທອນ/ໂອນ ເກີນຍອດບໍ່ໄດ້.', 'ยอดบัญชีห้ามติดลบ จ่าย/ทอน/โอน เกินยอดไม่ได้', 'Balances may not go negative — you cannot pay, give change or transfer beyond the balance.'),
+      T('ການໂອນລະຫວ່າງບັນຊີ ບໍ່ນັບເປັນລາຍຮັບ/ລາຍຈ່າຍ.', 'การโอนระหว่างบัญชี ไม่นับเป็นรายรับ/รายจ่าย', 'Transfers between accounts are not income or expenses.'),
+      T('ປະເພດ ແລະ ສະກຸນຂອງບັນຊີປ່ຽນບໍ່ໄດ້ຫຼັງສ້າງ.', 'ประเภทและสกุลของบัญชีเปลี่ยนไม่ได้หลังสร้าง', 'Account type and currency cannot change after creation.'),
+    ],
+    result: T('ຍອດເງິນແຕ່ລະບັນຊີກົງກັບເງິນຈິງ.', 'ยอดเงินแต่ละบัญชีตรงกับเงินจริง', 'Each account balance matches the real money.'),
+    related: ['daily-close', 'accountant-pack', 'pos-payment'],
+  },
+  {
+    id: 'daily-close', icon: 'mdi-cash-register', roles: FIN, status: 'implemented',
+    title: T('ປິດຍອດປະຈຳວັນ ແລະ ນັບເງິນ', 'ปิดยอดประจำวันและนับเงิน', 'Daily close and cash count'),
+    summary: T('ຍອດຍົກມາ + ເຂົ້າ − ອອກ = ຍອດຍົກໄປ ຂອງແຕ່ລະບັນຊີ. ໃສ່ເງິນທີ່ນັບໄດ້ຈິງ ລະບົບສະແດງ ຂາດ / ເກີນ.',
+      'ยอดยกมา + เข้า − ออก = ยอดยกไป ของแต่ละบัญชี ใส่เงินที่นับได้จริง ระบบแสดง ขาด / เกิน',
+      'Opening + in − out = closing for each account. Enter the cash you counted and the system shows short / over.'),
+    when: T('ທຸກມື້ກ່ອນປິດຮ້ານ.', 'ทุกวันก่อนปิดร้าน', 'Every day before closing.'),
+    steps: [
+      T('[[nav.reports]] › ແຖບ [[rep.dailyClose]] › ເລືອກວັນທີ.', '[[nav.reports]] › แท็บ [[rep.dailyClose]] › เลือกวันที่', '[[nav.reports]] › [[rep.dailyClose]] tab › pick the date.'),
+      T('ນັບເງິນໃນລິ້ນຊັກແຍກສະກຸນ ແລ້ວໃສ່ໃນຊ່ອງ [[rep.counted]] → [[rep.countBtn]].', 'นับเงินในลิ้นชักแยกสกุล แล้วใส่ในช่อง [[rep.counted]] → [[rep.countBtn]]', 'Count the drawer per currency, enter it under [[rep.counted]] → [[rep.countBtn]].'),
+      T('ເບິ່ງ [[rep.countDiff]]. ພິມ ຫຼື Excel ເກັບໄວ້.', 'ดู [[rep.countDiff]] พิมพ์หรือ Excel เก็บไว้', 'Check the [[rep.countDiff]]. Print or export to Excel.'),
+    ],
+    shots: [{ src: 'report-dailyClose', caption: T('ປິດຍອດປະຈຳວັນ', 'ปิดยอดประจำวัน', 'Daily close') }],
+    rules: [
+      T('ຍອດທີ່ນັບ ບັນທຶກໄວ້ກວດສອບເທົ່ານັ້ນ — ບໍ່ປັບຍອດບັນຊີເອງ. ນັບຊ້ຳ ໃຊ້ຄັ້ງລ່າສຸດ.', 'ยอดที่นับ บันทึกไว้ตรวจสอบเท่านั้น ไม่ปรับยอดบัญชีเอง นับซ้ำใช้ครั้งล่าสุด', 'The count is recorded for audit only — it never changes the account balance. Recounting uses the latest.'),
+      T('ຖ້າຄືນມັດຈຳເປັນເງິນສົດ ທັ້ງທີ່ຮັບມາເປັນໂອນ ເງິນສົດຈະຫຼຸດຫຼາຍກວ່າທີ່ຮັບ.', 'ถ้าคืนมัดจำเป็นเงินสดทั้งที่รับมาเป็นโอน เงินสดจะลดมากกว่าที่รับ', 'Refunding a transferred deposit in cash lowers the drawer more than was taken.'),
+    ],
+    result: T('ຮູ້ວ່າເງິນສົດ ກົງ / ຂາດ / ເກີນ ເທົ່າໃດ.', 'รู้ว่าเงินสด ตรง / ขาด / เกิน เท่าไร', 'You know whether cash matches, is short or over, and by how much.'),
+    related: ['finance', 'reports'],
+  },
+  {
+    id: 'reports', icon: 'mdi-chart-box-outline', roles: ['owner', 'manager', 'accountant', 'auditor', 'sales', 'warehouse', 'technician'], status: 'implemented',
+    title: T('ລາຍງານ', 'รายงาน', 'Reports'),
+    summary: T('ລາຍງານພ້ອມກາຟ ແລະ ປຸ່ມ Excel: ຍອດຂາຍ, ກຳໄລ-ຂາດທຶນ, ສິນຄ້າຂາຍດີ, ສາງ, ການຊື້, ຄ່າຄອມ, ງານສ້ອມ, ລາຍການຍົກເລີກ ແລະ ອື່ນໆ.',
+      'รายงานพร้อมกราฟและปุ่ม Excel: ยอดขาย กำไร-ขาดทุน สินค้าขายดี คลัง การซื้อ ค่าคอม งานซ่อม รายการยกเลิก และอื่น ๆ',
+      'Reports with charts and Excel export: sales, profit & loss, best sellers, stock, purchases, commission, repairs, cancelled entries and more.'),
+    when: T('ສະຫຼຸບປະຈຳວັນ/ເດືອນ ຫຼື ກວດຕົວເລກ.', 'สรุปประจำวัน/เดือน หรือตรวจตัวเลข', 'Daily/monthly reviews or checking figures.'),
+    steps: [
+      T('[[nav.gFinance]] › [[nav.reports]]. ເລືອກແຖບລາຍງານ (ເຫັນຕາມສິດ).', '[[nav.gFinance]] › [[nav.reports]] เลือกแท็บรายงาน (เห็นตามสิทธิ์)', '[[nav.gFinance]] › [[nav.reports]]. Pick a report tab (shown by permission).'),
+      T('ເລືອກຊ່ວງວັນທີ, ສະຫຼຸບຕາມ ມື້/ເດືອນ/ປີ, ສະກຸນສະແດງ THB / LAK / USD.', 'เลือกช่วงวันที่ สรุปตาม วัน/เดือน/ปี สกุลแสดง THB / LAK / USD', 'Choose dates, group by day/month/year and the display currency THB / LAK / USD.'),
+      T('ກົດ Excel ຫຼື ພິມ.', 'กด Excel หรือพิมพ์', 'Press Excel or Print.'),
+    ],
+    shots: [{ src: 'report-sales', caption: T('ລາຍງານຍອດຂາຍ', 'รายงานยอดขาย', 'Sales report') }, { src: 'report-profit', caption: T('ກຳໄລ-ຂາດທຶນ', 'กำไร-ขาดทุน', 'Profit & loss') }],
+    fields: [
+      { k: 'rep.sales', desc: T('ຍອດຂາຍສຸດທິ, ສິນຄ້າ/ບໍລິການ, ຮັບຄືນ.', 'ยอดขายสุทธิ สินค้า/บริการ รับคืน', 'Net sales, products/services, returns.') },
+      { k: 'rep.profit', desc: T('ຕົ້ນທຶນ FIFO, ກຳໄລຂັ້ນຕົ້ນ, ລາຍຈ່າຍ, ກຳໄລສຸດທິ (ຕ້ອງມີສິດເບິ່ງຕົ້ນທຶນ).', 'ต้นทุน FIFO กำไรขั้นต้น ค่าใช้จ่าย กำไรสุทธิ (ต้องมีสิทธิ์ดูต้นทุน)', 'FIFO cost, gross profit, expenses, net profit (needs cost permission).') },
+      { k: 'rep.billProfit', desc: T('ກຳໄລແຕ່ລະບິນ.', 'กำไรแต่ละบิล', 'Profit per bill.') },
+      { k: 'rep.breakdown', desc: T('ຍອດຂາຍແຍກໝວດ / ຍີ່ຫໍ້ / ລູກຄ້າ / ສ່ວນງານ.', 'ยอดขายแยกหมวด / ยี่ห้อ / ลูกค้า / ส่วนงาน', 'Sales by category / brand / customer / business line.') },
+      { k: 'rep.commission', desc: T('ຄ່າຄອມຊ່າງຈາກຄ່າແຮງ.', 'ค่าคอมช่างจากค่าแรง', 'Technician commission from labour.') },
+      { k: 'rep.repairs', desc: T('ງານສ້ອມ, ເຄມປະກັນ, ສົ່ງຄືນບໍ່ສ້ອມ.', 'งานซ่อม เคลมประกัน ส่งคืนไม่ซ่อม', 'Repairs, warranty claims, returned without repair.') },
+      { k: 'rep.stockAge', desc: T('ອາຍຸສິນຄ້າຕາມລັອດ ນັບຈາກວັນຮັບ.', 'อายุสต็อกตามล็อต นับจากวันรับ', 'Stock age by lot from receipt date.') },
+      { k: 'rep.voids', desc: T('ທຸກລາຍການທີ່ຖືກຍົກເລີກ ພ້ອມຜູ້ເຮັດ ແລະ ເຫດຜົນ.', 'ทุกรายการที่ถูกยกเลิก พร้อมผู้ทำและเหตุผล', 'Every cancelled entry with user and reason.') },
+    ],
+    rules: [
+      T('ລາຍໄດ້ ແລະ ກຳໄລນັບວັນສົ່ງຂອງ / ຈົບງານ / ປິດບິນງານສ້ອມ.', 'รายได้และกำไรนับวันส่งของ / จบงาน / ปิดบิลงานซ่อม', 'Revenue and profit count on delivery / job completion / repair bill close.'),
+      T('ກີບ ແລະ ໂດລາ ແປງດ້ວຍເລດທີ່ບັນທຶກກັບແຕ່ລະເອກະສານ. ເອກະສານບໍ່ມີເລດ ບໍ່ຖືກນັບ (ມີແຈ້ງເຕືອນ).', 'กีบและดอลลาร์แปลงด้วยเรตที่บันทึกกับแต่ละเอกสาร เอกสารไม่มีเรตไม่ถูกนับ (มีแจ้งเตือน)', 'LAK and USD use the rate saved on each document; documents without a rate are excluded (with a warning).'),
+      T('ແຖບລູກໜີ້ຄ້າງຈ່າຍ ສະແດງເມື່ອເປີດຂາຍຕິດໜີ້ເທົ່ານັ້ນ.', 'แท็บลูกหนี้ค้างจ่าย แสดงเมื่อเปิดขายติดหนี้เท่านั้น', 'The receivables aging tab only appears when credit sales are enabled.'),
+    ],
+    result: T('ຕົວເລກທີ່ກົງກັບຖານຂໍ້ມູນ ແລະ ໜ້າຫຼັກ.', 'ตัวเลขที่ตรงกับฐานข้อมูลและหน้าหลัก', 'Figures that match the database and the Dashboard.'),
+    related: ['daily-close', 'accountant-pack', 'dashboard'],
+  },
+  {
+    id: 'accountant-pack', icon: 'mdi-folder-zip-outline', roles: FIN, status: 'implemented',
+    title: T('ຊຸດຂໍ້ມູນບັນຊີ', 'ชุดข้อมูลบัญชี', 'Accountant pack'),
+    summary: T('ໄຟລ໌ Excel ດຽວທີ່ມີທຸກແຜ່ນທີ່ນັກບັນຊີຕ້ອງການ — ກວດຍອດກັບລາຍງານກຳໄລໃຫ້ອັດຕະໂນມັດ.',
+      'ไฟล์ Excel เดียวที่มีทุกแผ่นที่นักบัญชีต้องการ ตรวจยอดกับรายงานกำไรให้อัตโนมัติ',
+      'One Excel file with every sheet the accountant needs — reconciled against the profit report automatically.'),
+    when: T('ສິ້ນເດືອນ ຫຼື ສິ້ນປີ ກ່ອນສົ່ງນັກບັນຊີ.', 'สิ้นเดือนหรือสิ้นปี ก่อนส่งนักบัญชี', 'At month or year end, before sending to the accountant.'),
+    steps: [
+      T('[[nav.accountantPack]] › ເລືອກ [[ap.year]] / [[ap.month]] / [[ap.custom]].', '[[nav.accountantPack]] › เลือก [[ap.year]] / [[ap.month]] / [[ap.custom]]', '[[nav.accountantPack]] › choose [[ap.year]] / [[ap.month]] / [[ap.custom]].'),
+      T('ກວດ [[ap.checks]]: ທຸກແຖວຕ້ອງ [[ap.match]].', 'ตรวจ [[ap.checks]]: ทุกแถวต้อง [[ap.match]]', 'Check [[ap.checks]]: every row must show [[ap.match]].'),
+      T('[[ap.download]] ຫຼື [[ap.printSummary]].', '[[ap.download]] หรือ [[ap.printSummary]]', '[[ap.download]] or [[ap.printSummary]].'),
+    ],
+    shots: [{ src: 'accountant-pack', caption: T('ຊຸດຂໍ້ມູນບັນຊີ', 'ชุดข้อมูลบัญชี', 'Accountant pack') }],
+    rules: [
+      T('ມີແຖວ [[ap.mismatch]] → ຢ່າສົ່ງໄຟລ໌ ແຈ້ງຜູ້ພັດທະນາ.', 'มีแถว [[ap.mismatch]] → อย่าส่งไฟล์ แจ้งผู้พัฒนา', 'Any [[ap.mismatch]] row → do not send the file; tell the developer.'),
+      T('THB ກົງກັບລະບົບເຖິງສະຕາງ. ຖັນກີບສຳລັບຍື່ນພາສີ (ແປງດ້ວຍເລດຂອງເອກະສານ).', 'THB ตรงกับระบบถึงสตางค์ คอลัมน์กีบสำหรับยื่นภาษี (แปลงด้วยเรตของเอกสาร)', 'THB matches the system to the satang; kip columns are for filing (converted at each document\'s rate).'),
+      T('ຍັງບໍ່ມີ VAT ຊື້ ແລະ ການລັອກງວດ.', 'ยังไม่มี VAT ซื้อ และการล็อกงวด', 'Purchase VAT and period locking are not implemented yet.'),
+    ],
+    result: T('ໄຟລ໌ Excel ພ້ອມສົ່ງນັກບັນຊີ.', 'ไฟล์ Excel พร้อมส่งนักบัญชี', 'An Excel file ready for the accountant.'),
+    related: ['reports', 'finance'],
+  },
+];

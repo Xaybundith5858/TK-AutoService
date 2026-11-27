@@ -1,0 +1,28 @@
+%% Application architecture — matches backend/src/app.js, routes/index.js, middleware/index.js, services/*
+flowchart LR
+  subgraph Clients["Shop LAN (HTTP, no internet exposure)"]
+    POS["Counter PC<br/>browser: POS / sell"]
+    TAB["Tablets / phones<br/>technicians, warehouse"]
+    CD["2nd screen<br/>/customer-display<br/>(BroadcastChannel, same browser)"]
+    PR["80mm receipt printer<br/>A4 printer · barcode scanner"]
+  end
+  subgraph Server["Main shop PC — Node.js process on port 4100"]
+    STATIC["Static UI<br/>frontend/dist (Vue 3 + Vuetify)"]
+    MW["Express middleware<br/>helmet CSP · rate limit · JWT auth<br/>need(permission) · hideCost / hidePrices"]
+    CTRL["Controllers<br/>master · operation"]
+    SVC["Services (business rules)<br/>sales · repair · purchase · stock FIFO<br/>finance · reports · accountant pack"]
+    ORM["Sequelize models<br/>one DB transaction per document"]
+    UP["/uploads<br/>product & job photos"]
+  end
+  DB[("MySQL 8<br/>tk_autoservice<br/>72 tables")]
+  BK["backups/ (daily 22:00)<br/>+ copy to USB"]
+  POS -->|HTTP :4100| STATIC
+  TAB -->|HTTP :4100| STATIC
+  POS -->|/api JSON| MW
+  TAB -->|/api JSON| MW
+  POS -.->|same browser| CD
+  POS --- PR
+  MW --> CTRL --> SVC --> ORM --> DB
+  SVC --> UP
+  DB -->|npm run backup:daily| BK
+  UP -->|images| BK
