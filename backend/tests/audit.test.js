@@ -290,6 +290,9 @@ test('I: integrity — ledger = balance, invoice equations, orphans, no negative
   const payLines = await q(`SELECT p.number, p.type, p.total_thb, p.rounding_thb FROM payments p JOIN payment_lines l ON l.payment_id = p.id GROUP BY p.id
     HAVING ROUND(SUM(l.amount_thb)*100) <> ROUND((CASE WHEN p.type='refund' THEN -p.total_thb ELSE p.total_thb + p.rounding_thb END)*100)`);
   rec('I-PAY-02', 'Integrity/payments', 'Σ payment_lines.amount_thb = applied + rounding (refund = −total)', 'all payments', '0 mismatches', payLines.map((x) => x.number), payLines.length === 0);
+  const poPaid = await q(`SELECT po.number, po.paid_amount FROM purchase_orders po LEFT JOIN supplier_payments sp ON sp.po_id = po.id AND sp.status = 'posted'
+    GROUP BY po.id HAVING ROUND(po.paid_amount*100) <> ROUND(COALESCE(SUM(IF(sp.type = 'refund', -sp.amount, sp.amount)), 0)*100) OR po.paid_amount < 0`);
+  rec('I-PO-01', 'Integrity/purchase', 'po.paid_amount = Σ supplier payments − supplier refunds (C47), never < 0', 'all POs', '0 mismatches', poPaid.map((x) => x.number), poPaid.length === 0);
   const cashVsPay = await q(`SELECT p.number FROM payments p JOIN cash_transactions c ON c.ref_type='payment' AND c.ref_id = p.id
     GROUP BY p.id HAVING ROUND(SUM(CASE WHEN c.direction='in' THEN c.amount_thb ELSE -c.amount_thb END)*100) <> (SELECT ROUND(SUM(l.amount_thb)*100) FROM payment_lines l WHERE l.payment_id = p.id)`);
   rec('I-CASH-01', 'Integrity/cash', 'cash ledger per payment = payment lines', 'all payments', '0 mismatches', cashVsPay.map((x) => x.number), cashVsPay.length === 0);

@@ -325,6 +325,8 @@ const LandedCost = def('LandedCost', 'landed_costs', {
 
 const SupplierPayment = def('SupplierPayment', 'supplier_payments', {
   number: docNo(), supplier_id: fk(false), po_id: fk(false),
+  // refund = supplier คืนเงินที่จ่ายเกินยอดรับ (หลังคืนของ, กฎ C47) เงินเข้าบัญชี · paid_amount ของ PO = จ่าย − รับคืน
+  type: { type: T.ENUM('payment', 'refund'), allowNull: false, defaultValue: 'payment' },
   pay_date: { type: T.DATEONLY, allowNull: false }, method: METHOD(),
   currency: CUR(), amount: amt(), exchange_rate: rate(), amount_thb: thb('amount_thb'),
   status: { type: T.ENUM('posted', 'void'), allowNull: false, defaultValue: 'posted' },
@@ -549,7 +551,7 @@ const FinanceEntry = def('FinanceEntry', 'finance_entries', {
 const CashTransaction = def('CashTransaction', 'cash_transactions', {
   txn_date: { type: T.DATEONLY, allowNull: false },
   direction: { type: T.ENUM('in', 'out'), allowNull: false },
-  source: { type: T.ENUM('sale', 'deposit', 'refund', 'change', 'supplier_payment', 'landed_cost', 'expense', 'income', 'transfer'), allowNull: false },
+  source: { type: T.ENUM('sale', 'deposit', 'refund', 'change', 'supplier_payment', 'supplier_refund', 'landed_cost', 'expense', 'income', 'transfer'), allowNull: false },
   method: METHOD(), currency: CUR(), amount: amt(), exchange_rate: rate(), amount_thb: thb('amount_thb'),
   ref_type: str(30), ref_id: fk(), ref_no: str(30), voided: bool(false), user_id: fk(),
   account_id: fk(), // บัญชีเงินที่เงินเข้า/ออก (ลิ้นชักหรือธนาคาร แยกสกุล)

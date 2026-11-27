@@ -125,11 +125,15 @@ async function purchasesLedger(rep) {
     WHERE sr.return_date BETWEEN :from AND :to ORDER BY sr.return_date, sr.id`, rep))
     .map((r) => ({ ...r, amount: money.dec(r.amount).toFixed(2), cost_thb: n(r.cost_thb) }));
   const payments = (await q(`
-    SELECT p.id, p.number, p.pay_date, po.number AS po_no, s.name AS supplier_name, IF(p.method = 'qr', 'transfer', p.method) AS method,
+    SELECT p.id, p.number, p.type, p.pay_date, po.number AS po_no, s.name AS supplier_name, IF(p.method = 'qr', 'transfer', p.method) AS method,
            p.currency, p.amount, p.exchange_rate, ${satang('p.amount_thb')} AS amount_thb
     FROM supplier_payments p JOIN purchase_orders po ON po.id = p.po_id JOIN suppliers s ON s.id = p.supplier_id
     WHERE p.status = 'posted' AND p.pay_date BETWEEN :from AND :to ORDER BY p.pay_date, p.id`, rep))
-    .map((r) => ({ ...r, amount: money.dec(r.amount).toFixed(2), amount_thb: n(r.amount_thb) }));
+    // เงินรับคืนจาก supplier (C47) แสดงเป็นยอดติดลบ ผลรวมแผ่นนี้ = จ่ายสุทธิ
+    .map((r) => {
+      const sign = r.type === 'refund' ? -1 : 1;
+      return { ...r, amount: money.dec(r.amount).mul(sign).toFixed(2), amount_thb: sign * n(r.amount_thb) };
+    });
   return { receipts: receiptRows, supplier_returns: supplierReturns, supplier_payments: payments };
 }
 
@@ -244,7 +248,7 @@ async function balancesAt(rep) {
     SELECT po.id, po.number, po.order_date, po.currency, s.code AS supplier_code, s.name AS supplier_name,
            COALESCE((SELECT SUM(g.goods_amount + g.shipping_amount + g.charge_amount) FROM goods_receipts g WHERE g.po_id = po.id AND g.receipt_date <= :to), 0) AS received,
            COALESCE((SELECT SUM(sr.amount) FROM supplier_returns sr WHERE sr.po_id = po.id AND sr.return_date <= :to), 0) AS returned,
-           COALESCE((SELECT SUM(sp.amount) FROM supplier_payments sp WHERE sp.po_id = po.id AND sp.status = 'posted' AND sp.pay_date <= :to), 0) AS paid
+           COALESCE((SELECT SUM(IF(sp.type = 'refund', -sp.amount, sp.amount)) FROM supplier_payments sp WHERE sp.po_id = po.id AND sp.status = 'posted' AND sp.pay_date <= :to), 0) AS paid
     FROM purchase_orders po JOIN suppliers s ON s.id = po.supplier_id
     WHERE po.status <> 'cancelled' ORDER BY po.order_date, po.id`, rep); // ไม่กรองวันสั่ง: ใบรับลงย้อนก่อนวันสั่งได้ ยอด 0 ถูกตัดทิ้งอยู่แล้ว
   const payables = pos.map((r) => {

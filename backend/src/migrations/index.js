@@ -24,4 +24,5 @@ module.exports = [
   require('./020_repair_checks'),
   require('./021_repair_return_diagnosis_rework'),
   require('./022_order_client_ref'),
+  require('./023_supplier_refund'),
 ];

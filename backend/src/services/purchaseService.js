@@ -414,10 +414,51 @@ function voidPayment(paymentId, user) {
     if (!p) throw notFound('Supplier payment');
     if (p.status === 'void') throw conflict('ALREADY_VOID', 'Payment already void');
     const po = await lockPO(p.po_id, t);
-    await po.update({ paid_amount: money.dec(po.paid_amount).minus(p.amount).toFixed(2) }, { transaction: t });
+    const isRefund = p.type === 'refund';
+    // ยกเลิกเงินจ่าย → ยอดจ่ายลด · ยกเลิกเงินรับคืน → ยอดจ่ายกลับมา (เงินออกจากบัญชีที่รับไว้ ตรวจ F9 ใน voidCash)
+    const paid = isRefund ? money.dec(po.paid_amount).add(p.amount) : money.dec(po.paid_amount).minus(p.amount);
+    if (paid.lt(0)) throw conflict('VOID_REFUND_FIRST', 'Void the supplier refund of this PO first');
+    if (paid.gt(po.total_amount)) throw conflict('OVER_PAYMENT', 'Paid amount would exceed PO total');
+    await po.update({ paid_amount: paid.toFixed(2) }, { transaction: t });
     await p.update({ status: 'void', voided_by: user.id }, { transaction: t });
     await common.voidCash('supplier_payment', p.id, t);
-    await common.audit(user, 'void', 'supplier_payment', p.id, { number: p.number }, t);
+    await common.audit(user, 'void', isRefund ? 'supplier_refund' : 'supplier_payment', p.id, { number: p.number }, t);
+    return p.id;
+  });
+}
+
+/** ยอดที่จ่าย supplier เกินมูลค่าที่รับจริง (หลังคืนของ) = เงินที่ supplier ต้องคืน */
+function refundDue(po) {
+  const due = money.dec(po.paid_amount).minus(po.received_amount);
+  return due.gt(0) ? due : money.dec(0);
+}
+
+/**
+ * รับเงินคืนจาก supplier (กฎ C47): คืนของหลังจ่ายครบ → จ่ายเกินยอดรับ · เงินเข้าบัญชีที่เลือก สกุลเดียวกับ PO
+ * รับคืนได้ไม่เกินยอดจ่ายเกิน · paid_amount ลดลง (เจ้าหนี้ = รับ − จ่ายสุทธิ กลับเป็น 0)
+ */
+function refund(poId, data, user) {
+  return tx(null, async (t) => {
+    const po = await lockPO(poId, t);
+    const amount = money.amount(data.amount, 'amount');
+    const due = refundDue(po);
+    if (due.lte(0)) throw conflict('NO_REFUND_DUE', 'Nothing paid over the received value');
+    if (money.dec(amount).gt(due)) throw conflict('OVER_REFUND', 'Refund exceeds the amount paid over the received value', { max: due.toFixed(2) });
+    const pay_date = common.docDate(data.pay_date, user, 'pay_date');
+    const exchange_rate = await common.givenOrShopRate(po.currency, data.exchange_rate, pay_date, t);
+    const method = common.method(data.method || 'transfer');
+    const amount_thb = money.toBase(amount, po.currency, exchange_rate);
+    const number = await common.nextNumber('SF', t);
+    const p = await SupplierPayment.create({
+      number, type: 'refund', supplier_id: po.supplier_id, po_id: po.id, pay_date, method, currency: po.currency, amount, exchange_rate, amount_thb,
+      note: data.note || null, user_id: user.id,
+    }, { transaction: t });
+    await po.update({ paid_amount: money.dec(po.paid_amount).minus(amount).toFixed(2) }, { transaction: t });
+    await common.cash({
+      txn_date: pay_date, direction: 'in', source: 'supplier_refund', method, currency: po.currency, amount, exchange_rate, amount_thb,
+      ref_type: 'supplier_payment', ref_id: p.id, ref_no: number, user_id: user.id, account_id: data.account_id,
+    }, t);
+    await common.audit(user, 'create', 'supplier_refund', p.id, { number, amount, currency: po.currency }, t);
     return p.id;
   });
 }
@@ -512,4 +553,4 @@ async function listPO(query) {
   return { rows, count, page, limit };
 }
 
-module.exports = { shippingShare, lineValue, refreshLastPrice, addItems, createPO, updatePO, cancelPO, receive, addLandedCosts, pay, voidPayment, returnToSupplier, getPO, listPO, LANDED_TYPES };
+module.exports = { shippingShare, lineValue, refreshLastPrice, addItems, createPO, updatePO, cancelPO, receive, addLandedCosts, pay, voidPayment, refund, returnToSupplier, getPO, listPO, LANDED_TYPES };

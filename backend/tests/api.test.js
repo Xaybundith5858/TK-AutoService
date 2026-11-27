@@ -3170,3 +3170,49 @@ test('MED-3 / C46: ยกเลิกรับเงินของบิลท�
   // รับเงินใหม่ให้บิลที่ค้าง (เคลียร์ยอด)
   await ok('sales', 'post', `/sales-orders/${so.id}/pay`, { lines: cashThb(50000) });
 });
+
+test('MED-4 / C47: คืนของ supplier หลังจ่ายครบ → รับเงินคืนเข้าบัญชี ไม่เกินยอดจ่ายเกิน · ยกเลิกได้ · ชุดข้อมูลบัญชีติดลบ', async () => {
+  const q = (sql) => m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT });
+  const acc = await ok('owner', 'post', '/finance/accounts', { code: 'AUDMED4', name: 'Audit MED-4', type: 'bank', currency: 'THB', opening_balance: 1000 });
+  const bal = async () => (await ok('accountant', 'get', '/finance/accounts')).rows.find((a) => a.id === acc.id).balance;
+  const p = await ok('owner', 'post', '/products', { name: 'Audit MED-4', price_retail: 50000 });
+  const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p.id, qty: 10, unit_price: 100 }] });
+  await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 10 }] });
+  // ยังไม่จ่ายเกิน → รับคืนไม่ได้
+  await fail('accountant', 'post', `/purchase-orders/${po.id}/refund`, { amount: 1, account_id: acc.id }, 409, 'NO_REFUND_DUE');
+  const paid = await ok('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 1000, method: 'transfer', account_id: acc.id });
+  assert.equal(await bal(), '0.00');
+  await ok('manager', 'post', `/purchase-orders/${po.id}/return`, { items: [{ po_item_id: po.items[0].id, qty: 3 }] });
+  let cur = await ok('accountant', 'get', `/purchase-orders/${po.id}`);
+  assert.deepEqual([cur.received_amount, cur.paid_amount], ['700.00', '1000.00'], 'จ่ายเกิน 300');
+  assert.equal((await ok('accountant', 'get', '/finance/payables')).rows.find((r) => r.id === po.id).balance, '-300.00');
+
+  await fail('sales', 'post', `/purchase-orders/${po.id}/refund`, { amount: 300, account_id: acc.id }, 403);
+  const over = await fail('accountant', 'post', `/purchase-orders/${po.id}/refund`, { amount: 300.01, account_id: acc.id }, 409, 'OVER_REFUND');
+  assert.equal(over.error.details.max, '300.00');
+  cur = await ok('accountant', 'post', `/purchase-orders/${po.id}/refund`, { amount: 300, method: 'transfer', account_id: acc.id, note: 'คืนโช้ค 3 ตัว' });
+  const rf = cur.payments.find((x) => x.type === 'refund');
+  assert.ok(rf.number.startsWith('SF-'));
+  assert.equal(cur.paid_amount, '700.00');
+  assert.equal(await bal(), '300.00', 'เงินเข้าบัญชี');
+  assert.ok(!(await ok('accountant', 'get', '/finance/payables')).rows.some((r) => r.id === po.id), 'เจ้าหนี้กลับเป็น 0');
+  await fail('accountant', 'post', `/purchase-orders/${po.id}/refund`, { amount: 1, account_id: acc.id }, 409, 'NO_REFUND_DUE');
+  const [ct] = await q(`SELECT direction, source, amount FROM cash_transactions WHERE ref_type = 'supplier_payment' AND ref_id = ${rf.id}`);
+  assert.deepEqual([ct.direction, ct.source, ct.amount], ['in', 'supplier_refund', '300.00']);
+
+  // ยกเลิกเงินจ่ายเดิมก่อนเงินรับคืน = ยอดจ่ายติดลบ → ไม่ได้
+  await fail('accountant', 'post', `/supplier-payments/${paid.payments.find((x) => x.type === 'payment').id}/void`, {}, 409, 'VOID_REFUND_FIRST');
+  // ยกเลิกเงินรับคืน → ยอดจ่ายกลับ 1,000 เงินออกจากบัญชี · รับคืนใหม่ได้
+  await ok('accountant', 'post', `/supplier-payments/${rf.id}/void`, {});
+  cur = await ok('accountant', 'get', `/purchase-orders/${po.id}`);
+  assert.equal(cur.paid_amount, '1000.00');
+  assert.equal(await bal(), '0.00');
+  await ok('accountant', 'post', `/purchase-orders/${po.id}/refund`, { amount: 300, account_id: acc.id });
+
+  // ชุดข้อมูลบัญชี: เงินรับคืนเป็นยอดติดลบ · เจ้าหนี้ตรงหน้าเจ้าหนี้
+  const pack = await ok('accountant', 'get', `/reports/accountant-pack?from=${today}&to=${today}`);
+  const rows = pack.purchases.supplier_payments.filter((x) => x.po_no === po.number);
+  assert.deepEqual(rows.map((x) => [x.type, x.amount, x.amount_thb]), [['payment', '1000.00', 100000], ['refund', '-300.00', -30000]]);
+  assert.ok(!pack.balances.payables.some((x) => x.id === po.id));
+  assert.ok(pack.checks.filter((x) => x.key === 'payables_now').every((x) => x.ok));
+});

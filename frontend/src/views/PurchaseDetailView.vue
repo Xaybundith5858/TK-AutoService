@@ -54,6 +54,8 @@ const showMoney = computed(() => po.value?.total_amount !== undefined);
 const open = computed(() => ['ordered', 'partial'].includes(po.value?.status));
 const payable = computed(() => (showMoney.value ? Number(D.sub(po.value.received_amount, po.value.paid_amount)) : 0));
 const unpaid = computed(() => (showMoney.value ? Number(D.sub(po.value.total_amount, po.value.paid_amount)) : 0));
+// จ่ายเกินมูลค่าที่รับ (หลังคืนของ) = supplier ต้องคืนเงิน (กฎ C47)
+const refundDue = computed(() => (showMoney.value && Number(po.value.received_amount) > 0 ? Math.max(0, -payable.value) : 0));
 const methods = computed(() => (app.meta?.methods || []).map((m) => ({ value: m, title: t(`method.${m}`) })));
 // ราคาก่อนลด / ส่วนลดรวม (สตางค์จำนวนเต็ม) — แสดงคู่กับยอดหลังลด
 const discSum = computed(() => {
@@ -91,9 +93,11 @@ const openLanded = (r) => { lc.value = { show: true, receipt: r, costs: [{ type:
 const doLanded = () => run(() => api.post(`/goods-receipts/${lc.value.receipt.id}/landed-costs`, { landed_costs: cleanCosts(lc.value.costs) }), () => { lc.value.show = false; });
 
 // ----- จ่ายเงิน -----
-const pay = ref({ show: false, amount: null, exchange_rate: null, method: 'transfer', account_id: null, note: '' });
+const pay = ref({ show: false, refund: false, amount: null, exchange_rate: null, method: 'transfer', account_id: null, note: '' });
 const openPay = () => { pay.value = { show: true, amount: unpaid.value > 0 ? String(payable.value > 0 ? payable.value : unpaid.value) : null, exchange_rate: po.value.currency === 'THB' ? null : String(Number(app.rates[po.value.currency] || po.value.exchange_rate)), method: 'transfer', account_id: null, note: '' }; };
-const doPay = () => run(() => api.post(`/purchase-orders/${props.id}/pay`, { ...pay.value, amount: String(pay.value.amount), exchange_rate: pay.value.exchange_rate || undefined }), () => { pay.value.show = false; });
+const openRefund = () => { pay.value = { show: true, refund: true, amount: refundDue.value.toFixed(2), exchange_rate: po.value.currency === 'THB' ? null : String(Number(app.rates[po.value.currency] || po.value.exchange_rate)), method: 'transfer', account_id: null, note: '' }; };
+const payLimit = computed(() => (pay.value.refund ? refundDue.value : unpaid.value));
+const doPay = () => run(() => api.post(`/purchase-orders/${props.id}/${pay.value.refund ? 'refund' : 'pay'}`, { ...pay.value, refund: undefined, amount: String(pay.value.amount), exchange_rate: pay.value.exchange_rate || undefined }), () => { pay.value.show = false; });
 async function voidPay(p) {
   if (!(await app.confirm(t('pay.voidTitle', { n: p.number }), t('pay.voidText'), true))) return;
   await run(() => api.post(`/supplier-payments/${p.id}/void`));
@@ -155,6 +159,7 @@ const doPrint = () => window.print();
         <v-btn v-if="canManage && po.status === 'ordered'" variant="outlined" color="error" :disabled="busy" @click="cancelPO">{{ $t('po.cancel') }}</v-btn>
         <v-btn v-if="app.can('purchase.manage', 'purchase.receive') && po.items.some((i) => i.received_qty - i.returned_qty > 0)" variant="outlined" @click="openReturn">{{ $t('po.returnToSupplier') }}</v-btn>
         <v-btn v-if="app.can('purchase.pay') && po.status !== 'cancelled' && unpaid > 0" :variant="open ? 'outlined' : 'flat'" color="primary" prepend-icon="mdi-cash" @click="openPay">{{ $t('po.pay') }}</v-btn>
+        <v-btn v-if="app.can('purchase.pay') && refundDue > 0" variant="flat" color="primary" prepend-icon="mdi-cash-refund" @click="openRefund">{{ $t('po.refund') }}</v-btn>
         <v-btn variant="flat" v-if="app.can('purchase.receive') && open" color="primary" prepend-icon="mdi-package-down" @click="openReceive">{{ $t('po.receive') }}</v-btn>
       </PageHeader>
 
@@ -234,16 +239,16 @@ const doPrint = () => window.print();
             <div class="sum-row"><span class="muted">{{ $t('po.total') }}</span><span class="num">{{ cur(po.total_amount, po.currency) }}</span></div>
             <div class="sum-row"><span class="muted">{{ $t('po.receivedValue') }}</span><span class="num">{{ cur(po.received_amount, po.currency) }}</span></div>
             <div class="sum-row"><span class="muted">{{ $t('c.paid') }}</span><span class="num">{{ cur(po.paid_amount, po.currency) }}</span></div>
-            <div class="sum-row bal" :class="{ 'text-warning': payable > 0 }"><span>{{ payable < 0 ? $t('po.advance') : $t('po.payable') }}</span><span class="num">{{ cur(Math.abs(payable).toFixed(2), po.currency) }}</span></div>
+            <div class="sum-row bal" :class="{ 'text-warning': payable > 0 }"><span>{{ refundDue > 0 ? $t('po.refundDue') : payable < 0 ? $t('po.advance') : $t('po.payable') }}</span><span class="num">{{ cur(Math.abs(payable).toFixed(2), po.currency) }}</span></div>
             <div v-if="po.currency !== 'THB'" class="small muted mt-2">{{ $t('pay.rate') }}: {{ rateLabel(po.currency, po.exchange_rate) }}</div>
           </div>
 
           <div v-if="po.payments?.length" class="card card-pad">
             <div class="section-title">{{ $t('po.payments') }}</div>
             <div v-for="p in po.payments" :key="p.id" class="pay-row" :class="{ voided: p.status === 'void' }">
-              <div><div>{{ p.number }} · {{ date(p.pay_date) }}</div><div class="small muted">{{ $t(`method.${p.method}`) }}<span v-if="p.currency !== 'THB'"> · ฿{{ thb(p.amount_thb) }}</span></div></div>
+              <div><div>{{ p.number }} · {{ date(p.pay_date) }}<span v-if="p.type === 'refund'" class="refund-tag">{{ $t('po.refundTag') }}</span></div><div class="small muted">{{ $t(`method.${p.method}`) }}<span v-if="p.currency !== 'THB'"> · ฿{{ thb(p.amount_thb) }}</span></div></div>
               <v-spacer />
-              <span class="num font-weight-medium">{{ cur(p.amount, p.currency) }}</span>
+              <span class="num font-weight-medium">{{ p.type === 'refund' ? '− ' : '' }}{{ cur(p.amount, p.currency) }}</span>
               <v-btn v-if="p.status === 'posted' && app.can('purchase.pay')" icon="mdi-cancel" variant="text" size="small" :title="$t('pay.void')" :aria-label="$t('pay.void')" @click="voidPay(p)" />
             </div>
           </div>
@@ -328,9 +333,10 @@ const doPrint = () => window.print();
     <!-- จ่ายเงิน -->
     <v-dialog v-model="pay.show" max-width="460">
       <v-card v-if="po">
-        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('po.pay') }}</v-card-title>
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ pay.refund ? $t('po.refund') : $t('po.pay') }}</v-card-title>
         <v-card-text class="px-5 d-flex flex-column ga-3">
-          <div class="small muted">{{ $t('po.unpaid') }}: {{ cur(unpaid.toFixed(2), po.currency) }}</div>
+          <v-alert v-if="pay.refund" type="info" variant="tonal" density="compact" class="small">{{ $t('po.refundHint') }}</v-alert>
+          <div class="small muted">{{ pay.refund ? $t('po.refundDue') : $t('po.unpaid') }}: {{ cur(payLimit.toFixed(2), po.currency) }}</div>
           <MoneyInput v-model="pay.amount" :decimals="po.currency === 'LAK' ? 0 : 2" :label="$t('c.amount')" :suffix="po.currency" />
           <MoneyInput v-if="po.currency !== 'THB'" v-model="pay.exchange_rate" :decimals="4" :label="$t('po.rateAtPay')" :suffix="rateUnit(po.currency)" />
           <v-select v-model="pay.method" :items="methods" :label="$t('pay.method')" />
@@ -339,7 +345,7 @@ const doPrint = () => window.print();
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="pay.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!pay.amount || Number(pay.amount) <= 0" @click="doPay">{{ $t('pay.confirm') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!pay.amount || Number(pay.amount) <= 0 || (pay.refund && Number(pay.amount) > payLimit)" @click="doPay">{{ pay.refund ? $t('po.refundConfirm') : $t('pay.confirm') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -387,6 +393,7 @@ const doPrint = () => window.print();
 .sum-row.bal { font-weight: 700; border-top: 1px solid var(--c-border); margin-top: var(--sp-1); padding-top: var(--sp-2); }
 .pay-row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); }
 .pay-row.voided { color: var(--c-muted); text-decoration: line-through; }
+.refund-tag { margin-left: var(--sp-2); padding: 0 6px; border-radius: 6px; font-size: 12px; background: var(--c-success-soft); color: var(--c-success); }
 .dlg-line { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border); }
 .cost-line { display: grid; grid-template-columns: 1.3fr 0.8fr 1.2fr 1fr 36px; gap: var(--sp-2); margin-bottom: var(--sp-2); }
 .cost-acct { grid-column: 1 / -1; }

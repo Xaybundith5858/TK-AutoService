@@ -121,6 +121,7 @@ r.post('/purchase-orders/:id/reorder', need('purchase.manage'), h(oc.reorderPO))
 r.post('/purchase-orders/:id/cancel', need('purchase.manage'), h(oc.cancelPO));
 r.post('/purchase-orders/:id/receive', need('purchase.receive'), h(oc.receivePO));
 r.post('/purchase-orders/:id/pay', need('purchase.pay'), h(oc.payPO));
+r.post('/purchase-orders/:id/refund', need('purchase.pay'), h(oc.refundPO));
 r.post('/purchase-orders/:id/return', need('purchase.manage', 'purchase.receive'), h(oc.returnPO));
 r.post('/goods-receipts/:id/landed-costs', need('purchase.manage'), h(oc.addLandedCosts));
 // ฉลากบาร์โค้ดของใบรับ: ดู (คลัง/จัดซื้อ) · สร้างบาร์โค้ดร้านให้ตัวที่ยังไม่มี (ต้องจัดการสินค้าได้)

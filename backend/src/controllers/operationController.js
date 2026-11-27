@@ -48,6 +48,7 @@ module.exports = {
   },
   addLandedCosts: async (req) => { const r = await purchase.addLandedCosts(id(req), req.body, req.user); return { receipt_id: r }; },
   payPO: async (req) => { await purchase.pay(id(req), req.body, req.user); return purchase.getPO(id(req)); },
+  refundPO: async (req) => { await purchase.refund(id(req), req.body, req.user); return purchase.getPO(id(req)); },
   voidSupplierPayment: async (req) => ({ id: await purchase.voidPayment(id(req), req.user) }),
   returnPO: async (req) => { await purchase.returnToSupplier(id(req), req.body, req.user); return hideCost(req, await purchase.getPO(id(req)), true); },
 
