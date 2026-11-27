@@ -295,6 +295,31 @@ for (const f of themes) {
     .replace(/(<a:theme [^>]*name=")[^"]*"/, `$1${THEME.name}"`);
   zip.file(f, xml);
 }
+// Lao runs → Phetsarath OT (owner's choice). Lao is a complex script, so PowerPoint reads <a:cs>; <a:latin> too so digits/
+// Latin letters inside the same run match. English-only runs keep the theme font. Element order inside rPr per the schema:
+// … fills/effects …, latin, ea, cs, sym, hlinkClick, hlinkMouseOver, rtl, extLst.
+const LAO_FONT = 'Phetsarath OT';
+const LAO = /[຀-໿]/;
+const fontTags = `<a:latin typeface="${LAO_FONT}"/><a:cs typeface="${LAO_FONT}"/>`;
+function laoRun(run) {
+  const text = (run.match(/<a:t>([\s\S]*?)<\/a:t>/) || [])[1] || '';
+  if (!LAO.test(text)) return run;
+  if (!/<a:rPr\b/.test(run)) return run.replace('<a:r>', `<a:r><a:rPr lang="lo-LA">${fontTags}</a:rPr>`);
+  return run.replace(/<a:rPr\b([^>]*?)(\/>|>([\s\S]*?)<\/a:rPr>)/, (_, attrs, __, inner = '') => {
+    const a = /\blang="/.test(attrs) ? attrs.replace(/\blang="[^"]*"/, 'lang="lo-LA"') : `${attrs} lang="lo-LA"`;
+    const body = inner.replace(/<a:(latin|cs)\b[^>]*\/>/g, '');
+    const at = body.search(/<a:(sym|hlinkClick|hlinkMouseOver|rtl|extLst)\b/);
+    const merged = at < 0 ? body + fontTags : body.slice(0, at) + fontTags + body.slice(at);
+    return `<a:rPr${a}>${merged}</a:rPr>`;
+  });
+}
+let laoRuns = 0;
+for (const f of Object.keys(zip.files).filter((n) => /^ppt\/(slides|slideLayouts|slideMasters)\/[^/]+\.xml$/.test(n))) {
+  const xml = await zip.file(f).async('string');
+  const out = xml.replace(/<a:r>[\s\S]*?<\/a:r>/g, (r) => { const n = laoRun(r); if (n !== r) laoRuns += 1; return n; });
+  if (out !== xml) zip.file(f, out);
+}
+console.log(`Lao runs set to ${LAO_FONT}: ${laoRuns}`);
 // Re-pack with file entries only (folder entries break cloud co-editing). Never zip.remove('ppt/'): in JSZip that
 // deletes the whole folder's contents. [Content_Types].xml goes first.
 const clean = new JSZip();
