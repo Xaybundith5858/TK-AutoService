@@ -62,7 +62,10 @@ test('C: diagnosis fee → approve → diagnosis result → add recommendation t
   await page.getByRole('button', { name: 'Add diagnosis fee' }).click();
   let dlg = dialog(page);
   await expect(dlg.getByText('Diagnosis fee (charged separately, not deducted from repair)')).toBeVisible();
-  await dlg.getByRole('combobox', { name: 'Service' }).fill(`E2E Diagnosis ${stamp}`);
+  // คลิกก่อนพิมพ์: ถ้าพิมพ์ระหว่างหน้าต่างกำลังเปิด รายการตัวเลือกบางครั้งไม่ขึ้น (เคยพลาด 2 ใน 9 รอบ)
+  const svcBox = dlg.getByRole('combobox', { name: 'Service' });
+  await svcBox.click();
+  await svcBox.fill(`E2E Diagnosis ${stamp}`);
   await page.getByRole('option', { name: new RegExp(`E2E Diagnosis ${stamp}`) }).click();
   await dlg.getByLabel('What will be checked').fill('Wiring and fuses');
   await dlg.getByRole('button', { name: 'Save', exact: true }).click();
