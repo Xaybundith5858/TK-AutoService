@@ -14,9 +14,13 @@ async function api(request, method, url, body) {
   if (!res.ok()) throw new Error(`${method} ${url} → ${res.status()} ${JSON.stringify(json)}`);
   return json;
 }
-const newJob = (request, symptom) => api(request, 'POST', '/repairs', {
-  customer_id: D.cust.id, vehicle_id: D.veh.id, odometer_in: 40000, symptom: `E2E ${symptom} ${stamp}`, system_ids: [], technician_ids: [D.tech.id],
-});
+// รถคันใหม่ต่องาน — กฎ C41 รถหนึ่งคันมีงานเปิดได้งานเดียวจนปิดบิล (เทสต์ C ทิ้งงานเปิดไว้)
+const newJob = async (request, symptom) => {
+  const veh = await api(request, 'POST', '/vehicles', { customer_id: D.cust.id, plate: `E${stamp}${symptom}`.slice(0, 12), brand: 'Toyota' });
+  return api(request, 'POST', '/repairs', {
+    customer_id: D.cust.id, vehicle_id: veh.id, odometer_in: 40000, symptom: `E2E ${symptom} ${stamp}`, system_ids: [], technician_ids: [D.tech.id],
+  });
+};
 
 test.beforeAll(async ({ request }) => {
   const health = await (await request.get('/api/health')).json();
@@ -27,7 +31,6 @@ test.beforeAll(async ({ request }) => {
   const users = await api(request, 'GET', '/users?limit=100');
   D.tech = (users.rows || users).find((u) => u.username === 'technician');
   D.cust = await api(request, 'POST', '/customers', { name: `E2E Repair ${stamp}`, phone: '020' + String(Date.now()).slice(-8) });
-  D.veh = await api(request, 'POST', '/vehicles', { customer_id: D.cust.id, plate: `E2E${stamp}`.slice(0, 12), brand: 'Toyota' });
   D.svc = await api(request, 'POST', '/services', { name: `E2E Diagnosis ${stamp}`, price: 50000, is_diagnosis: true });
 });
 
