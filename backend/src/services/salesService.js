@@ -37,6 +37,7 @@ async function buildItems(input, customer, user, t) {
       if (!s || !s.is_active) throw bad('INVALID_SERVICE', `items[${i}]: service not found`);
       list = s.price; description = s.name; service_id = s.id;
     }
+    if (it.description != null && typeof it.description !== 'string') throw bad('INVALID_VALUE', `items[${i}].description must be text`, { field: `items[${i}].description` });
     const unit_price_thb = it.unit_price_thb == null ? list : money.int(it.unit_price_thb, `items[${i}].unit_price_thb`, 0, 1e10);
     const discount_thb = it.discount_thb == null ? 0 : money.int(it.discount_thb, `items[${i}].discount_thb`, 0);
     if ((unit_price_thb < list || discount_thb > 0) && !mayOverride) {
@@ -45,7 +46,7 @@ async function buildItems(input, customer, user, t) {
     const gross = qty * unit_price_thb;
     if (discount_thb > gross) throw bad('INVALID_DISCOUNT', `items[${i}]: discount exceeds line amount`);
     rows.push({
-      item_type, product_id, service_id, description: (it.description || description).slice(0, 255),
+      item_type, product_id, service_id, description: ((it.description && it.description.trim()) || description).slice(0, 255),
       qty, unit_price_thb, discount_thb, line_total_thb: gross - discount_thb, ...warranty,
     });
   }
@@ -171,9 +172,28 @@ async function once(ref, pick, fn) {
 }
 
 // ---------- ใบสั่งขาย ----------
+/** บิลที่ใช้ client_ref นี้แล้ว (บิลเก็บเอง audit MED-2 · บิลเก่าก่อน migration 022 ดูจากใบรับเงิน) */
+async function orderIdByRef(ref) {
+  const o = await SalesOrder.findOne({ where: { client_ref: ref }, attributes: ['id'] });
+  if (o) return o.id;
+  const p = await findByRef(ref);
+  return p ? p.order_id : null;
+}
+/** สร้างบิลซ้ำด้วย client_ref เดิม (กดซ้ำ/เน็ตหลุด) → คืนบิลเดิม แม้บิลนั้นยังไม่รับเงิน */
+async function onceOrder(ref, fn) {
+  const prev = await orderIdByRef(ref);
+  if (prev) return prev;
+  try {
+    return await fn();
+  } catch (e) {
+    if (e.name === 'SequelizeUniqueConstraintError') { const id = await orderIdByRef(ref); if (id) return id; }
+    throw e;
+  }
+}
+
 function createOrder(data, user, t0, opts = {}) {
   const ref = clientRef(data.client_ref);
-  if (ref && !t0 && !opts.refChecked) return once(ref, (p) => p.order_id, () => createOrder(data, user, null, { ...opts, refChecked: true }));
+  if (ref && !t0 && !opts.refChecked) return onceOrder(ref, () => createOrder(data, user, null, { ...opts, refChecked: true }));
   return tx(t0, async (t) => {
     const { customer, vehicle } = await loadParty(data, t);
     const payment_term = common.oneOf(data.payment_term || 'cash', TERMS, 'payment_term');
@@ -217,7 +237,7 @@ function createOrder(data, user, t0, opts = {}) {
     const order = await SalesOrder.create({
       number, quotation_id: data.quotation_id || null, customer_id: customer?.id || null, vehicle_id: vehicle?.id || null,
       warehouse_id: warehouse.id, order_date, channel: common.oneOf(data.channel || 'store', CHANNELS, 'channel'),
-      ...totals, payment_term, due_date, salesperson_id: data.salesperson_id || user.id, note: data.note || null, user_id: user.id,
+      ...totals, payment_term, due_date, salesperson_id: data.salesperson_id || user.id, note: data.note || null, user_id: user.id, client_ref: ref,
     }, { transaction: t });
     await SalesOrderItem.bulkCreate(rows.map((r) => ({ ...r, order_id: order.id })), { transaction: t });
     if (plan.length) await Installment.bulkCreate(plan.map((p) => ({ ...p, order_id: order.id })), { transaction: t });
@@ -548,7 +568,8 @@ function returnItems(orderId, data, user) {
       const qty = money.int(it.qty, `items[${i}].qty`, 1);
       const max = item.delivered_qty - item.returned_qty;
       if (qty > max) throw conflict('OVER_RETURN', `Returning ${qty} but only ${max} delivered`, { order_item_id: item.id, max });
-      const amount_thb = money.mulDiv(item.net_total_thb, qty, item.qty);
+      // คิดสะสม (audit LOW-4): คืน 1+1+1 ของบรรทัด 1,000.00 × 3 ชิ้น = 333.33 + 333.34 + 333.33 รวมเท่ายอดบรรทัดพอดี
+      const amount_thb = money.mulDiv(item.net_total_thb, item.returned_qty + qty, item.qty) - money.mulDiv(item.net_total_thb, item.returned_qty, item.qty);
       const restock = item.item_type === 'product' && it.restock !== false;
       let cost_thb = 0;
       if (restock) { // รับเข้าด้วยต้นทุนเฉลี่ยของรายการที่ขาย (กฎ C10)

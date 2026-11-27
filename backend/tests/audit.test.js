@@ -125,7 +125,7 @@ test('V: input validation matrix (qty / price / discount / payment amount / stoc
   for (const [label, qty, st] of [['adjust +1', 1, 200], ['adjust 0', 0, 400], ['adjust 1.5', 1.5, 400], ['adjust "ABC"', 'ABC', 400], ['adjust 3e9 (INT overflow)', 3e9, 400], ['adjust -999 (more than on hand)', -999, 409]]) {
     await probe(`V-ADJ-${String(n += 1).padStart(2, '0')}`, 'Stock/adjust', label, 'warehouse', 'post', '/stock/adjustments', { type: 'adjust', warehouse_id: S.wh.id, items: [{ product_id: S.p2.id, qty }] }, st);
   }
-  await probe('V-ADJ-07', 'Stock/adjust', 'damage qty 3e9', 'warehouse', 'post', '/stock/adjustments', { type: 'damage', warehouse_id: S.wh.id, items: [{ product_id: S.p2.id, qty: 3e9 }] }, 409);
+  await probe('V-ADJ-07', 'Stock/adjust', 'damage qty 3e9', 'warehouse', 'post', '/stock/adjustments', { type: 'damage', warehouse_id: S.wh.id, items: [{ product_id: S.p2.id, qty: 3e9 }] }, 400, 'INVALID_NUMBER');
   await probe('V-CUS-01', 'Customers', 'credit_limit -1', 'sales', 'post', '/customers', { name: 'x', credit_limit: -1 }, 400);
   await probe('V-CUS-02', 'Customers', 'credit_limit 1.5', 'sales', 'post', '/customers', { name: 'x', credit_limit: 1.5 }, 400);
   await probe('V-CUS-03', 'Customers', 'name 300 chars', 'sales', 'post', '/customers', { name: 'x'.repeat(300) }, 400);
@@ -250,7 +250,10 @@ test('S: security — RBAC, IDOR, mass assignment, SQL injection, sensitive data
   await probe('S-RBAC-07', 'RBAC', 'no token', null, 'get', '/sales-orders', undefined, 401);
   await probe('S-RBAC-08', 'RBAC', 'forged token', null, 'get', '/auth/me', undefined, 401);
   const tj = (await q("SELECT id FROM job_orders WHERE job_type='repair' ORDER BY id LIMIT 1"))[0];
-  await probe('S-IDOR-01', 'IDOR', 'technician2 opens a repair job not assigned', 'technician2', 'get', `/jobs/${tj.id}`, undefined, 403);
+  // RQ-19: ช่างคนอื่นเปิดงานช่วง QC ได้ (ตรวจงานของคนอื่น) แต่ต้องไม่เห็นราคา/ต้นทุน
+  const ij = await call('technician2', 'get', `/jobs/${tj.id}`);
+  const leaked = ['unit_price_thb', 'total_thb', 'unit_cost_thb', 'issued_cost_thb'].filter((k) => JSON.stringify(ij.body).includes(`"${k}"`));
+  rec('S-IDOR-01', 'IDOR', 'technician2 opens a repair job in QC phase (RQ-19)', `/jobs/${tj.id}`, '200 without prices/cost (or 403)', `${ij.status} leaked: ${leaked.join(',') || 'none'}`, ij.status === 403 || (ij.status === 200 && leaked.length === 0));
   const tp = await call('technician', 'get', '/products');
   rec('S-DATA-01', 'Sensitive data', 'technician product list hides cost', '/products', 'no cost_price', JSON.stringify(tp.body).includes('cost_price') ? 'cost_price present' : 'hidden', !JSON.stringify(tp.body).includes('cost_price'));
   const users = await call('owner', 'get', '/users');

@@ -7,6 +7,8 @@ const { bad, conflict, notFound } = require('../utils/errors');
 const money = require('../utils/money');
 const common = require('./commonService');
 
+const MAX_QTY = 1000000; // เพดานจำนวนต่อบรรทัด (คอลัมน์ INT) — เกินนี้ตอบ 400 แทน 500 (audit LOW-3)
+
 /** รับเข้า: สร้างล็อตใหม่ + movement */
 async function addLot({ product_id, warehouse_id, qty, unit_cost_thb, received_at, source_type, goods_receipt_item_id, lot_code, type, ref, user, note }, t) {
   const lot = await StockLot.create({
@@ -164,7 +166,7 @@ function createAdjustment(data, user, t0) {
     const items = parseItems(data.items, type === 'count' ? 'counted_qty' : 'qty');
     const number = await common.nextNumber(type === 'count' ? 'CNT' : type === 'damage' ? 'DMG' : 'ADJ', t);
     const doc = await StockAdjustment.create({
-      number, type, warehouse_id: warehouse.id, adjust_date: common.docDate(data.adjust_date, user, 'adjust_date', { allowBackdate: true }), note: data.note || null, user_id: user.id,
+      number, type, warehouse_id: warehouse.id, adjust_date: common.docDate(data.adjust_date, user, 'adjust_date') /* ย้อนวันต้องมี finance.manage (audit LOW-7) */, note: data.note || null, user_id: user.id,
     }, { transaction: t });
     const ref = { type: 'stock_adjustment', id: doc.id, no: number };
 
@@ -177,13 +179,13 @@ function createAdjustment(data, user, t0) {
       let change;
       let counted = null;
       if (type === 'count') {
-        counted = money.int(it.counted_qty, 'counted_qty', 0);
+        counted = money.int(it.counted_qty, 'counted_qty', 0, MAX_QTY);
         change = counted - system_qty;
       } else if (type === 'damage') {
-        change = -money.int(it.qty, 'qty', 1);
+        change = -money.int(it.qty, 'qty', 1, MAX_QTY);
       } else {
-        change = Number(it.qty);
-        if (!Number.isSafeInteger(change) || change === 0) throw bad('INVALID_NUMBER', 'qty must be a non-zero integer');
+        change = money.int(it.qty, 'qty', -MAX_QTY, MAX_QTY);
+        if (change === 0) throw bad('INVALID_NUMBER', 'qty must be a non-zero integer', { field: 'qty' });
       }
       let cost_thb = 0;
       if (change < 0) {
@@ -218,12 +220,12 @@ function createTransfer(data, user, t0) {
     const items = parseItems(data.items);
     const number = await common.nextNumber('TRF', t);
     const doc = await StockTransfer.create({
-      number, from_warehouse_id: from.id, to_warehouse_id: to.id, transfer_date: common.docDate(data.transfer_date, user, 'transfer_date', { allowBackdate: true }),
+      number, from_warehouse_id: from.id, to_warehouse_id: to.id, transfer_date: common.docDate(data.transfer_date, user, 'transfer_date'),
       note: data.note || null, user_id: user.id,
     }, { transaction: t });
     const ref = { type: 'stock_transfer', id: doc.id, no: number };
     for (const it of items) {
-      const qty = money.int(it.qty, 'qty', 1);
+      const qty = money.int(it.qty, 'qty', 1, MAX_QTY);
       const r = await consumeFifo({ product_id: it.product_id, warehouse_id: from.id, qty, type: 'transfer_out', ref, user }, t);
       for (const p of r.parts) {
         await addLot({

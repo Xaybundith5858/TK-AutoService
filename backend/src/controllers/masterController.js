@@ -15,7 +15,7 @@ const noCostInput = (req) => (req.can('cost.view') || !Array.isArray(req.body.va
 module.exports = {
   login: (req) => master.login(req.body.username, req.body.password),
   me: (req) => master.publicUser(req.user),
-  changePassword: (req) => master.changeOwnPassword(req.user, req.body.current_password, req.body.new_password).then(() => ({ ok: true })),
+  changePassword: (req) => master.changeOwnPassword(req.user, req.body.current_password, req.body.new_password).then((token) => ({ ok: true, token })),
   meta: async () => ({
     roles: ROLE_NAMES, permissions: ROLES, currencies: await master.listCurrencies(), methods: common.METHODS,
     settings: await common.getSettings(), rates: await master.currentRates(),

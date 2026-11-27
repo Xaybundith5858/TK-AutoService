@@ -3071,3 +3071,78 @@ test('audit 2026-11-27: PO กีบใช้เรตกีบต่อบา�
   assert.equal(await qtyOf(pLak.id), s1 + 1, 'ยกเลิกงานคืนอะไหล่');
   await ok('owner', 'put', '/settings', { qc_mode: 'all' });
 });
+
+test('audit 2026-11-27 (2): MED-1 ยอดยกมาติดลบไม่ได้ · MED-2 บิลไม่มีเงินกันซ้ำ · LOW-1…7', async () => {
+  // MED-1: ยกมา 100 USD ใช้ไป 80 → แก้ยอดยกมาเป็น 0 ไม่ได้ (ขาด 80) · แก้เป็น 80 ได้
+  const acc = await ok('owner', 'post', '/finance/accounts', { code: 'AUDMED1', name: 'Audit MED-1', type: 'cash', currency: 'USD', opening_balance: 100 });
+  const cat = (await ok('owner', 'get', '/finance-categories')).rows.find((x) => x.kind === 'expense');
+  await ok('owner', 'post', '/finance/entries', { kind: 'expense', category_id: cat.id, method: 'cash', currency: 'USD', amount: 80, account_id: acc.id });
+  const neg = await fail('owner', 'put', `/finance/accounts/${acc.id}`, { opening_balance: 0 }, 409, 'INSUFFICIENT_FUNDS');
+  assert.equal(neg.error.details.short, '80.00');
+  assert.equal((await m.FinancialAccount.findByPk(acc.id)).opening_balance, '100.00', 'rollback');
+  await ok('owner', 'put', `/finance/accounts/${acc.id}`, { opening_balance: 80 });
+
+  // MED-2: บิลสั่งจองไม่รับเงิน ส่ง client_ref เดิม 2 ครั้ง (ตามลำดับ + พร้อมกัน) → บิลเดียว
+  const pre = { customer_id: S.retail.id, items: [{ item_type: 'product', product_id: S.led.id, qty: 1 }], client_ref: 'audit-med2-0001' };
+  const a = await ok('sales', 'post', '/sales-orders', pre);
+  const b = await ok('sales', 'post', '/sales-orders', pre);
+  assert.equal(a.id, b.id);
+  const par = { ...pre, client_ref: 'audit-med2-0002' };
+  const [c, d] = await Promise.all([call('sales', 'post', '/sales-orders', par), call('sales', 'post', '/sales-orders', par)]);
+  assert.equal(c.body.id, d.body.id, JSON.stringify([c.body, d.body]));
+  assert.equal(await m.SalesOrder.count({ where: { client_ref: ['audit-med2-0001', 'audit-med2-0002'] } }), 2);
+  await ok('sales', 'post', `/sales-orders/${a.id}/cancel`, {});
+  await ok('sales', 'post', `/sales-orders/${c.body.id}/cancel`, {});
+
+  // LOW-1: ข้อความเลขฐาน 16 / exponent ไม่รับ · " 2 " ยังรับ
+  const item = (qty) => ({ customer_id: S.retail.id, items: [{ item_type: 'product', product_id: S.led.id, qty }] });
+  for (const v of ['0x10', '1e3', 'Infinity', '12.0']) await fail('sales', 'post', '/sales-orders', item(v), 400, 'INVALID_NUMBER');
+  const open = await ok('sales', 'post', '/sales-orders', item(' 2 '));
+  for (const amount of ['0x10', '1e2', ' ']) await fail('sales', 'post', `/sales-orders/${open.id}/pay`, { lines: [{ method: 'cash', currency: 'USD', amount }] }, 400, 'INVALID_NUMBER');
+  await fail('accountant', 'post', '/rates', { currency: 'USD', rate: '0x20' }, 400, 'INVALID_NUMBER');
+  await ok('sales', 'post', `/sales-orders/${open.id}/cancel`, {});
+
+  // LOW-2: description ที่ไม่ใช่ข้อความ = 400 (เดิม 500)
+  await fail('owner', 'post', '/sales-orders', { customer_id: S.retail.id, items: [{ item_type: 'product', product_id: S.led.id, qty: 1, description: 123 }] }, 400, 'INVALID_VALUE');
+
+  // LOW-3: จำนวนเกิน 1,000,000 = 400 (เดิม 500 INT ล้น)
+  const wh = (await ok('owner', 'get', '/warehouses')).rows[0];
+  for (const [type, k] of [['adjust', 'qty'], ['damage', 'qty'], ['count', 'counted_qty']]) {
+    await fail('warehouse', 'post', '/stock/adjustments', { type, warehouse_id: wh.id, items: [{ product_id: S.led.id, [k]: 3000000000 }] }, 400, 'INVALID_NUMBER');
+  }
+
+  // LOW-4: คืน 1+1+1 ของบรรทัด 1,000.00 × 3 (หารไม่ลงตัวต่อชิ้น) รวมคืน = ยอดบรรทัดพอดี
+  const p3 = await ok('owner', 'post', '/products', { name: 'Audit LOW-4', price_retail: 33334 });
+  await m.sequelize.transaction((t) => require('../src/services/stockService').addLot({ product_id: p3.id, warehouse_id: wh.id, qty: 3, unit_cost_thb: 10000, source_type: 'adjust', type: 'adjust_in', ref: { type: 'test', id: 0, no: 'LOW4' } }, t));
+  const so = await ok('owner', 'post', '/sales-orders', { customer_id: S.retail.id, deliver_now: true, items: [{ item_type: 'product', product_id: p3.id, qty: 3, discount_thb: 2 }], payments: cashThb(100000) });
+  assert.equal(so.total_thb, 100000);
+  for (let i = 0; i < 3; i += 1) await ok('owner', 'post', `/sales-orders/${so.id}/return`, { items: [{ order_item_id: so.items[0].id, qty: 1 }], refund_method: 'cash', refund_currency: 'THB' });
+  const back = await ok('owner', 'get', `/sales-orders/${so.id}`);
+  assert.deepEqual([back.returned_thb, back.paid_thb, back.returns.map((r) => r.total_thb)], [100000, 0, [33333, 33334, 33333]]);
+
+  // LOW-5: เปลี่ยนรหัสผ่านแล้ว token เดิมใช้ไม่ได้ · token ใหม่ที่ได้กลับมาใช้ได้
+  const u = await ok('owner', 'post', '/users', { username: 'audit_low5', full_name: 'Audit LOW-5', role: 'sales', password: 'Password-1' });
+  const login = async (pw) => (await request(app).post('/api/auth/login').send({ username: 'audit_low5', password: pw })).body.token;
+  const me = (tok) => request(app).get('/api/auth/me').set('Authorization', `Bearer ${tok}`);
+  const t1 = await login('Password-1');
+  const t2 = await login('Password-1');
+  const ch = await request(app).post('/api/auth/password').set('Authorization', `Bearer ${t1}`).send({ current_password: 'Password-1', new_password: 'Password-2' });
+  assert.equal(ch.status, 200);
+  assert.equal((await me(t2)).status, 401, 'เครื่องอื่นต้องเข้าใหม่');
+  const fresh = await me(ch.body.token);
+  assert.equal(fresh.status, 200);
+  assert.ok(!JSON.stringify(fresh.body).includes('password'));
+  await ok('owner', 'put', `/users/${u.id}`, { password: 'Password-3' }); // เจ้าของตั้งรหัสใหม่ → token ของผู้ใช้หมดอายุ
+  assert.equal((await me(ch.body.token)).status, 401);
+
+  // LOW-6: มี limiter รวม (header RateLimit)
+  const hdr = await call('owner', 'get', '/auth/me');
+  assert.ok(hdr.headers['ratelimit-limit'] || hdr.headers.ratelimit, 'RateLimit header');
+
+  // LOW-7: คลังย้อนวันใบปรับ/โอน stock ไม่ได้ · ผู้มีสิทธิ์การเงินทำได้
+  const y = new Date(Date.now() + 7 * 3600 * 1000 - 86400000).toISOString().slice(0, 10);
+  await fail('warehouse', 'post', '/stock/adjustments', { type: 'adjust', adjust_date: y, warehouse_id: wh.id, items: [{ product_id: S.led.id, qty: 1 }] }, 403, 'BACKDATE_DENIED');
+  const wh2 = await ok('owner', 'post', '/warehouses', { code: 'WHLOW7', name: 'LOW-7' });
+  await fail('warehouse', 'post', '/stock/transfers', { from_warehouse_id: wh.id, to_warehouse_id: wh2.id, transfer_date: y, items: [{ product_id: S.led.id, qty: 1 }] }, 403, 'BACKDATE_DENIED');
+  await ok('manager', 'post', '/stock/adjustments', { type: 'adjust', adjust_date: y, warehouse_id: wh.id, items: [{ product_id: S.led.id, qty: 1 }] });
+});

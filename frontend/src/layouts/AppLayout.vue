@@ -8,7 +8,7 @@ import { THEME_KEY, applyThemeAttr } from '../plugins/vuetify';
 import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
 import { setLocale, LOCALES } from '../i18n';
-import api from '../api';
+import api, { setToken } from '../api';
 import GlobalSearch from '../components/GlobalSearch.vue';
 
 const app = useApp();
@@ -81,7 +81,8 @@ const pw = ref({ show: false, current: '', next: '', busy: false });
 async function changePassword() {
   pw.value.busy = true;
   try {
-    await api.post('/auth/password', { current_password: pw.value.current, new_password: pw.value.next });
+    const r = await api.post('/auth/password', { current_password: pw.value.current, new_password: pw.value.next });
+    if (r?.token) setToken(r.token); // token เก่าถูกยกเลิกเมื่อเปลี่ยนรหัส
     pw.value = { show: false, current: '', next: '', busy: false };
     app.ok(t('auth.passwordChanged'));
   } catch (e) { app.fail(e); pw.value.busy = false; }

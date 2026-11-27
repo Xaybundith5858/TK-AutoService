@@ -12,6 +12,11 @@ const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, limit: env.isTestDb ? 1000 : 20, standardHeaders: true, legacyHeaders: false,
   message: { error: { code: 'TOO_MANY_ATTEMPTS', message: 'Too many login attempts, try again later' } },
 });
+// จำกัดความถี่รวมต่อ IP (audit LOW-6): ร้านใช้ใน LAN เครื่องละ IP — 1,200 คำขอ/นาที พอสำหรับใช้งานจริง กันสคริปต์ยิงถล่ม
+r.use(rateLimit({
+  windowMs: 60 * 1000, limit: env.isTestDb ? 100000 : 1200, standardHeaders: true, legacyHeaders: false,
+  message: { error: { code: 'TOO_MANY_REQUESTS', message: 'Too many requests, slow down' } },
+}));
 r.post('/auth/login', loginLimiter, h(mc.login));
 r.use(auth);
 r.get('/auth/me', h(mc.me));

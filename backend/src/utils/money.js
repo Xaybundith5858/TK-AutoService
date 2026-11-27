@@ -4,9 +4,13 @@ const { bad } = require('./errors');
 
 const HALF_UP = Decimal.ROUND_HALF_UP;
 
+// ข้อความตัวเลขฐานสิบเท่านั้น — กัน "0x10", "1e3", "Infinity" ที่ Number()/Decimal แปลงได้ (audit LOW-1)
+const INT_RE = /^\s*-?\d+\s*$/;
+const DEC_RE = /^\s*-?\d+(\.\d+)?\s*$/;
+
 /** จำนวนเต็ม >= min (ใช้กับยอดสตางค์และจำนวนสินค้า) */
 function int(v, name, min = 0, max = 1e12) {
-  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  const n = typeof v === 'string' && INT_RE.test(v) ? Number(v) : v;
   if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < min || n > max) {
     throw bad('INVALID_NUMBER', `${name} must be an integer between ${min} and ${max}`, { field: name });
   }
@@ -15,6 +19,7 @@ function int(v, name, min = 0, max = 1e12) {
 
 /** ยอดสกุลต่างประเทศ ทศนิยมไม่เกิน 2 ตำแหน่ง คืนเป็น string */
 function amount(v, name, { allowZero = false } = {}) {
+  if (typeof v === 'string' && !DEC_RE.test(v)) throw bad('INVALID_NUMBER', `${name} is not a number`, { field: name });
   let d;
   try { d = new Decimal(v); } catch { throw bad('INVALID_NUMBER', `${name} is not a number`, { field: name }); }
   if (!d.isFinite() || d.isNegative() || (!allowZero && d.isZero()) || d.decimalPlaces() > 2 || d.gt(1e12)) {
@@ -24,6 +29,7 @@ function amount(v, name, { allowZero = false } = {}) {
 }
 
 function rate(v, name = 'exchange_rate') {
+  if (typeof v === 'string' && !DEC_RE.test(v)) throw bad('INVALID_NUMBER', `${name} is not a number`, { field: name });
   let d;
   try { d = new Decimal(v); } catch { throw bad('INVALID_NUMBER', `${name} is not a number`, { field: name }); }
   if (!d.isFinite() || d.lte(0) || d.gt(1e9)) throw bad('INVALID_NUMBER', `${name} must be > 0`, { field: name });

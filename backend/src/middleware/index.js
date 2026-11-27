@@ -7,6 +7,7 @@ const { Sequelize } = require('sequelize');
 const env = require('../config/env');
 const { can } = require('../config/permissions');
 const { User } = require('../models');
+const { passwordVersion } = require('../utils/passwordVersion');
 const { AppError, forbidden, bad } = require('../utils/errors');
 
 /** ตรวจ JWT และโหลดผู้ใช้จากฐานทุกครั้ง (ปิดบัญชีแล้วใช้ต่อไม่ได้ทันที) */
@@ -16,8 +17,11 @@ async function auth(req, res, next) {
     if (!m) throw new AppError(401, 'UNAUTHENTICATED', 'Login required');
     let payload;
     try { payload = jwt.verify(m[1], env.JWT_SECRET); } catch { throw new AppError(401, 'UNAUTHENTICATED', 'Session expired'); }
-    const user = await User.findByPk(payload.sub);
+    const user = await User.scope('withPassword').findByPk(payload.sub);
     if (!user || !user.is_active) throw new AppError(401, 'UNAUTHENTICATED', 'Account disabled');
+    // เปลี่ยนรหัสผ่านแล้ว token เก่าใช้ไม่ได้ (audit LOW-5)
+    if (payload.pv !== passwordVersion(user.password_hash)) throw new AppError(401, 'UNAUTHENTICATED', 'Session expired');
+    delete user.dataValues.password_hash;
     req.user = user;
     req.can = (perm) => can(user.role, perm);
     next();

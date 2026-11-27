@@ -1,6 +1,6 @@
 # TK Auto Service — Full System Audit Report
 
-วันที่: 2026-11-27 · branch `repair-qc` · ผู้ตรวจ: Claude (session audit) · สถานะ: **ตรวจเสร็จ, แก้ 3 จุดที่ทำเงิน/stock เพี้ยนแล้ว, รายการที่เหลือรอเจ้าของอนุมัติ**
+วันที่: 2026-11-27 · branch `repair-qc` · ผู้ตรวจ: Claude (session audit) · สถานะ: **รอบ 1 แก้ CRITICAL/HIGH 3 จุด · รอบ 2 (เจ้าของอนุมัติ 2026-11-27) แก้ MED-1, MED-2, LOW-1…7 · เหลือ MED-3, MED-4 รอเจ้าของเลือกทาง**
 
 ---
 
@@ -10,8 +10,8 @@
 |---|---|---|---|
 | CRITICAL | 2 | 2 | 0 |
 | HIGH | 1 | 1 | 0 |
-| MEDIUM | 4 | 0 | 4 |
-| LOW | 7 | 0 | 7 |
+| MEDIUM | 4 | 2 (รอบ 2) | 2 (MED-3, MED-4) |
+| LOW | 7 | 7 (รอบ 2) | 0 |
 | INFO / ตามออกแบบ | 4 | — | — |
 
 - **CRITICAL-1** รับของจาก PO สกุลกีบ คิดต้นทุนล็อตด้วยเรต 1 แทน 600 → ต้นทุนสูง **600 เท่า** (ทุน 600,000 กีบ บันทึกเป็น ฿600,000 แทน ฿1,000) กำไรทุกบิลที่ขายล็อตนั้นติดลบ
@@ -51,17 +51,17 @@
 | CRIT-1 | CRITICAL | PO กีบ รับของด้วยเรต 1 → ต้นทุนล็อต ×600 | **แก้แล้ว** |
 | CRIT-2 | CRITICAL | ส่งมอบบิลงานซ่อมผ่านหน้าบิลขาย → stock ตัดซ้ำ | **แก้แล้ว** |
 | HIGH-1 | HIGH | ยกเลิกบิลงานซ่อมผ่านหน้าบิลขาย → อะไหล่ที่เบิกหาย, ใบงานค้าง | **แก้แล้ว** (รวมกันคืนสินค้าก่อนส่งรถ) |
-| MED-1 | MEDIUM | แก้ยอดยกมาของบัญชีให้ต่ำกว่าเงินที่ใช้ไปแล้ว → ยอดติดลบ (ข้ามกฎ F9) | รออนุมัติ |
-| MED-2 | MEDIUM | บิลสั่งจองที่ไม่รับเงิน ส่งซ้ำด้วย client_ref เดิม → ได้ 2 บิล | รออนุมัติ |
+| MED-1 | MEDIUM | แก้ยอดยกมาของบัญชีให้ต่ำกว่าเงินที่ใช้ไปแล้ว → ยอดติดลบ (ข้ามกฎ F9) | **แก้แล้ว (รอบ 2)** |
+| MED-2 | MEDIUM | บิลสั่งจองที่ไม่รับเงิน ส่งซ้ำด้วย client_ref เดิม → ได้ 2 บิล | **แก้แล้ว (รอบ 2)** |
 | MED-3 | MEDIUM | ยกเลิกรับเงินของบิลที่ส่งของแล้ว → กลายเป็นลูกหนี้ แม้ปิดขายติดหนี้ (ไม่ต้องใส่เหตุผล) | รอเจ้าของตัดสิน |
 | MED-4 | MEDIUM | คืนของให้ supplier หลังจ่ายเงินครบ → จ่ายเกินยอดรับ ไม่มีที่บันทึกเงินคืน/เครดิตจาก supplier | รอเจ้าของตัดสิน |
-| LOW-1 | LOW | ตัวเลขฐาน 16 เช่น `"0x10"` ผ่านการตรวจ (ได้ 16) ทั้งจำนวนและยอดเงิน | รออนุมัติ |
-| LOW-2 | LOW | `description` ที่ไม่ใช่ข้อความ → 500 แทน 400 | รออนุมัติ |
-| LOW-3 | LOW | ปรับ stock จำนวนเกิน 2,147,483,647 → 500 (INT ล้น) แทน 400 | รออนุมัติ |
-| LOW-4 | LOW | คืนสินค้าทีละชิ้นจากบรรทัดที่หารไม่ลงตัว อาจค้างเศษ 1 สตางค์ | รออนุมัติ |
-| LOW-5 | LOW | เปลี่ยนรหัสผ่านแล้ว token เดิมยังใช้ได้ถึงหมดอายุ (12 ชม.) | รออนุมัติ |
-| LOW-6 | LOW | จำกัดความถี่เฉพาะ login (20 ครั้ง/15 นาที) ไม่มี limiter รวม | รับได้สำหรับ LAN — บันทึกไว้ |
-| LOW-7 | LOW | ย้อนวันที่ใบปรับ/โอน stock ได้โดยบทบาทคลัง (`allowBackdate`) | รอเจ้าของตัดสิน |
+| LOW-1 | LOW | ตัวเลขฐาน 16 เช่น `"0x10"` ผ่านการตรวจ (ได้ 16) ทั้งจำนวนและยอดเงิน | **แก้แล้ว (รอบ 2)** |
+| LOW-2 | LOW | `description` ที่ไม่ใช่ข้อความ → 500 แทน 400 | **แก้แล้ว (รอบ 2)** |
+| LOW-3 | LOW | ปรับ stock จำนวนเกิน 2,147,483,647 → 500 (INT ล้น) แทน 400 | **แก้แล้ว (รอบ 2)** |
+| LOW-4 | LOW | คืนสินค้าทีละชิ้นจากบรรทัดที่หารไม่ลงตัว อาจค้างเศษ 1 สตางค์ | **แก้แล้ว (รอบ 2)** |
+| LOW-5 | LOW | เปลี่ยนรหัสผ่านแล้ว token เดิมยังใช้ได้ถึงหมดอายุ (12 ชม.) | **แก้แล้ว (รอบ 2)** |
+| LOW-6 | LOW | จำกัดความถี่เฉพาะ login (20 ครั้ง/15 นาที) ไม่มี limiter รวม | **แก้แล้ว (รอบ 2)** limiter รวม 1,200 คำขอ/นาที/IP |
+| LOW-7 | LOW | ย้อนวันที่ใบปรับ/โอน stock ได้โดยบทบาทคลัง (`allowBackdate`) | **แก้แล้ว (รอบ 2)** ย้อนวันต้องมี finance.manage |
 | INFO-1 | INFO | ช่างคนอื่นเปิดดูใบงานซ่อมที่อยู่ช่วง QC ได้ | ตามออกแบบ RQ-19 (ราคาถูกซ่อน) |
 | INFO-2 | INFO | ฝ่ายขายใส่ราคาสูงกว่าราคาตั้งได้ | ตามออกแบบ (ต่ำกว่า/ส่วนลดต้องมีสิทธิ์) |
 | INFO-3 | INFO | รับเงินเกินเศษต่ำกว่าขั้นทอน ร้านเก็บเป็นเศษ (rounding) | ตามกฎ D15/E5 |
@@ -91,7 +91,7 @@
 - แก้: ยกเลิกจาก API ขายไม่ได้ถ้าเป็นบิลงานซ่อม (เรียกจาก jobService ที่ส่ง transaction มายังได้ตามเดิม) · คืนสินค้าผ่านบิลขายได้เมื่อส่งรถแล้วเท่านั้น
 - ทดสอบ: 409 `REPAIR_BILL` · ยกเลิกที่หน้างานยังคืนอะไหล่ (+1) · คืนสินค้าหลังส่งรถได้ (+1)
 
-## 7. รายละเอียด MEDIUM / LOW (รออนุมัติ)
+## 7. รายละเอียด MEDIUM / LOW (ข้อเสนอเดิมรอบ 1 — ผลแก้รอบ 2 อยู่หัวข้อ 7.1)
 
 | ID | ไฟล์ / API | สาเหตุ | ทางแก้ที่เสนอ | เทสต์ที่จะเพิ่ม |
 |---|---|---|---|---|
@@ -105,6 +105,27 @@
 | LOW-4 | `salesService.returnItems` | `mulDiv(net, qty, item.qty)` ต่อครั้ง ไม่สะสม | คิดแบบสะสมเหมือน `lineValue` ของ PO (ครั้งที่คืนครบได้เศษที่เหลือ) | คืน 1+1+1 ของบรรทัด ฿1,000 = ฿1,000 พอดี |
 | LOW-5 | `middleware.auth` | JWT ไม่มีเวอร์ชันรหัสผ่าน | เก็บ `password_changed_at` เทียบกับ `iat` | login เก่าหลังเปลี่ยนรหัส = 401 |
 | LOW-7 | `stockService` `allowBackdate: true` | ตั้งใจให้คลังย้อนวันได้ | เจ้าของยืนยันว่าคงไว้หรือให้เฉพาะ finance.manage | — |
+
+### 7.1 รอบ 2 — แก้ตามที่เจ้าของอนุมัติ
+
+| ID | แก้ที่ | สิ่งที่เปลี่ยน | ทดสอบ |
+|---|---|---|---|
+| MED-1 | `accountService.update` | แก้ยอดยกมา/วันเริ่มแล้วตรวจ F9 ทันที ติดลบ = 409 `INSUFFICIENT_FUNDS` บอกยอดที่ขาด ข้อมูลไม่เปลี่ยน | ยกมา 100 USD ใช้ 80 → แก้เป็น 0 ได้ 409 ขาด 80.00 ยอดยังเป็น 100 · แก้เป็น 80 ได้ |
+| MED-2 | migration `022_order_client_ref`, `salesService.createOrder`, `SaleFormView.vue` | `sales_orders.client_ref` UNIQUE · สร้างบิลด้วย ref เดิม = คืนบิลเดิม (ตามลำดับและพร้อมกัน) · หน้าสร้างบิลส่ง ref ทุกครั้ง (เดิมส่งเฉพาะตอนมีมัดจำ) | ส่งซ้ำ 2 แบบ ได้บิลเดียว |
+| LOW-1 | `utils/money.js` | ข้อความตัวเลขต้องเป็นฐานสิบ: `"0x10"`, `"1e3"`, `"Infinity"`, `"12.0"` (จำนวน) = 400 · `" 2 "` ยังรับ | จำนวน, ยอดรับเงิน, เรต |
+| LOW-2 | `salesService.buildItems` | `description` ไม่ใช่ข้อความ = 400 `INVALID_VALUE` | 123 → 400 |
+| LOW-3 | `stockService` | เพดาน 1,000,000 ต่อบรรทัด (ปรับ/ชำรุด/นับ/โอน) = 400 แทน 500 | 3,000,000,000 → 400 ทั้ง 3 แบบ |
+| LOW-4 | `salesService.returnItems` | ยอดคืนคิดสะสม | บรรทัด 1,000.00 × 3 คืน 1+1+1 = 333.33 + 333.34 + 333.33 = 1,000.00 พอดี |
+| LOW-5 | `middleware.auth`, `masterService`, `utils/passwordVersion.js`, `AppLayout.vue` | token มีลายเซ็นของรหัสผ่าน (`pv`) เปลี่ยนรหัส/เจ้าของตั้งรหัสใหม่ → token เก่า 401 · คนที่เปลี่ยนรหัสเองได้ token ใหม่กลับไปเลย | token เครื่องอื่น 401 · token ใหม่ 200 · เจ้าของตั้งรหัสใหม่ → 401 |
+| LOW-6 | `routes/index.js` | limiter รวม 1,200 คำขอ/นาที/IP (ฐานทดสอบ 100,000) ตอบ 429 `TOO_MANY_REQUESTS` | มี header RateLimit |
+| LOW-7 | `stockService` | ใบปรับ/โอน stock ย้อนวันต้องมี `finance.manage` (เจ้าของ/ผู้จัดการ/บัญชี) · คลัง 403 `BACKDATE_DENIED` · ใบรับของ/คืน supplier ยังย้อนได้ตามเดิม | คลัง 403 ทั้ง 2 แบบ · ผู้จัดการทำได้ |
+
+ผลข้างเคียงที่ต้องรู้: หลังเปิด backend ใหม่ **ทุกคนต้องเข้าสู่ระบบใหม่ 1 ครั้ง** (token เดิมไม่มี `pv`)
+
+Migration 022 (เพิ่มคอลัมน์ว่าง + unique index ไม่แตะข้อมูลเดิม):
+- ฐานทดสอบ: สำรอง `backups/tk_autoservice_test-20261127-1440.sql` → รันแล้ว 1,655 → 1,656 แถว (= schema_migrations +1)
+- ฐานจริง: สำรอง `backups/tk_autoservice-20261127-1440.sql` → รันแล้ว 317 → 318 แถว (= schema_migrations +1)
+- ทั้ง 2 ฐาน 870 → 871 คอลัมน์ ตรงกัน
 
 ## 8. Input validation matrix (ทดสอบจริง)
 
@@ -175,11 +196,12 @@
 ## 15. ผลทดสอบอัตโนมัติ
 
 - ชุดเทสต์เดิม `npm test` บนฐานทิ้ง: ก่อนแก้ 66/66 · หลังแก้ **67/67** (เพิ่มเทสต์ `audit 2026-11-27`)
-- probe `tests/audit.test.js` 108 เคส: ก่อนแก้ 97 ผ่าน / 11 ไม่ผ่าน · หลังแก้ **100 / 8** (ที่เหลือ = MED-1, MED-2, LOW-1×2, LOW-2, LOW-3, INFO-1 และ I-CASH-03 ซึ่งเป็นผลตามมาของ MED-1)
+- probe `tests/audit.test.js` 108 เคส: ก่อนแก้ 97 ผ่าน / 11 ไม่ผ่าน · หลังรอบ 1 **100 / 8** · หลังรอบ 2 **108 / 0** (S-IDOR-01 เปลี่ยนเป็นตรวจว่าช่างที่เปิดงานช่วง QC ไม่เห็นราคา/ต้นทุน ตาม RQ-19)
+- `npm test` หลังรอบ 2: **68/68**
 - รัน: `cd backend && DB_NAME=tk_autoservice_audit_test node --test tests/audit.test.js` (ฐานต้องลงท้าย `_test` และไม่ใช่ `tk_autoservice_test`) แล้วลบฐานทิ้ง
 - Playwright E2E 6 เคสเดิม: รอบนี้ไม่ได้รัน (ไม่ได้แก้ส่วนที่ E2E ครอบคลุม นอกจากปุ่มหน้าบิล ซึ่งตรวจบนจอแล้ว)
 
-ตารางผลหลังแก้ (ID, โมดูล, สถานการณ์, input, คาดหวัง, ได้จริง, ผล):
+ตารางผลหลังแก้รอบ 2 (ID, โมดูล, สถานการณ์, input, คาดหวัง, ได้จริง, ผล):
 
 | ID | Module | Scenario | Input | Expected | Actual | Result |
 |---|---|---|---|---|---|---|
@@ -192,7 +214,7 @@
 | V-QTY-07 | Sales/order | item qty="" | `{"customer_id":1,"items":[{"item_type":"product","product_id":1,"qty":""}]}` | 400 INVALID_NUMBER | 400 INVALID_NUMBER | PASS |
 | V-QTY-08 | Sales/order | item qty=null | `{"customer_id":1,"items":[{"item_type":"product","product_id":1,"qty":null}]}` | 400 INVALID_NUMBER | 400 INVALID_NUMBER | PASS |
 | V-QTY-09 | Sales/order | item qty=1e20 | `{"customer_id":1,"items":[{"item_type":"product","product_id":1,"qty":100000000000000000000}]}` | 400 INVALID_NUMBER | 400 INVALID_NUMBER | PASS |
-| V-QTY-10 | Sales/order | item qty="0x10" | `{"customer_id":1,"items":[{"item_type":"product","product_id":1,"qty":"0x10"}]}` | 400 INVALID_NUMBER | 200 | **FAIL** |
+| V-QTY-10 | Sales/order | item qty="0x10" | `{"customer_id":1,"items":[{"item_type":"product","product_id":1,"qty":"0x10"}]}` | 400 INVALID_NUMBER | 400 INVALID_NUMBER | PASS |
 | V-QTY-11 | Sales/order | item qty=" 2 " | `{"customer_id":1,"items":[{"item_type":"product","product_id":1,"qty":" 2 "}]}` | 200 | 200 | PASS |
 | V-PRICE-01 | Sales/order | unit_price_thb 100000 (owner) | `{"customer_id":1,"items":[{"item_type":"product","product_id":1,"qty":1,"unit_price_thb":100000}]}` | 200 | 200 | PASS |
 | V-PRICE-02 | Sales/order | unit_price_thb 0 (owner) | `{"customer_id":1,"items":[{"item_type":"product","product_id":1,"qty":1,"unit_price_thb":0}]}` | 200 | 200 | PASS |
@@ -213,14 +235,14 @@
 | V-TAMP-01 | Sales/price | sales role sends price below list (tamper) | `{"customer_id":1,"items":[{"item_type":"product","product_id":1,"qty":1,"unit_price_thb":1}]}` | 403 PRICE_OVERRIDE_DENIED | 403 PRICE_OVERRIDE_DENIED | PASS |
 | V-TAMP-02 | Sales/price | sales role sends price ABOVE list | `{"customer_id":1,"items":[{"item_type":"product","product_id":1,"qty":1,"unit_price_thb":999999}]}` | 200 | 200 | PASS |
 | V-TAMP-03 | Sales/price | total computed server-side from DB price | `{"unit_price_thb":999999}` | total = 999999 (server copies accepted price; list price not used) | 999999 | PASS |
-| V-DESC-01 | Sales/order | description is a number (not string) | `{"customer_id":1,"items":[{"item_type":"product","product_id":1,"qty":1,"description":12345}]}` | 400 | 500 SERVER_ERROR | **FAIL** |
+| V-DESC-01 | Sales/order | description is a number (not string) | `{"customer_id":1,"items":[{"item_type":"product","product_id":1,"qty":1,"description":12345}]}` | 400 | 400 INVALID_VALUE | PASS |
 | V-PAY-01 | Payments | THB "1.555" | `{"lines":[{"method":"cash","currency":"THB","amount":"1.555"}]}` | 400 | 400 INVALID_NUMBER | PASS |
 | V-PAY-02 | Payments | THB -1 | `{"lines":[{"method":"cash","currency":"THB","amount":-1}]}` | 400 | 400 INVALID_NUMBER | PASS |
 | V-PAY-03 | Payments | THB 0 | `{"lines":[{"method":"cash","currency":"THB","amount":0}]}` | 400 | 400 INVALID_NUMBER | PASS |
 | V-PAY-04 | Payments | THB "ABC" | `{"lines":[{"method":"cash","currency":"THB","amount":"ABC"}]}` | 400 | 400 INVALID_NUMBER | PASS |
 | V-PAY-05 | Payments | THB 1e13 | `{"lines":[{"method":"cash","currency":"THB","amount":10000000000000}]}` | 400 | 400 INVALID_NUMBER | PASS |
 | V-PAY-06 | Payments | LAK 1.5 | `{"lines":[{"method":"cash","currency":"LAK","amount":1.5}]}` | 400 | 400 INVALID_NUMBER | PASS |
-| V-PAY-07 | Payments | USD "0x10" | `{"lines":[{"method":"cash","currency":"USD","amount":"0x10"}]}` | 400 | 200 | **FAIL** |
+| V-PAY-07 | Payments | USD "0x10" | `{"lines":[{"method":"cash","currency":"USD","amount":"0x10"}]}` | 400 | 400 INVALID_NUMBER | PASS |
 | V-PAY-08 | Payments | method "card" | `{"lines":[{"method":"card","currency":"THB","amount":10}]}` | 400 | 400 INVALID_VALUE | PASS |
 | V-PAY-09 | Payments | transfer not confirmed | `{"lines":[{"method":"transfer","currency":"THB","amount":10}]}` | 400 | 400 TRANSFER_NOT_CONFIRMED | PASS |
 | V-PAY-10 | Payments | transfer over balance (no change from transfer) | `{"lines":[{"method":"transfer","received":true,"currency":"THB","amount":2000}]}` | 409 OVER_PAYMENT | 409 OVER_PAYMENT | PASS |
@@ -228,9 +250,9 @@
 | V-ADJ-02 | Stock/adjust | adjust 0 | `{"type":"adjust","warehouse_id":1,"items":[{"product_id":2,"qty":0}]}` | 400 | 400 INVALID_NUMBER | PASS |
 | V-ADJ-03 | Stock/adjust | adjust 1.5 | `{"type":"adjust","warehouse_id":1,"items":[{"product_id":2,"qty":1.5}]}` | 400 | 400 INVALID_NUMBER | PASS |
 | V-ADJ-04 | Stock/adjust | adjust "ABC" | `{"type":"adjust","warehouse_id":1,"items":[{"product_id":2,"qty":"ABC"}]}` | 400 | 400 INVALID_NUMBER | PASS |
-| V-ADJ-05 | Stock/adjust | adjust 3e9 (INT overflow) | `{"type":"adjust","warehouse_id":1,"items":[{"product_id":2,"qty":3000000000}]}` | 400 | 500 SERVER_ERROR | **FAIL** |
+| V-ADJ-05 | Stock/adjust | adjust 3e9 (INT overflow) | `{"type":"adjust","warehouse_id":1,"items":[{"product_id":2,"qty":3000000000}]}` | 400 | 400 INVALID_NUMBER | PASS |
 | V-ADJ-06 | Stock/adjust | adjust -999 (more than on hand) | `{"type":"adjust","warehouse_id":1,"items":[{"product_id":2,"qty":-999}]}` | 409 | 409 INSUFFICIENT_STOCK | PASS |
-| V-ADJ-07 | Stock/adjust | damage qty 3e9 | `{"type":"damage","warehouse_id":1,"items":[{"product_id":2,"qty":3000000000}]}` | 409 | 409 INSUFFICIENT_STOCK | PASS |
+| V-ADJ-07 | Stock/adjust | damage qty 3e9 | `{"type":"damage","warehouse_id":1,"items":[{"product_id":2,"qty":3000000000}]}` | 400 INVALID_NUMBER | 400 INVALID_NUMBER | PASS |
 | V-CUS-01 | Customers | credit_limit -1 | `{"name":"x","credit_limit":-1}` | 400 | 400 INVALID_NUMBER | PASS |
 | V-CUS-02 | Customers | credit_limit 1.5 | `{"name":"x","credit_limit":1.5}` | 400 | 400 INVALID_NUMBER | PASS |
 | V-CUS-03 | Customers | name 300 chars | `{"name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...` | 400 | 400 TOO_LONG | PASS |
@@ -243,23 +265,23 @@
 | V-PO-03 | Purchasing | PO tax_rate 101 | `{"supplier_id":1,"items":[{"product_id":1,"qty":1,"unit_price":10,"tax_rate":101}]}` | 400 | 400 INVALID_NUMBER | PASS |
 | V-ACC-01 | Cash accounts | transfer to_amount "ABC" (cross currency) | `{"from_account_id":1,"to_account_id":2,"from_amount":10,"to_amount":"ABC"}` | 400 | 400 INVALID_NUMBER | PASS |
 | F-VAT-01 | Finance/VAT | VAT included computed on total after item + bill discount | `3×1000 −100 −50, VAT 7% incl` | total 285000, vat 18645 | 285000/18645 | PASS |
-| F-INV-01 | Payments | invoice total = paid + outstanding | `SO-2026-00010` | paid 285000 balance 0 | 285000/0 | PASS |
+| F-INV-01 | Payments | invoice total = paid + outstanding | `SO-2026-00009` | paid 285000 balance 0 | 285000/0 | PASS |
 | F-RET-01 | Sales/return | return 1+1+1 of 3: returned total = line net | `net 285000 / qty 3` | returned 285000, paid 0 | returned 285000, paid 0, balance 0 | PASS |
-| P-DUP-01 | POS | same client_ref sent twice in parallel | `client_ref audit-dup-0001 ×2` | 1 payment, both responses same order id | status 200/200, payments 1, ids 11/11 | PASS |
+| P-DUP-01 | POS | same client_ref sent twice in parallel | `client_ref audit-dup-0001 ×2` | 1 payment, both responses same order id | status 200/200, payments 1, ids 10/10 | PASS |
 | P-DUP-02 | POS | no orphan order from the losing request | `parallel dup` | losing tx rolled back | orders linked 1/1 | PASS |
-| P-DUP-03 | POS | pre-order without payment, same client_ref twice | `client_ref audit-pre-0001 ×2, no payments` | same order id (idempotent) | ids 13/14 | **FAIL** |
+| P-DUP-03 | POS | pre-order without payment, same client_ref twice | `client_ref audit-pre-0001 ×2, no payments` | same order id (idempotent) | ids 12/12 | PASS |
 | P-DUP-04 | Payments | deposit with same client_ref twice in parallel | `{"lines":[{"method":"cash","currency":"THB","amount":"500.00"}],"client_ref":"audit-pay-0001"}` | paid 50000 once | status 200/200, paid 50000 | PASS |
 | P-DUP-05 | Payments | reuse client_ref on another order | `{"lines":[{"method":"cash","currency":"THB","amount":"500.00"}],"client_ref":"audit-pay-0001"}` | 409 DUPLICATE_REF | 409 DUPLICATE_REF | PASS |
 | P-CONC-01 | POS/stock | 3 parallel sales of 1 remaining unit (after V-ADJ-01 +1 = 2 on hand) | `qty 1 ×3 parallel` | success = units on hand, stock never < 0 | ok 2, statuses 200/200/409, left 0, lots 1+1 | PASS |
 | P-CONC-02 | POS/cash | failed parallel sales leave no cash rows | `after P-CONC-01` | 0 orphan cash rows | 0 | PASS |
 | R-ISS-01 | Repair/parts | issue 2 parts deducts stock once | `issue qty 2` | stock 19 → 17 | 19 → 17 | PASS |
-| R-BYP-01 | Repair/sales bypass | POST /sales-orders/:id/deliver on a repair bill (sales role) | `order 20` | 409 (must use repair close) and stock unchanged | 409 REPAIR_BILL · stock 17 → 17 | PASS |
+| R-BYP-01 | Repair/sales bypass | POST /sales-orders/:id/deliver on a repair bill (sales role) | `order 18` | 409 (must use repair close) and stock unchanged | 409 REPAIR_BILL · stock 17 → 17 | PASS |
 | R-BYP-02 | Repair/stock ledger | movements sum = lots remaining after bypass attempt | `product 1` | equal | movements 17 vs lots 17 | PASS |
-| R-BYP-03 | Repair/sales bypass | POST /sales-orders/:id/cancel on a repair bill with issued parts | `order 21` | 409 (cancel through the job) — or parts returned + job cancelled | 409 REPAIR_BILL · stock 16 → 16 · job in_progress/repairing | PASS |
+| R-BYP-03 | Repair/sales bypass | POST /sales-orders/:id/cancel on a repair bill with issued parts | `order 19` | 409 (cancel through the job) — or parts returned + job cancelled | 409 REPAIR_BILL · stock 16 → 16 · job in_progress/repairing | PASS |
 | B-LAK-01 | Purchasing/LAK | PO in LAK stores shop rate | `600,000 LAK` | exchange_rate 600 | 600.000000 | PASS |
 | B-LAK-02 | Purchasing/LAK | receive LAK PO: goods_thb = 600,000 ÷ 600 = 1,000 baht | `600,000 LAK @600` | goods_thb 100000, unit_cost_thb 100000 | rate 600.000000, goods_thb 100000, unit_cost 100000 | PASS |
 | C-F9-01 | Cash/F9 | expense more than balance | `{"kind":"expense","category_id":1,"method":"cash","currency":"USD","amount":50,"account_id":7}` | 409 INSUFFICIENT_FUNDS | 409 INSUFFICIENT_FUNDS | PASS |
-| C-F9-02 | Cash/F9 | lower opening balance below money already spent | `opening 100 → 0 after spending 80` | 409 (balance would be −80) | 200 · balance -80.00 | **FAIL** |
+| C-F9-02 | Cash/F9 | lower opening balance below money already spent | `opening 100 → 0 after spending 80` | 409 (balance would be −80) | 409 · balance 20.00 | PASS |
 | S-RBAC-01 | RBAC | technician lists sales orders | `/sales-orders` | 403 | 403 FORBIDDEN | PASS |
 | S-RBAC-02 | RBAC | auditor creates order | `{"items":[]}` | 403 | 403 FORBIDDEN | PASS |
 | S-RBAC-03 | RBAC | auditor voids payment | `{}` | 403 | 403 FORBIDDEN | PASS |
@@ -268,7 +290,7 @@
 | S-RBAC-06 | RBAC | accountant changes settings | `{"vat_rate":1}` | 403 | 403 FORBIDDEN | PASS |
 | S-RBAC-07 | RBAC | no token | `/sales-orders` | 401 | 401 UNAUTHENTICATED | PASS |
 | S-RBAC-08 | RBAC | forged token | `/auth/me` | 401 | 401 UNAUTHENTICATED | PASS |
-| S-IDOR-01 | IDOR | technician2 opens a repair job not assigned | `/jobs/1` | 403 | 200 | **FAIL** |
+| S-IDOR-01 | IDOR | technician2 opens a repair job in QC phase (RQ-19) | `/jobs/1` | 200 without prices/cost (or 403) | 200 leaked: none | PASS |
 | S-DATA-01 | Sensitive data | technician product list hides cost | `/products` | no cost_price | hidden | PASS |
 | S-DATA-02 | Sensitive data | user list never returns password_hash | `/users` | no password_hash | absent | PASS |
 | S-MASS-01 | Mass assignment | POST /customers with id/created_at | `{"id":999999}` | id ignored | id 2, code HACK-1 | PASS |
@@ -286,7 +308,7 @@
 | I-PAY-02 | Integrity/payments | Σ payment_lines.amount_thb = applied + rounding (refund = −total) | `all payments` | 0 mismatches | [] | PASS |
 | I-CASH-01 | Integrity/cash | cash ledger per payment = payment lines | `all payments` | 0 mismatches | [] | PASS |
 | I-CASH-02 | Integrity/cash | every cash row has an account (F2) | `cash_transactions` | 0 | 0 | PASS |
-| I-CASH-03 | Integrity/cash | no account balance below 0 (F9) | `financial_accounts` | 0 negative | [{"code":"AUDUSD2","bal":"-80.00"}] | **FAIL** |
+| I-CASH-03 | Integrity/cash | no account balance below 0 (F9) | `financial_accounts` | 0 negative | [] | PASS |
 | I-FK-01 | Integrity/schema | foreign keys exist | `information_schema` | > 0 | 120 | PASS |
 | I-DEC-01 | Integrity/schema | no FLOAT/DOUBLE columns | `information_schema` | 0 | [] | PASS |
 | I-UQ-01 | Integrity/schema | payments.client_ref unique index | `information_schema` | 1 | 1 | PASS |
@@ -303,12 +325,10 @@
 - กดฟอร์มทุกหน้าใหม่ทั้งหมด, Playwright E2E รอบใหม่
 - ทดสอบโหลดจำนวนมาก (หลายเครื่องพร้อมกันนาน ๆ)
 
-ขออนุมัติ (ให้เจ้าของเลือก):
-1. แก้ MED-1 (ยอดยกมาติดลบไม่ได้) — แนะนำ
-2. แก้ MED-2 (กันบิลสั่งจองซ้ำ — ต้องมี migration เพิ่มคอลัมน์ ต้องสำรองฐานก่อน) — แนะนำ
-3. MED-3 ยกเลิกเงินบิลที่ส่งของแล้ว: (ก) ต้องใส่เหตุผล (ข) ห้ามเมื่อปิดขายติดหนี้ (ค) คงเดิม
-4. MED-4 คืนของ supplier หลังจ่ายครบ: บันทึกเงินคืน หรือ เครดิต PO ถัดไป
-5. แก้ LOW-1…LOW-5 ชุดเดียว (ไม่กระทบกฎธุรกิจ) — แนะนำ
-6. LOW-7 คงให้คลังย้อนวันใบปรับ/โอน stock ได้หรือไม่
+ยังรอเจ้าของเลือก:
+1. MED-3 ยกเลิกเงินบิลที่ส่งของแล้ว: (ก) ต้องใส่เหตุผล (ข) ห้ามเมื่อปิดขายติดหนี้ ให้ใช้คืนสินค้าแทน (ค) คงเดิม
+2. MED-4 คืนของ supplier หลังจ่ายครบ: บันทึกเงินคืนเข้าบัญชี หรือ เครดิตใช้กับ PO ถัดไป
 
-ไฟล์ที่เปลี่ยนรอบนี้: `backend/src/services/purchaseService.js`, `backend/src/services/salesService.js`, `frontend/src/views/OrderDetailView.vue`, `backend/tests/api.test.js`, `backend/tests/audit.test.js` (ใหม่), `docs/FULL_SYSTEM_AUDIT_REPORT.md` (ใหม่)
+ไฟล์ที่เปลี่ยนรอบ 2: `backend/src/utils/money.js`, `utils/passwordVersion.js` (ใหม่), `middleware/index.js`, `routes/index.js`, `controllers/masterController.js`, `services/masterService.js`, `services/accountService.js`, `services/salesService.js`, `services/stockService.js`, `models/index.js`, `migrations/022_order_client_ref.js` (ใหม่), `migrations/index.js`, `frontend/src/layouts/AppLayout.vue`, `frontend/src/views/SaleFormView.vue`, `backend/tests/api.test.js`, `backend/tests/audit.test.js`
+
+ไฟล์ที่เปลี่ยนรอบ 1: `backend/src/services/purchaseService.js`, `backend/src/services/salesService.js`, `frontend/src/views/OrderDetailView.vue`, `backend/tests/api.test.js`, `backend/tests/audit.test.js` (ใหม่), `docs/FULL_SYSTEM_AUDIT_REPORT.md` (ใหม่)

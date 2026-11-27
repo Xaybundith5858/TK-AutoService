@@ -2,6 +2,7 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const env = require('../config/env');
+const { passwordVersion } = require('../utils/passwordVersion');
 const { ROLES, ROLE_NAMES } = require('../config/permissions');
 const m = require('../models');
 const { Op, tx } = m;
@@ -24,9 +25,10 @@ async function login(username, password) {
   if (typeof username !== 'string' || typeof password !== 'string') throw fail;
   const user = await m.User.scope('withPassword').findOne({ where: { username } });
   if (!user || !user.is_active || !(await bcrypt.compare(password, user.password_hash))) throw fail;
-  const token = jwt.sign({ sub: user.id }, env.JWT_SECRET, { expiresIn: env.JWT_EXPIRES_IN });
-  return { token, user: publicUser(user) };
+  return { token: signToken(user), user: publicUser(user) };
 }
+/** token ผูกกับรหัสผ่านปัจจุบัน (pv) — เปลี่ยนรหัสแล้ว token เก่าใช้ไม่ได้ทันที (audit LOW-5) */
+const signToken = (user) => jwt.sign({ sub: user.id, pv: passwordVersion(user.password_hash) }, env.JWT_SECRET, { expiresIn: env.JWT_EXPIRES_IN });
 const publicUser = (u) => ({ id: u.id, username: u.username, full_name: u.full_name, role: u.role, phone: u.phone, is_active: u.is_active, permissions: ROLES[u.role] || [] });
 
 /** ค่าตอบแทนช่าง (R6): % คอมจากค่าแรง เป็น basis point 0–10,000 · เงินเดือนเป็นสตางค์ (ข้อมูลอ้างอิง) ว่างได้ */
@@ -72,7 +74,7 @@ async function changeOwnPassword(actor, current, next) {
   const u = await m.User.scope('withPassword').findByPk(actor.id);
   if (!(await bcrypt.compare(String(current || ''), u.password_hash))) throw bad('WRONG_PASSWORD', 'Current password is wrong');
   await u.update({ password_hash: await bcrypt.hash(checkPassword(next), 10) });
-  return true;
+  return signToken(u); // token ใหม่ให้เครื่องที่เปลี่ยนรหัส · เครื่องอื่นต้องเข้าระบบใหม่
 }
 
 const listUsers = async (query) => (await m.User.findAll({

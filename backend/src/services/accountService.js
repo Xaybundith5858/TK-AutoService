@@ -126,6 +126,8 @@ function update(id, data, user) {
     const before = {};
     for (const k of Object.keys(patch)) before[k] = a[k];
     await a.update(patch, { transaction: t });
+    // กฎ F9 (audit MED-1): แก้ยอดยกมา/วันเริ่มแล้วยอดต้องไม่ติดลบ เช่น ยกมา 100 ใช้ไป 80 → แก้เป็น 0 ไม่ได้ (ขาด 80)
+    if (patch.opening_balance !== undefined || patch.opening_date !== undefined) await common.assertFunds(a.id, t);
     if (patch.is_default) await unsetOtherDefaults(a, t);
     await common.audit(user, 'update', 'financial_account', a.id, { code: a.code, before, after: patch }, t);
     return a.id;

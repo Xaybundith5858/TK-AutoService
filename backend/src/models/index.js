@@ -376,7 +376,8 @@ const SalesOrder = def('SalesOrder', 'sales_orders', {
   salesperson_id: fk(), note: { type: T.TEXT }, user_id: fk(),
   pickup_deadline: { type: T.DATEONLY }, // วันสุดท้ายที่ให้ลูกค้ามารับของ (D18) ไม่บังคับ
   receipt_prints: { type: T.INTEGER, allowNull: false, defaultValue: 0 }, // จำนวนครั้งที่พิมพ์ใบเสร็จ 80mm (H3) ครั้งที่ 2+ = สำเนา
-}, { indexes: [{ fields: ['order_date'] }, { fields: ['customer_id'] }] });
+  client_ref: { type: T.STRING(40), allowNull: true }, // กันบันทึกบิลซ้ำ (audit MED-2) — unique index ชื่อ sales_orders_client_ref
+}, { indexes: [{ fields: ['order_date'] }, { fields: ['customer_id'] }, { fields: ['client_ref'], unique: true, name: 'sales_orders_client_ref' }] });
 // ริบมัดจำ (D17): ลูกค้ายกเลิกสั่งจอง ร้านไม่คืนเงิน → เงินที่รับไว้ทั้งหมดเป็นรายได้ของร้าน ณ วันที่ยกเลิก (ไม่มีเงินเข้า/ออกเพิ่ม)
 const DepositForfeit = def('DepositForfeit', 'deposit_forfeits', {
   order_id: fk(false), forfeit_date: { type: T.DATEONLY, allowNull: false }, amount_thb: thb('amount_thb'),

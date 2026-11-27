@@ -168,7 +168,7 @@ function payload(extra = {}) {
   };
 }
 
-const clientRef = newRef(); // กันบันทึกรับเงินซ้ำเมื่อกดซ้ำ/เน็ตหลุด (กฎ E9)
+const clientRef = newRef(); // กันบันทึกบิล/รับเงินซ้ำเมื่อกดซ้ำ/เน็ตหลุด (กฎ E9) — ส่งทุกครั้ง แม้ไม่มีมัดจำ (audit MED-2)
 async function save(approve = false) {
   if (problems.value.length) return;
   busy.value = true;
@@ -184,7 +184,7 @@ async function save(approve = false) {
       router.push({ name: 'job', params: { id: r.id } });
     } else {
       const pays = payments.value.filter((l) => l.amount);
-      const r = await api.post('/sales-orders', payload({ deliver_now: deliverNow.value, payments: pays, approve_credit: approve, change_currency: payCurrency(pays), ...(pays.length ? { client_ref: clientRef } : {}) }));
+      const r = await api.post('/sales-orders', payload({ deliver_now: deliverNow.value, payments: pays, approve_credit: approve, change_currency: payCurrency(pays), client_ref: clientRef }));
       app.ok();
       router.push({ name: 'order', params: { id: r.id } });
     }
