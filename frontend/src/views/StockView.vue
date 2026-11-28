@@ -19,6 +19,7 @@ const warehouses = ref([]);
 const warehouseId = ref(null);
 const lowOnly = ref(false);
 const moveType = ref(null);
+const moveProduct = ref(null); // OD-1: ดูการเคลื่อนไหวของสินค้าตัวเดียว (API กรอง product_id อยู่แล้ว)
 const balTable = ref(null);
 syncQuery({ tab: [tab, ['balances', 'movements', 'docs']], low: [lowOnly, 'bool'] });
 
@@ -32,7 +33,7 @@ const balHeaders = computed(() => [
   { key: 'qty', title: t('stock.onHand'), align: 'end' }, { key: 'min_stock', title: t('prod.minStock'), align: 'end' },
   ...(showCost ? [{ key: 'value_thb', title: t('stock.value'), align: 'end' }] : []),
 ]);
-const moveParams = computed(() => ({ warehouse_id: warehouseId.value, type: moveType.value }));
+const moveParams = computed(() => ({ warehouse_id: warehouseId.value, type: moveType.value, product_id: moveProduct.value?.id }));
 const moveHeaders = computed(() => [
   { key: 'created_at', title: t('c.date') }, { key: 'product', title: t('c.item'), sortable: false }, { key: 'type', title: t('c.type') },
   { key: 'qty', title: t('c.qty'), align: 'end' }, ...(showCost ? [{ key: 'unit_cost_thb', title: t('c.cost'), align: 'end' }] : []),
@@ -122,6 +123,8 @@ async function openAdjustment(row) {
 
     <ListTable v-else-if="tab === 'movements'" endpoint="/stock/movements" :headers="moveHeaders" :params="moveParams" :searchable="false">
       <template #filters>
+        <v-chip v-if="moveProduct" closable size="large" label class="mv-prod" :close-label="$t('c.clear')" @click:close="moveProduct = null"><v-icon start icon="mdi-tag-outline" />{{ moveProduct.sku }} · {{ moveProduct.name }}</v-chip>
+        <ProductPicker v-else :label="$t('stock.filterProduct')" class="mv-pick" @pick="(p) => (moveProduct = p)" />
         <v-select v-model="moveType" :items="MOVE_TYPES.map((v) => ({ value: v, title: $t(`move.${v}`) }))" clearable :label="$t('c.type')" style="max-width: 220px" />
         <v-select v-if="warehouses.length > 1" v-model="warehouseId" :items="warehouses" item-title="name" item-value="id" clearable :label="$t('stock.warehouse')" style="max-width: 220px" />
       </template>
@@ -207,5 +210,8 @@ async function openAdjustment(row) {
 </template>
 
 <style scoped>
+.mv-pick { max-width: 320px; min-width: 220px; }
+.mv-prod { max-width: 340px; }
+
 .small { font-size: var(--fs-xs); }
 </style>

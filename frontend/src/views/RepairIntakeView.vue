@@ -15,6 +15,9 @@ import { carOf } from '../utils/repair';
 
 const app = useApp();
 const router = useRouter();
+// OD-2: มาจากหน้าลูกค้า (router state { customer, vehicle }) — ไม่ใช้ query เพราะ router-view ผูก key กับ fullPath
+const fromCustomer = { ...(window.history.state || {}) };
+let wantVehicle = Number(fromCustomer.vehicle) || null;
 const { t, locale } = useI18n();
 
 // ----- ลูกค้า / รถ -----
@@ -40,7 +43,9 @@ watch(customer, async (c) => {
   vehicleId.value = null; vehicles.value = [];
   if (!c) return;
   try { vehicles.value = (await api.get('/vehicles', { customer_id: c.id, limit: 100 })).rows; } catch (e) { app.fail(e); }
-  if (vehicles.value.length === 1) vehicleId.value = vehicles.value[0].id;
+  if (wantVehicle && vehicles.value.some((v) => v.id === wantVehicle)) vehicleId.value = wantVehicle;
+  else if (vehicles.value.length === 1) vehicleId.value = vehicles.value[0].id;
+  wantVehicle = null;
 });
 function onCarSaved(v) { vehicles.value = [...vehicles.value, v]; vehicleId.value = v.id; }
 
@@ -81,6 +86,11 @@ const FUEL = computed(() => [t('rp.fuel0'), '¼', '½', '¾', t('rp.fuel4')]);
 
 onMounted(async () => {
   searchCustomers('');
+  const cid = Number(fromCustomer.customer);
+  if (cid) {
+    window.history.replaceState({ ...window.history.state, customer: null, vehicle: null }, '');
+    try { const c = await api.get(`/customers/${cid}`); customers.value = [c, ...customers.value.filter((x) => x.id !== c.id)]; customer.value = c; } catch (e) { app.fail(e); }
+  }
   try {
     [systems.value, techs.value] = await Promise.all([
       api.get('/repair-systems', { active: '1', limit: 100 }).then((r) => r.rows),

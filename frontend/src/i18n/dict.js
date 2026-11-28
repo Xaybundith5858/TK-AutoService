@@ -630,6 +630,8 @@ export default {
   'cust.purchases': ['ບິນຂາຍ', 'บิลขาย', 'Purchases'],
   'cust.noHistory': ['ຍັງບໍ່ມີປະຫວັດການຊື້ ຫຼື ບໍລິການ', 'ยังไม่มีประวัติการซื้อหรือบริการ', 'No purchases or services yet'],
   'cust.returned': ['ຄືນແລ້ວ', 'คืนแล้ว', 'returned'],
+  'cust.sellTo': ['ຂາຍໃຫ້ລູກຄ້ານີ້', 'ขายให้ลูกค้านี้', 'Sell to this customer'],
+  'stock.filterProduct': ['ເລືອກສິນຄ້າ', 'เลือกสินค้า', 'Pick a product'],
   'cust.warrantyUntil': ['ຮັບປະກັນຮອດ {d}', 'รับประกันถึง {d}', 'Warranty until {d}'],
   'veh.title': ['ລົດຂອງລູກຄ້າ', 'รถของลูกค้า', 'Vehicles'],
   'veh.add': ['ເພີ່ມລົດ', 'เพิ่มรถ', 'Add vehicle'],

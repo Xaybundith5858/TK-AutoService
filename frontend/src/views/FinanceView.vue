@@ -87,6 +87,17 @@ const depHeaders = computed(() => [
   { key: 'total_thb', title: t('c.total'), align: 'end' }, { key: 'paid_thb', title: t('fin.depositHeld'), align: 'end' },
 ]);
 
+// OD-3: ปิดขายติดหนี้ (D16) และไม่มียอดค้าง → ซ่อนแท็บลูกหนี้ · มียอดค้างเก่า → แสดงต่อจนเก็บครบ
+const showAr = ref(!!app.settings.credit_enabled || tab.value === 'ar');
+onMounted(async () => {
+  if (!app.settings.credit_enabled) {
+    try {
+      const r = await api.get('/finance/receivables');
+      showAr.value = (r.total_thb || 0) > 0;
+    } catch { showAr.value = true; } // อ่านไม่ได้ → แสดงไว้ก่อน ดีกว่าซ่อนยอดค้าง
+    if (!showAr.value && tab.value === 'ar') tab.value = 'entries';
+  }
+});
 onMounted(async () => {
   try { categories.value = (await api.get('/finance-categories', { limit: 200 })).rows; } catch (e) { app.fail(e); }
 });
@@ -110,7 +121,7 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
       <v-tab value="entries">{{ $t('fin.entries') }}</v-tab>
       <v-tab value="accounts">{{ $t('acc.tab') }}</v-tab>
       <v-tab value="cash">{{ $t('fin.cash') }}</v-tab>
-      <v-tab value="ar">{{ $t('fin.receivables') }}</v-tab>
+      <v-tab v-if="showAr" value="ar">{{ $t('fin.receivables') }}</v-tab>
       <v-tab value="ap">{{ $t('fin.payables') }}</v-tab>
       <v-tab value="deposits">{{ $t('fin.deposits') }}</v-tab>
     </v-tabs>

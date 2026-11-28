@@ -96,6 +96,9 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
   <div class="page">
     <PageHeader :title="c?.name || $t('nav.customers')" :subtitle="c ? [c.code, c.phone].filter(Boolean).join(' · ') : ''" back="/customers">
       <v-btn v-if="canWrite && c" variant="outlined" prepend-icon="mdi-pencil-outline" @click="editDlg = { show: true, busy: false }">{{ $t('c.edit') }}</v-btn>
+      <!-- OD-2: ขาย / รับรถ ให้ลูกค้าคนนี้ — เปิดหน้าขาย/ใบรับรถ พร้อมเลือกลูกค้า (+ รถที่เลือกอยู่) ไว้ให้ -->
+      <v-btn v-if="c && c.is_active !== false && app.can('jobs.manage')" variant="outlined" prepend-icon="mdi-car-arrow-right" @click="router.push({ path: '/repairs/new', state: { customer: c.id, vehicle: vehicleId || null } })">{{ $t('nav.repairIntake') }}</v-btn>
+      <v-btn v-if="c && c.is_active !== false && app.can('sales.manage')" variant="flat" color="primary" prepend-icon="mdi-cash-register" @click="router.push({ path: '/sell', state: { customer: c.id } })">{{ $t('cust.sellTo') }}</v-btn>
     </PageHeader>
 
     <v-progress-linear v-if="loading" indeterminate color="primary" />

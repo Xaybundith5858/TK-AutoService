@@ -539,6 +539,18 @@ onMounted(() => {
     app.ok(t('pos.draftRestored', { n: d.cart.length }));
   } catch { /* ร่างเสีย → ข้าม */ }
 });
+// OD-2: มาจากหน้าลูกค้า (router state { customer }) → เลือกลูกค้าให้ หลังคืนร่าง ให้ลูกค้าที่กดมาเป็นตัวจริง
+// ใช้ history.state ไม่ใช้ query เพราะ router-view ผูก key กับ fullPath (ลบ query = หน้าโหลดใหม่) · ใช้แล้วลบทิ้ง กดย้อน/รีเฟรชไม่เลือกซ้ำ
+onMounted(async () => {
+  const id = Number(window.history.state?.customer);
+  if (!id) return;
+  window.history.replaceState({ ...window.history.state, customer: null }, '');
+  try {
+    const c = await api.get(`/customers/${id}`);
+    customers.value = [c, ...customers.value.filter((x) => x.id !== c.id)];
+    customer.value = c;
+  } catch (e) { app.fail(e); }
+});
 onMounted(() => {
   nextTick(fitChips);
   if (window.ResizeObserver && chipsEl.value) { chipObs = new ResizeObserver(() => fitChips()); chipObs.observe(chipsEl.value); }
