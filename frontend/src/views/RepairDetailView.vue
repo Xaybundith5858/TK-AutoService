@@ -198,10 +198,15 @@ async function doClose() {
 
 // ----- ส่งรถ + รับเงิน (RQ-14: ต้องจ่ายครบก่อนส่ง · มัดจำเกินบิล = คืนเงิน) -----
 const ho = ref({ show: false, lines: [] });
+// เลขไมตั้งต้นตอนส่งรถ = เลขล่าสุดที่รู้ (สูงสุดของเลขตอนรับรถกับเลขที่จดไว้ในใบตรวจ/QC) — ไมขึ้นอย่างเดียว พนักงานแก้ได้
+const lastOdometer = computed(() => {
+  const all = [j.value?.odometer_in, ...(j.value?.checks || []).map((c) => c.odometer)].filter((x) => x != null).map(Number);
+  return all.length ? Math.max(...all) : null;
+});
 function openHandover() {
   const due = billBalance.value;
   ho.value = {
-    show: true, ref: newRef(), odometer_out: j.value.odometer_in != null ? String(j.value.odometer_in) : '',
+    show: true, ref: newRef(), odometer_out: lastOdometer.value != null ? String(lastOdometer.value) : '',
     lines: due > 0 ? [{ method: 'cash', currency: 'THB', amount: D.fromCents(due) }] : [], refund_method: 'cash', refund_account_id: null,
   };
 }
