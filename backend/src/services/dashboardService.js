@@ -111,6 +111,46 @@ async function recent(can) {
   return out;
 }
 
+/**
+ * งานซ่อมบน Dashboard (ข้อ 11, เจ้าของอนุมัติ 2026-11-28) — อ่านอย่างเดียว
+ * steps: รถในร้านแยกตามขั้น (นับเหมือนกระดาน) · overdue: เลยเวลานัดส่งและยังไม่เสร็จ
+ * ready_unpaid: ปิดบิลแล้ว รอรับรถ ยอดค้าง > 0 (เฉพาะคนดูยอดขายได้)
+ * revenue: รายได้ส่วนงานซ่อม = รายงานแยกส่วนงาน (by=line, key 3) ช่วงเดียวกัน + ช่วงก่อน (เฉพาะคนดูรายงานขายได้)
+ */
+const REPAIR_STEPS = ['inspecting', 'awaiting_approval', 'awaiting_parts', 'repairing', 'ready'];
+async function repairBlock(r, can) {
+  const jobs = await sequelize.query(`
+    SELECT j.repair_status, j.promised_at FROM job_orders j
+    WHERE j.job_type = 'repair' AND j.repair_status IN (:steps)`, { replacements: { steps: REPAIR_STEPS }, ...SELECT });
+  const now = Date.now();
+  const out = {
+    in_shop: jobs.length,
+    steps: REPAIR_STEPS.map((k) => ({ status: k, jobs: jobs.filter((j) => j.repair_status === k).length })),
+    overdue: jobs.filter((j) => j.repair_status !== 'ready' && j.promised_at && new Date(j.promised_at).getTime() < now).length,
+  };
+  if (can('sales.view')) {
+    const rows = await sequelize.query(`
+      SELECT ROUND((o.total_thb - o.returned_thb - o.paid_thb) * 100) AS due
+      FROM job_orders j JOIN sales_orders o ON o.id = j.order_id
+      WHERE j.job_type = 'repair' AND j.repair_status = 'ready' AND j.closed_at IS NOT NULL AND o.status <> 'cancelled'`, SELECT);
+    const owing = rows.map((x) => n(x.due)).filter((x) => x > 0);
+    out.ready_unpaid = { jobs: owing.length, due_thb: owing.reduce((a, x) => a + x, 0) };
+  }
+  if (can('reports.sales')) {
+    const withCost = can('cost.view');
+    const [cur, prev] = await Promise.all([
+      reports.breakdown({ from: r.from, to: r.to, by: 'line' }),
+      reports.breakdown({ from: r.prev_from, to: r.prev_to, by: 'line' }),
+    ]);
+    const pick = (b) => {
+      const x = b.rows.find((row) => row.key === 3) || { revenue: 0, profit: 0, orders: 0 };
+      return { revenue: x.revenue, orders: x.orders, ...(withCost ? { gross_profit: x.profit } : {}) };
+    };
+    out.revenue = { ...pick(cur), prev: pick(prev) };
+  }
+  return out;
+}
+
 async function summary(query, user, canOne) {
   const can = (...perms) => perms.some((p) => canOne(p)); // req.can ตรวจทีละสิทธิ์
   const r = period(query);
@@ -175,6 +215,8 @@ async function summary(query, user, canOne) {
         .map((x) => ({ product_id: x.product_id, sku: x.sku, name: x.name, unit: x.unit, qty: x.qty, min_stock: x.min_stock, stock_status: x.stock_status })),
     };
   }
+
+  if (can('jobs.view')) out.repairs = await repairBlock(r, can);
 
   out.recent = await recent(can);
   return out;

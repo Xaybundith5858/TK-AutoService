@@ -20,7 +20,7 @@ const ready = ref(false); // ของพร้อม รอลูกค้า�
 const late = ref(false); // เกินกำหนดรับ (D18)
 const from = ref('');
 const to = ref('');
-syncQuery({ from, to, status: [status, ['open', 'partial', 'delivered', 'cancelled']] });
+syncQuery({ from, to, status: [status, ['open', 'partial', 'delivered', 'cancelled']], ready: [ready, 'bool'] });
 const params = computed(() => ({ status: status.value, unpaid: unpaid.value ? 1 : null, ready: ready.value ? 1 : null, pickup_overdue: late.value ? 1 : null, from: from.value, to: to.value }));
 const headers = computed(() => [
   { key: 'number', title: t('c.docNo') },

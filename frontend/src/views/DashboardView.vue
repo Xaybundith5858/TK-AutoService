@@ -8,6 +8,7 @@ import { useApp } from '../stores/app';
 import { thb, cur, lak, num, date, dateTime, today, monthStart, locName } from '../utils/format';
 import StatusChip from '../components/StatusChip.vue';
 import DateField from '../components/DateField.vue';
+import RepairSummaryCard from '../components/RepairSummaryCard.vue';
 
 const app = useApp();
 const { t, locale } = useI18n();
@@ -90,6 +91,8 @@ const kpis = computed(() => {
   }
   return list;
 });
+// ---------- งานซ่อม (ข้อ 11) — กล่องใช้ร่วมกับหน้าแรกฝ่ายขาย ----------
+const repairs = computed(() => d.value?.repairs || null);
 const missingRate = computed(() => d.value?.sales?.lak.missing_rate || 0);
 
 // ---------- กราฟยอดขาย ----------
@@ -309,6 +312,9 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
           <span class="ic-tile" :class="`tone-${a.tone}`"><v-icon :icon="a.icon" /></span><span class="clamp2">{{ a.text }}</span><v-icon icon="mdi-chevron-right" size="20" class="ml-auto muted" />
         </router-link>
       </div>
+
+      <!-- ===== งานซ่อม (ข้อ 11) ===== -->
+      <RepairSummaryCard v-if="repairs" :repairs="repairs" :dim="loading" :report-to="rep('repairs')" />
 
       <!-- ===== ยอดขาย + การรับเงิน ===== -->
       <div class="row2">

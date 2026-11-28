@@ -12,7 +12,7 @@ const routes = [
     path: '/',
     component: () => import('./layouts/AppLayout.vue'),
     children: [
-      page('', 'dashboard', () => import('./views/DashboardView.vue')),
+      page('', 'dashboard', () => import('./views/HomeView.vue')),
       page('sell', 'sell', () => import('./views/PosView.vue'), ['sales.manage']),
       page('sell/order', 'sell-order', () => import('./views/SaleFormView.vue'), ['sales.manage'], { mode: 'order' }),
       page('orders', 'orders', () => import('./views/OrdersView.vue'), ['sales.view']),

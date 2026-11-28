@@ -1198,6 +1198,17 @@ test('dashboard summary: KPI = รายงานเดิม, รับเง�
   assert.equal(t.recent.orders, undefined);
   const acc = await ok('accountant', 'get', `/dashboard/summary?from=${today}&to=${today}`);
   assert.ok(acc.sales && acc.payments && acc.receivables && acc.cash);
+  // งานซ่อม (ข้อ 11): จำนวนตรงกับรายงานงานซ่อม · รายได้ = ส่วนงานซ่อมในรายงานแยกส่วนงาน · ช่าง/ฝ่ายขายไม่ได้กล่องนี้
+  assert.ok(d.repairs);
+  const rr = await ok('owner', 'get', `/reports/repairs?from=${today}&to=${today}`);
+  assert.deepEqual(d.repairs.steps.map((x) => x.jobs), rr.steps.map((x) => x.jobs));
+  assert.equal(d.repairs.in_shop, rr.steps.reduce((a, x) => a + x.jobs, 0));
+  const line = await ok('owner', 'get', `/reports/breakdown?by=line&from=${today}&to=${today}`);
+  assert.equal(d.repairs.revenue.revenue, (line.rows.find((x) => x.key === 3) || { revenue: 0 }).revenue);
+  assert.ok(Number.isInteger(d.repairs.ready_unpaid.due_thb) && d.repairs.ready_unpaid.due_thb >= 0);
+  assert.equal(t.repairs, undefined); // ช่างดูงานของตัวเองที่หน้าแรกช่าง
+  assert.ok(s.repairs && s.repairs.ready_unpaid); // หน้าร้านรับรถ/ส่งรถ เห็นจำนวน + ยอดค้าง
+  assert.equal(s.repairs.revenue, undefined); // แต่ไม่เห็นรายได้ (ไม่มีสิทธิ์รายงานขาย)
 });
 
 test('กฎ F9: ยอดบัญชีเงินห้ามติดลบ — จ่ายเกินยอดไม่ได้, ทั้งเอกสาร rollback, ยกเลิกเงินเข้าที่ถูกใช้แล้วไม่ได้', async () => {
