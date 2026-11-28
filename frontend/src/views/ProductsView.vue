@@ -72,7 +72,7 @@ function onSaved() {
     <ProductSets v-if="view === 'sets'" ref="setsRef" :categories="categories" :brands="brands" />
     <ProductImport v-model="importOpen" :categories="categories" @done="onImported" />
 
-    <ListTable v-show="view === 'products'" ref="table" endpoint="/products" :headers="headers" :params="params" :clickable="canWrite" @row="open">
+    <ListTable v-show="view === 'products'" ref="table" endpoint="/products" :headers="headers" :params="params" :mobile="{ end: 'price_retail', sub: ['sku', 'category'] }" :clickable="canWrite" @row="open">
       <template #filters>
         <v-select v-model="categoryId" :items="categories" :item-title="(c) => locName(c, locale)" item-value="id" clearable :label="$t('prod.category')" style="max-width: 240px" />
         <VehicleFilter v-model="vehicle" />

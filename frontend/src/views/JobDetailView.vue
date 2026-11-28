@@ -91,7 +91,7 @@ async function saveWarranty() {
         <v-btn v-if="manage && open" variant="outlined" prepend-icon="mdi-pencil-outline" @click="openEdit">{{ $t('c.edit') }}</v-btn>
         <!-- ยกเลิกงาน (ทำลาย) ไม่วางข้างปุ่มเริ่มงาน → เมนู ⋮ (UX audit F8) -->
         <v-menu v-if="manage && open">
-          <template #activator="{ props: mp }"><v-btn v-bind="mp" variant="outlined" icon="mdi-dots-vertical" :aria-label="$t('c.more')" :title="$t('c.more')" /></template>
+          <template #activator="{ props: mp }"><v-btn v-bind="mp" variant="outlined" prepend-icon="mdi-dots-vertical">{{ $t('c.more') }}</v-btn></template>
           <v-list density="comfortable">
             <v-list-item prepend-icon="mdi-close-circle-outline" base-color="error" :disabled="busy" :title="$t('job.cancel')" @click="act('cancel', 'job.cancelConfirm')" />
           </v-list>

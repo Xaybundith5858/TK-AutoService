@@ -28,7 +28,7 @@ function pick(p) {
 
 <template>
   <v-autocomplete
-    v-model="model" :items="items" :loading="loading" :item-title="(p) => `${p.sku} · ${p.name}`" return-object no-filter
+    class="pp-search" v-model="model" :items="items" :loading="loading" :item-title="(p) => `${p.sku} · ${p.name}`" return-object no-filter
     :label="label || $t('c.addProduct')" prepend-inner-icon="mdi-magnify" @update:search="search" @update:model-value="pick" @focus="!items.length && search('')"
   >
     <template #item="{ props: ip, item }">

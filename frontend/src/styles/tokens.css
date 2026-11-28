@@ -354,3 +354,12 @@ a.lnk:hover { text-decoration: underline; }
 }
 /* ปุ่มลบรูปบนภาพย่อ (x-small) ≥40px บนมือถือ ลดโอกาสกดพลาด (T2) */
 @media (max-width: 600px) { .v-btn--icon.v-btn--size-x-small.del, .v-btn--icon.v-btn--size-x-small.rm { width: 40px !important; height: 40px !important; } }
+/* ไอคอนล้างค่า (×) ในช่องกรอก: พื้นที่กด 40px บนมือถือ — ขนาดไอคอนเท่าเดิม (UX A6) */
+@media (max-width: 600px) {
+  .v-field__clearable .v-icon { position: relative; }
+  .v-field__clearable .v-icon::after { content: ''; position: absolute; inset: -8px; }
+}
+/* แท็บใน dialog (เพิ่มสินค้า, ใบสั่งซื้อ) บนมือถือ 44px แทน 36px */
+@media (max-width: 600px) { .v-overlay__content .v-tabs.v-tabs--density-compact { --v-tabs-height: 44px; } }
+/* ลิงก์ในตาราง/แถวรายการ (เลขบิล, ชื่อลูกค้า) สูง ≥24px ทุกจอ — WCAG 2.5.8 (UX A6) */
+.v-table td a.link, .v-table td > a:not(.v-btn), .list-row a.link { display: inline-flex; align-items: center; min-height: 24px; }

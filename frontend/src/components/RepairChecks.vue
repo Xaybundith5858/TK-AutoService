@@ -390,7 +390,7 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
         <div class="small muted">
           {{ $t('ck.qcRound', { n: qcLast.round }) }} · {{ $t('ck.st.pass') }} {{ counts(qcLast).pass }} · {{ $t('ck.st.fail') }} {{ counts(qcLast).fail }} · {{ $t('ck.st.na') }} {{ counts(qcLast).na }}
           · {{ qcLast.inspector?.full_name || '–' }} · {{ dateTime(qcLast.done_at) }}
-          <v-btn variant="text" size="x-small" color="primary" :append-icon="qcShow ? 'mdi-chevron-up' : 'mdi-chevron-down'" @click="qcShow = !qcShow">{{ $t('ck.seeAll', { n: qcLast.results?.length || 0 }) }}</v-btn>
+          <v-btn variant="text" size="small" color="primary" :aria-expanded="String(qcShow)" :append-icon="qcShow ? 'mdi-chevron-up' : 'mdi-chevron-down'" @click="qcShow = !qcShow">{{ $t('ck.seeAll', { n: qcLast.results?.length || 0 }) }}</v-btn>
         </div>
         <div v-if="qcShow" class="items mt-2">
           <div v-for="g in qcItems" :key="g.name">

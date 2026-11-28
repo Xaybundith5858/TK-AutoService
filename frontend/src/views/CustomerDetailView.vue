@@ -119,7 +119,7 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
           <div class="d-flex align-center mb-2">
             <div class="section-title mb-0">{{ $t('veh.title') }} <span class="muted">({{ vehicleRows.length }})</span></div>
             <v-spacer />
-            <v-btn v-if="canWrite" variant="flat" color="primary" size="small" prepend-icon="mdi-plus" @click="vDlg = { show: true, row: null }">{{ $t('veh.add') }}</v-btn>
+            <v-btn v-if="canWrite" variant="outlined" size="small" prepend-icon="mdi-plus" @click="vDlg = { show: true, row: null }">{{ $t('veh.add') }}</v-btn>
           </div>
           <div v-if="!vehicleRows.length" class="empty">
             <v-icon icon="mdi-car-outline" size="28" class="muted" />

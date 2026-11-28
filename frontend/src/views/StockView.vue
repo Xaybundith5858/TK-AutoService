@@ -154,14 +154,14 @@ async function openAdjustment(row) {
             <v-col v-if="dlg.kind === 'transfer'" cols="12" sm="6"><v-select v-model="dlg.to_warehouse_id" :items="warehouses.filter((w) => w.id !== dlg.warehouse_id)" item-title="name" item-value="id" :label="$t('stock.toWarehouse')" /></v-col>
             <v-col cols="12"><ProductPicker @pick="addLine" /></v-col>
           </v-row>
-          <v-table class="mt-2">
+          <v-table class="mt-2 adj-lines">
             <thead><tr><th>{{ $t('c.item') }}</th><th class="num">{{ $t('stock.onHand') }}</th><th style="width: 200px" class="num">{{ dlg.kind === 'count' ? $t('stock.counted') : $t('c.qty') }}</th><th v-if="dlg.kind !== 'transfer'">{{ $t('c.reason') }}</th><th style="width: 44px" /></tr></thead>
             <tbody>
               <tr v-if="!dlg.lines.length"><td colspan="5" class="text-center muted py-6">{{ $t('sale.emptyItems') }}</td></tr>
               <tr v-for="(l, k) in dlg.lines" :key="l.product_id">
-                <td><div class="font-weight-medium">{{ l.name }}</div><div class="small muted">{{ l.sku }}</div></td>
-                <td class="num">{{ l.stock }}</td>
-                <td>
+                <td class="al-item"><div class="font-weight-medium">{{ l.name }}</div><div class="small muted">{{ l.sku }}</div></td>
+                <td class="num" :data-label="$t('stock.onHand')">{{ l.stock }}</td>
+                <td :data-label="dlg.kind === 'count' ? $t('stock.counted') : $t('c.qty')">
                   <div class="d-flex ga-2">
                     <v-btn-toggle v-if="dlg.kind === 'adjust'" v-model="l.sign" mandatory density="compact" variant="outlined" divided>
                       <v-btn :value="1" size="small" :aria-label="$t('stock.increase')">+</v-btn><v-btn :value="-1" size="small" :aria-label="$t('stock.decrease')">−</v-btn>
@@ -170,8 +170,8 @@ async function openAdjustment(row) {
                   </div>
                   <div v-if="dlg.kind === 'count' && l.qty !== null && l.qty !== l.stock" class="small" :class="l.qty > l.stock ? 'text-success' : 'text-error'">{{ l.qty > l.stock ? '+' : '' }}{{ l.qty - l.stock }}</div>
                 </td>
-                <td v-if="dlg.kind !== 'transfer'"><v-text-field v-model="l.reason" :aria-label="$t('c.reason')" /></td>
-                <td><v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="dlg.lines.splice(k, 1)" /></td>
+                <td v-if="dlg.kind !== 'transfer'" :data-label="$t('c.reason')"><v-text-field v-model="l.reason" :aria-label="$t('c.reason')" /></td>
+                <td class="al-rm"><v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="dlg.lines.splice(k, 1)" /></td>
               </tr>
             </tbody>
           </v-table>
@@ -214,4 +214,16 @@ async function openAdjustment(row) {
 .mv-prod { max-width: 340px; }
 
 .small { font-size: var(--fs-xs); }
+/* โทรศัพท์: รายการในเอกสารปรับยอดเป็นบล็อกมีป้าย ไม่ต้องเลื่อนตารางข้าง (UX A6) */
+@media (max-width: 600px) {
+  .adj-lines :deep(table), .adj-lines :deep(tbody) { display: block; }
+  .adj-lines :deep(thead) { display: none; }
+  .adj-lines :deep(tbody tr) { display: grid; grid-template-columns: 1fr 40px; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) 0; border-bottom: 1px solid var(--c-border); }
+  .adj-lines :deep(.v-table__wrapper > table > tbody > tr > td) { display: block; height: auto !important; padding: 0 !important; border: 0 !important; grid-column: 1 / -1; text-align: left; }
+  .adj-lines :deep(.v-table__wrapper > table > tbody > tr > td.num) { display: flex; justify-content: space-between; align-items: baseline; }
+  .adj-lines :deep(.v-table__wrapper > table > tbody > tr > td.al-item) { grid-column: 1; }
+  .adj-lines :deep(.v-table__wrapper > table > tbody > tr > td.al-rm) { grid-column: 2; grid-row: 1; }
+  .adj-lines :deep(td[data-label])::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: var(--fs-xs); color: var(--c-muted); }
+  .adj-lines :deep(td[colspan]) { padding: var(--sp-5) 0 !important; text-align: center; }
+}
 </style>

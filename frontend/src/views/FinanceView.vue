@@ -8,6 +8,7 @@ import D from '../utils/decimal';
 import { useApp } from '../stores/app';
 import { thb, cur, date, today, monthStart, locName, rateLabel, lak, newRef } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
+import TabsBar from '../components/TabsBar.vue';
 import ListTable from '../components/ListTable.vue';
 import FormDialog from '../components/FormDialog.vue';
 import FinanceAccounts from '../components/FinanceAccounts.vue';
@@ -117,14 +118,11 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
       </template>
     </PageHeader>
 
-    <v-tabs v-model="tab" class="mb-4" show-arrows>
-      <v-tab value="entries">{{ $t('fin.entries') }}</v-tab>
-      <v-tab value="accounts">{{ $t('acc.tab') }}</v-tab>
-      <v-tab value="cash">{{ $t('fin.cash') }}</v-tab>
-      <v-tab v-if="showAr" value="ar">{{ $t('fin.receivables') }}</v-tab>
-      <v-tab value="ap">{{ $t('fin.payables') }}</v-tab>
-      <v-tab value="deposits">{{ $t('fin.deposits') }}</v-tab>
-    </v-tabs>
+    <TabsBar
+      v-model="tab" :label="$t('nav.finance')"
+      :items="[{ value: 'entries', label: $t('fin.entries') }, { value: 'accounts', label: $t('acc.tab') }, { value: 'cash', label: $t('fin.cash') },
+               ...(showAr ? [{ value: 'ar', label: $t('fin.receivables') }] : []), { value: 'ap', label: $t('fin.payables') }, { value: 'deposits', label: $t('fin.deposits') }]"
+    />
 
     <div v-if="['entries', 'cash'].includes(tab)" class="d-flex ga-3 mb-4 flex-wrap">
       <DateField v-model="from" :label="$t('c.from')" style="max-width: 170px" />

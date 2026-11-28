@@ -181,7 +181,8 @@ function onDrop(lane) {
 .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: currentColor; }
 .empty { color: var(--c-faint); font-size: var(--fs-xs); text-align: center; padding: var(--sp-5) 0; border: 1px dashed var(--c-border); border-radius: var(--r-sm); }
 .job { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: 4px; cursor: pointer; transition: border-color 0.15s; }
-.job:hover, .job:focus-visible { border-color: var(--c-border-strong); outline: none; }
+.job:hover { border-color: var(--c-border-strong); }
+.job:focus-visible { border-color: var(--c-border-strong); outline: 2px solid var(--c-focus); outline-offset: -2px; } /* กรอบโฟกัสคีย์บอร์ด (เดิม outline: none มองไม่เห็นว่าอยู่การ์ดไหน) */
 .job[draggable='true'] { cursor: grab; }
 .job.late { border-left: 3px solid var(--c-error); }
 .due { font-size: var(--fs-xs); font-weight: 600; }

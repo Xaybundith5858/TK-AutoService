@@ -266,7 +266,7 @@ function go(n) {
   if (n === 3 && itemProblems.value.length) { step.value = 2; stepErr.value = true; return; }
   stepErr.value = false; step.value = n;
   window.scrollTo({ top: 0, behavior: 'smooth' });
-  if (n === 2) nextTick(() => { setTimeout(focusSearch, 80); setTimeout(focusSearch, 400); }); // เมนูช่องลูกค้าปิดช้า แล้วดึงโฟกัสคืน → ลองซ้ำ
+  if (n === 2) nextTick(() => { for (const ms of [80, 400, 900]) setTimeout(focusSearch, ms); }); // เมนูช่องลูกค้าปิดช้า แล้วดึงโฟกัสคืน → ลองซ้ำ
 }
 const selVehicle = computed(() => vehicles.value.find((v) => v.id === vehicleId.value));
 const custSummary = computed(() => [customer.value ? custTitle(customer.value) : t('c.walkIn'), selVehicle.value && vehicleTitle(selVehicle.value)].filter(Boolean).join(' · '));

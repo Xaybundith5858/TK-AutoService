@@ -9,12 +9,14 @@ import CrudTable from '../components/CrudTable.vue';
 import ListTable from '../components/ListTable.vue';
 import VehicleDialog from '../components/VehicleDialog.vue';
 import { customerFields } from '../utils/customerFields';
+import { syncQuery } from '../utils/routeQuery';
 
 const app = useApp();
 const router = useRouter();
 const { t } = useI18n();
 const canWrite = app.can('customers.manage');
 const tab = ref('customers');
+syncQuery({ tab: [tab, ['customers', 'vehicles']] }); // ลิงก์ตรง /customers?tab=vehicles + รีเฟรชแล้วอยู่แท็บเดิม
 
 const headers = computed(() => [
   { key: 'code', title: t('c.code') }, { key: 'name', title: t('c.name') }, { key: 'phone', title: t('c.phone') },

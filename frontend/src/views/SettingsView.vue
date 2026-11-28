@@ -7,6 +7,7 @@ import { useApp } from '../stores/app';
 import { dateTime, rateLabel, rateUnit, thb } from '../utils/format';
 import { auditAction, auditDetail } from '../utils/auditText';
 import PageHeader from '../components/PageHeader.vue';
+import TabsBar from '../components/TabsBar.vue';
 import CrudTable from '../components/CrudTable.vue';
 import ListTable from '../components/ListTable.vue';
 import MoneyInput from '../components/MoneyInput.vue';
@@ -31,7 +32,8 @@ async function loadRates() {
   histLoading.value = true; histError.value = null;
   try {
     const [h, c] = await Promise.all([api.get('/rates', { limit: 200 }), api.get('/currencies')]);
-    history.value = h; curRows.value = c.map((x) => ({ ...x, due_step: String(Number(x.due_step)), change_step: String(Number(x.change_step)), busy: false }));
+    history.value = h; curRows.value = c.map((x) => ({ ...x, due_step: String(Number(x.due_step)), change_step: String(Number(x.change_step)) }));
+    curOrig.value = JSON.stringify(curRows.value.map(curKey));
   } catch (e) { histError.value = e; } finally { histLoading.value = false; }
 }
 async function saveRate(c) {
@@ -43,12 +45,17 @@ async function saveRate(c) {
     await Promise.all([app.loadMeta(), loadRates()]); app.ok();
   } catch (e) { app.fail(e); } finally { f.busy = false; }
 }
-async function saveCurrency(row) {
-  row.busy = true;
+// UX A5: ปุ่มบันทึกเดียวทั้งตาราง (เดิมปุ่มต่อแถว 3 ปุ่ม) · กดได้เมื่อมีแถวที่แก้ · ส่งเฉพาะแถวที่เปลี่ยน (API เดิม ทีละแถว)
+const curKey = (r) => ({ code: r.code, due_step: String(r.due_step), change_step: String(r.change_step), is_active: !!r.is_active });
+const curOrig = ref('[]');
+const curChanged = computed(() => { const o = JSON.parse(curOrig.value); return curRows.value.filter((r, i) => JSON.stringify(curKey(r)) !== JSON.stringify(o[i])); });
+const curBusy = ref(false);
+async function saveCurrencies() {
+  curBusy.value = true;
   try {
-    await api.put(`/currencies/${row.code}`, { due_step: row.due_step, change_step: row.change_step, is_active: row.is_active });
+    for (const row of curChanged.value) await api.put(`/currencies/${row.code}`, { due_step: row.due_step, change_step: row.change_step, is_active: row.is_active });
     await Promise.all([app.loadMeta(), loadRates()]); app.ok();
-  } catch (e) { app.fail(e); } finally { row.busy = false; }
+  } catch (e) { app.fail(e); await loadRates(); } finally { curBusy.value = false; }
 }
 onMounted(() => { if (tabs.some((x) => x.key === 'rates')) loadRates(); });
 
@@ -127,9 +134,7 @@ const auditHeaders = computed(() => [
 <template>
   <div class="page">
     <PageHeader :title="$t('nav.settings')" />
-    <v-tabs v-model="tab" class="mb-4" show-arrows>
-      <v-tab v-for="x in tabs" :key="x.key" :value="x.key">{{ $t(`set.${x.key}`) }}</v-tab>
-    </v-tabs>
+    <TabsBar v-model="tab" :label="$t('nav.settings')" :items="tabs.map((x) => ({ value: x.key, label: $t(`set.${x.key}`) }))" />
 
     <template v-if="tab === 'rates'">
       <div class="rate-grid mb-4">
@@ -157,17 +162,22 @@ const auditHeaders = computed(() => [
           <div class="text-caption muted">{{ $t('set.stepHint') }}</div>
         </div>
         <v-table density="comfortable">
-          <thead><tr><th>{{ $t('c.currency') }}</th><th>{{ $t('set.dueStep') }}</th><th>{{ $t('set.changeStep') }}</th><th>{{ $t('set.accept') }}</th><th /></tr></thead>
+          <thead><tr><th>{{ $t('c.currency') }}</th><th>{{ $t('set.dueStep') }}</th><th>{{ $t('set.changeStep') }}</th><th>{{ $t('set.accept') }}</th></tr></thead>
           <tbody>
             <tr v-for="r in curRows" :key="r.code">
               <td class="font-weight-medium">{{ r.code }} <span v-if="r.is_base" class="text-caption muted">· {{ $t('set.base') }}</span></td>
               <td style="max-width: 170px"><MoneyInput v-model="r.due_step" :decimals="r.decimals" :suffix="r.code" density="compact" hide-details /></td>
               <td style="max-width: 170px"><MoneyInput v-model="r.change_step" :decimals="r.decimals" :suffix="r.code" density="compact" hide-details /></td>
-              <td><v-switch v-model="r.is_active" :disabled="r.is_base" color="primary" density="compact" hide-details inset /></td>
-              <td class="text-right"><v-btn variant="outlined" height="32" :loading="r.busy" @click="saveCurrency(r)">{{ $t('c.save') }}</v-btn></td>
+              <td><v-switch v-model="r.is_active" :disabled="r.is_base" :aria-label="`${$t('set.accept')} ${r.code}`" color="primary" density="compact" hide-details inset /></td>
             </tr>
           </tbody>
         </v-table>
+        <div class="d-flex align-center ga-3 card-pad pt-3">
+          <span v-if="curChanged.length" class="small muted">{{ $t('set.unsaved', { n: curChanged.length }) }}</span>
+          <v-spacer />
+          <v-btn variant="text" :disabled="!curChanged.length || curBusy" @click="loadRates">{{ $t('c.cancel') }}</v-btn>
+          <v-btn variant="flat" color="primary" :disabled="!curChanged.length" :loading="curBusy" @click="saveCurrencies">{{ $t('c.save') }}</v-btn>
+        </div>
       </div>
 
       <div class="card">

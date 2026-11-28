@@ -164,6 +164,7 @@ async function doJob() {
   busy.value = true;
   try {
     const r = await api.post('/jobs', { order_id: Number(props.id), scheduled_at: fromLocalInput(job.value.scheduled_at), technician_ids: job.value.technician_ids });
+    app.ok();
     router.push(`/jobs/${r.id}`);
   } catch (e) { app.fail(e); } finally { busy.value = false; }
 }
@@ -265,19 +266,27 @@ const doPrint = () => window.print();
         <template #subtitle>
           <StatusChip :status="o.status" /> <span>{{ date(o.order_date) }}</span> <span>· {{ $t(`channel.${o.channel}`) }}</span> <span>· {{ $t(`term.${o.payment_term}`) }}</span>
         </template>
+        <!-- UX A3: ปุ่มหลักหนึ่งปุ่ม (ส่งของ หรือ รับเงิน) · ที่เหลือ (พิมพ์, เปิดใบงาน, คืน, ยกเลิก) อยู่ในเมนู ⋮ -->
         <v-menu>
-          <template #activator="{ props: mp }"><v-btn v-bind="mp" variant="outlined" prepend-icon="mdi-printer-outline">{{ $t('c.print') }}</v-btn></template>
-          <v-list density="compact">
-            <v-list-item :title="$t('doc.salesOrder')" @click="printDoc('order')" />
-            <v-list-item v-if="lastPayment" :title="$t('doc.saleReceipt')" @click="printDoc('sale', lastPayment)" />
-            <v-list-item v-if="active && lastPayment && can80" :title="$t('rc.printBtn', { mm: hwConfig(app.settings).paperMm })" :subtitle="o.receipt_prints ? $t('rc.printed', { n: o.receipt_prints }) : ''" @click="print80" />
-            <v-list-item v-if="o.tax_invoice_no" :title="$t('doc.taxInvoice')" @click="printDoc('tax')" />
+          <template #activator="{ props: mp }"><v-btn v-bind="mp" variant="outlined" prepend-icon="mdi-dots-vertical">{{ $t('c.more') }}</v-btn></template>
+          <v-list density="comfortable" min-width="240">
+            <v-list-subheader>{{ $t('c.print') }}</v-list-subheader>
+            <v-list-item prepend-icon="mdi-printer-outline" :title="$t('doc.salesOrder')" @click="printDoc('order')" />
+            <v-list-item v-if="lastPayment" prepend-icon="mdi-printer-outline" :title="$t('doc.saleReceipt')" @click="printDoc('sale', lastPayment)" />
+            <v-list-item v-if="active && lastPayment && can80" prepend-icon="mdi-receipt-text-outline" :title="$t('rc.printBtn', { mm: hwConfig(app.settings).paperMm })" :subtitle="o.receipt_prints ? $t('rc.printed', { n: o.receipt_prints }) : ''" @click="print80" />
+            <v-list-item v-if="o.tax_invoice_no" prepend-icon="mdi-printer-outline" :title="$t('doc.taxInvoice')" @click="printDoc('tax')" />
+            <template v-if="canJob || canReturn">
+              <v-divider class="my-1" />
+              <v-list-item v-if="canJob" prepend-icon="mdi-wrench-outline" :title="$t('job.create')" @click="openJob" />
+              <v-list-item v-if="canReturn" prepend-icon="mdi-keyboard-return" :title="$t('sale.return')" @click="openReturn" />
+            </template>
+            <template v-if="canCancel">
+              <v-divider class="my-1" />
+              <v-list-item prepend-icon="mdi-close-circle-outline" base-color="error" :title="$t('sale.cancelOrder')" @click="openCancel" />
+            </template>
           </v-list>
         </v-menu>
-        <v-btn v-if="canJob" variant="outlined" prepend-icon="mdi-wrench-outline" @click="openJob">{{ $t('job.create') }}</v-btn>
-        <v-btn v-if="canReturn" variant="outlined" @click="openReturn">{{ $t('sale.return') }}</v-btn>
-        <v-btn v-if="canCancel" variant="outlined" color="error" @click="openCancel">{{ $t('sale.cancelOrder') }}</v-btn>
-        <v-btn v-if="canPay" :variant="canDeliver ? 'outlined' : 'flat'" color="primary" prepend-icon="mdi-cash" @click="openPay">{{ $t('pay.title') }}</v-btn>
+        <v-btn v-if="canPay" :variant="canDeliver ? 'outlined' : 'flat'" :color="canDeliver ? undefined : 'primary'" prepend-icon="mdi-cash" @click="openPay">{{ $t('pay.title') }}</v-btn>
         <v-btn variant="flat" v-if="canDeliver" color="primary" prepend-icon="mdi-truck-check-outline" @click="openDeliver">{{ $t('sale.deliver') }}</v-btn>
       </PageHeader>
 

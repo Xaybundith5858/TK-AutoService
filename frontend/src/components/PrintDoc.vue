@@ -94,4 +94,14 @@ const app = useApp();
 .signs { display: flex; justify-content: space-around; gap: 32px; margin-top: 64px; text-align: center; font-size: 12px; }
 .signs > div { flex: 1; max-width: 200px; }
 .line { border-top: 1px solid #111; margin-bottom: 6px; }
+/* ตัวอย่างบนโทรศัพท์ (จอเท่านั้น — ตอนพิมพ์ใช้แบบ A4 เดิม): หัวเอกสารขึ้นบรรทัดใหม่, ตารางเลื่อนข้างในกรอบ ไม่ถูกตัด */
+@media screen and (max-width: 600px) {
+  .doc { padding: 16px; font-size: 12px; overflow-x: auto; }
+  .head, .info, .foot { flex-wrap: wrap; gap: 12px; }
+  .right { text-align: left; }
+  .logo { width: 14mm; height: 14mm; }
+  .items th, .items td { padding: 4px 6px; }
+  .note { max-width: 100%; }
+  .signs { margin-top: 32px; gap: 16px; }
+}
 </style>
