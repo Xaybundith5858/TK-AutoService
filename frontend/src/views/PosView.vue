@@ -916,7 +916,7 @@ onMounted(() => {
 .bar { display: flex; gap: var(--sp-3); align-items: center; }
 .search { flex: 1; }
 .search :deep(.v-field) { background: var(--c-surface); }
-.kbd { font: 600 11px/1 var(--font); color: var(--c-muted); border: 1px solid var(--c-border); border-radius: 4px; padding: 3px 5px; }
+.kbd { font: 600 12px/1 var(--font); color: var(--c-muted); border: 1px solid var(--c-border); border-radius: 4px; padding: 3px 5px; }
 .cd-btn { flex: none; border-radius: var(--r-sm); height: 40px; width: 40px; border-color: var(--c-border-strong); }
 @media (max-width: 700px) { .more { display: none; } }
 

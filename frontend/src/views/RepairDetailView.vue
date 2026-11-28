@@ -390,9 +390,18 @@ async function removePhoto(p) {
           <span>{{ j.customer?.name }}<template v-if="j.customer?.phone"> · {{ j.customer.phone }}</template></span>
           <span v-if="carOf(j.vehicle)">· {{ carOf(j.vehicle) }}</span>
         </template>
-        <v-btn v-if="manage && open && !j.closed_at" variant="outlined" color="error" :disabled="busy" @click="cancel">{{ $t('job.cancel') }}</v-btn>
-        <v-btn v-if="canReturn" variant="outlined" prepend-icon="mdi-car-arrow-left" :disabled="busy" @click="openReturn">{{ $t('ret.btn') }}</v-btn>
-        <v-btn v-if="manage && open && !j.closed_at" variant="outlined" prepend-icon="mdi-pencil-outline" @click="openEdit">{{ $t('rp.editIntake') }}</v-btn>
+        <!-- แก้ใบรับ / ส่งรถคืนไม่ซ่อม / ยกเลิกงาน → เมนู ⋮ (มือถือแถวเดียว · ปุ่มทำลายไม่วางข้างปุ่มหลัก · UX audit F8) -->
+        <v-menu v-if="(manage && open && !j.closed_at) || canReturn">
+          <template #activator="{ props: mp }"><v-btn v-bind="mp" variant="outlined" prepend-icon="mdi-dots-vertical">{{ $t('c.more') }}</v-btn></template>
+          <v-list density="comfortable">
+            <v-list-item v-if="manage && open && !j.closed_at" prepend-icon="mdi-pencil-outline" :title="$t('rp.editIntake')" @click="openEdit" />
+            <v-list-item v-if="canReturn" prepend-icon="mdi-car-arrow-left" :disabled="busy" :title="$t('ret.btn')" @click="openReturn" />
+            <template v-if="manage && open && !j.closed_at">
+              <v-divider class="my-1" />
+              <v-list-item prepend-icon="mdi-close-circle-outline" base-color="error" :disabled="busy" :title="$t('job.cancel')" @click="cancel" />
+            </template>
+          </v-list>
+        </v-menu>
         <template v-if="j.order_id && j.closed_at && showPrice">
           <v-btn variant="outlined" prepend-icon="mdi-file-document-outline" @click="openInvoice">{{ $t('rc.invoice') }}</v-btn>
           <v-btn variant="outlined" prepend-icon="mdi-printer-outline" :to="`/receipt/${j.order_id}`" target="_blank">{{ $t('rc.receipt') }}</v-btn>

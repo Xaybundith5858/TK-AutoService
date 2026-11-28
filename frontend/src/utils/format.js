@@ -9,11 +9,13 @@ function fmtCents(v) {
   return `${neg ? '-' : ''}${nf.format(a / 100n)}.${String(a % 100n).padStart(2, '0')}`;
 }
 /** เงินฐาน THB (API ส่งเป็นสตางค์: ฟิลด์ _thb, ราคา, ต้นทุน, วงเงิน) → 5,700.00 */
-export const thb = (v) => (v === null || v === undefined || v === '' ? '–' : fmtCents(v));
+// ยอดที่ถูกซ่อนตามสิทธิ์ (undefined) แล้วนำมาลบกัน = NaN → แสดง "–" แทนหน้าพัง (BigInt(NaN) throw)
+const blank = (v) => v === null || v === undefined || v === '' || !Number.isFinite(Number(v));
+export const thb = (v) => (blank(v) ? '–' : fmtCents(v));
 /** กีบจำนวนเต็ม → 1,500,000 */
 export const lak = (v) => (v === null || v === undefined || v === '' ? '–' : nf.format(Number(v)));
 /** ยอดในหน่วยย่อยของสกุล (รายงาน 3 สกุล): THB/USD เป็นสตางค์/เซนต์, LAK เป็นกีบ */
-export const minor = (v, currency) => (v === null || v === undefined ? '–' : currency === 'LAK' ? nf.format(Number(v)) : fmtCents(v));
+export const minor = (v, currency) => (blank(v) ? '–' : currency === 'LAK' ? nf.format(Number(v)) : fmtCents(v));
 /** สัญลักษณ์สกุล */
 export const SYMBOL = { THB: '฿', LAK: '₭', USD: '$' };
 /** เรตแสดงแบบที่ร้านคุ้น (กฎ E4): 1 THB = 600 LAK · 1 USD = 33.50 THB */

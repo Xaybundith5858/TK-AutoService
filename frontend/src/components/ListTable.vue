@@ -54,6 +54,10 @@ watch(q, () => { clearTimeout(timer); timer = setTimeout(() => reload(true), 300
 watch(() => JSON.stringify(props.params), () => reload(true));
 onMounted(load);
 
+// แถวที่คลิกได้: กด Tab ถึงและ Enter เปิดได้ (เดิมใช้เมาส์อย่างเดียว)
+const rowProps = ({ item }) => (props.clickable
+  ? { class: 'clickable', tabindex: 0, onKeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) emit('row', item); } }
+  : {});
 const cols = computed(() => props.headers.map((h) => ({ sortable: true, ...h })));
 // แบบไม่แบ่งหน้าฝั่ง server: กรองคำค้นฝั่ง client
 const shown = computed(() => {
@@ -65,7 +69,7 @@ const shown = computed(() => {
 
 <template>
   <div class="card">
-    <div v-if="searchable || $slots.filters" class="toolbar">
+    <div v-if="searchable || $slots.filters || $slots.actions" class="toolbar">
       <v-text-field
         v-if="searchable" v-model="q" :placeholder="$t('c.search')" prepend-inner-icon="mdi-magnify" clearable
         class="search" single-line :aria-label="$t('c.search')"
@@ -73,13 +77,14 @@ const shown = computed(() => {
       <slot name="filters" />
       <v-spacer />
       <span class="muted count">{{ $t('c.items', { n: serverPaged ? total : shown.length }) }}</span>
+      <slot name="actions" />
     </div>
 
     <v-data-table-server
       v-if="serverPaged"
       v-model:page="page" v-model:items-per-page="perPage"
       :headers="cols" :items="rows" :items-length="total" :loading="loading"
-      :items-per-page-text="$t('c.perPage')" page-text="{0}–{1} / {2}" :items-per-page-options="[25, 50, 100]" :row-props="() => ({ class: clickable ? 'clickable' : '' })"
+      :items-per-page-text="$t('c.perPage')" page-text="{0}–{1} / {2}" :items-per-page-options="[25, 50, 100]" :row-props="rowProps" :mobile-breakpoint="600"
       @update:options="load" @click:row="(e, { item }) => clickable && emit('row', item)"
     >
       <template v-for="(_, name) in $slots" #[name]="slot"><slot :name="name" v-bind="slot || {}" /></template>
@@ -94,7 +99,7 @@ const shown = computed(() => {
     <v-data-table
       v-else
       :headers="cols" :items="shown" :loading="loading" :items-per-page="perPage"
-      :items-per-page-text="$t('c.perPage')" page-text="{0}–{1} / {2}" :items-per-page-options="[25, 50, 100, -1]" :row-props="() => ({ class: clickable ? 'clickable' : '' })"
+      :items-per-page-text="$t('c.perPage')" page-text="{0}–{1} / {2}" :items-per-page-options="[25, 50, 100, -1]" :row-props="rowProps" :mobile-breakpoint="600"
       @click:row="(e, { item }) => clickable && emit('row', item)"
     >
       <template v-for="(_, name) in $slots" #[name]="slot"><slot :name="name" v-bind="slot || {}" /></template>
@@ -112,5 +117,13 @@ const shown = computed(() => {
 .toolbar { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--c-border); flex-wrap: wrap; }
 .search { max-width: 320px; min-width: 200px; }
 .count { font-size: var(--fs-xs); }
+.card :deep(.v-data-table-headers--mobile) { display: none; } /* ช่อง "Sort by" ของ Vuetify (ไม่แปล) — เรียงจากจอใหญ่ */
+.card :deep(.v-data-table__tr--mobile > td) { min-height: 30px; height: auto !important; padding: 3px var(--sp-4) !important; border-bottom: 0 !important; }
+.card :deep(.v-data-table__tr--mobile) { display: block; border-bottom: 1px solid var(--c-border); padding: var(--sp-2) 0; }
+.card :deep(.v-data-table__tr--mobile > td:first-child) { padding-top: var(--sp-2) !important; }
+.card :deep(.v-data-table__td-title) { color: var(--c-muted); font-size: var(--fs-xs); font-weight: 600; }
+.card :deep(.v-data-table__td-value) { text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.card :deep(.v-data-table__td-value .num) { white-space: nowrap; }
+.card :deep(tr.clickable:focus-visible) { outline: 2px solid var(--c-focus); outline-offset: -2px; }
 .state { padding: var(--sp-8) var(--sp-4); color: var(--c-muted); text-align: center; }
 </style>

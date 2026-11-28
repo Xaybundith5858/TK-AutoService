@@ -331,3 +331,14 @@ a.lnk:hover { text-decoration: underline; }
 /* ตัวเลือกแบบกลุ่ม (v-btn-toggle) ที่เลือก: กลับสีเงิน/คาร์บอน ชัดแต่ไม่ใช้แดง */
 .v-btn-group .v-btn.v-btn--active:not(.v-btn--disabled) { background: var(--c-select-bg) !important; color: var(--c-select-on) !important; font-weight: 700; }
 .v-btn-group .v-btn.v-btn--active .v-btn__overlay { opacity: 0 !important; }
+/* ===== มือถือ: เป้ากดใน dialog/เมนู ≥40px ทั้งระบบ (ขยายกฎของหน้างานซ่อม · UX audit F7) ===== */
+@media (max-width: 600px) {
+  .v-overlay__content .v-card-actions .v-btn:not(.v-btn--icon),
+  .v-overlay__content .v-card-text .v-btn:not(.v-btn--icon):not(.v-btn--size-x-small) { min-height: 40px; }
+  .v-overlay__content .v-btn--icon.v-btn--size-small { width: 40px; height: 40px; }
+  .v-overlay__content .v-selection-control { min-height: 40px; }
+  .v-overlay__content .v-list-item { min-height: 44px; }
+  .v-overlay__content .v-card-actions { flex-wrap: wrap; row-gap: var(--sp-2); }
+}
+/* ตัวเลือกที่ปิดใช้งาน (เช่น สวิตช์ THB สกุลหลัก): รางเทา ไม่ใช่แดงเข้ม (F14) */
+.v-switch.v-input--disabled .v-selection-control--dirty .v-switch__track { background-color: var(--c-border-strong) !important; }

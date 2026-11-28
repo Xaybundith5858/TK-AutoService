@@ -538,8 +538,8 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 .fw { font-weight: 600; }
 .head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; }
 .title { font-size: 24px; font-weight: 700; line-height: 1.3; }
-.head-actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.presets { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 10px; }
+.head-actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: nowrap; min-width: 0; max-width: 100%; }
+.presets { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; min-width: 0; flex: 0 1 auto; gap: 2px; padding: 3px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 10px; }
 .pill { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 var(--sp-3); border-radius: 7px; font-size: 13px; white-space: nowrap; color: var(--c-muted); }
 .pill:hover:not(.on) { background: var(--c-hover); color: var(--c-text); }
 .pill.on { background: var(--c-select-bg); color: var(--c-select-on); font-weight: 700; }
@@ -584,7 +584,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 .chart { width: 100%; height: auto; display: block; }
 .chart .grid { stroke: var(--c-border); }
 .chart .base { stroke: var(--c-border-strong); }
-.chart .axis { font-size: 11px; fill: var(--c-faint); font-family: var(--font); }
+.chart .axis { font-size: 12px; fill: var(--c-faint); font-family: var(--font); }
 .chart .area { fill: var(--c-primary); fill-opacity: 0.14; }
 .chart .line { fill: none; stroke: var(--c-primary); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .chart .prev { fill: none; stroke: var(--c-faint); stroke-width: 1.5; stroke-dasharray: 5 4; }
@@ -642,6 +642,8 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 .fin-num { font-size: 20px; font-weight: 700; line-height: 1.3; text-align: left; }
 .fin-num.sm { font-size: 17px; }
 
+@media (max-width: 1500px) { .head { flex-direction: column; align-items: stretch; } .head-actions { justify-content: flex-end; } }
+@media (max-width: 700px) { .head-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; justify-items: start; } .head-actions > .presets { justify-self: stretch; } .presets { grid-column: 1 / -1; } }
 @media (max-width: 1600px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1200px) { .row3 { grid-template-columns: 1fr 1fr; } .row3 > :first-child { grid-column: 1 / -1; } }
 @media (max-width: 1000px) { .row2, .row2.even { grid-template-columns: 1fr; } }

@@ -129,7 +129,7 @@ figure img { display: block; width: 100%; height: auto; }
 figcaption { padding: 6px 12px; font-size: var(--fs-xs); color: var(--c-muted, inherit); border-top: 1px solid var(--c-border); background: var(--c-surface); }
 .ha-marks { list-style: none; padding: 0; margin: var(--sp-2) 0 0; display: grid; gap: 4px; font-size: var(--fs-sm); }
 .ha-marks li { display: flex; gap: 8px; align-items: flex-start; }
-.ha-dot { flex: 0 0 22px; height: 22px; border-radius: 50%; background: #E5484D; color: #fff; font: 700 12px/22px Arial, sans-serif; text-align: center; margin-top: 3px; }
+.ha-dot { flex: 0 0 22px; height: 22px; border-radius: 50%; background: var(--c-primary-fill); color: var(--c-on-primary); font: 700 12px/22px Arial, sans-serif; text-align: center; margin-top: 3px; }
 .ha-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .ha-table th, .ha-table td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--c-border); }
 .ha-table th { font-weight: 600; background: var(--c-surface-2); }

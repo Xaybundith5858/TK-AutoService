@@ -164,7 +164,7 @@ const auditHeaders = computed(() => [
               <td style="max-width: 170px"><MoneyInput v-model="r.due_step" :decimals="r.decimals" :suffix="r.code" density="compact" hide-details /></td>
               <td style="max-width: 170px"><MoneyInput v-model="r.change_step" :decimals="r.decimals" :suffix="r.code" density="compact" hide-details /></td>
               <td><v-switch v-model="r.is_active" :disabled="r.is_base" color="primary" density="compact" hide-details inset /></td>
-              <td class="text-right"><v-btn variant="text" color="primary" size="small" :loading="r.busy" @click="saveCurrency(r)">{{ $t('c.save') }}</v-btn></td>
+              <td class="text-right"><v-btn variant="outlined" height="32" :loading="r.busy" @click="saveCurrency(r)">{{ $t('c.save') }}</v-btn></td>
             </tr>
           </tbody>
         </v-table>

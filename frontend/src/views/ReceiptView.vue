@@ -25,6 +25,7 @@ const rt = (k, p = {}) => (hw.value.receiptLocale ? t(k, p, { locale: hw.value.r
 const o = ref(null);
 const error = ref('');
 const busy = ref(false);
+const closeWin = () => { window.close(); if (!window.closed) history.length > 1 ? history.back() : (location.href = '/'); };
 const printNo = ref(null); // ครั้งที่ของใบที่กำลังพิมพ์ (จาก server)
 
 const pay = computed(() => [...(o.value?.payments || [])].reverse().find((x) => x.status === 'posted' && ['payment', 'deposit'].includes(x.type)) || null);
@@ -77,6 +78,7 @@ async function doPrint() {
     <div class="rc-tools no-print">
       <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" :loading="busy" :disabled="!o || !!error || !canPrint" @click="doPrint">{{ $t('rc.printBtn', { mm: hw.paperMm }) }}</v-btn>
       <v-btn v-if="o" variant="text" :href="`/orders/${o.id}?print=receipt`" target="_blank">{{ $t('rc.a4') }}</v-btn>
+      <v-btn variant="text" prepend-icon="mdi-close" @click="closeWin">{{ $t('c.close') }}</v-btn>
       <span v-if="o && o.receipt_prints" class="small muted">{{ $t('rc.printed', { n: o.receipt_prints }) }}</span>
     </div>
 

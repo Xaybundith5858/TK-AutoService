@@ -26,7 +26,7 @@ defineExpose({ reload: load });
 <template>
   <div class="stat-strip">
     <button
-      v-for="i in items" :key="i.key" type="button" class="stat st-btn" :class="{ on: active && active === i.key }"
+      v-for="i in items" :key="i.key" type="button" class="stat st-btn" :class="{ on: active && active === i.key }" :aria-pressed="i.filter ? String(!!active && active === i.key) : undefined"
       :disabled="!i.filter" @click="emit('pick', i.key === active ? null : i)"
     >
       <span class="ic-tile" :class="`tone-${i.tone || 'neutral'}`"><v-icon :icon="i.icon" /></span>
@@ -48,4 +48,12 @@ defineExpose({ reload: load });
 .st-btn.on { border-color: var(--c-text); box-shadow: inset 0 0 0 1px var(--c-text); }
 .st-btn:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
 .st-txt { display: flex; flex-direction: column; min-width: 0; }
+/* มือถือ: การ์ดเตี้ยลง ให้เห็นรายการเร็วขึ้น (เดิม 6 การ์ดกินจอเต็มหน้า) */
+@media (max-width: 600px) {
+  .stat-strip { gap: var(--sp-2); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-btn { padding: var(--sp-2) var(--sp-3); gap: var(--sp-2); min-height: 56px; }
+  .st-btn .ic-tile { width: 28px; height: 28px; border-radius: 8px; }
+  .st-btn .stat-value { font-size: var(--fs-md); }
+  .st-btn .stat-label { line-height: 1.35; }
+}
 </style>

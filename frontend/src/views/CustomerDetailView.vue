@@ -8,6 +8,9 @@ import { thb, date, dateTime, num } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import StatusChip from '../components/StatusChip.vue';
 import VehicleDialog from '../components/VehicleDialog.vue';
+import FormDialog from '../components/FormDialog.vue';
+import { useI18n } from 'vue-i18n';
+import { customerFields } from '../utils/customerFields';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const app = useApp();
@@ -23,6 +26,23 @@ const summary = ref({});
 const vehicleId = ref(route.query.vehicle ? Number(route.query.vehicle) : null);
 const view = ref('all');
 const vDlg = ref({ show: false, row: null });
+const { t } = useI18n();
+// แก้ข้อมูลลูกค้าในหน้านี้ (เดิมต้องกลับไปคลิกแถวในรายการ) — API เดิม PUT /customers/:id
+const editDlg = ref({ show: false, busy: false });
+const fields = computed(() => customerFields(t, app));
+async function saveCustomer(form) {
+  editDlg.value.busy = true;
+  try {
+    await api.put(`/customers/${props.id}`, form);
+    editDlg.value.show = false;
+    app.ok();
+    c.value = await api.get(`/customers/${props.id}`);
+  } catch (e) { app.fail(e); } finally { editDlg.value.busy = false; }
+}
+// ยอดเงินที่ backend ซ่อนตามสิทธิ์ (undefined) → ไม่แสดงการ์ด/ตัวเลขนั้นเลย
+const has = (v) => v !== undefined && v !== null;
+// ยอดค้าง: ร้านปิดขายติดหนี้ (D16) และไม่มียอดค้าง → ไม่ต้องแสดง
+const showOutstanding = computed(() => has(c.value?.outstanding_thb) && (app.settings.credit_enabled || Number(c.value.outstanding_thb) > 0));
 
 async function load() {
   loading.value = true; error.value = '';
@@ -74,18 +94,20 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
 
 <template>
   <div class="page">
-    <PageHeader :title="c?.name || $t('nav.customers')" :subtitle="c ? [c.code, c.phone].filter(Boolean).join(' · ') : ''" back="/customers" />
+    <PageHeader :title="c?.name || $t('nav.customers')" :subtitle="c ? [c.code, c.phone].filter(Boolean).join(' · ') : ''" back="/customers">
+      <v-btn v-if="canWrite && c" variant="outlined" prepend-icon="mdi-pencil-outline" @click="editDlg = { show: true, busy: false }">{{ $t('c.edit') }}</v-btn>
+    </PageHeader>
 
     <v-progress-linear v-if="loading" indeterminate color="primary" />
     <v-alert v-else-if="error" type="error" variant="tonal">{{ error }}</v-alert>
 
     <template v-else-if="c">
       <div class="kpis card">
-        <div><div class="kpi-label">{{ $t('cust.spent') }}</div><div class="kpi-value">{{ thb(summary.spent_thb) }}</div></div>
+        <div v-if="has(summary.spent_thb)"><div class="kpi-label">{{ $t('cust.spent') }}</div><div class="kpi-value">{{ thb(summary.spent_thb) }}</div></div>
         <div><div class="kpi-label">{{ $t('cust.orderCount') }}</div><div class="kpi-value">{{ summary.orders }}</div></div>
         <div><div class="kpi-label">{{ $t('cust.jobsDone') }}</div><div class="kpi-value">{{ summary.jobs }}</div></div>
         <div><div class="kpi-label">{{ $t('cust.lastVisit') }}</div><div class="kpi-value">{{ summary.last_visit ? date(summary.last_visit) : '–' }}</div></div>
-        <div><div class="kpi-label">{{ $t('cust.outstanding') }}</div><div class="kpi-value" :class="{ 'text-warning': c.outstanding_thb > 0 }">{{ thb(c.outstanding_thb) }}</div></div>
+        <div v-if="showOutstanding"><div class="kpi-label">{{ $t('cust.outstanding') }}</div><div class="kpi-value" :class="{ 'text-warning': c.outstanding_thb > 0 }">{{ thb(c.outstanding_thb) }}</div></div>
       </div>
 
       <div class="grid">
@@ -137,7 +159,7 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
                 <span class="muted text-caption">{{ date(r.o.order_date) }}</span>
                 <span v-if="r.o.vehicle" class="text-caption">{{ veh(r.o.vehicle) }}</span>
                 <v-spacer />
-                <span class="num font-weight-medium">{{ thb(r.o.total_thb - r.o.returned_thb) }}</span>
+                <span v-if="has(r.o.total_thb)" class="num font-weight-medium">{{ thb(r.o.total_thb - (r.o.returned_thb || 0)) }}</span>
                 <StatusChip :status="r.o.status" />
               </div>
               <ul class="items">
@@ -176,18 +198,20 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
       </div>
     </template>
 
+    <FormDialog v-model="editDlg.show" :title="$t('c.edit')" :fields="fields" :initial="c || {}" :busy="editDlg.busy" @save="saveCustomer" />
     <VehicleDialog v-model="vDlg.show" :vehicle="vDlg.row" :customer-id="c?.id" @saved="onVehicleSaved" />
   </div>
 </template>
 
 <style scoped>
-.kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--sp-4); padding: var(--sp-4) var(--sp-6); margin-bottom: var(--sp-4); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-4); padding: var(--sp-4) var(--sp-6); margin-bottom: var(--sp-4); }
 .grid { display: grid; grid-template-columns: 320px 1fr; gap: var(--sp-4); align-items: start; }
 .pad { padding: var(--sp-4); }
 .empty { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-6) 0; }
 .veh { display: flex; align-items: center; gap: var(--sp-3); width: 100%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); cursor: pointer; text-align: left; color: inherit; background: none; border: 0; }
 .veh:hover { background: var(--c-bg); }
-.veh.on { background: var(--c-primary-soft); color: var(--c-primary); }
+.veh.on { background: var(--c-select-bg); color: var(--c-select-on); }
+.veh.on .muted { color: inherit; opacity: 0.75; }
 .min-w-0 { min-width: 0; }
 .entry { padding: var(--sp-3) 0; border-top: 1px solid var(--c-border); }
 .entry-head, .job-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
@@ -196,7 +220,7 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
 .warranty { color: var(--c-success); }
 .entry.void { opacity: .55; }
 .entry.void .num { text-decoration: line-through; }
-@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+.veh { min-height: 44px; }
 </style>

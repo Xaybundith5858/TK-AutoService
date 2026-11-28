@@ -73,7 +73,7 @@ export default [
       T('ຕ້ອງຕອບທຸກແຖວທີ່ລໍຖ້າໃນຄັ້ງດຽວ. ແຖວທີ່ຕອບແລ້ວແກ້/ລຶບບໍ່ໄດ້.', 'ต้องตอบทุกบรรทัดที่รอในครั้งเดียว บรรทัดที่ตอบแล้วแก้/ลบไม่ได้', 'Every waiting line must be answered at once; answered lines cannot be edited or deleted.'),
       T('ໃບປະເມີນບໍ່ຈອງສາງ — ຕັດສາງຕອນເບີກອາໄຫຼ່.', 'ใบประเมินไม่จองคลัง ตัดคลังตอนเบิกอะไหล่', 'An estimate reserves no stock — stock is cut when parts are issued.'),
       T('ຍົກເລີກງານທີ່ມີມັດຈຳ: ເລືອກ ຮິບ ຫຼື ຄືນ.', 'ยกเลิกงานที่มีมัดจำ: เลือก ริบ หรือ คืน', 'Cancelling a job with a deposit: choose keep or refund.'),
-      T('ລູກຄ້າບໍ່ສ້ອມ ແລະ ຍັງບໍ່ມີບິນ: [[ret.btn]] (ບໍ່ມີເງິນ, ນັບແຍກຈາກການຍົກເລີກ).', 'ลูกค้าไม่ซ่อมและยังไม่มีบิล: [[ret.btn]] (ไม่มีเงิน นับแยกจากการยกเลิก)', 'Customer does not want the repair and there is no bill: [[ret.btn]] (no money, counted apart from cancellations).'),
+      T('ລູກຄ້າບໍ່ສ້ອມ ແລະ ຍັງບໍ່ມີບິນ: ເມນູ [[c.more]] › [[ret.btn]] (ບໍ່ມີເງິນ, ນັບແຍກຈາກການຍົກເລີກ).', 'ลูกค้าไม่ซ่อมและยังไม่มีบิล: เมนู [[c.more]] › [[ret.btn]] (ไม่มีเงิน นับแยกจากการยกเลิก)', 'Customer does not want the repair and there is no bill: menu [[c.more]] › [[ret.btn]] (no money, counted apart from cancellations).'),
       T('ຄ່າເລີ່ມຕົ້ນ: ບໍ່ມີກົດມັດຈຳ = ບໍ່ເກັບເງິນອັດຕະໂນມັດ (ຕັ້ງທີ່ ຕັ້ງຄ່າ › ງານສ້ອມ).', 'ค่าเริ่มต้น: ไม่มีกฎมัดจำ = ไม่เก็บเงินอัตโนมัติ (ตั้งที่ ตั้งค่า › งานซ่อม)', 'Default: no deposit rule = no automatic deposit (Settings › Repairs).'),
     ],
     result: T('ລູກຄ້າອະນຸມັດ, ບິນເປີດມີແຖວທີ່ອະນຸມັດ, ງານເລີ່ມສ້ອມໄດ້.', 'ลูกค้าอนุมัติ บิลเปิดมีบรรทัดที่อนุมัติ งานเริ่มซ่อมได้', 'The customer has approved, the open bill holds the approved lines and work can start.'),

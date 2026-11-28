@@ -16,6 +16,7 @@ const props = defineProps({
   defaults: { type: Object, default: () => ({}) },
   width: { type: [Number, String], default: 640 },
   transform: { type: Function, default: (x) => x }, // แปลงค่าก่อนส่ง
+  open: { type: Function, default: null }, // คลิกแถว = เปิดหน้ารายละเอียด (แทนเปิดฟอร์มแก้) · แก้ผ่าน ref.edit(row)
 });
 const emit = defineEmits(['saved']);
 const app = useApp();
@@ -35,14 +36,17 @@ async function save(form) {
     table.value.reload();
   } catch (e) { app.fail(e); } finally { dlg.value.busy = false; }
 }
-defineExpose({ reload: () => table.value.reload(), add });
+const onRow = (row) => (props.open ? props.open(row) : edit(row));
+defineExpose({ reload: () => table.value.reload(), add, edit });
 </script>
 
 <template>
-  <ListTable ref="table" :endpoint="endpoint" :headers="headers" :params="params" :clickable="canWrite" @row="edit">
+  <ListTable ref="table" :endpoint="endpoint" :headers="headers" :params="params" :clickable="canWrite || !!open" @row="onRow">
     <template #filters>
       <slot name="filters" />
-      <v-btn variant="flat" v-if="canWrite" color="primary" prepend-icon="mdi-plus" class="ml-auto" @click="add">{{ addText || $t('c.add') }}</v-btn>
+    </template>
+    <template v-if="canWrite" #actions>
+      <v-btn variant="flat" color="primary" prepend-icon="mdi-plus" @click="add">{{ addText || $t('c.add') }}</v-btn>
     </template>
     <template v-for="(_, name) in $slots" #[name]="slot"><slot :name="name" v-bind="slot || {}" /></template>
     <template #item.is_active="{ item }">

@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { syncQuery } from '../utils/routeQuery';
 import { useI18n } from 'vue-i18n';
+import { useDisplay } from 'vuetify';
 import api from '../api';
 import { useApp } from '../stores/app';
 import { thb, date } from '../utils/format';
@@ -17,6 +18,7 @@ const app = useApp();
 const router = useRouter();
 const route = useRoute();
 const { t } = useI18n();
+const { smAndDown } = useDisplay();
 const table = ref(null);
 const view = ref({ show: false, q: null });
 const busy = ref(false);
@@ -87,8 +89,8 @@ const doPrint = () => window.print();
       <template #item.total_thb="{ item }"><span class="num">{{ thb(item.total_thb) }}</span></template>
     </ListTable>
 
-    <v-dialog v-model="view.show" max-width="900" :persistent="false" class="dlg-view">
-      <v-card v-if="view.q">
+    <v-dialog v-model="view.show" max-width="900" :fullscreen="smAndDown" scrollable :persistent="false" class="dlg-view">
+      <v-card v-if="view.q" class="q-view">
         <v-card-text class="pa-4"><PrintDoc v-bind="doc" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
           <StatusChip :status="view.q.status" />
@@ -96,8 +98,13 @@ const doPrint = () => window.print();
           <v-spacer />
           <DocShare :doc="doc" :phone="view.q.customer?.phone || ''" />
           <v-btn variant="text" @click="view.show = false">{{ $t('c.close') }}</v-btn>
-          <v-btn v-if="view.q.status === 'open' && app.can('sales.manage')" variant="text" color="error" :disabled="busy" @click="cancel">{{ $t('sale.cancelQuotation') }}</v-btn>
           <v-btn variant="outlined" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
+          <v-menu v-if="view.q.status === 'open' && app.can('sales.manage')" location="top end">
+            <template #activator="{ props: mp }"><v-btn v-bind="mp" icon="mdi-dots-vertical" variant="text" :aria-label="$t('c.more')" /></template>
+            <v-list density="compact">
+              <v-list-item base-color="error" prepend-icon="mdi-close-circle-outline" :disabled="busy" :title="$t('sale.cancelQuotation')" @click="cancel" />
+            </v-list>
+          </v-menu>
           <v-btn variant="flat" v-if="view.q.status === 'open' && app.can('sales.manage')" color="primary" :loading="busy" @click="convert">{{ $t('sale.convert') }}</v-btn>
         </v-card-actions>
       </v-card>

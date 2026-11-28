@@ -583,7 +583,7 @@ button.s4.on { border-color: currentColor; }
 button.s4:disabled { cursor: default; }
 .items { border: 1px solid var(--c-border); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
 .ir { display: flex; align-items: center; gap: var(--sp-2); padding: 4px 0; font-size: var(--fs-sm); }
-.chip.sm { height: 20px; padding: 0 8px; font-size: 11px; }
+.chip.sm { height: 22px; padding: 0 8px; font-size: 12px; }
 .f-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); }
 .grp { font-size: var(--fs-xs); font-weight: 700; color: var(--c-muted); padding: var(--sp-3) 0 var(--sp-1); }
 .it { display: grid; grid-template-columns: minmax(0, 1fr) auto 112px auto; gap: var(--sp-2) var(--sp-3); align-items: center; padding: 6px 0; border-top: 1px solid var(--c-border); }

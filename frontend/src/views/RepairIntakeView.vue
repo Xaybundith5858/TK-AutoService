@@ -178,9 +178,22 @@ async function save() {
             </div>
             <div class="span4">
               <div class="lbl">{{ $t('rp.systems') }}</div>
-              <v-chip-group v-model="systemIds" multiple filter column color="primary">
-                <v-chip v-for="s in systems" :key="s.id" :value="s.id" variant="outlined" size="small">{{ locName(s, locale) }}</v-chip>
-              </v-chip-group>
+              <!-- ระบบงานซ่อมมาจากข้อมูล (เพิ่มได้ไม่จำกัด): แถวเดียว + เมนู "ອື່ນໆ" เลือกได้ครบ ไม่ขึ้นบรรทัดใหม่ (กฎ design-for-growth) -->
+              <div class="sys-row">
+                <v-chip-group v-model="systemIds" multiple filter color="primary" class="sys-chips">
+                  <v-chip v-for="s in systems" :key="s.id" :value="s.id" variant="outlined" size="small">{{ locName(s, locale) }}</v-chip>
+                </v-chip-group>
+                <v-menu v-if="systems.length > 5" :close-on-content-click="false" location="bottom end">
+                  <template #activator="{ props: mp }">
+                    <v-btn v-bind="mp" variant="outlined" size="small" append-icon="mdi-chevron-down" class="sys-more">{{ $t('c.more') }}<template v-if="systemIds.length"> · {{ systemIds.length }}</template></v-btn>
+                  </template>
+                  <v-list density="comfortable" max-height="360">
+                    <v-list-item v-for="s in systems" :key="s.id" :title="locName(s, locale)" @click="systemIds = systemIds.includes(s.id) ? systemIds.filter((x) => x !== s.id) : [...systemIds, s.id]">
+                      <template #prepend><v-checkbox-btn :model-value="systemIds.includes(s.id)" density="compact" tabindex="-1" /></template>
+                    </v-list-item>
+                  </v-list>
+                </v-menu>
+              </div>
             </div>
             <v-textarea v-model="symptom" :label="`${$t('rp.symptom')} *`" rows="3" auto-grow class="span4" counter="2000" maxlength="2000" />
             <v-text-field v-model="belongings" :label="$t('rp.belongings')" maxlength="255" class="span2" />
@@ -231,6 +244,9 @@ async function save() {
 </template>
 
 <style scoped>
+.sys-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.sys-chips { flex: 1 1 auto; min-width: 0; }
+.sys-more { flex: 0 0 auto; }
 .grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
 .form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-3); }
 .span2 { grid-column: span 2; } .span4 { grid-column: span 4; }

@@ -89,7 +89,13 @@ async function saveWarranty() {
       <PageHeader :title="j.number" back="/jobs">
         <template #subtitle><StatusChip :status="j.status" /> <span>{{ $t('job.scheduledAt') }}: {{ dateTime(j.scheduled_at) }}</span></template>
         <v-btn v-if="manage && open" variant="outlined" prepend-icon="mdi-pencil-outline" @click="openEdit">{{ $t('c.edit') }}</v-btn>
-        <v-btn v-if="manage && open" variant="outlined" color="error" :disabled="busy" @click="act('cancel', 'job.cancelConfirm')">{{ $t('job.cancel') }}</v-btn>
+        <!-- ยกเลิกงาน (ทำลาย) ไม่วางข้างปุ่มเริ่มงาน → เมนู ⋮ (UX audit F8) -->
+        <v-menu v-if="manage && open">
+          <template #activator="{ props: mp }"><v-btn v-bind="mp" variant="outlined" icon="mdi-dots-vertical" :aria-label="$t('c.more')" :title="$t('c.more')" /></template>
+          <v-list density="comfortable">
+            <v-list-item prepend-icon="mdi-close-circle-outline" base-color="error" :disabled="busy" :title="$t('job.cancel')" @click="act('cancel', 'job.cancelConfirm')" />
+          </v-list>
+        </v-menu>
         <v-btn variant="flat" v-if="mine && j.status === 'scheduled'" color="primary" prepend-icon="mdi-play" :loading="busy" @click="act('start')">{{ $t('job.start') }}</v-btn>
         <v-btn variant="flat" v-if="mine && j.status === 'in_progress'" color="primary" prepend-icon="mdi-check" :loading="busy" @click="act('complete', 'job.completeConfirm')">{{ $t('job.complete') }}</v-btn>
       </PageHeader>

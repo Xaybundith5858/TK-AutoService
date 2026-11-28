@@ -20,7 +20,7 @@ const color = (t) => `var(--c-${t === 'primary' ? 'primary' : t})`;
   <div class="kpi card">
     <div class="kpi-top">
       <span v-if="icon" class="kpi-ic" :class="`tone-${tone}`"><v-icon :icon="icon" size="18" /></span>
-      <span class="kpi-label clamp1">{{ label }}</span>
+      <span class="kpi-label clamp2" :title="label">{{ label }}</span>
       <div v-if="spark && spark.length > 1" class="kpi-spark"><Spark :values="spark" :color="color(tone)" /></div>
     </div>
     <div class="kpi-mid">
@@ -53,7 +53,7 @@ const color = (t) => `var(--c-${t === 'primary' ? 'primary' : t})`;
 .kpi-mid { min-height: 44px; }
 .kpi-num { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; white-space: nowrap; }
 .kpi-sub2 { font-size: var(--fs-xs); color: var(--c-muted); font-variant-numeric: tabular-nums; }
-.kpi-spark { margin-left: auto; flex: 0 1 112px; min-width: 56px; height: 30px; }
+.kpi-spark { margin-left: auto; flex: 0 1 84px; min-width: 48px; height: 30px; }
 .kpi-spark :deep(.spark) { height: 30px; }
 .kpi-prog { margin-top: auto; }
 .kpi-track { height: 6px; border-radius: 3px; background: var(--c-surface-2); overflow: hidden; border: 1px solid var(--c-border); }
@@ -61,5 +61,6 @@ const color = (t) => `var(--c-${t === 'primary' ? 'primary' : t})`;
 .kpi-fill { height: 100%; border-radius: 3px; transition: width 0.4s ease; }
 .kpi-prog-text { font-size: var(--fs-xs); color: var(--c-muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
 .min-w-0 { min-width: 0; }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-width: 0; flex: 1 1 auto; line-height: 1.35; }
 .clamp1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

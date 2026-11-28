@@ -45,6 +45,20 @@ const all = [
 ];
 const tabs = all.filter((x) => x.perm);
 const tab = ref(tabs[0]?.key);
+// 20 แท็บในแถวเลื่อนหาไม่เจอ → แบ่ง 4 กลุ่ม เลือกกลุ่มก่อน แล้วแท็บในกลุ่มอยู่แถวเดียว (ลิงก์ ?tab= เดิมยังใช้ได้: กลุ่มตามแท็บ)
+const GROUPS = [
+  { key: 'sales', icon: 'mdi-cash-register', tabs: ['sales', 'profit', 'top', 'breakdown', 'billProfit', 'discounts', 'voids'] },
+  { key: 'work', icon: 'mdi-car-wrench', tabs: ['repairs', 'jobParts', 'staff', 'commission'] },
+  { key: 'stock', icon: 'mdi-warehouse', tabs: ['stock', 'low', 'slow', 'stockAge'] },
+  { key: 'money', icon: 'mdi-wallet-outline', tabs: ['purchases', 'purchasePrices', 'aging', 'dailyClose'] },
+];
+const groups = GROUPS.map((g) => ({ ...g, items: tabs.filter((x) => g.tabs.includes(x.key)) })).filter((g) => g.items.length);
+const groupOf = (k) => groups.find((g) => g.items.some((x) => x.key === k))?.key;
+const repGroup = computed({
+  get: () => groupOf(tab.value) || groups[0]?.key,
+  set: (g) => { const hit = groups.find((x) => x.key === g); if (hit && groupOf(tab.value) !== g) tab.value = hit.items[0].key; },
+});
+const groupTabs = computed(() => groups.find((g) => g.key === repGroup.value)?.items || tabs);
 const current = computed(() => tabs.find((x) => x.key === tab.value));
 const from = ref(monthStart());
 const to = ref(today());
@@ -302,8 +316,11 @@ function exportExcel() {
       <v-btn variant="outlined" prepend-icon="mdi-printer-outline" :disabled="!data" @click="doPrint">{{ $t('c.print') }}</v-btn>
     </PageHeader>
 
+    <v-btn-toggle v-if="groups.length > 1" v-model="repGroup" mandatory divided variant="outlined" density="comfortable" class="rep-groups no-print mb-3" :aria-label="$t('rep.groupsLabel')">
+      <v-btn v-for="g in groups" :key="g.key" :value="g.key" :prepend-icon="g.icon">{{ $t(`rep.grp.${g.key}`) }}<span class="grp-n">{{ g.items.length }}</span></v-btn>
+    </v-btn-toggle>
     <v-tabs v-model="tab" class="mb-4 no-print" show-arrows>
-      <v-tab v-for="x in tabs" :key="x.key" :value="x.key">{{ tabName(x.key) }}</v-tab>
+      <v-tab v-for="x in groupTabs" :key="x.key" :value="x.key">{{ tabName(x.key) }}</v-tab>
     </v-tabs>
 
     <div class="d-flex ga-3 mb-4 flex-wrap no-print">
@@ -1084,6 +1101,10 @@ function exportExcel() {
 </template>
 
 <style scoped>
+/* กลุ่มรายงาน: แถวเดียวเสมอ จอแคบเลื่อนข้างในแถว (ไม่ขึ้นบรรทัดใหม่) */
+.rep-groups { display: flex; max-width: 100%; overflow-x: auto; height: auto !important; scrollbar-width: thin; }
+.rep-groups .v-btn { flex: 0 0 auto; min-height: 40px; }
+.grp-n { margin-inline-start: 6px; font-size: 12px; font-weight: 600; opacity: 0.7; font-variant-numeric: tabular-nums; }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-3); }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--sp-4); align-items: start; }
 .pl { max-width: 560px; }

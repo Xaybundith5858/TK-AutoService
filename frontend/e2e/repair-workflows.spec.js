@@ -42,7 +42,9 @@ const dialog = (page) => page.locator('.v-overlay--active .v-card').last();
 test('A: return the car without repair — separate from cancel, reason + odometer, no bill', async ({ page, request }) => {
   const job = await newJob(request, 'return');
   await page.goto(`/repairs/${job.id}`);
-  await page.getByRole('button', { name: 'Return car (no repair)' }).click();
+  // แก้ใบรับ / ส่งรถคืน / ยกเลิก อยู่ในเมนู ⋮ "More" ของหัวหน้า (UX audit F8)
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.locator('.v-overlay--active .v-list-item').filter({ hasText: 'Return car (no repair)' }).click();
   const dlg = dialog(page);
   await dlg.getByLabel('Odometer out').fill('39999');
   await expect(dlg.getByRole('button', { name: 'Return car', exact: true })).toBeDisabled();
@@ -51,7 +53,7 @@ test('A: return the car without repair — separate from cancel, reason + odomet
   await expect(page.getByText('Returned, not repaired').first()).toBeVisible();
   await expect(page.getByText('Customer does not want repair')).toBeVisible();
   await expect(page.getByText('40,002 km')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Return car (no repair)' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'More', exact: true })).toHaveCount(0);
   const saved = await api(request, 'GET', `/jobs/${job.id}`);
   expect([saved.repair_status, saved.return_reason, saved.order_id]).toEqual(['cancelled', 'not_wanted', null]);
 });

@@ -68,13 +68,14 @@ function pick(d) {
       <template #append-inner>
         <v-menu v-model="menu" :close-on-content-click="false" location="bottom end">
           <template #activator="{ props: mp }">
-            <v-icon v-bind="mp" icon="mdi-calendar-blank-outline" size="18" class="cal" :aria-label="label || 'calendar'" role="button" />
+            <!-- ปุ่มจริง 32px กด Tab ถึง (เดิมเป็นไอคอน 18px ใช้เมาส์อย่างเดียว) -->
+            <v-btn v-bind="mp" icon="mdi-calendar-blank-outline" variant="text" size="32" density="comfortable" class="cal" :aria-label="$t('c.pickDate', { f: label || '' })" />
           </template>
           <v-date-picker :model-value="pickerValue" color="primary" show-adjacent-months hide-header @update:model-value="pick" />
         </v-menu>
       </template>
     </v-text-field>
-    <v-text-field v-if="time" v-model="timeText" placeholder="HH:mm" class="time" inputmode="numeric" autocomplete="off" @blur="commitTime" @keydown.enter="commitTime" />
+    <v-text-field v-if="time" v-model="timeText" placeholder="HH:mm" class="time" :aria-label="$t('c.time')" inputmode="numeric" autocomplete="off" @blur="commitTime" @keydown.enter="commitTime" />
   </div>
 </template>
 
@@ -82,6 +83,7 @@ function pick(d) {
 .date-field { display: flex; gap: var(--sp-2); min-width: 150px; }
 .date-field > :first-child { flex: 1; min-width: 0; }
 .time { flex: 0 0 92px; }
-.cal { cursor: pointer; opacity: 0.7; }
-.cal:hover { opacity: 1; }
+.cal { color: var(--c-muted); margin-inline-end: -6px; }
+.cal:hover, .cal:focus-visible { color: var(--c-text); }
+.cal :deep(.v-icon) { font-size: 18px; }
 </style>

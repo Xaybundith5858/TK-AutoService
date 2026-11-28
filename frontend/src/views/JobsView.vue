@@ -84,7 +84,7 @@ const lateDays = (j) => {
     <ListTable v-else endpoint="/warranties" :headers="wHeaders">
       <template #item.customer="{ item }">{{ item.customer?.name || '–' }}</template>
       <template #item.vehicle="{ item }">{{ veh(item.vehicle) }}</template>
-      <template #item.job="{ item }"><router-link :to="`/jobs/${item.job_id}`">{{ item.job?.number }}</router-link></template>
+      <template #item.job="{ item }"><router-link class="link" :to="`/jobs/${item.job_id}`">{{ item.job?.number }}</router-link></template>
       <template #item.start_date="{ item }">{{ date(item.start_date) }}</template>
       <template #item.end_date="{ item }"><span :class="expired(item) ? 'muted' : 'text-success font-weight-medium'">{{ item.end_date ? date(item.end_date) : '' }}<template v-if="item.end_km != null">{{ item.end_date ? ' · ' : '' }}{{ num(item.end_km) }} km</template></span></template>
     </ListTable>

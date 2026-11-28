@@ -92,7 +92,8 @@ function onSaved() {
       </template>
       <template #item.category="{ item }">{{ locName(item.category, locale) || '–' }}</template>
       <template #item.stock_qty="{ item }">
-        <span class="num" :class="{ 'text-warning font-weight-medium': item.is_stocked && item.stock_qty <= item.min_stock }">{{ item.stock_qty }}</span>
+        <span class="num" :class="{ 'text-error font-weight-bold': item.is_stocked && item.stock_qty <= 0, 'text-warning font-weight-medium': item.is_stocked && item.stock_qty > 0 && item.stock_qty <= item.min_stock }">{{ item.stock_qty }}</span>
+        <v-chip v-if="item.is_stocked && item.stock_qty <= item.min_stock" size="small" label variant="tonal" class="ml-1" :color="item.stock_qty <= 0 ? 'error' : 'warning'">{{ item.stock_qty <= 0 ? $t('stock.out') : $t('stock.low') }}</v-chip>
         <div v-if="!item.is_stocked" class="small muted">{{ $t('prod.onDemand') }}</div>
       </template>
       <template #item.cost_price="{ item }"><span class="num muted">{{ thb(item.cost_price) }}</span></template>

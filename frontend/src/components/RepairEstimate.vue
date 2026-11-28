@@ -536,7 +536,7 @@ function saveAnswer() {
 .bar { width: 64px; height: 6px; border-radius: 999px; background: var(--c-hover); overflow: hidden; flex: none; }
 .bar > span { display: block; height: 100%; background: var(--c-primary); border-radius: 999px; }
 .bar > span.full { background: var(--c-success); }
-.claim { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; margin-right: 4px; border-radius: 4px; font-size: 11px; font-weight: 600; background: var(--c-primary-soft); color: var(--c-primary-text); }
+.claim { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; margin-right: 4px; border-radius: 4px; font-size: 12px; font-weight: 600; background: var(--c-primary-soft); color: var(--c-primary-text); }
 .claim-box { border: 1px solid var(--c-border); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
 .claim.diag { background: var(--c-info-soft); color: var(--c-info); }
 .wrap { white-space: normal; overflow-wrap: anywhere; }

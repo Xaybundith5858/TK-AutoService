@@ -144,6 +144,9 @@ const doc = computed(() => po.value && showMoney.value && {
   note: po.value.note || '', signatures: [t('doc.signBuyer'), t('doc.signApprover')],
 });
 const doPrint = () => window.print();
+// เมนู ⋮ ของหัวหน้า: มีอย่างน้อยหนึ่งรายการจึงแสดง
+const canReturn = computed(() => app.can('purchase.manage', 'purchase.receive') && !!po.value?.items.some((i) => i.received_qty - i.returned_qty > 0));
+const moreActions = computed(() => !!po.value && (showMoney.value || (canManage && !sel.value.length) || canReturn.value || (canManage && po.value.status === 'ordered')));
 </script>
 
 <template>
@@ -157,11 +160,19 @@ const doPrint = () => window.print();
           <StatusChip :status="po.status" /> <span>{{ po.supplier?.name }}</span> <span>· {{ date(po.order_date) }}</span>
           <span v-if="po.is_import">· {{ $t('po.isImport') }}</span>
         </template>
-        <v-btn v-if="showMoney" variant="outlined" prepend-icon="mdi-printer-outline" @click="print = true">{{ $t('c.print') }}</v-btn>
-        <v-btn v-if="canManage" variant="outlined" prepend-icon="mdi-repeat" @click="reorderPO">{{ sel.length ? $t('po.reorderSelected', { n: sel.length }) : $t('ph.reorder') }}</v-btn>
-        <v-btn v-if="canManage && po.status === 'ordered'" variant="outlined" color="error" :disabled="busy" @click="cancelPO">{{ $t('po.cancel') }}</v-btn>
-        <v-btn v-if="app.can('purchase.manage', 'purchase.receive') && po.items.some((i) => i.received_qty - i.returned_qty > 0)" variant="outlined" @click="openReturn">{{ $t('po.returnToSupplier') }}</v-btn>
-        <v-btn v-if="app.can('purchase.pay') && po.status !== 'cancelled' && unpaid > 0" :variant="open ? 'outlined' : 'flat'" color="primary" prepend-icon="mdi-cash" @click="openPay">{{ $t('po.pay') }}</v-btn>
+        <!-- ปุ่มรอง + ยกเลิก อยู่ในเมนู ⋮ เหลือปุ่มหลักแดงทึบหนึ่งปุ่ม (UX audit F8 · กฎแดง) -->
+        <v-btn v-if="canManage && sel.length" variant="outlined" prepend-icon="mdi-repeat" @click="reorderPO">{{ $t('po.reorderSelected', { n: sel.length }) }}</v-btn>
+        <v-menu v-if="moreActions">
+          <template #activator="{ props: mp }"><v-btn v-bind="mp" variant="outlined" prepend-icon="mdi-dots-vertical">{{ $t('c.more') }}</v-btn></template>
+          <v-list density="comfortable">
+            <v-list-item v-if="showMoney" prepend-icon="mdi-printer-outline" :title="$t('c.print')" @click="print = true" />
+            <v-list-item v-if="canManage && !sel.length" prepend-icon="mdi-repeat" :title="$t('ph.reorder')" @click="reorderPO" />
+            <v-list-item v-if="canReturn" prepend-icon="mdi-keyboard-return" :title="$t('po.returnToSupplier')" @click="openReturn" />
+            <v-divider v-if="canManage && po.status === 'ordered'" class="my-1" />
+            <v-list-item v-if="canManage && po.status === 'ordered'" prepend-icon="mdi-close-circle-outline" base-color="error" :disabled="busy" :title="$t('po.cancel')" @click="cancelPO" />
+          </v-list>
+        </v-menu>
+        <v-btn v-if="app.can('purchase.pay') && po.status !== 'cancelled' && unpaid > 0" :variant="open && app.can('purchase.receive') ? 'outlined' : 'flat'" :color="open && app.can('purchase.receive') ? undefined : 'primary'" prepend-icon="mdi-cash" @click="openPay">{{ $t('po.pay') }}</v-btn>
         <v-btn v-if="app.can('purchase.pay') && refundDue > 0" variant="flat" color="primary" prepend-icon="mdi-cash-refund" @click="openRefund">{{ $t('po.refund') }}</v-btn>
         <v-btn variant="flat" v-if="app.can('purchase.receive') && open" color="primary" prepend-icon="mdi-package-down" @click="openReceive">{{ $t('po.receive') }}</v-btn>
       </PageHeader>

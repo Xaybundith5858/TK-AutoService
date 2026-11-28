@@ -89,7 +89,7 @@ const tipLeft = computed(() => (hover.value === null ? 0 : Math.min(Math.max(cx(
 svg { display: block; overflow: visible; }
 .grid { stroke: var(--c-border); stroke-width: 1; stroke-dasharray: 2 4; }
 .base { stroke: var(--c-border-strong); stroke-width: 1; }
-.axis { font-size: 11px; fill: var(--c-faint); font-variant-numeric: tabular-nums; }
+.axis { font-size: 12px; fill: var(--c-faint); font-variant-numeric: tabular-nums; }
 .hl { fill: var(--c-hover); }
 .bar { opacity: 0.32; }
 .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
