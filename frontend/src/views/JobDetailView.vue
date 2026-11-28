@@ -104,7 +104,7 @@ async function saveWarranty() {
         <div class="d-flex flex-column ga-4">
           <div class="card">
             <div class="card-pad section-title mb-0">{{ $t('job.workItems') }}</div>
-            <v-table>
+            <v-table v-stack>
               <thead><tr><th>{{ $t('c.item') }}</th><th>{{ $t('c.type') }}</th><th class="num">{{ $t('c.qty') }}</th><th v-if="app.can('sales.view')" class="num">{{ $t('c.total') }}</th></tr></thead>
               <tbody>
                 <tr v-for="i in j.order.items" :key="i.id">
@@ -143,7 +143,7 @@ async function saveWarranty() {
 
           <div v-if="j.warranties.length" class="card">
             <div class="card-pad section-title mb-0">{{ $t('job.warranties') }}</div>
-            <v-table>
+            <v-table v-stack>
               <thead><tr><th>{{ $t('c.item') }}</th><th>{{ $t('job.warrantyStart') }}</th><th>{{ $t('job.warrantyEnd') }}</th><th /></tr></thead>
               <tbody>
                 <tr v-for="w in j.warranties" :key="w.id">

@@ -45,6 +45,16 @@ function pick(i) {
   const f = i?.filter || {};
   status.value = f.status || null; unpaid.value = !!f.unpaid; ready.value = !!f.ready; late.value = !!f.late; from.value = f.from || ''; to.value = f.to || '';
 }
+// ป้ายตัวกรองที่ใช้อยู่ (กด × ลบทีละอัน / ล้างทั้งหมด)
+const off = (fn) => () => { fn(); picked.value = ''; };
+const active = computed(() => [
+  status.value && { key: 'status', label: `${t('c.status')}: ${t(`st.${status.value}`)}`, clear: off(() => { status.value = null; }) },
+  from.value && { key: 'from', label: `${t('c.from')} ${date(from.value)}`, clear: off(() => { from.value = ''; }) },
+  to.value && { key: 'to', label: `${t('c.to')} ${date(to.value)}`, clear: off(() => { to.value = ''; }) },
+  unpaid.value && { key: 'unpaid', label: t('sale.unpaidOnly'), clear: off(() => { unpaid.value = false; }) },
+  ready.value && { key: 'ready', label: t('sale.readyPickup'), clear: off(() => { ready.value = false; }) },
+  late.value && { key: 'late', label: t('sale.pickupOverdue'), clear: off(() => { late.value = false; }) },
+].filter(Boolean));
 </script>
 
 <template>
@@ -53,7 +63,7 @@ function pick(i) {
       <v-btn variant="flat" v-if="app.can('sales.manage')" color="primary" prepend-icon="mdi-plus" to="/sell/order">{{ $t(app.settings.credit_enabled ? 'sale.newOrder' : 'sale.newPreorder') }}</v-btn>
     </PageHeader>
     <StatStrip :items="stats" :active="picked" @pick="pick" />
-    <ListTable endpoint="/sales-orders" :headers="headers" :params="params" clickable @row="(r) => router.push(`/orders/${r.id}`)">
+    <ListTable endpoint="/sales-orders" :headers="headers" :params="params" :active="active" clickable @row="(r) => router.push(`/orders/${r.id}`)">
       <template #filters>
         <v-select
           v-model="status" clearable :label="$t('c.status')" style="max-width: 180px"

@@ -6,7 +6,7 @@ import { useDisplay } from 'vuetify';
 
 const props = defineProps({
   modelValue: { type: [String, Number], default: null },
-  items: { type: Array, required: true }, // [{ value, label, icon? }]
+  items: { type: Array, required: true }, // [{ value, label, icon?, group? }] — group = หัวข้อในเมนูมือถือ
   label: { type: String, default: '' }, // ชื่อกลุ่ม สำหรับ screen reader
   fit: { type: Number, default: 3 },
 });
@@ -29,7 +29,10 @@ const set = (v) => { emit('update:modelValue', v); open.value = false; };
       </button>
     </template>
     <v-list density="comfortable" min-width="260" :aria-label="label">
-      <v-list-item v-for="i in items" :key="i.value" :active="i.value === modelValue" :prepend-icon="i.icon" :title="i.label" @click="set(i.value)" />
+      <template v-for="(i, k) in items" :key="i.value">
+        <v-list-subheader v-if="i.group && i.group !== items[k - 1]?.group" class="tb-group">{{ i.group }}</v-list-subheader>
+        <v-list-item :active="i.value === modelValue" :prepend-icon="i.icon" :title="i.label" @click="set(i.value)" />
+      </template>
     </v-list>
   </v-menu>
   <v-tabs v-else :model-value="modelValue" class="mb-4" show-arrows @update:model-value="set">
@@ -40,5 +43,6 @@ const set = (v) => { emit('update:modelValue', v); open.value = false; };
 <style scoped>
 .tb-pick { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: 52px; padding: var(--sp-2) var(--sp-4); text-align: left; color: var(--c-text); }
 .tb-cur { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-group { font-weight: 700; min-height: 36px; }
 .tb-pick:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 1px; }
 </style>

@@ -50,3 +50,9 @@ Measured after each step: sweep at 5 sizes × 7 roles, E2E, keyboard tests, comp
 1. Lists, F at 7: chips for active filters + "clear all" (S07 S11 S17 S19 S21 S23 S26)
 2. Detail pages, T at 7: item tables as labelled blocks on phone (S08 S13 S16 S22)
 3. Screens untouched this round: POS S05, sale forms S06 S10 S12, check-in S15, help S27, reports S25, receipt S29, customer display S30, Dashboard S02 — fresh critique, then fix
+
+## Progress, round 2 (2026-11-28)
+- Done: active-filter chips + "clear all" on 7 lists, detail item tables as phone blocks (`v-stack`), one grouped report picker on phone, POS phone search row + pre-order button visible again
+- Score 7.89 → **7.92**, ≥ 8.0: 9 → **15/31** (`QA_REPORT.md` section 62)
+- Blocked without the owner: 5 screens held only by accessibility = 7 need an axe-core run (new devDependency, needs approval) or a real screen-reader test
+- Still open: sale-form visuals (S06 S10 S12), payment/receive dialogs (S08 S16 S22), Dashboard S02, Reports S25 visuals/speed, Stock speed S20

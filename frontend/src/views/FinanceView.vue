@@ -129,7 +129,7 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
       <DateField v-model="to" :label="$t('c.to')" style="max-width: 170px" />
     </div>
 
-    <ListTable v-if="tab === 'entries'" ref="entryTable" endpoint="/finance/entries" :headers="entryHeaders" :params="entryParams" :searchable="false" :empty-text="$t('fin.noEntries')">
+    <ListTable v-if="tab === 'entries'" ref="entryTable" endpoint="/finance/entries" :headers="entryHeaders" :params="entryParams" :active="kind ? [{ key: 'kind', label: `${$t('c.type')}: ${$t(`fin.${kind}`)}`, clear: () => (kind = null) }] : []" :searchable="false" :empty-text="$t('fin.noEntries')">
       <template #filters>
         <v-select v-model="kind" clearable :label="$t('c.type')" style="max-width: 200px" :items="['income', 'expense'].map((v) => ({ value: v, title: $t(`fin.${v}`) }))" />
       </template>

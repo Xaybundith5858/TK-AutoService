@@ -81,7 +81,7 @@ const doPrint = () => window.print();
       <v-btn variant="flat" v-if="app.can('sales.manage')" color="primary" prepend-icon="mdi-plus" to="/quotations/new">{{ $t('sale.newQuotation') }}</v-btn>
     </PageHeader>
     <StatStrip :items="stats" :active="status || ''" @pick="(i) => (status = i?.filter.status || null)" />
-    <ListTable ref="table" endpoint="/quotations" :headers="headers" :params="params" clickable @row="(r) => open(r.id)">
+    <ListTable ref="table" endpoint="/quotations" :headers="headers" :params="params" :active="status ? [{ key: 'status', label: `${$t('c.status')}: ${$t(`st.${status}`)}`, clear: () => (status = null) }] : []" clickable @row="(r) => open(r.id)">
       <template #item.quote_date="{ item }">{{ date(item.quote_date) }}</template>
       <template #item.valid_until="{ item }">{{ date(item.valid_until) }}</template>
       <template #item.customer="{ item }">{{ item.customer?.name || $t('c.walkIn') }}</template>

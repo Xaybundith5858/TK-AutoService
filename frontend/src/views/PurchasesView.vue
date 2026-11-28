@@ -73,7 +73,7 @@ function pick(i) { status.value = i?.filter.status || null; }
     <PurchaseHistory v-if="view === 'history'" :suppliers="suppliers" @reorder="reorder" />
     <template v-else>
     <StatStrip :items="stats" :active="status || ''" @pick="pick" />
-    <ListTable endpoint="/purchase-orders" :headers="headers" :params="params" clickable @row="(r) => router.push(`/purchases/${r.id}`)">
+    <ListTable endpoint="/purchase-orders" :headers="headers" :params="params" :active="status ? [{ key: 'status', label: `${$t('c.status')}: ${$t(`st.${status}`)}`, clear: () => (status = null) }] : []" clickable @row="(r) => router.push(`/purchases/${r.id}`)">
       <template #filters>
         <v-select
           v-model="status" clearable :label="$t('c.status')" style="max-width: 200px"

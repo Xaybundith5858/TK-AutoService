@@ -67,6 +67,8 @@ export default {
   'c.vehicle': ['ລົດ', 'รถ', 'Vehicle'],
   'c.viewAll': ['ເບິ່ງທັງໝົດ', 'ดูทั้งหมด', 'View all'],
   'c.clear': ['ລ້າງ', 'ล้าง', 'Clear'],
+  'c.clearAll': ['ລ້າງທັງໝົດ', 'ล้างทั้งหมด', 'Clear all'],
+  'c.activeFilters': ['ຕົວກອງທີ່ໃຊ້ຢູ່', 'ตัวกรองที่ใช้อยู่', 'Active filters'],
   'c.excel': ['Excel', 'Excel', 'Excel'],
   'c.walkIn': ['ລູກຄ້າທົ່ວໄປ', 'ลูกค้าทั่วไป', 'Walk-in customer'],
 

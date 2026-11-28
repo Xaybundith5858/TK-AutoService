@@ -34,6 +34,15 @@ const balHeaders = computed(() => [
   ...(showCost ? [{ key: 'value_thb', title: t('stock.value'), align: 'end' }] : []),
 ]);
 const moveParams = computed(() => ({ warehouse_id: warehouseId.value, type: moveType.value, product_id: moveProduct.value?.id }));
+// ป้ายตัวกรองที่ใช้อยู่ (สินค้าที่เลือกในแท็บเคลื่อนไหวมีป้ายของตัวเองอยู่แล้ว)
+const active = computed(() => {
+  const wh = warehouses.value.find((w) => w.id === warehouseId.value);
+  return [
+    warehouseId.value && { key: 'wh', label: `${t('stock.warehouse')}: ${wh?.name || warehouseId.value}`, clear: () => { warehouseId.value = null; } },
+    tab.value === 'balances' && lowOnly.value && { key: 'low', label: t('stock.lowOnly'), clear: () => { lowOnly.value = false; } },
+    tab.value === 'movements' && moveType.value && { key: 'type', label: `${t('c.type')}: ${t(`move.${moveType.value}`)}`, clear: () => { moveType.value = null; } },
+  ].filter(Boolean);
+});
 const moveHeaders = computed(() => [
   { key: 'created_at', title: t('c.date') }, { key: 'product', title: t('c.item'), sortable: false }, { key: 'type', title: t('c.type') },
   { key: 'qty', title: t('c.qty'), align: 'end' }, ...(showCost ? [{ key: 'unit_cost_thb', title: t('c.cost'), align: 'end' }] : []),
@@ -106,7 +115,7 @@ async function openAdjustment(row) {
       <v-tab value="docs">{{ $t('stock.docs') }}</v-tab>
     </v-tabs>
 
-    <ListTable v-if="tab === 'balances'" ref="balTable" endpoint="/stock/balances" :headers="balHeaders" :params="balParams">
+    <ListTable v-if="tab === 'balances'" ref="balTable" endpoint="/stock/balances" :headers="balHeaders" :params="balParams" :active="active">
       <template #filters>
         <v-select v-if="warehouses.length > 1" v-model="warehouseId" :items="warehouses" item-title="name" item-value="id" clearable :label="$t('stock.warehouse')" style="max-width: 220px" />
         <v-checkbox v-model="lowOnly" :label="$t('stock.lowOnly')" />
@@ -121,7 +130,7 @@ async function openAdjustment(row) {
       <template #item.value_thb="{ item }"><span class="num">{{ thb(item.value_thb) }}</span></template>
     </ListTable>
 
-    <ListTable v-else-if="tab === 'movements'" endpoint="/stock/movements" :headers="moveHeaders" :params="moveParams" :searchable="false">
+    <ListTable v-else-if="tab === 'movements'" endpoint="/stock/movements" :headers="moveHeaders" :params="moveParams" :active="active" :searchable="false">
       <template #filters>
         <v-chip v-if="moveProduct" closable size="large" label class="mv-prod" :close-label="$t('c.clear')" @click:close="moveProduct = null"><v-icon start icon="mdi-tag-outline" />{{ moveProduct.sku }} · {{ moveProduct.name }}</v-chip>
         <ProductPicker v-else :label="$t('stock.filterProduct')" class="mv-pick" @pick="(p) => (moveProduct = p)" />

@@ -930,7 +930,15 @@ onMounted(() => {
 .search :deep(.v-field) { background: var(--c-surface); }
 .kbd { font: 600 12px/1 var(--font); color: var(--c-muted); border: 1px solid var(--c-border); border-radius: 4px; padding: 3px 5px; }
 .cd-btn { flex: none; border-radius: var(--r-sm); height: 40px; width: 40px; border-color: var(--c-border-strong); }
-@media (max-width: 700px) { .more { display: none; } }
+@media (min-width: 601px) and (max-width: 700px) { .more { display: none; } }
+/* โทรศัพท์: ช่องสแกน/ค้นหาเต็มแถว (เดิมเหลือ ~8 ตัวอักษร), ปุ่มสั่งจองกลับมาให้เห็น (ฟีเจอร์ต้องมองเห็น), ไม่มีคีย์บอร์ด = ไม่แสดง F2 */
+@media (max-width: 600px) {
+  .bar { flex-wrap: wrap; gap: var(--sp-2); }
+  .search { flex: 1 1 100%; }
+  .search :deep(.kbd) { display: none; }
+  .bar > :deep(.v-btn), .bar > :deep(.vf-btn) { flex: 1 1 0; min-width: 0; }
+  .bar > .cd-btn { flex: 0 0 auto; }
+}
 
 .chips { display: flex; flex-wrap: nowrap; gap: var(--sp-2); padding: var(--sp-3) 0; min-width: 0; overflow: hidden; } /* แถวเดียวเสมอ ที่ล้นอยู่ในเมนู ເພີ່ມເຕີມ */
 .chips-measure { position: absolute; visibility: hidden; pointer-events: none; height: 0; padding: 0; left: -9999px; top: 0; }

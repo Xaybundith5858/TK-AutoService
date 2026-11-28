@@ -180,7 +180,7 @@ const moreActions = computed(() => !!po.value && (showMoney.value || (canManage 
       <div class="layout">
         <div class="d-flex flex-column ga-4">
           <div class="card">
-            <v-table>
+            <v-table v-stack>
               <thead>
                 <tr>
                   <th v-if="canManage" class="pick"><v-checkbox-btn :model-value="sel.length === po.items.length" :indeterminate="sel.length > 0 && sel.length < po.items.length" :aria-label="$t('ph.reorder')" density="compact" @update:model-value="(v) => (sel = v ? po.items.map((i) => i.product_id) : [])" /></th>
@@ -223,7 +223,7 @@ const moreActions = computed(() => !!po.value && (showMoney.value || (canManage 
               <v-btn v-if="app.can('purchase.receive', 'products.manage')" variant="tonal" size="small" color="primary" prepend-icon="mdi-barcode" @click="labels.open(r)">{{ $t('lbl.btn') }}</v-btn>
               <v-btn v-if="canManage" variant="text" size="small" color="primary" prepend-icon="mdi-plus" @click="openLanded(r)">{{ $t('po.addLanded') }}</v-btn>
             </div>
-            <v-table>
+            <v-table v-stack>
               <thead><tr><th>{{ $t('c.item') }}</th><th class="num">{{ $t('c.qty') }}</th><template v-if="showMoney"><th class="num">{{ $t('po.goodsLak') }}</th><th class="num">{{ $t('po.landedShare') }}</th><th class="num">{{ $t('po.unitCost') }}</th></template></tr></thead>
               <tbody>
                 <tr v-for="i in r.items" :key="i.id">

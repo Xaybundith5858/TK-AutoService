@@ -2,6 +2,8 @@
 import { LOGO } from '../utils/brand';
 import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useDisplay } from 'vuetify';
+import TabsBar from '../components/TabsBar.vue';
 import api from '../api';
 import { syncQuery } from '../utils/routeQuery';
 import { useApp } from '../stores/app';
@@ -44,6 +46,7 @@ const all = [
   { key: 'voids', url: '/reports/voids', perm: app.can('reports.finance'), range: true },
 ];
 const tabs = all.filter((x) => x.perm);
+const { xs } = useDisplay();
 const tab = ref(tabs[0]?.key);
 // 20 แท็บในแถวเลื่อนหาไม่เจอ → แบ่ง 4 กลุ่ม เลือกกลุ่มก่อน แล้วแท็บในกลุ่มอยู่แถวเดียว (ลิงก์ ?tab= เดิมยังใช้ได้: กลุ่มตามแท็บ)
 const GROUPS = [
@@ -283,6 +286,8 @@ async function saveCount() {
 }
 const signed = (l, c) => `${t(`src.${l.source}`)} ${l.direction === 'in' ? '+' : '−'}${cur(l.amount, c)}`;
 const tabName = (k) => t(`rep.${k}`);
+// โทรศัพท์: เมนูเดียวเลือกรายงานทุกตัว แบ่งหัวข้อตามกลุ่ม (เดิมกลุ่ม + แท็บเลื่อนด้วยลูกศร เห็นทีละ ~2)
+const pickItems = computed(() => groups.flatMap((g) => g.items.map((x) => ({ value: x.key, label: tabName(x.key), group: t(`rep.grp.${g.key}`) }))));
 // ----- รายการยกเลิก: ลิงก์ไปเอกสาร -----
 const VOID_LINK = { sales_order: '/orders/', purchase_order: '/purchases/', job_order: '/jobs/' };
 const voidType = (e) => (te(`au.e.${e}`) ? t(`au.e.${e}`) : e);
@@ -316,10 +321,11 @@ function exportExcel() {
       <v-btn variant="outlined" prepend-icon="mdi-printer-outline" :disabled="!data" @click="doPrint">{{ $t('c.print') }}</v-btn>
     </PageHeader>
 
-    <v-btn-toggle v-if="groups.length > 1" v-model="repGroup" mandatory divided variant="outlined" density="comfortable" class="rep-groups no-print mb-3" :aria-label="$t('rep.groupsLabel')">
+    <TabsBar v-if="xs" v-model="tab" class="no-print" :label="$t('nav.reports')" :items="pickItems" :fit="1" />
+    <v-btn-toggle v-if="!xs && groups.length > 1" v-model="repGroup" mandatory divided variant="outlined" density="comfortable" class="rep-groups no-print mb-3" :aria-label="$t('rep.groupsLabel')">
       <v-btn v-for="g in groups" :key="g.key" :value="g.key" :prepend-icon="g.icon">{{ $t(`rep.grp.${g.key}`) }}<span class="grp-n">{{ g.items.length }}</span></v-btn>
     </v-btn-toggle>
-    <v-tabs v-model="tab" class="mb-4 no-print" show-arrows>
+    <v-tabs v-if="!xs" v-model="tab" class="mb-4 no-print" show-arrows>
       <v-tab v-for="x in groupTabs" :key="x.key" :value="x.key">{{ tabName(x.key) }}</v-tab>
     </v-tabs>
 

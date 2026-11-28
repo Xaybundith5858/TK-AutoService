@@ -19,6 +19,7 @@ const props = defineProps({
   pageSize: { type: Number, default: 25 },
   emptyText: { type: String, default: '' },
   mobile: { type: Object, default: null },
+  active: { type: Array, default: () => [] }, // ตัวกรองที่ใช้อยู่ [{ key, label, clear }] → ป้ายกดลบได้ + ล้างทั้งหมด (UX F)
 });
 const emit = defineEmits(['row', 'loaded']);
 const app = useApp();
@@ -150,12 +151,19 @@ function onCardKey(e, row) { if (moveRow(e)) return; if ((e.key === 'Enter' || e
         <v-btn
           v-if="xs && hasFields" variant="outlined" class="f-toggle" prepend-icon="mdi-tune-variant" :append-icon="showFilters ? 'mdi-chevron-up' : 'mdi-chevron-down'"
           :aria-expanded="String(showFilters)" @click="showFilters = !showFilters"
-        >{{ $t('c.filters') }}</v-btn>
+        >{{ $t('c.filters') }}<span v-if="active.length" class="f-count">{{ active.length }}</span></v-btn>
         <div ref="filterEl" class="filters" :class="{ collapsed: xs && hasFields && !showFilters }"><slot name="filters" /></div>
       </template>
       <v-spacer />
       <span class="muted count" aria-live="polite">{{ $t('c.items', { n: serverPaged ? total : shown.length }) }}</span>
       <slot name="actions" />
+    </div>
+    <div v-if="active.length" class="active-row" role="group" :aria-label="$t('c.activeFilters')">
+      <v-chip
+        v-for="c in active" :key="c.key" closable variant="tonal" class="a-chip"
+        :close-label="`${$t('c.clear')} ${c.label}`" @click:close="c.clear()"
+      >{{ c.label }}</v-chip>
+      <v-btn v-if="active.length > 1" variant="text" size="small" class="a-clear" @click="active.forEach((c) => c.clear())">{{ $t('c.clearAll') }}</v-btn>
     </div>
 
     <!-- โทรศัพท์: การ์ด -->
@@ -251,6 +259,13 @@ function onCardKey(e, row) { if (moveRow(e)) return; if ((e.key === 'Enter' || e
 .toolbar { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--c-border); flex-wrap: wrap; }
 .search { max-width: 320px; min-width: 200px; }
 .filters { display: contents; }
+/* ป้ายตัวกรองที่ใช้: แถวเดียว เลื่อนข้างได้ (ไม่ขึ้นบรรทัดใหม่ — กฎ design-for-growth) */
+.active-row { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-4) var(--sp-3); overflow-x: auto; scrollbar-width: none; }
+.active-row::-webkit-scrollbar { display: none; }
+.a-chip { flex: 0 0 auto; }
+.a-chip :deep(.v-chip__close) { width: 24px; height: 24px; margin-inline-start: 4px; }
+.a-clear { flex: 0 0 auto; min-height: 32px; }
+.f-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-inline-start: 6px; padding: 0 6px; border-radius: 10px; background: var(--c-select-bg); color: var(--c-select-on); font-size: var(--fs-xs); font-weight: 700; }
 @media (max-width: 599px) {
   .search { max-width: none; flex: 1 1 100%; }
   .filters { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); flex: 1 1 100%; }

@@ -8,11 +8,13 @@ import App from './App.vue';
 import { useApp } from './stores/app';
 import { setUnauthorizedHandler } from './api';
 import { installDialogKeys } from './utils/dialogKeys';
+import { vStack } from './utils/stackTable';
 
 const app = createApp(App);
 app.use(createPinia());
 app.use(i18n);
 app.use(createVuetify());
+app.directive('stack', vStack);
 
 const store = useApp();
 setUnauthorizedHandler(() => {

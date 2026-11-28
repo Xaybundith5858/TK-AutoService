@@ -363,3 +363,16 @@ a.lnk:hover { text-decoration: underline; }
 @media (max-width: 600px) { .v-overlay__content .v-tabs.v-tabs--density-compact { --v-tabs-height: 44px; } }
 /* ลิงก์ในตาราง/แถวรายการ (เลขบิล, ชื่อลูกค้า) สูง ≥24px ทุกจอ — WCAG 2.5.8 (UX A6) */
 .v-table td a.link, .v-table td > a:not(.v-btn), .list-row a.link { display: inline-flex; align-items: center; min-height: 24px; }
+/* ===== ตารางรายการในหน้ารายละเอียด (v-stack): โทรศัพท์เป็นบล็อก ป้าย : ค่า ไม่ต้องเลื่อนข้าง (UX T) ===== */
+@media (max-width: 600px) {
+  .tbl-stack thead { display: none; }
+  .tbl-stack > .v-table__wrapper { overflow: visible; }
+  .tbl-stack > .v-table__wrapper > table, .tbl-stack > .v-table__wrapper > table > tbody { display: block; }
+  .tbl-stack > .v-table__wrapper > table > tbody > tr { display: block; padding: var(--sp-3) 0; border-bottom: 1px solid var(--c-border); }
+  .tbl-stack > .v-table__wrapper > table > tbody > tr:last-child { border-bottom: 0; }
+  .tbl-stack > .v-table__wrapper > table > tbody > tr > td { display: block; height: auto !important; padding: 2px var(--sp-4) !important; border: 0 !important; text-align: right; }
+  .tbl-stack > .v-table__wrapper > table > tbody > tr > td[data-label]::before { content: attr(data-label); float: left; margin-inline-end: var(--sp-3); max-width: 50%; text-align: left; color: var(--c-muted); font-size: var(--fs-xs); font-weight: 400; }
+  .tbl-stack > .v-table__wrapper > table > tbody > tr > td.st-title { display: inline-block; vertical-align: middle; text-align: left; font-weight: 600; max-width: calc(100% - 56px); padding-bottom: var(--sp-1) !important; }
+  .tbl-stack > .v-table__wrapper > table > tbody > tr > td.st-bare { display: inline-flex; vertical-align: middle; padding-inline-end: 0 !important; }
+  .tbl-stack > .v-table__wrapper > table > tbody > tr > td.st-span { display: block; text-align: left; }
+}

@@ -10,7 +10,7 @@ import ProductImport from '../components/ProductImport.vue';
 import ProductSets from '../components/ProductSets.vue';
 import ProductMasterForm from '../components/ProductMasterForm.vue';
 import VehicleFilter from '../components/VehicleFilter.vue';
-import { fitParams, fitText } from '../utils/fitment';
+import { fitParams, fitText, vehicleText } from '../utils/fitment';
 
 const app = useApp();
 const { t, locale } = useI18n();
@@ -23,6 +23,14 @@ const suppliers = ref([]);
 const categoryId = ref(null);
 const vehicle = ref(null); // ค้นตามรถ
 const params = computed(() => ({ category_id: categoryId.value, ...fitParams(vehicle.value) }));
+// ป้ายตัวกรองที่ใช้อยู่
+const active = computed(() => {
+  const cat = categories.value.find((c) => c.id === categoryId.value);
+  return [
+    categoryId.value && { key: 'cat', label: `${t('prod.category')}: ${cat ? locName(cat, locale.value) : categoryId.value}`, clear: () => { categoryId.value = null; } },
+    vehicle.value && { key: 'veh', label: vehicleText(vehicle.value), clear: () => { vehicle.value = null; } },
+  ].filter(Boolean);
+});
 const view = ref('products'); // products | sets
 const importOpen = ref(false);
 const setsRef = ref(null);
@@ -72,7 +80,7 @@ function onSaved() {
     <ProductSets v-if="view === 'sets'" ref="setsRef" :categories="categories" :brands="brands" />
     <ProductImport v-model="importOpen" :categories="categories" @done="onImported" />
 
-    <ListTable v-show="view === 'products'" ref="table" endpoint="/products" :headers="headers" :params="params" :mobile="{ end: 'price_retail', sub: ['sku', 'category'] }" :clickable="canWrite" @row="open">
+    <ListTable v-show="view === 'products'" ref="table" endpoint="/products" :headers="headers" :params="params" :active="active" :mobile="{ end: 'price_retail', sub: ['sku', 'category'] }" :clickable="canWrite" @row="open">
       <template #filters>
         <v-select v-model="categoryId" :items="categories" :item-title="(c) => locName(c, locale)" item-value="id" clearable :label="$t('prod.category')" style="max-width: 240px" />
         <VehicleFilter v-model="vehicle" />
