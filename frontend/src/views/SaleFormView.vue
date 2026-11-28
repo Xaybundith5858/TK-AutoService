@@ -1,11 +1,11 @@
 <script setup>
 // ฟอร์มเดียวใช้ 3 งาน: mode = order (ขาย/สั่งจอง), quotation (ใบเสนอราคา), job (ใบงานบริการ)
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, nextTick } from 'vue';
 import { useRouter, onBeforeRouteLeave } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { thb, today, locName, fromLocalInput, newRef } from '../utils/format';
+import { thb, today, date, locName, fromLocalInput, newRef } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import CustomerQuickAdd from '../components/CustomerQuickAdd.vue';
@@ -240,9 +240,38 @@ onMounted(() => {
     if (d.customer) { pendingVehicle = d.vehicleId || null; customer.value = d.customer; customers.value = [d.customer, ...customers.value.filter((c) => c.id !== d.customer.id)]; }
     // ตั้งรายการหลังลูกค้า: watch ลูกค้าจะคิดราคาตามระดับใหม่ให้รายการที่ไม่ได้แก้ราคาเอง
     items.value = d.items; discount.value = d.discount || 0; note.value = d.note || ''; channel.value = d.channel || 'store';
+    step.value = 2;
     app.ok(t('sale.draftRestored', { n: d.items.length }));
   } catch { /* ร่างเสีย → ข้าม */ }
 });
+// ----- ขั้นตอน (UX close-out T3): 1 ลูกค้า/รถ → 2 รายการ → 3 ตรวจ ราคา บันทึก · ข้อมูลอยู่ใน state เดียว ย้อนไปมาไม่หาย -----
+// ไม่ใช้ query เก็บขั้น เพราะ router-view ผูก key กับ fullPath (เปลี่ยน query = หน้าโหลดใหม่ ข้อมูลหาย)
+const step = ref(1);
+const steps = computed(() => [1, 2, 3].map((n) => ({ n, label: t(`sf.s${n}`) })));
+const itemProblems = computed(() => {
+  const p = [];
+  if (!items.value.length) p.push(t('sale.needItems'));
+  if (items.value.some((i) => !i.qty || i.qty < 1)) p.push(t('sale.badQty'));
+  return p;
+});
+const stepErr = ref(false);
+const searchEl = ref(null); // ขั้น 2 เปิด → โฟกัสช่องค้น/ยิงบาร์โค้ดทันที
+const custProblem = computed(() => (needPhone.value && !customer.value) || custNoPhone.value);
+function focusSearch() {
+  if (step.value !== 2) return;
+  const a = document.activeElement; // ไม่แย่งโฟกัสถ้าผู้ใช้กำลังพิมพ์ช่องอื่นในขั้น 2 อยู่
+  if (!a || a === document.body || a.closest('.step-nav') || a.closest('.steps') || a.getAttribute('role') === 'combobox') searchEl.value?.focus();
+}
+function go(n) {
+  if (n === 3 && itemProblems.value.length) { step.value = 2; stepErr.value = true; return; }
+  stepErr.value = false; step.value = n;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (n === 2) nextTick(() => { setTimeout(focusSearch, 80); setTimeout(focusSearch, 400); }); // เมนูช่องลูกค้าปิดช้า แล้วดึงโฟกัสคืน → ลองซ้ำ
+}
+const selVehicle = computed(() => vehicles.value.find((v) => v.id === vehicleId.value));
+const custSummary = computed(() => [customer.value ? custTitle(customer.value) : t('c.walkIn'), selVehicle.value && vehicleTitle(selVehicle.value)].filter(Boolean).join(' · '));
+const techNames = computed(() => technicians.value.filter((x) => technicianIds.value.includes(x.id)).map((x) => x.full_name).join(', '));
+
 onBeforeRouteLeave(async () => {
   if (saved || !items.value.length) return true;
   return app.confirm(t('sale.leaveTitle'), t('sale.leaveText', { n: items.value.length }));
@@ -253,126 +282,174 @@ onBeforeRouteLeave(async () => {
   <div class="page">
     <PageHeader :title="title" :subtitle="mode === 'order' ? $t(credit ? 'sale.orderWhen' : 'sale.preorderWhen') : ''" :back="backTo" />
 
-    <div class="layout">
-      <!-- ซ้าย: รายการ -->
+    <!-- ขั้นตอน -->
+    <ol class="steps" :aria-label="$t('sf.progress')">
+      <li v-for="st in steps" :key="st.n">
+        <button type="button" class="step" :class="{ on: step === st.n, done: step > st.n }" :aria-current="step === st.n ? 'step' : undefined" @click="go(st.n)">
+          <span class="dot"><v-icon v-if="step > st.n" icon="mdi-check" size="16" /><template v-else>{{ st.n }}</template></span>
+          <span class="lbl">{{ st.label }}</span>
+        </button>
+      </li>
+    </ol>
+
+    <!-- ขั้น 1: ลูกค้า / รถ / รายละเอียด -->
+    <section v-show="step === 1" class="card card-pad s1" :aria-label="steps[0].label">
+      <div class="grid2">
+        <v-autocomplete
+          v-model="customer" :items="customers" :item-title="custTitle" return-object clearable no-filter :label="$t('c.customer')"
+          :placeholder="$t('c.walkIn')" persistent-placeholder prepend-inner-icon="mdi-account-outline" @update:search="(v) => { custQ = v || ''; searchCustomers(v); }"
+        >
+          <template v-if="canAddCust" #append-item>
+            <v-divider />
+            <v-list-item prepend-icon="mdi-account-plus-outline" class="text-primary" @click="quickCust = true">
+              <v-list-item-title>{{ custQ ? $t('cust.addNamed', { q: custQ }) : $t('cust.quickAdd') }}</v-list-item-title>
+            </v-list-item>
+          </template>
+          <template v-if="canAddCust" #no-data>
+            <v-list-item prepend-icon="mdi-account-plus-outline" class="text-primary" @click="quickCust = true">
+              <v-list-item-title>{{ custQ ? $t('cust.addNamed', { q: custQ }) : $t('cust.quickAdd') }}</v-list-item-title>
+            </v-list-item>
+          </template>
+        </v-autocomplete>
+        <v-select
+          v-if="customer" v-model="vehicleId" :items="vehicles" :item-title="vehicleTitle" item-value="id" clearable :label="$t('c.vehicle')"
+          :no-data-text="$t('sale.noVehicle')" prepend-inner-icon="mdi-car-outline"
+        />
+      </div>
+      <CustomerQuickAdd v-model="quickCust" :seed="custQ" :phone-required="needPhone" @created="onCustCreated" />
+      <div v-if="needPhone && !customer" class="small text-warning">{{ $t('sale.needCustomer') }}</div>
+      <div v-if="custNoPhone" class="d-flex ga-2 align-start">
+        <v-text-field v-model="phoneFix.v" :label="$t('sale.addPhone') + ' *'" inputmode="tel" autocomplete="off" :hint="$t('sale.needPhone')" persistent-hint @keydown.enter.prevent="savePhone" />
+        <v-btn variant="tonal" color="primary" :loading="phoneFix.busy" :disabled="!phoneFix.v.trim()" style="height: 40px" @click="savePhone">{{ $t('c.save') }}</v-btn>
+      </div>
+      <div class="grid2">
+        <DateField v-model="orderDate" :label="$t('c.date')" />
+        <v-select
+          v-if="mode !== 'quotation'" v-model="channel" :label="$t('sale.channel')"
+          :items="['store', 'phone', 'online', 'wholesale'].map((v) => ({ value: v, title: $t(`channel.${v}`) }))"
+        />
+        <DateField v-else v-model="validUntil" :label="$t('sale.validUntil')" />
+        <template v-if="mode === 'job'">
+          <DateField v-model="scheduledAt" time :label="$t('job.scheduledAt')" />
+          <v-select v-model="technicianIds" :items="technicians" item-title="full_name" item-value="id" multiple chips closable-chips :label="$t('job.technicians')" />
+        </template>
+      </div>
+      <v-textarea v-model="note" :label="$t('c.note')" rows="2" auto-grow />
+    </section>
+
+    <!-- ขั้น 2: รายการ -->
+    <section v-show="step === 2" class="s2" :aria-label="steps[1].label">
+      <div class="card card-pad">
+        <div class="add-row">
+          <div class="search-box">
+            <v-text-field
+              ref="searchEl" v-model="q" :placeholder="$t('sale.searchProduct')" prepend-inner-icon="mdi-barcode-scan" clearable :loading="searching"
+              :aria-label="$t('sale.searchProduct')" @keydown.enter.prevent="searchProducts(true)"
+            />
+            <div v-if="found.length" class="results">
+              <button v-for="p in found" :key="p.id" type="button" class="result" @click="addProduct(p); q = ''">
+                <div>
+                  <div class="font-weight-medium">{{ p.name }}</div>
+                  <div class="muted small">{{ p.sku }}<template v-if="p.brand"> · {{ p.brand.name }}</template><template v-if="p.model"> · {{ p.model }}</template></div>
+                </div>
+                <div class="text-right">
+                  <div class="num">{{ thb(priceOf(p)) }}</div>
+                  <div class="small" :class="p.stock_qty > 0 ? 'muted' : 'text-warning'">{{ $t('sale.inStock', { n: p.stock_qty }) }}</div>
+                </div>
+              </button>
+            </div>
+            <div v-else-if="q && !searching" class="results"><div class="result muted">{{ $t('c.empty') }}</div></div>
+          </div>
+          <v-autocomplete
+            v-model="pickService" :items="services" :item-title="(s) => locName(s, locale)" return-object :label="$t('sale.addService')"
+            prepend-inner-icon="mdi-wrench-outline" class="svc"
+          />
+        </div>
+      </div>
+
+      <div class="card">
+        <v-table class="lines-tbl">
+          <thead>
+            <tr>
+              <th style="min-width: 220px">{{ $t('c.item') }}</th>
+              <th class="num" style="width: 110px">{{ $t('c.qty') }}</th>
+              <th class="num" style="width: 160px">{{ $t('c.unitPrice') }}</th>
+              <th v-if="canOverride" class="num" style="width: 140px">{{ $t('c.discount') }}</th>
+              <th class="num" style="width: 140px">{{ $t('c.total') }}</th>
+              <th style="width: 44px"><span class="sr-only">{{ $t('c.remove') }}</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-if="!items.length"><td :colspan="canOverride ? 6 : 5" class="text-center muted py-8">{{ $t('sale.emptyItems') }}</td></tr>
+            <tr v-for="(i, k) in items" :key="k" class="line-row">
+              <td class="c-it">
+                <div class="font-weight-medium">{{ i.description }}</div>
+                <div class="small muted">
+                  <template v-if="i.item_type === 'product'">{{ i.sku }} · <span :class="{ 'text-warning': i.qty > i.stock }">{{ $t('sale.inStock', { n: i.stock }) }}</span></template>
+                  <template v-else>{{ $t('c.service') }}</template>
+                </div>
+              </td>
+              <td class="c-q" :data-label="$t('c.qty')"><MoneyInput v-model="i.qty" :aria-label="$t('c.qty')" /></td>
+              <td class="c-p" :data-label="$t('c.unitPrice')">
+                <MoneyInput v-if="canOverride || i.item_type === 'service'" v-model="i.unit_price_thb" satang :aria-label="$t('c.unitPrice')" @update:model-value="i.touched = true" />
+                <div v-else class="num">{{ thb(i.unit_price_thb) }}</div>
+              </td>
+              <td v-if="canOverride" class="c-d" :data-label="$t('c.discount')"><MoneyInput v-model="i.discount_thb" satang :aria-label="$t('c.discount')" /></td>
+              <td class="c-t num font-weight-medium" :data-label="$t('c.total')">{{ thb(lineTotal(i)) }}</td>
+              <td class="c-x"><v-btn icon="mdi-close" variant="text" size="small" :aria-label="`${$t('c.remove')} ${i.description}`" @click="items.splice(k, 1)" /></td>
+            </tr>
+          </tbody>
+        </v-table>
+      </div>
+
+      <v-alert v-if="shortItems.length" type="warning" variant="tonal" density="compact">
+        {{ mode === 'order' && deliverNow ? $t('sale.shortStock') : $t('sale.shortStockPreorder') }}
+      </v-alert>
+      <v-alert v-if="stepErr && itemProblems.length" type="error" variant="tonal" density="compact" role="alert">
+        <div v-for="p in itemProblems" :key="p">{{ p }}</div>
+      </v-alert>
+    </section>
+
+    <!-- ขั้น 3: ตรวจ + ราคา + มัดจำ + บันทึก -->
+    <section v-if="step === 3" class="layout" :aria-label="steps[2].label">
       <div class="d-flex flex-column ga-4">
         <div class="card card-pad">
-          <div class="add-row">
-            <div class="search-box">
-              <v-text-field
-                v-model="q" :placeholder="$t('sale.searchProduct')" prepend-inner-icon="mdi-barcode-scan" clearable autofocus :loading="searching"
-                :aria-label="$t('sale.searchProduct')" @keydown.enter.prevent="searchProducts(true)"
-              />
-              <div v-if="found.length" class="results">
-                <button v-for="p in found" :key="p.id" type="button" class="result" @click="addProduct(p); q = ''">
-                  <div>
-                    <div class="font-weight-medium">{{ p.name }}</div>
-                    <div class="muted small">{{ p.sku }}<template v-if="p.brand"> · {{ p.brand.name }}</template><template v-if="p.model"> · {{ p.model }}</template></div>
-                  </div>
-                  <div class="text-right">
-                    <div class="num">{{ thb(priceOf(p)) }}</div>
-                    <div class="small" :class="p.stock_qty > 0 ? 'muted' : 'text-warning'">{{ $t('sale.inStock', { n: p.stock_qty }) }}</div>
-                  </div>
-                </button>
-              </div>
-              <div v-else-if="q && !searching" class="results"><div class="result muted">{{ $t('c.empty') }}</div></div>
-            </div>
-            <v-autocomplete
-              v-model="pickService" :items="services" :item-title="(s) => locName(s, locale)" return-object :label="$t('sale.addService')"
-              prepend-inner-icon="mdi-wrench-outline" class="svc"
-            />
-          </div>
+          <div class="rv-head"><span class="section-title mb-0">{{ steps[0].label }}</span><v-btn variant="text" size="small" prepend-icon="mdi-pencil-outline" @click="go(1)">{{ $t('c.edit') }}</v-btn></div>
+          <dl class="rv">
+            <dt>{{ $t('c.customer') }}</dt><dd>{{ custSummary }}</dd>
+            <dt>{{ $t('c.date') }}</dt><dd>{{ date(orderDate) }}</dd>
+            <template v-if="mode === 'quotation' && validUntil"><dt>{{ $t('sale.validUntil') }}</dt><dd>{{ date(validUntil) }}</dd></template>
+            <template v-if="mode !== 'quotation'"><dt>{{ $t('sale.channel') }}</dt><dd>{{ $t(`channel.${channel}`) }}</dd></template>
+            <template v-if="mode === 'job' && scheduledAt"><dt>{{ $t('job.scheduledAt') }}</dt><dd>{{ scheduledAt.replace('T', ' ') }}</dd></template>
+            <template v-if="mode === 'job' && techNames"><dt>{{ $t('job.technicians') }}</dt><dd>{{ techNames }}</dd></template>
+            <template v-if="note"><dt>{{ $t('c.note') }}</dt><dd>{{ note }}</dd></template>
+          </dl>
+          <v-alert v-if="custProblem" type="warning" variant="tonal" density="compact" class="mt-2">
+            {{ customer ? $t('sale.needPhone') : $t('sale.needCustomer') }}
+            <template #append><v-btn variant="text" size="small" @click="go(1)">{{ $t('c.edit') }}</v-btn></template>
+          </v-alert>
         </div>
-
         <div class="card">
-          <v-table class="lines-tbl">
-            <thead>
-              <tr>
-                <th style="min-width: 220px">{{ $t('c.item') }}</th>
-                <th class="num" style="width: 110px">{{ $t('c.qty') }}</th>
-                <th class="num" style="width: 160px">{{ $t('c.unitPrice') }}</th>
-                <th v-if="canOverride" class="num" style="width: 140px">{{ $t('c.discount') }}</th>
-                <th class="num" style="width: 140px">{{ $t('c.total') }}</th>
-                <th style="width: 44px" />
-              </tr>
-            </thead>
+          <div class="rv-head card-pad pb-0"><span class="section-title mb-0">{{ steps[1].label }} · {{ items.length }}</span><v-btn variant="text" size="small" prepend-icon="mdi-pencil-outline" @click="go(2)">{{ $t('c.edit') }}</v-btn></div>
+          <v-table density="compact" class="rv-items">
             <tbody>
-              <tr v-if="!items.length"><td :colspan="canOverride ? 6 : 5" class="text-center muted py-8">{{ $t('sale.emptyItems') }}</td></tr>
-              <tr v-for="(i, k) in items" :key="k" class="line-row">
-                <td class="c-it">
-                  <div class="font-weight-medium">{{ i.description }}</div>
-                  <div class="small muted">
-                    <template v-if="i.item_type === 'product'">{{ i.sku }} · <span :class="{ 'text-warning': i.qty > i.stock }">{{ $t('sale.inStock', { n: i.stock }) }}</span></template>
-                    <template v-else>{{ $t('c.service') }}</template>
-                  </div>
-                </td>
-                <td class="c-q" :data-label="$t('c.qty')"><MoneyInput v-model="i.qty" :aria-label="$t('c.qty')" /></td>
-                <td class="c-p" :data-label="$t('c.unitPrice')">
-                  <MoneyInput v-if="canOverride || i.item_type === 'service'" v-model="i.unit_price_thb" satang :aria-label="$t('c.unitPrice')" @update:model-value="i.touched = true" />
-                  <div v-else class="num">{{ thb(i.unit_price_thb) }}</div>
-                </td>
-                <td v-if="canOverride" class="c-d" :data-label="$t('c.discount')"><MoneyInput v-model="i.discount_thb" satang :aria-label="$t('c.discount')" /></td>
-                <td class="c-t num font-weight-medium" :data-label="$t('c.total')">{{ thb(lineTotal(i)) }}</td>
-                <td class="c-x"><v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="items.splice(k, 1)" /></td>
+              <tr v-for="(i, k) in items" :key="k">
+                <td>{{ i.description }}<div class="small muted">{{ i.qty }} × {{ thb(i.unit_price_thb) }}<template v-if="i.discount_thb"> − {{ thb(i.discount_thb) }}</template></div></td>
+                <td class="num font-weight-medium">{{ thb(lineTotal(i)) }}</td>
               </tr>
             </tbody>
           </v-table>
         </div>
-
-        <v-alert v-if="shortItems.length" type="warning" variant="tonal" density="compact">
-          {{ mode === 'order' && deliverNow ? $t('sale.shortStock') : $t('sale.shortStockPreorder') }}
-        </v-alert>
       </div>
 
-      <!-- ขวา: ลูกค้า เงื่อนไข ยอดรวม -->
       <div class="d-flex flex-column ga-4">
-        <div class="card card-pad d-flex flex-column ga-3">
-          <v-autocomplete
-            v-model="customer" :items="customers" :item-title="custTitle" return-object clearable no-filter :label="$t('c.customer')"
-            :placeholder="$t('c.walkIn')" persistent-placeholder prepend-inner-icon="mdi-account-outline" @update:search="(v) => { custQ = v || ''; searchCustomers(v); }"
-            >
-              <template v-if="canAddCust" #append-item>
-                <v-divider />
-                <v-list-item prepend-icon="mdi-account-plus-outline" class="text-primary" @click="quickCust = true">
-                  <v-list-item-title>{{ custQ ? $t('cust.addNamed', { q: custQ }) : $t('cust.quickAdd') }}</v-list-item-title>
-                </v-list-item>
-              </template>
-              <template v-if="canAddCust" #no-data>
-                <v-list-item prepend-icon="mdi-account-plus-outline" class="text-primary" @click="quickCust = true">
-                  <v-list-item-title>{{ custQ ? $t('cust.addNamed', { q: custQ }) : $t('cust.quickAdd') }}</v-list-item-title>
-                </v-list-item>
-              </template>
-            </v-autocomplete>
-            <CustomerQuickAdd v-model="quickCust" :seed="custQ" :phone-required="needPhone" @created="onCustCreated" />
-            <div v-if="needPhone && !customer" class="small text-warning">{{ $t('sale.needCustomer') }}</div>
-            <div v-if="custNoPhone" class="d-flex ga-2 align-start">
-              <v-text-field v-model="phoneFix.v" :label="$t('sale.addPhone') + ' *'" inputmode="tel" autocomplete="off" :hint="$t('sale.needPhone')" persistent-hint @keydown.enter.prevent="savePhone" />
-              <v-btn variant="tonal" color="primary" :loading="phoneFix.busy" :disabled="!phoneFix.v.trim()" style="height: 40px" @click="savePhone">{{ $t('c.save') }}</v-btn>
-            </div>
+        <div v-if="mode !== 'quotation' && app.settings.credit_enabled" class="card card-pad">
           <v-select
-            v-if="customer" v-model="vehicleId" :items="vehicles" :item-title="vehicleTitle" item-value="id" clearable :label="$t('c.vehicle')"
-            :no-data-text="$t('sale.noVehicle')" prepend-inner-icon="mdi-car-outline"
-          />
-          <div class="two">
-            <DateField v-model="orderDate" :label="$t('c.date')" />
-            <v-select
-              v-if="mode !== 'quotation'" v-model="channel" :label="$t('sale.channel')"
-              :items="['store', 'phone', 'online', 'wholesale'].map((v) => ({ value: v, title: $t(`channel.${v}`) }))"
-            />
-            <DateField v-else v-model="validUntil" :label="$t('sale.validUntil')" />
-          </div>
-          <template v-if="mode === 'job'">
-            <DateField v-model="scheduledAt" time :label="$t('job.scheduledAt')" />
-            <v-select v-model="technicianIds" :items="technicians" item-title="full_name" item-value="id" multiple chips closable-chips :label="$t('job.technicians')" />
-          </template>
-          <v-select
-            v-if="mode !== 'quotation' && app.settings.credit_enabled" v-model="term" :label="$t('sale.term')" :disabled="!customer"
+            v-model="term" :label="$t('sale.term')" :disabled="!customer"
             :items="['cash', 'credit', 'installment'].map((v) => ({ value: v, title: $t(`term.${v}`) }))"
             :hint="!customer ? $t('sale.termNeedsCustomer') : customer && term === 'credit' ? $t('sale.creditInfo', { a: thb(customer.credit_limit), d: customer.credit_days }) : ''" persistent-hint
           />
-          <v-textarea v-model="note" :label="$t('c.note')" />
         </div>
-
         <div v-if="term === 'installment'" class="card card-pad">
           <div class="d-flex align-center ga-2 mb-3">
             <div class="section-title mb-0">{{ $t('sale.installments') }}</div>
@@ -401,27 +478,57 @@ onBeforeRouteLeave(async () => {
           <div class="small muted mb-3">{{ deliverNow ? $t('sale.deliverNowHint') : $t('sale.preorderHint') }}</div>
           <template v-if="canPay">
             <div class="section-title">{{ deliverNow ? $t('pay.title') : $t('pay.deposit') }}</div>
-            <div v-if="!deliverNow && total > 0" class="d-flex flex-wrap align-center ga-2 mb-3">
-              <span class="small muted">{{ $t('pay.depositPct') }}</span>
-              <v-chip v-for="p in DEPOSIT_PCTS" :key="p" :variant="depositPct === p ? 'flat' : 'outlined'" :color="depositPct === p ? 'primary' : undefined" @click="depositPct = p">{{ p }}%</v-chip>
-              <span class="small muted ml-1">= ฿{{ thb(depositDue) }} · {{ $t('pay.remainOnPickup') }} ฿{{ thb(total - depositDue) }}</span>
-            </div>
+            <template v-if="!deliverNow && total > 0">
+              <div class="dep-row mb-1">
+                <span class="small muted">{{ $t('pay.depositPct') }}</span>
+                <v-chip v-for="p in DEPOSIT_PCTS" :key="p" :variant="depositPct === p ? 'flat' : 'outlined'" :color="depositPct === p ? 'primary' : undefined" @click="depositPct = p">{{ p }}%</v-chip>
+              </div>
+              <div class="small muted mb-3">= ฿{{ thb(depositDue) }} · {{ $t('pay.remainOnPickup') }} ฿{{ thb(total - depositDue) }}</div>
+            </template>
             <PaymentLines v-model="payments" :due="deliverNow ? total : depositDue" :change-above="total" />
           </template>
         </div>
 
-        <v-alert v-if="problems.length && items.length" type="info" variant="tonal" density="compact">
+        <v-alert v-if="problems.length" type="info" variant="tonal" density="compact" role="status">
           <div v-for="p in problems" :key="p">{{ p }}</div>
         </v-alert>
-        <v-btn variant="flat" color="primary" size="large" block :loading="busy" :disabled="!!problems.length" @click="save(false)">
+        <v-btn variant="flat" color="primary" size="large" block :loading="busy" :disabled="!!problems.length || busy" @click="save(false)">
           {{ mode === 'quotation' ? $t('sale.saveQuotation') : mode === 'job' ? $t('sale.saveJob') : deliverNow ? $t('sale.saveSale') : $t('sale.saveOrder') }}
         </v-btn>
       </div>
+    </section>
+
+    <!-- ปุ่มเดินขั้น (ติดล่าง) -->
+    <div class="step-nav">
+      <v-btn v-if="step > 1" variant="outlined" prepend-icon="mdi-arrow-left" @click="go(step - 1)">{{ $t('c.back') }}</v-btn>
+      <span v-if="step === 2" class="small muted">{{ $t('c.items', { n: items.length }) }} · ฿{{ thb(subtotal) }}</span>
+      <v-spacer />
+      <v-btn v-if="step < 3" variant="flat" color="primary" append-icon="mdi-arrow-right" @click="go(step + 1)">{{ $t('sf.next') }}</v-btn>
     </div>
   </div>
 </template>
 
 <style scoped>
+.steps { display: flex; gap: var(--sp-2); list-style: none; padding: 0; margin: 0 0 var(--sp-4); }
+.steps li { flex: 1 1 0; min-width: 0; }
+.step { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 44px; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--c-surface); color: var(--c-muted); text-align: left; }
+.step .dot { flex: 0 0 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; background: var(--c-hover); color: var(--c-text); }
+.step .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.step.on { border-color: var(--c-select-bg); color: var(--c-text); }
+.step.on .dot { background: var(--c-select-bg); color: var(--c-select-on); }
+.step:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 1px; }
+.s2 { display: flex; flex-direction: column; gap: var(--sp-4); }
+.s1 { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 900px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+@media (max-width: 700px) { .grid2 { grid-template-columns: minmax(0, 1fr); } .step { padding: var(--sp-2); } .step .lbl { white-space: normal; font-size: 13px; line-height: 1.25; } }
+.step-nav { position: sticky; bottom: 0; z-index: 4; display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-4); padding: var(--sp-3) 0; background: var(--c-bg); border-top: 1px solid var(--c-border); }
+.step-nav .v-btn { min-height: 44px; }
+.rv-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.rv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-4); margin: 0; }
+.rv dt { color: var(--c-muted); }
+.rv dd { margin: 0; overflow-wrap: anywhere; }
+.dep-row { display: flex; align-items: center; gap: var(--sp-2); overflow-x: auto; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: var(--sp-4); align-items: start; }
 @media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } }
 .add-row { display: grid; grid-template-columns: 1fr 280px; gap: var(--sp-3); }

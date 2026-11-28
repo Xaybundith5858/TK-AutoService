@@ -342,3 +342,15 @@ a.lnk:hover { text-decoration: underline; }
 }
 /* ตัวเลือกที่ปิดใช้งาน (เช่น สวิตช์ THB สกุลหลัก): รางเทา ไม่ใช่แดงเข้ม (F14) */
 .v-switch.v-input--disabled .v-selection-control--dirty .v-switch__track { background-color: var(--c-border-strong) !important; }
+/* ===== มือถือ: ปุ่ม/ลิงก์/checkbox ในตาราง และปุ่มเปลี่ยนหน้า ≥40px (UX close-out T2) ===== */
+@media (max-width: 600px) {
+  .v-table .v-btn--icon, .v-data-table-footer .v-btn--icon { width: 40px !important; height: 40px !important; }
+  .v-data-table-footer__pagination { gap: 4px; }
+  .v-table .v-btn:not(.v-btn--icon) { min-height: 40px; }
+  .v-table .v-selection-control { min-height: 40px; min-width: 40px; }
+  .v-table .v-selection-control .v-selection-control__wrapper { width: 40px; height: 40px; }
+  .v-table td a.link, .v-table td > a:not(.v-btn) { display: inline-flex; align-items: center; min-height: 40px; }
+  .v-table td .v-btn + .v-btn { margin-left: 4px; }
+}
+/* ปุ่มลบรูปบนภาพย่อ (x-small) ≥40px บนมือถือ ลดโอกาสกดพลาด (T2) */
+@media (max-width: 600px) { .v-btn--icon.v-btn--size-x-small.del, .v-btn--icon.v-btn--size-x-small.rm { width: 40px !important; height: 40px !important; } }

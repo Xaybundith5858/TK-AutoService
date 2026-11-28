@@ -232,7 +232,7 @@ const auditHeaders = computed(() => [
           <v-switch v-model="qcSet.qc_self_check" color="primary" :label="$t('set.qcSelf')" :hint="$t('set.qcSelfHint')" persistent-hint inset />
         </div>
         <div class="d-flex align-center mt-4 ga-2 flex-wrap">
-          <router-link to="/master" class="small">{{ $t('set.qcItemsLink') }}</router-link>
+          <router-link to="/master?tab=checkQc" class="small">{{ $t('set.qcItemsLink') }}</router-link>
           <v-spacer />
           <v-btn variant="flat" color="primary" :loading="qcSet.busy" @click="saveQc">{{ $t('c.save') }}</v-btn>
         </div>

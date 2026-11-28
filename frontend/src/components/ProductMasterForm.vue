@@ -179,10 +179,12 @@ async function upload(e) {
   } catch (err) { app.fail(err); } finally { uploading.value = false; }
 }
 async function removeImage(img) {
+  if (!(await app.confirm(t('job.removePhoto'), '', true))) return; // ลบรูปที่บันทึกแล้ว ย้อนไม่ได้ → ถามก่อน
   try { await api.del(`/product-masters/${f.value.id}/images/${img.id}`); f.value.images = f.value.images.filter((x) => x.id !== img.id); emit('saved'); } catch (e) { app.fail(e); }
 }
 // รูปเดิมที่ผูกกับรุ่นย่อย (ก่อนมีสินค้าแม่) — แสดงและลบได้
 async function removeVariantImage(img) {
+  if (!(await app.confirm(t('job.removePhoto'), '', true))) return; // ลบรูปที่บันทึกแล้ว ย้อนไม่ได้ → ถามก่อน
   try { await api.del(`/products/${v.value.id}/images/${img.id}`); v.value.images = v.value.images.filter((x) => x.id !== img.id); emit('saved'); } catch (e) { app.fail(e); }
 }
 

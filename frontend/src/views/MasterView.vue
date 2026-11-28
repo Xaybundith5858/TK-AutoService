@@ -1,6 +1,8 @@
 <script setup>
 // ข้อมูลหลัก: หมวดสินค้า (+ช่องสเปก), ยี่ห้อ, บริการ, supplier, คลัง, หมวดรายรับ-รายจ่าย, รายการใบตรวจรถ/QC (R-5 RQ-16)
 import { ref, computed, onMounted } from 'vue';
+import { useDisplay } from 'vuetify';
+import { syncQuery } from '../utils/routeQuery';
 import api from '../api';
 import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
@@ -95,6 +97,18 @@ const defs = computed(() => [
   },
 ].filter((d) => d.perm));
 const tab = ref(defs.value[0]?.key);
+syncQuery({ tab: [tab, defs.value.map((d) => d.key)] }); // ลิงก์ตรงไปหมวดได้ เช่น /master?tab=checkQc
+// UX close-out T4: 11 หมวด → 4 กลุ่ม · จอกว้างเป็นเมนูด้านซ้าย เห็นครบทุกหมวด ไม่ต้องเลื่อนข้าง · จอแคบเป็นปุ่มเลือกหมวด (เมนูแบ่งกลุ่ม)
+const GROUPS = [
+  { key: 'products', label: 'nav.products', icon: 'mdi-tag-outline', items: ['categories', 'units', 'brands', 'manufacturers'] },
+  { key: 'repair', label: 'm.grpRepair', icon: 'mdi-car-wrench', items: ['repairSystems', 'checkInspection', 'checkQc', 'services'] },
+  { key: 'buy', label: 'm.grpBuy', icon: 'mdi-truck-outline', items: ['suppliers', 'warehouses'] },
+  { key: 'money', label: 'nav.finance', icon: 'mdi-wallet-outline', items: ['financeCategories'] },
+];
+const groups = computed(() => GROUPS.map((g) => ({ ...g, defs: defs.value.filter((d) => g.items.includes(d.key)) })).filter((g) => g.defs.length));
+const groupOfTab = computed(() => groups.value.find((g) => g.items.includes(tab.value)));
+const { mdAndUp } = useDisplay();
+const pickOpen = ref(false);
 const def = computed(() => defs.value.find((d) => d.key === tab.value));
 
 const addSpec = (form) => { form.spec_schema = [...(form.spec_schema || []), { key: `spec_${Date.now().toString(36)}`, label: '', label_th: '', label_en: '', unit: '', options: [] }]; };
@@ -114,9 +128,38 @@ onMounted(async () => {
 <template>
   <div class="page">
     <PageHeader :title="$t('nav.master')" />
-    <v-tabs v-model="tab" class="mb-4" show-arrows>
-      <v-tab v-for="d in defs" :key="d.key" :value="d.key">{{ $t(`m.${d.key}`) }}</v-tab>
-    </v-tabs>
+    <div class="m-layout">
+      <!-- จอกว้าง: เมนูหมวดด้านซ้าย แบ่งกลุ่ม -->
+      <nav v-if="mdAndUp" class="m-nav card" :aria-label="$t('m.sections')">
+        <template v-for="g in groups" :key="g.key">
+          <div class="m-grp"><v-icon :icon="g.icon" size="16" /> {{ $t(g.label) }}</div>
+          <button
+            v-for="d in g.defs" :key="d.key" type="button" class="m-item" :class="{ on: tab === d.key }"
+            :aria-current="tab === d.key ? 'page' : undefined" @click="tab = d.key"
+          >{{ $t(`m.${d.key}`) }}</button>
+        </template>
+      </nav>
+
+      <div class="min-w-0">
+        <!-- จอแคบ: ปุ่มบอกหมวดที่อยู่ + เมนูเลือกหมวดแบ่งกลุ่ม -->
+        <v-menu v-if="!mdAndUp" v-model="pickOpen" location="bottom start">
+          <template #activator="{ props: mp }">
+            <button v-bind="mp" type="button" class="m-pick card mb-4" :aria-label="`${$t('m.sections')}: ${$t(`m.${tab}`)}`">
+              <span class="min-w-0">
+                <span class="small muted d-block">{{ groupOfTab ? $t(groupOfTab.label) : '' }}</span>
+                <span class="font-weight-bold">{{ $t(`m.${tab}`) }}</span>
+              </span>
+              <span class="small muted ml-auto">{{ defs.findIndex((d) => d.key === tab) + 1 }} / {{ defs.length }}</span>
+              <v-icon icon="mdi-chevron-down" />
+            </button>
+          </template>
+          <v-list density="comfortable" min-width="260">
+            <template v-for="g in groups" :key="g.key">
+              <v-list-subheader>{{ $t(g.label) }}</v-list-subheader>
+              <v-list-item v-for="d in g.defs" :key="d.key" :active="tab === d.key" :title="$t(`m.${d.key}`)" @click="tab = d.key" />
+            </template>
+          </v-list>
+        </v-menu>
 
     <CrudTable
       v-if="def" :key="def.key" :endpoint="def.endpoint" :headers="def.headers" :fields="def.fields" :can-write="def.write" :transform="def.transform"
@@ -157,10 +200,22 @@ onMounted(async () => {
         </div>
       </template>
     </CrudTable>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.m-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+@media (min-width: 960px) { .m-layout { grid-template-columns: 220px minmax(0, 1fr); } }
+.m-nav { position: sticky; top: 76px; display: flex; flex-direction: column; padding: var(--sp-2); }
+.m-grp { display: flex; align-items: center; gap: 6px; padding: var(--sp-3) var(--sp-2) var(--sp-1); font-size: var(--fs-xs); font-weight: 700; color: var(--c-muted); }
+.m-grp:first-child { padding-top: var(--sp-1); }
+.m-item { text-align: left; min-height: 38px; padding: 0 var(--sp-3); border-radius: var(--r-sm); color: var(--c-text); }
+.m-item:hover:not(.on) { background: var(--c-hover); }
+.m-item.on { background: var(--c-select-bg); color: var(--c-select-on); font-weight: 700; }
+.m-item:focus-visible, .m-pick:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 1px; }
+.m-pick { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: 56px; padding: var(--sp-2) var(--sp-4); text-align: left; }
 .chip-s { font-size: var(--fs-xs); padding: 2px 8px; border-radius: 999px; background: var(--c-steel-soft); color: var(--c-text); }
 .spec-box { border: 1px solid var(--c-border); border-radius: var(--r-sm, 6px); padding: var(--sp-3); margin-bottom: var(--sp-3); }
 .spec { display: grid; grid-template-columns: 1fr 160px 36px; gap: var(--sp-2); margin-bottom: var(--sp-2); align-items: start; }

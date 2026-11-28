@@ -142,7 +142,7 @@ async function changePassword() {
     <router-link v-if="!mdAndUp" to="/" class="top-brand" aria-label="TK Offroad">
       <span class="tk-logo"><img :src="LOGO_SMALL" alt="" width="34" height="34" /></span>
     </router-link>
-    <div class="ml-2 ml-md-4 d-flex align-center ga-3 min-w-0">
+    <div class="ml-2 ml-md-4 d-flex align-center ga-3 min-w-0 top-search">
       <GlobalSearch />
       <v-chip v-if="isTest" color="warning" prepend-icon="mdi-flask-outline">{{ $t('c.testMode') }}</v-chip>
     </div>
@@ -158,7 +158,7 @@ async function changePassword() {
     />
     <v-menu>
       <template #activator="{ props }">
-        <v-btn v-bind="props" variant="text" prepend-icon="mdi-translate" class="mx-1">{{ LOCALES.find((l) => l.code === locale)?.short }}</v-btn>
+        <v-btn v-bind="props" variant="text" prepend-icon="mdi-translate" class="mx-1 lang-btn" :aria-label="$t('c.language')"><span class="lang-t">{{ LOCALES.find((l) => l.code === locale)?.short }}</span></v-btn>
       </template>
       <v-list density="compact">
         <v-list-item v-for="l in LOCALES" :key="l.code" :title="l.name" :active="l.code === locale" @click="setLocale(l.code)" />
@@ -166,7 +166,7 @@ async function changePassword() {
     </v-menu>
     <v-menu>
       <template #activator="{ props }">
-        <button v-bind="props" type="button" class="user mr-4">
+        <button v-bind="props" type="button" class="user mr-2 mr-sm-4" :aria-label="app.user?.full_name">
           <span class="avatar">{{ initials }}</span>
           <span class="d-none d-sm-flex flex-column text-left">
             <b>{{ app.user?.full_name }}</b>
@@ -240,4 +240,11 @@ async function changePassword() {
 .user b { font-size: 13px; font-weight: 600; line-height: 1.2; }
 .user small { font-size: 12px; color: var(--c-muted); line-height: 1.2; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--c-steel-soft); color: var(--c-text); border: 1px solid var(--c-border-strong); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+/* จอ ≤420px (360): ปุ่มบนแถบไม่ทับกัน — ช่องค้นหาไม่ถูกบีบ, ปุ่มภาษาเหลือไอคอน (UX close-out T5) */
+@media (max-width: 420px) {
+  .top-search { flex-shrink: 0; margin-left: 4px !important; }
+  .lang-btn { min-width: 40px !important; padding: 0 8px !important; margin: 0 !important; }
+  .lang-btn .lang-t { display: none; }
+  .lang-btn :deep(.v-btn__prepend) { margin: 0 !important; }
+}
 </style>
