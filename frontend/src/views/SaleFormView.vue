@@ -312,7 +312,8 @@ onBeforeRouteLeave(async () => {
           </template>
         </v-autocomplete>
         <v-select
-          v-if="customer" v-model="vehicleId" :items="vehicles" :item-title="vehicleTitle" item-value="id" clearable :label="$t('c.vehicle')"
+          v-model="vehicleId" :items="vehicles" :item-title="vehicleTitle" item-value="id" clearable :label="$t('c.vehicle')" :disabled="!customer"
+          :placeholder="customer ? '' : $t('sf.pickCustFirst')" persistent-placeholder
           :no-data-text="$t('sale.noVehicle')" prepend-inner-icon="mdi-car-outline"
         />
       </div>
@@ -501,6 +502,7 @@ onBeforeRouteLeave(async () => {
     <!-- ปุ่มเดินขั้น (ติดล่าง) -->
     <div class="step-nav">
       <v-btn v-if="step > 1" variant="outlined" prepend-icon="mdi-arrow-left" @click="go(step - 1)">{{ $t('c.back') }}</v-btn>
+      <span v-if="step === 1" class="small muted nav-sum">{{ customer ? custTitle(customer) : $t('c.walkIn') }}</span>
       <span v-if="step === 2" class="small muted">{{ $t('c.items', { n: items.length }) }} · ฿{{ thb(subtotal) }}</span>
       <v-spacer />
       <v-btn v-if="step < 3" variant="flat" color="primary" append-icon="mdi-arrow-right" @click="go(step + 1)">{{ $t('sf.next') }}</v-btn>
@@ -518,7 +520,7 @@ onBeforeRouteLeave(async () => {
 .step.on .dot { background: var(--c-select-bg); color: var(--c-select-on); }
 .step:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 1px; }
 .s2 { display: flex; flex-direction: column; gap: var(--sp-4); }
-.s1 { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 900px; }
+.s1 { display: flex; flex-direction: column; gap: var(--sp-3); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
 @media (max-width: 700px) { .grid2 { grid-template-columns: minmax(0, 1fr); } .step { padding: var(--sp-2); } .step .lbl { white-space: normal; font-size: 13px; line-height: 1.25; } }
 .step-nav { position: sticky; bottom: 0; z-index: 4; display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-4); padding: var(--sp-3) 0; background: var(--c-bg); border-top: 1px solid var(--c-border); }

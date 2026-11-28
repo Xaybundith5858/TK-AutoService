@@ -430,7 +430,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
           <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-alert-outline" size="18" class="muted" /> {{ $t('dsh.lowStock') }} <span v-if="d.low_stock.count" class="count warn">{{ d.low_stock.count }}</span></div><v-btn variant="text" size="small" color="primary" :to="{ path: '/stock', query: { low: 1 } }">{{ $t('c.viewAll') }}</v-btn></div>
           <div v-if="!d.low_stock.count" class="empty"><v-icon icon="mdi-check-circle-outline" size="28" color="success" /><div class="muted">{{ $t('dsh.stockOk') }}</div></div>
           <div v-for="s in d.low_stock.rows" :key="s.product_id" class="list-row">
-            <div class="pc min-w-0"><span class="thumb"><v-icon icon="mdi-package-variant-closed" size="16" /></span><div class="min-w-0"><div class="clamp1 fw">{{ s.name }}</div><div class="small faint">{{ s.sku }} · {{ $t('dsh.min', { n: s.min_stock }) }}</div></div></div>
+            <div class="pc min-w-0"><span class="thumb"><v-icon icon="mdi-package-variant-closed" size="16" /></span><div class="min-w-0"><div class="clamp1 fw">{{ s.name }}</div><div class="small faint clamp1">{{ s.sku }} · {{ $t('dsh.min', { n: s.min_stock }) }}</div></div></div>
             <span class="badge num" :class="s.stock_status === 'out' ? 'tone-error' : 'tone-warning'">{{ s.stock_status === 'out' ? $t('stock.out') : `${$t('stock.low')} · ${num(s.qty)} ${s.unit || ''}` }}</span>
           </div>
         </section>
@@ -523,7 +523,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
         <div v-if="!jobs.length" class="empty"><div class="muted">{{ $t('dash.noJobs') }}</div></div>
         <router-link v-for="j in jobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row link-row">
           <div class="min-w-0"><div><b>{{ j.customer?.name || $t('c.walkIn') }}</b> <span class="muted small">· {{ j.number }}</span></div><div class="small muted">{{ [j.vehicle?.brand, j.vehicle?.model, j.vehicle?.plate].filter(Boolean).join(' ') }}</div></div>
-          <div class="text-right"><div class="small muted">{{ dateTime(j.scheduled_at) }}</div><StatusChip :status="j.status" /></div>
+          <div class="text-right"><div v-if="j.scheduled_at" class="small muted">{{ dateTime(j.scheduled_at) }}</div><StatusChip :status="j.status" /></div>
         </router-link>
       </section>
     </template>

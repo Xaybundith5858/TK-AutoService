@@ -43,7 +43,7 @@ const openCustomer = (id, vehicleId) => router.push({ path: `/customers/${id}`, 
       <v-tab value="vehicles">{{ $t('veh.title') }}</v-tab>
     </v-tabs>
 
-    <CrudTable v-if="tab === 'customers'" ref="crud" :open="(r) => openCustomer(r.id)" endpoint="/customers" :headers="headers" :fields="fields" :can-write="canWrite" :add-text="$t('cust.add')">
+    <CrudTable v-if="tab === 'customers'" ref="crud" :open="(r) => openCustomer(r.id)" endpoint="/customers" :headers="headers" :fields="fields" :can-write="canWrite" :add-text="$t('cust.add')" :entity="$t('c.customer')">
       <template #item.name="{ item }"><router-link :to="`/customers/${item.id}`" class="link font-weight-medium" @click.stop>{{ item.name }}</router-link></template>
       <template #item.type="{ item }">{{ $t(`custType.${item.type}`) }}</template>
       <template #item.price_level="{ item }">{{ $t(`level.${item.price_level}`) }}</template>

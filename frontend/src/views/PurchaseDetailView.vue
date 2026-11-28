@@ -100,6 +100,8 @@ const pay = ref({ show: false, refund: false, amount: null, exchange_rate: null,
 const openPay = () => { pay.value = { show: true, ref: newRef(), amount: unpaid.value > 0 ? String(payable.value > 0 ? payable.value : unpaid.value) : null, exchange_rate: po.value.currency === 'THB' ? null : String(Number(app.rates[po.value.currency] || po.value.exchange_rate)), method: 'transfer', account_id: null, note: '' }; };
 const openRefund = () => { pay.value = { show: true, ref: newRef(), refund: true, amount: refundDue.value.toFixed(2), exchange_rate: po.value.currency === 'THB' ? null : String(Number(app.rates[po.value.currency] || po.value.exchange_rate)), method: 'transfer', account_id: null, note: '' }; };
 const payLimit = computed(() => (pay.value.refund ? refundDue.value : unpaid.value));
+// ข้อความใต้ช่องจำนวน (แสดงผลเท่านั้น server ตรวจเพดานเอง C48) — เทียบเป็นหน่วยย่อยจำนวนเต็ม ไม่ใช้ float ลบกัน
+const payLeft = computed(() => (Number(pay.value.amount) > 0 ? Math.round(payLimit.value * 100) - Math.round(Number(pay.value.amount) * 100) : null));
 const doPay = () => run(() => api.post(`/purchase-orders/${props.id}/${pay.value.refund ? 'refund' : 'pay'}`, { ...pay.value, refund: undefined, ref: undefined, client_ref: pay.value.ref, amount: String(pay.value.amount), exchange_rate: pay.value.exchange_rate || undefined }), () => { pay.value.show = false; });
 async function voidPay(p) {
   if (!(await app.confirm(t('pay.voidTitle', { n: p.number }), t('pay.voidText'), true))) return;
@@ -350,8 +352,13 @@ const moreActions = computed(() => !!po.value && (showMoney.value || (canManage 
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ pay.refund ? $t('po.refund') : $t('po.pay') }}</v-card-title>
         <v-card-text class="px-5 d-flex flex-column ga-3">
           <v-alert v-if="pay.refund" type="info" variant="tonal" density="compact" class="small">{{ $t('po.refundHint') }}</v-alert>
-          <div class="small muted">{{ pay.refund ? $t('po.refundDue') : $t('po.unpaid') }}: {{ cur(payLimit.toFixed(2), po.currency) }}</div>
+          <div class="pay-due"><span class="muted">{{ pay.refund ? $t('po.refundDue') : $t('po.unpaid') }}</span><span class="num">{{ cur(payLimit.toFixed(2), po.currency) }}</span></div>
           <MoneyInput v-model="pay.amount" :decimals="po.currency === 'LAK' ? 0 : 2" :label="$t('c.amount')" :suffix="po.currency" />
+          <div v-if="payLeft !== null" class="small" :class="payLeft < 0 ? 'text-warning' : 'muted'" aria-live="polite">
+            <template v-if="payLeft < 0">{{ $t('po.overUnpaid') }}</template>
+            <template v-else-if="payLeft === 0">{{ $t('pay.exact') }}</template>
+            <template v-else>{{ $t('pay.remaining') }}: {{ cur((payLeft / 100).toFixed(2), po.currency) }}</template>
+          </div>
           <MoneyInput v-if="po.currency !== 'THB'" v-model="pay.exchange_rate" :decimals="4" :label="$t('po.rateAtPay')" :suffix="rateUnit(po.currency)" />
           <v-select v-model="pay.method" :items="methods" :label="$t('pay.method')" />
           <AccountSelect v-model="pay.account_id" :method="pay.method" :currency="po.currency" />
@@ -412,4 +419,6 @@ const moreActions = computed(() => !!po.value && (showMoney.value || (canManage 
 .cost-line { display: grid; grid-template-columns: 1.3fr 0.8fr 1.2fr 1fr 36px; gap: var(--sp-2); margin-bottom: var(--sp-2); }
 .cost-acct { grid-column: 1 / -1; }
 @media (max-width: 600px) { .cost-line { grid-template-columns: 1fr 1fr; } }
+.pay-due { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-sm); background: var(--c-hover); }
+.pay-due .num { font-size: var(--fs-lg); font-weight: 700; }
 </style>

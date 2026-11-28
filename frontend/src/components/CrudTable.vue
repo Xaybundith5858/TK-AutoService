@@ -12,6 +12,7 @@ const props = defineProps({
   fields: { type: Array, required: true },
   canWrite: { type: Boolean, default: false },
   addText: { type: String, default: '' },
+  entity: { type: String, default: '' }, // ชื่อสิ่งที่แก้ (หัวฟอร์ม: ເພີ່ມ · ໝວດສິນຄ້າ) — ไม่ตั้ง = หัวเดิม
   params: { type: Object, default: () => ({}) },
   defaults: { type: Object, default: () => ({}) },
   width: { type: [Number, String], default: 640 },
@@ -54,7 +55,7 @@ defineExpose({ reload: () => table.value.reload(), add, edit });
     </template>
   </ListTable>
   <FormDialog
-    v-model="dlg.show" :title="dlg.row ? $t('c.edit') : (addText || $t('c.add'))" :fields="fields" :initial="dlg.row || defaults" :busy="dlg.busy" :width="width" @save="save"
+    v-model="dlg.show" :title="entity ? `${dlg.row ? $t('c.edit') : $t('c.add')} · ${entity}` : (dlg.row ? $t('c.edit') : (addText || $t('c.add')))" :fields="fields" :initial="dlg.row || defaults" :busy="dlg.busy" :width="width" @save="save"
   >
     <template v-for="(_, name) in $slots" #[name]="slot"><slot :name="name" v-bind="{ ...(slot || {}), row: dlg.row }" /></template>
   </FormDialog>

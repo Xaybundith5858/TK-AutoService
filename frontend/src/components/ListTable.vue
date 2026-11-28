@@ -4,7 +4,7 @@
 // จอโทรศัพท์ (<600): การ์ดรายการ (UX A1) — หัวเรื่องตัวหนา + บรรทัดรอง + ป้ายสถานะ + ยอดชิดขวา + ช่องที่เหลือเป็นตารางเล็ก
 //   ตั้งเองได้ด้วย prop `mobile` = { media, title, sub: [], badge, end, hide: [] } · ไม่ตั้ง = เดาจาก headers
 //   ใช้ slot `item.<key>` เดียวกับตารางจอใหญ่ จึงแสดงค่าเหมือนกันทุกจอ
-import { ref, watch, computed, onMounted, onUpdated, onBeforeUnmount } from 'vue';
+import { ref, watch, computed, onMounted, onUpdated, onBeforeUnmount, useSlots } from 'vue';
 import { useRoute } from 'vue-router';
 import { useDisplay } from 'vuetify';
 import api from '../api';
@@ -126,6 +126,9 @@ const role = computed(() => {
   const meta = rest.filter((h) => !sub.includes(h.key)).map((h) => h.key);
   return { media, title, badge, end, sub, meta, actions, label: Object.fromEntries(hs.map((h) => [h.key, h.title])) };
 });
+// บรรทัดรองบนการ์ดมือถือ: ข้ามช่องที่ว่างและไม่มี slot (ไม่ต้องโชว์ "· –")
+const slots = useSlots();
+const subKeys = (row) => role.value.sub.filter((k) => slots['item.' + k] || plain(row, k) !== '');
 const plain = (row, key) => {
   const v = row[key];
   if (v == null || v === '') return '';
@@ -189,7 +192,7 @@ function onCardKey(e, row) { if (moveRow(e)) return; if ((e.key === 'Enter' || e
               </div>
               <div v-if="role.sub.length || role.badge" class="m-sub">
                 <span class="m-subtxt">
-                  <template v-for="(k, j) in role.sub" :key="k">
+                  <template v-for="(k, j) in subKeys(row)" :key="k">
                     <span v-if="j" class="sep" aria-hidden="true">·</span>
                     <span class="m-subv"><slot :name="`item.${k}`" :item="row" :value="row[k]">{{ plain(row, k) || '–' }}</slot></span>
                   </template>
@@ -227,6 +230,7 @@ function onCardKey(e, row) { if (moveRow(e)) return; if ((e.key === 'Enter' || e
       >
         <template v-for="(_, name) in $slots" #[name]="slot"><slot :name="name" v-bind="slot || {}" /></template>
         <template #item.__go><v-icon icon="mdi-chevron-right" class="go" aria-hidden="true" /></template>
+        <template v-if="!rows.length" #loading><div class="t-skel" aria-busy="true"><span v-for="i in 10" :key="i" /></div></template>
         <template #no-data>
           <div class="state">
             <template v-if="error"><v-icon color="error" icon="mdi-alert-circle-outline" /> {{ error }} <v-btn size="small" variant="text" color="primary" @click="load">{{ $t('c.retry') }}</v-btn></template>
@@ -244,6 +248,7 @@ function onCardKey(e, row) { if (moveRow(e)) return; if ((e.key === 'Enter' || e
       >
         <template v-for="(_, name) in $slots" #[name]="slot"><slot :name="name" v-bind="slot || {}" /></template>
         <template #item.__go><v-icon icon="mdi-chevron-right" class="go" aria-hidden="true" /></template>
+        <template v-if="!shown.length" #loading><div class="t-skel" aria-busy="true"><span v-for="i in 10" :key="i" /></div></template>
         <template #no-data>
           <div class="state">
             <template v-if="error"><v-icon color="error" icon="mdi-alert-circle-outline" /> {{ error }} <v-btn size="small" variant="text" color="primary" @click="load">{{ $t('c.retry') }}</v-btn></template>
@@ -310,10 +315,13 @@ function onCardKey(e, row) { if (moveRow(e)) return; if ((e.key === 'Enter' || e
 .m-go { flex: 0 0 auto; color: var(--c-muted); }
 .m-pager { display: flex; align-items: center; justify-content: center; gap: var(--sp-3); padding: var(--sp-2); border-top: 1px solid var(--c-border); }
 .m-pager .v-btn { width: 44px; height: 44px; }
+/* โหลดครั้งแรกบนจอคอม: จองที่ ~10 แถว ไม่ให้ท้ายตารางกระโดดลงเมื่อข้อมูลมา (CLS) */
+.t-skel { display: flex; flex-direction: column; gap: 0; padding: 0; }
+.t-skel span { display: block; height: 48px; border-bottom: 1px solid var(--c-border); background: linear-gradient(90deg, transparent 0 16px, var(--c-hover) 16px 40%, transparent 40%) center / 100% 12px no-repeat; animation: skel 1.2s ease-in-out infinite; }
 .m-skel { flex-direction: column; align-items: stretch; gap: 8px; }
 .m-skel span { display: block; height: 12px; border-radius: 6px; background: var(--c-hover); animation: skel 1.2s ease-in-out infinite; }
 .m-skel span:first-child { width: 60%; height: 14px; }
 .m-skel span:last-child { width: 40%; }
 @keyframes skel { 50% { opacity: 0.45; } }
-@media (prefers-reduced-motion: reduce) { .m-skel span { animation: none; } .card :deep(.go) { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .m-skel span, .t-skel span { animation: none; } .card :deep(.go) { transition: none; } }
 </style>

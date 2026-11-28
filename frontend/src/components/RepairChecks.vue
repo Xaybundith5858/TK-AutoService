@@ -320,8 +320,8 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
           <v-btn variant="text" size="small" prepend-icon="mdi-printer-outline" @click="openPrint(insDone)">{{ $t('ck.viewPrint') }}</v-btn>
           <v-btn variant="text" size="small" prepend-icon="mdi-whatsapp" :disabled="!waPhone" :title="waPhone ? '' : $t('est.noPhone')" @click="sendWhatsApp">{{ $t('est.whatsapp') }}</v-btn>
         </template>
-        <v-btn v-if="canInspect && insDraft" variant="flat" color="primary" size="small" prepend-icon="mdi-pencil-outline" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.continue') }}</v-btn>
-        <v-btn v-else-if="canInspect && !insDone" variant="flat" color="primary" size="small" prepend-icon="mdi-clipboard-plus-outline" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.startIns') }}</v-btn>
+        <v-btn v-if="canInspect && insDraft" variant="tonal" color="primary" size="small" prepend-icon="mdi-pencil-outline" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.continue') }}</v-btn>
+        <v-btn v-else-if="canInspect && !insDone" variant="tonal" color="primary" size="small" prepend-icon="mdi-clipboard-plus-outline" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.startIns') }}</v-btn>
         <v-btn v-else-if="canInspect && !j.closed_at" variant="text" size="small" prepend-icon="mdi-refresh" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.again') }}</v-btn>
       </div>
       <div v-if="!insDone && !insDraft" class="small muted">{{ $t('ck.insEmpty') }}</div>

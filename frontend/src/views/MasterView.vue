@@ -162,7 +162,7 @@ onMounted(async () => {
         </v-menu>
 
     <CrudTable
-      v-if="def" :key="def.key" :endpoint="def.endpoint" :headers="def.headers" :fields="def.fields" :can-write="def.write" :transform="def.transform"
+      v-if="def" :key="def.key" :entity="$t(`m.${def.key}`)" :endpoint="def.endpoint" :headers="def.headers" :fields="def.fields" :can-write="def.write" :transform="def.transform"
       :params="def.params" :defaults="def.defaults" :width="def.key === 'categories' ? 820 : 640" @saved="def.params?.kind && loadChecks()"
     >
       <template #item.name="{ item }">
