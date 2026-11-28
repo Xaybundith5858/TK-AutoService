@@ -831,5 +831,14 @@ async function removePhoto(p) {
 .w-row { display: flex; align-items: center; gap: var(--sp-3); justify-content: space-between; padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); }
 @media (max-width: 600px) { .cl-row { grid-template-columns: minmax(0, 1fr) 96px; } .cl-row .min0 { grid-column: span 2; } }
 @media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 700px) { .ph-cols { grid-template-columns: minmax(0, 1fr); } .step { font-size: 11px; } }
+/* มือถือ (ช่างใช้หน้านี้ในอู่): แถบขั้นตอน 3×2 อ่านได้ครบ ไม่ตัดคำ, ปุ่มเล็กสูงอย่างน้อย 40px (critique: เดิม 11px + ปุ่ม 28px) */
+@media (max-width: 700px) {
+  .ph-cols { grid-template-columns: minmax(0, 1fr); }
+  .stepper { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .step { min-height: 44px; padding: 6px; white-space: normal; text-align: center; line-height: 1.35; border-bottom: 1px solid var(--c-border); }
+  .step:nth-child(3n) { border-right: 0; }
+  .step:nth-child(n + 4) { border-bottom: 0; }
+  .page :deep(.v-btn--size-small:not(.v-btn--icon)) { height: 40px; }
+  .page :deep(.v-btn--size-small.v-btn--icon) { width: 40px; height: 40px; }
+}
 </style>

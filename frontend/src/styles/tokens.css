@@ -139,9 +139,9 @@
   --c-violet: #6e56cf;
   --c-violet-soft: rgba(110, 86, 207, 0.1);
 
-  --c-success: #1c8f60;
+  --c-success: #1c7a52;   /* ≥4.5:1 บนขาวและพื้นเขียวจาง (critique 2026-11-28) */
   --c-success-soft: rgba(28, 143, 96, 0.1);
-  --c-warning: #a86400;
+  --c-warning: #9a5c00;   /* ≥4.5:1 บนขาวและพื้นส้มจาง */
   --c-warning-soft: rgba(214, 140, 20, 0.13);
   --c-error: #c2410c;
   --c-error-soft: rgba(194, 65, 12, 0.09);

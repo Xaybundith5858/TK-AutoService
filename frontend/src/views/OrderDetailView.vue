@@ -285,7 +285,7 @@ const doPrint = () => window.print();
         <div class="d-flex flex-column ga-4">
           <div class="card">
             <div class="card-head"><v-icon icon="mdi-format-list-bulleted" size="18" class="muted" />{{ $t('c.items_title') }}<span class="muted small ml-1">({{ o.items.length }})</span></div>
-            <v-table>
+            <v-table class="items-tbl">
               <thead>
                 <tr>
                   <th>{{ $t('c.item') }}</th><th class="num">{{ $t('c.qty') }}</th><th class="num">{{ $t('sale.delivered') }}</th>
@@ -295,7 +295,10 @@ const doPrint = () => window.print();
               </thead>
               <tbody>
                 <tr v-for="i in o.items" :key="i.id">
-                  <td><div class="font-weight-medium">{{ i.description }}</div><div class="small muted">{{ i.product?.sku || $t('c.service') }}</div><div v-if="wText(i)" class="small warranty"><v-icon icon="mdi-shield-check-outline" size="14" /> {{ wText(i) }}</div></td>
+                  <td><div class="font-weight-medium">{{ i.description }}</div><div class="small muted">{{ i.product?.sku || $t('c.service') }}</div><div v-if="wText(i)" class="small warranty"><v-icon icon="mdi-shield-check-outline" size="14" /> {{ wText(i) }}</div>
+                    <!-- มือถือ: ซ่อนคอลัมน์ตัวเลข แล้วสรุปเป็นบรรทัดเดียวใต้ชื่อ (ไม่ต้องเลื่อนตารางข้าง) -->
+                    <div class="ph-only small muted num-l">{{ i.qty }} × {{ thb(i.unit_price_thb) }}<template v-if="i.discount_thb"> · {{ $t('c.discount') }} {{ thb(i.discount_thb) }}</template> · {{ $t('sale.delivered') }} {{ i.delivered_qty }}<template v-if="i.returned_qty"> (−{{ i.returned_qty }})</template><template v-if="showCost"> · {{ $t('c.cost') }} {{ thb(i.cost_thb) }}</template></div>
+                  </td>
                   <td class="num">{{ i.qty }}</td>
                   <td class="num">{{ i.delivered_qty }}<span v-if="i.returned_qty" class="text-warning"> (−{{ i.returned_qty }})</span></td>
                   <td class="num">{{ thb(i.unit_price_thb) }}</td>
@@ -309,11 +312,11 @@ const doPrint = () => window.print();
 
           <div v-if="o.payments.length" class="card">
             <div class="card-head"><v-icon icon="mdi-cash-multiple" size="18" class="muted" />{{ $t('pay.history') }}</div>
-            <v-table>
+            <v-table class="pay-tbl">
               <thead><tr><th>{{ $t('c.docNo') }}</th><th>{{ $t('c.date') }}</th><th>{{ $t('c.type') }}</th><th>{{ $t('pay.method') }}</th><th class="num">THB</th><th /></tr></thead>
               <tbody>
                 <tr v-for="p in o.payments" :key="p.id" :class="{ voided: p.status === 'void' }">
-                  <td>{{ p.number }}</td><td>{{ date(p.pay_date) }}</td>
+                  <td>{{ p.number }}<span class="ph-only small muted"> · {{ date(p.pay_date) }}</span></td><td>{{ date(p.pay_date) }}</td>
                   <td><StatusChip :status="p.status === 'void' ? 'void' : p.type" /></td>
                   <td class="small">{{ p.lines.filter((l) => Number(l.amount) > 0 || p.type === 'refund').map((l) => `${$t(`method.${l.method}`)} ${cur(Math.abs(l.amount), l.currency)}`).join(', ') }}</td>
                   <td class="num font-weight-medium">{{ p.type === 'refund' ? '−' : '' }}{{ thb(p.total_thb) }}</td>
@@ -340,7 +343,7 @@ const doPrint = () => window.print();
         </div>
 
         <div class="d-flex flex-column ga-4">
-          <div class="card card-pad">
+          <div class="card card-pad bal-card">
             <div class="balance-box" :class="{ due: o.balance_thb > 0 && active, done: active && o.balance_thb <= 0 }">
               <div class="small">{{ $t('c.balance') }}</div>
               <div class="bal-num num">{{ active ? `฿${thb(o.balance_thb)}` : '–' }}</div>
@@ -570,7 +573,30 @@ const doPrint = () => window.print();
 
 <style scoped>
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--sp-4); align-items: start; }
-@media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+/* จอแคบ: คอลัมน์เดียว แต่ยอดค้างขึ้นก่อนรายการ (critique: เดิมต้องเลื่อนลง ~750px ถึงเห็นยอด) */
+@media (max-width: 1100px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .layout > div { display: contents !important; } /* ชนะ .d-flex ของ Vuetify */
+  .bal-card { order: -1; }
+}
+.ph-only { display: none; }
+@media (max-width: 600px) {
+  .ph-only { display: block; }
+  span.ph-only { display: inline; }
+  .items-tbl thead, .pay-tbl thead { display: none; }
+  .items-tbl tr, .pay-tbl tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-3); align-items: center; padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--c-border); }
+  .items-tbl.v-table > .v-table__wrapper > table > tbody > tr > td, .pay-tbl.v-table > .v-table__wrapper > table > tbody > tr > td { border: 0 !important; height: auto !important; padding: 0 !important; }
+  .items-tbl td:nth-child(n + 2):not(:nth-child(6)) { display: none; }
+  .items-tbl td:nth-child(6) { align-self: start; }
+  .pay-tbl tr { grid-template-areas: 'no amt' 'me me' 'ty act'; }
+  .pay-tbl td:nth-child(1) { grid-area: no; }
+  .pay-tbl td:nth-child(2) { display: none; }
+  .pay-tbl td:nth-child(3) { grid-area: ty; }
+  .pay-tbl td:nth-child(4) { grid-area: me; }
+  .pay-tbl td:nth-child(5) { grid-area: amt; }
+  .pay-tbl td:nth-child(6) { grid-area: act; }
+  .num-l { white-space: normal; }
+}
 .small { font-size: var(--fs-xs); }
 .warranty { color: var(--c-success, inherit); display: flex; align-items: center; gap: 4px; }
 .sum-row { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-1) 0; }

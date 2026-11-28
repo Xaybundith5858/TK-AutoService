@@ -612,5 +612,5 @@ button.s4:disabled { cursor: default; }
   .it .seg { grid-column: 1 / -1; justify-self: start; }
   .val { width: 100%; }
 }
-@media (max-width: 600px) { .sum4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .sum4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .seg button { height: 40px; padding: 0 14px; } .chip.sm { font-size: 12px; } }
 </style>

@@ -533,6 +533,7 @@ export default {
   'rp.st.delivered': ['ສົ່ງລົດແລ້ວ', 'ส่งรถแล้ว', 'Handed back'],
   'rp.st.cancelled': ['ຍົກເລີກ', 'ยกเลิก', 'Cancelled'],
   'rp.boardSub': ['ລົດທີ່ຢູ່ໃນຮ້ານ ແຍກຕາມຂັ້ນຕອນ · ລາກບັດເພື່ອຍ້າຍຂັ້ນຕອນ', 'รถที่อยู่ในร้าน แยกตามขั้นตอน · ลากการ์ดเพื่อย้ายขั้นตอน', 'Cars in the shop by stage · drag a card to move it'],
+  'rp.boardSubTouch': ['ລົດທີ່ຢູ່ໃນຮ້ານ ແຍກຕາມຂັ້ນຕອນ · ກົດ ⋮ ເພື່ອຍ້າຍຂັ້ນຕອນ', 'รถที่อยู่ในร้าน แยกตามขั้นตอน · กด ⋮ เพื่อย้ายขั้นตอน', 'Cars in the shop by stage · tap ⋮ to move one'],
   'rp.inShop': ['ລົດຢູ່ໃນຮ້ານ', 'รถอยู่ในร้าน', 'Cars in shop'],
   'rp.emptyLane': ['ບໍ່ມີລົດ', 'ไม่มีรถ', 'No cars'],
   'rp.inWarranty': ['ໃນປະກັນ', 'ในประกัน', 'In warranty'],

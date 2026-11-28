@@ -25,6 +25,8 @@ async function load() {
   error.value = '';
   try {
     rows.value = (await api.get('/jobs', { job_type: 'repair', open: '1', sort: 'asc', limit: 200 })).rows;
+    // มือถือ: เปิดที่ขั้นแรกที่มีรถ
+    if (!rows.value.some((j) => j.repair_status === phoneLane.value)) phoneLane.value = (LANES.find((l) => rows.value.some((j) => j.repair_status === l.key)) || LANES[0]).key;
   } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
 }
 let timer;
@@ -48,6 +50,9 @@ const kpis = computed(() => [
 const waitDays = (j) => (j.repair_status === 'ready' && j.ready_at ? Math.floor((now.value - new Date(j.ready_at).getTime()) / 86400000) : 0);
 // ยอดค้างรับตอนส่งรถ (เห็นเฉพาะคนที่ดูราคาได้ — server ตัดช่องเงินออกให้คนอื่น)
 const due = (j) => (j.order && j.order.total_thb != null ? j.order.total_thb - (j.order.returned_thb || 0) - (j.order.paid_thb || 0) : null);
+// มือถือ: กระดานแสดงทีละขั้นตอนผ่านแถบแท็บ (ลากด้วยนิ้วไม่ได้ และ 5 คอลัมน์ต้องเลื่อนข้าง) — ย้ายขั้นตอนใช้เมนู ⋮
+const phoneLane = ref(LANES[0].key);
+const touch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
 const late = (j) => j.promised_at && new Date(j.promised_at).getTime() < now.value && j.repair_status !== 'ready';
 
 // ----- ย้ายขั้นตอน -----
@@ -77,7 +82,7 @@ function onDrop(lane) {
 
 <template>
   <div class="page">
-    <PageHeader :title="$t('nav.repairs')" :subtitle="$t('rp.boardSub')">
+    <PageHeader :title="$t('nav.repairs')" :subtitle="$t(touch ? 'rp.boardSubTouch' : 'rp.boardSub')">
       <v-btn variant="text" icon="mdi-refresh" :aria-label="$t('dsh.refresh')" @click="load" />
       <v-btn v-if="app.can('jobs.manage')" variant="flat" color="primary" prepend-icon="mdi-car-arrow-right" to="/repairs/new">{{ $t('nav.repairIntake') }}</v-btn>
     </PageHeader>
@@ -94,10 +99,16 @@ function onDrop(lane) {
       <v-switch v-if="!isTech && app.can('jobs.work')" v-model="mineOnly" :label="$t('rp.mineOnly')" hide-details density="compact" color="primary" />
     </div>
 
+    <v-tabs v-model="phoneLane" class="lane-tabs mb-3" density="compact" show-arrows color="primary">
+      <v-tab v-for="l in LANES" :key="l.key" :value="l.key">
+        <span class="dot mr-2" :class="`tone-${l.tone}`" />{{ $t(`rp.st.${l.key}`) }}<span class="lane-n ml-2">{{ byLane[l.key].length }}</span>
+      </v-tab>
+    </v-tabs>
+
     <div v-if="error" class="card card-pad text-error">{{ error }} <v-btn variant="text" color="primary" @click="load">{{ $t('c.retry') }}</v-btn></div>
     <div v-else class="board" :class="{ busy: loading }">
       <section
-        v-for="l in LANES" :key="l.key" class="lane" :class="{ over: overLane === l.key }"
+        v-for="l in LANES" :key="l.key" class="lane" :class="{ over: overLane === l.key, sel: phoneLane === l.key }"
         @dragover.prevent="overLane = l.key" @dragleave="overLane === l.key && (overLane = '')" @drop.prevent="onDrop(l.key)"
       >
         <header class="lane-h">
@@ -112,13 +123,10 @@ function onDrop(lane) {
         >
           <div class="row1">
             <span class="plate">{{ plateOf(j.vehicle) }}</span>
-            <span v-if="j.active_warranty" class="chip tone-warning" :title="$t('rp.inWarranty')"><v-icon icon="mdi-shield-check-outline" size="14" /><span class="chip-t">{{ $t('rp.inWarranty') }}</span></span>
-            <!-- R-5 RQ-21: ป้าย QC (งานเริ่มซ่อมแล้ว ยังไม่ปิดบิล) -->
-            <span v-if="j.qc_state" class="chip" :class="`tone-${QC_TONE[j.qc_state]}`" :title="$t(`ck.board.${j.qc_state}`)"><v-icon icon="mdi-shield-check-outline" size="14" /><span class="chip-t">{{ $t(`ck.board.${j.qc_state}`) }}</span></span>
             <v-spacer />
             <v-menu v-if="j.closed_at ? canHandover : canMove(j)" location="bottom end">
               <template #activator="{ props: p }">
-                <v-btn v-bind="p" icon="mdi-dots-vertical" variant="text" size="x-small" :aria-label="$t('rp.moveTo')" @click.stop />
+                <v-btn v-bind="p" icon="mdi-dots-vertical" variant="text" size="small" class="menu-btn" :aria-label="$t('rp.moveTo')" @click.stop />
               </template>
               <v-list v-if="j.closed_at" density="compact">
                 <v-list-item prepend-icon="mdi-car-key" @click="router.push(`/repairs/${j.id}?act=handover`)">
@@ -132,6 +140,12 @@ function onDrop(lane) {
                 </v-list-item>
               </v-list>
             </v-menu>
+          </div>
+          <!-- ป้ายแยกแถว ไม่บีบจนเหลือไอคอน · ประกัน = โล่, QC = ใบตรวจ (เดิมใช้ไอคอนเดียวกัน) -->
+          <div v-if="j.active_warranty || j.qc_state" class="chips">
+            <span v-if="j.active_warranty" class="chip tone-warning"><v-icon icon="mdi-shield-check-outline" size="14" /><span class="chip-t">{{ $t('rp.inWarranty') }}</span></span>
+            <!-- R-5 RQ-21: ป้าย QC (งานเริ่มซ่อมแล้ว ยังไม่ปิดบิล) -->
+            <span v-if="j.qc_state" class="chip" :class="`tone-${QC_TONE[j.qc_state]}`"><v-icon icon="mdi-clipboard-check-outline" size="14" /><span class="chip-t">{{ $t(`ck.board.${j.qc_state}`) }}</span></span>
           </div>
           <div class="sym">{{ j.symptom }}</div>
           <div class="meta"><span>{{ carOf(j.vehicle) || j.customer?.name }}</span><span v-if="j.odometer_in != null" class="tn">{{ num(j.odometer_in) }} km</span></div>
@@ -173,7 +187,9 @@ function onDrop(lane) {
 .due { font-size: var(--fs-xs); font-weight: 600; }
 .wait { font-size: var(--fs-xs); font-weight: 600; color: var(--c-warning); white-space: nowrap; }
 .row1 { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; min-width: 0; }
-.row1 .chip { min-width: 0; flex-shrink: 1; }
+.menu-btn { margin: -6px -8px -6px 0; }
+.chips { display: flex; gap: var(--sp-1); min-width: 0; overflow: hidden; }
+.chips .chip { min-width: 0; flex-shrink: 1; }
 .chip-t { overflow: hidden; text-overflow: ellipsis; }
 .plate { flex-shrink: 0; font-weight: 700; font-size: var(--fs-md); white-space: nowrap; }
 .chip { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
@@ -182,6 +198,20 @@ function onDrop(lane) {
 .meta > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tn { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .faint { color: var(--c-faint); }
-.av { width: 22px; height: 22px; border-radius: 50%; background: var(--c-navy-soft); color: var(--c-navy); font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; flex-shrink: 0; }
+.av { width: 22px; height: 22px; border-radius: 50%; background: var(--c-navy-soft); color: var(--c-navy); font-size: 12px; font-weight: 700; display: inline-grid; place-items: center; flex-shrink: 0; }
 @media (max-width: 960px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lane-tabs { display: none; }
+@media (max-width: 700px) {
+  .lane-tabs { display: flex; }
+  .board { grid-template-columns: minmax(0, 1fr); overflow: visible; }
+  .lane:not(.sel) { display: none; }
+  .lane-h { display: none; }
+  .lane { background: transparent; border: 0; padding: 0; min-height: 0; }
+  .tools { flex-wrap: nowrap; gap: var(--sp-2); }
+  /* KPI 4 ช่องแถวเดียวแบบย่อ (เดิมกินจอ ~40%) */
+  .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }
+  .kpi { flex-direction: column; align-items: flex-start; gap: 0; padding: var(--sp-2) var(--sp-3) !important; }
+  .kpi .ic-tile { display: none; }
+  .kpi-label { font-size: 12px; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+}
 </style>

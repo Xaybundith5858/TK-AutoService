@@ -285,7 +285,7 @@ onBeforeRouteLeave(async () => {
         </div>
 
         <div class="card">
-          <v-table>
+          <v-table class="lines-tbl">
             <thead>
               <tr>
                 <th style="min-width: 220px">{{ $t('c.item') }}</th>
@@ -298,22 +298,22 @@ onBeforeRouteLeave(async () => {
             </thead>
             <tbody>
               <tr v-if="!items.length"><td :colspan="canOverride ? 6 : 5" class="text-center muted py-8">{{ $t('sale.emptyItems') }}</td></tr>
-              <tr v-for="(i, k) in items" :key="k">
-                <td>
+              <tr v-for="(i, k) in items" :key="k" class="line-row">
+                <td class="c-it">
                   <div class="font-weight-medium">{{ i.description }}</div>
                   <div class="small muted">
                     <template v-if="i.item_type === 'product'">{{ i.sku }} · <span :class="{ 'text-warning': i.qty > i.stock }">{{ $t('sale.inStock', { n: i.stock }) }}</span></template>
                     <template v-else>{{ $t('c.service') }}</template>
                   </div>
                 </td>
-                <td><MoneyInput v-model="i.qty" :aria-label="$t('c.qty')" /></td>
-                <td>
+                <td class="c-q" :data-label="$t('c.qty')"><MoneyInput v-model="i.qty" :aria-label="$t('c.qty')" /></td>
+                <td class="c-p" :data-label="$t('c.unitPrice')">
                   <MoneyInput v-if="canOverride || i.item_type === 'service'" v-model="i.unit_price_thb" satang :aria-label="$t('c.unitPrice')" @update:model-value="i.touched = true" />
                   <div v-else class="num">{{ thb(i.unit_price_thb) }}</div>
                 </td>
-                <td v-if="canOverride"><MoneyInput v-model="i.discount_thb" satang :aria-label="$t('c.discount')" /></td>
-                <td class="num font-weight-medium">{{ thb(lineTotal(i)) }}</td>
-                <td><v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="items.splice(k, 1)" /></td>
+                <td v-if="canOverride" class="c-d" :data-label="$t('c.discount')"><MoneyInput v-model="i.discount_thb" satang :aria-label="$t('c.discount')" /></td>
+                <td class="c-t num font-weight-medium" :data-label="$t('c.total')">{{ thb(lineTotal(i)) }}</td>
+                <td class="c-x"><v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="items.splice(k, 1)" /></td>
               </tr>
             </tbody>
           </v-table>
@@ -435,6 +435,24 @@ onBeforeRouteLeave(async () => {
 .result:last-child { border-bottom: 0; }
 button.result:hover, button.result:focus-visible { background: var(--c-primary-soft); outline: none; }
 .small { font-size: var(--fs-xs); }
+/* มือถือ: แถวรายการเป็นบล็อก ชื่อเต็มบรรทัด แล้วช่องจำนวน/ราคา/ส่วนลดมีป้ายกำกับ (critique: เดิมช่องจำนวนแคบจนเห็นเป็นจุด) */
+@media (max-width: 700px) {
+  .lines-tbl thead { display: none; }
+  .lines-tbl .line-row {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 36px; grid-template-areas: 'it it it x' 'q p d d' 't t t t';
+    gap: var(--sp-1) var(--sp-2); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--c-border);
+  }
+  .lines-tbl.v-table > .v-table__wrapper > table > tbody > .line-row > td { border: 0 !important; height: auto !important; padding: 0 !important; }
+  .lines-tbl .c-it { grid-area: it; }
+  .lines-tbl .c-q { grid-area: q; }
+  .lines-tbl .c-p { grid-area: p; }
+  .lines-tbl .c-d { grid-area: d; }
+  .lines-tbl .c-t { grid-area: t; display: flex; justify-content: space-between; padding-top: var(--sp-1) !important; }
+  .lines-tbl .c-x { grid-area: x; }
+  .lines-tbl .c-q::before, .lines-tbl .c-p::before, .lines-tbl .c-d::before, .lines-tbl .c-t::before {
+    content: attr(data-label); display: block; font-size: var(--fs-xs); font-weight: 400; color: var(--c-muted); text-align: left;
+  }
+}
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
 .sum-row { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-1) 0; }
 .sum-row.total { font-size: var(--fs-lg); font-weight: 700; border-top: 1px solid var(--c-border); margin-top: var(--sp-2); padding-top: var(--sp-3); }
