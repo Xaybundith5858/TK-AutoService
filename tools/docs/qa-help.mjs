@@ -14,7 +14,7 @@ const WEB = process.env.DOCS_WEB || 'http://localhost:5183';
 const env = Object.fromEntries(fs.readFileSync(path.join(ROOT, 'backend/.env.test'), 'utf8').split(/\r?\n/)
   .filter((l) => /^\w+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 const health = await (await fetch(`${WEB}/api/health`)).json();
-if (!health.test) throw new Error(`Refusing: not a test DB (${health.db})`);
+if (!health.test) throw new Error('Refusing: not a test DB');
 
 const results = []; const ok = (name, pass, info = '') => { results.push({ name, pass, info }); console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${info ? ` — ${info}` : ''}`); };
 const browser = await chromium.launch({ channel: 'msedge' });

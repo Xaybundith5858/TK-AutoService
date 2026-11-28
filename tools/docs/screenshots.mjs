@@ -17,8 +17,8 @@ const envTest = Object.fromEntries(fs.readFileSync(path.join(ROOT, 'backend/.env
   .split(/\r?\n/).filter((l) => /^\w+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 const filter = process.argv[2] ? new RegExp(process.argv[2]) : null;
 
-const health = await (await fetch(`${WEB}/api/health`)).json();
-if (!/_docs_test$/.test(health.db)) throw new Error(`Refusing: screenshots only from a *_docs_test DB (got ${health.db})`);
+import { assertDocsDb } from './guard.mjs';
+await assertDocsDb(`${WEB}/api`); // ภาพจากฐานทิ้ง *_docs_test เท่านั้น
 
 const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL || 'msedge' });
 async function session(user, { locale = 'lo', width = 1366, height = 800 } = {}) {
@@ -88,6 +88,21 @@ const btn = (name) => (p) => p.getByRole('button', { name });
 const txt = (t) => (p) => p.getByText(t, { exact: false });
 const tab = (name) => (p) => p.getByRole('tab', { name });
 const go = async (page, url) => { await page.goto(WEB + url); await settle(page); };
+const openMore = async (page) => { await page.locator('.page-header .actions').getByRole('button', { name: /ອື່ນໆ|More/ }).first().click(); await page.waitForTimeout(500); };
+// ฟอร์ม 3 ขั้น (สั่งจอง / ใบเสนอราคา / ใบงาน): ขั้น 1 → เพิ่มรายการแรกที่ค้นเจอ → ขั้น 2 → ขั้น 3
+async function stepForm(page, url, base) {
+  await go(page, url);
+  await snap(page, base, [{ at: '.steps', n: 1 }, { at: '.s1', n: 2 }, { at: '.step-nav', n: 3 }]);
+  const cust = page.locator('.s1 .v-autocomplete input').first();
+  const c0 = jobs.customers.find((c) => c.phone) || jobs.customers[0];
+  if (c0) { await cust.click(); await cust.fill(c0.name); await page.waitForTimeout(700); await page.locator('.v-overlay--active .v-list-item').first().click().catch(() => {}); }
+  await page.locator('.step-nav .v-btn').last().click(); await page.waitForTimeout(600);
+  const q = page.locator('.search-box input'); await q.fill(' '); await q.fill(''); await q.fill('ລ'); await page.waitForTimeout(900);
+  if (await page.locator('.result').count()) await page.locator('button.result').first().click();
+  await snap(page, `${base}-items`, [{ at: '.search-box', n: 1 }, { at: '.lines-tbl', n: 2 }, { at: '.step-nav', n: 3 }]);
+  await page.locator('.step-nav .v-btn').last().click(); await page.waitForTimeout(700);
+  await snap(page, `${base}-review`, [{ at: '.rv', n: 1 }, { at: '.sum-row.total', n: 2 }], { full: true });
+}
 const closeDialogs = (page) => page.keyboard.press('Escape').then(() => page.waitForTimeout(300));
 
 const jobs = await (async () => {
@@ -126,7 +141,7 @@ const SHOTS = [
     await tiles.nth(0).click(); await tiles.nth(2).click(); await tiles.nth(2).click();
     await snap(page, 'pos-cart', [{ at: 'input[aria-label]', n: 1 }, { at: tiles.nth(0) ? (p) => p.locator('button[aria-label*="฿"]').nth(0) : 'body', n: 2 }, { at: '.cart, .cart-panel, aside', n: 3 }, { at: '[role=radiogroup]', n: 4 }]);
   }],
-  ['sell-order', 'sales', async (page) => { await go(page, '/sell/order'); await snap(page, 'sell-order'); }],
+  ['sell-order', 'sales', async (page) => { await stepForm(page, '/sell/order', 'sell-order'); }],
   ['orders', 'owner', async (page) => {
     await go(page, '/orders');
     await snap(page, 'orders', [{ at: 'input', n: 1 }, { at: 'tbody tr', n: 2 }]);
@@ -137,7 +152,7 @@ const SHOTS = [
     await go(page, `/orders/${done.id}`);
     await snap(page, 'order-detail', [{ at: '.page-header .actions', n: 1 }]);
   }],
-  ['quotations', 'owner', async (page) => { await go(page, '/quotations'); await snap(page, 'quotations'); await go(page, '/quotations/new'); await snap(page, 'quotation-new'); }],
+  ['quotations', 'owner', async (page) => { await go(page, '/quotations'); await snap(page, 'quotations'); await stepForm(page, '/quotations/new', 'quotation-new'); }],
   ['customers', 'owner', async (page) => {
     await go(page, '/customers'); await snap(page, 'customers');
     await go(page, `/customers/${jobs.customers.find((c) => c.name.includes('ສົມສັກ'))?.id || jobs.customers[0].id}`); await snap(page, 'customer-detail');
@@ -157,18 +172,19 @@ const SHOTS = [
     await go(page, '/purchases'); await snap(page, 'purchases', [{ at: '.page-header .actions', n: 1 }, { at: '[role=tablist]', n: 2 }]);
     const part = jobs.pos.find((p) => p.status === 'partial') || jobs.pos[0];
     await go(page, `/purchases/${part.id}`); await snap(page, 'purchase-detail', [{ at: '.page-header .actions', n: 1 }]);
+    await openMore(page); await snap(page, 'purchase-more', [{ at: '.v-overlay--active .v-list', n: 1 }]); await closeDialogs(page);
     const full = jobs.pos.find((p) => p.status === 'received');
     if (full) { await go(page, `/purchases/${full.id}`); await snap(page, 'purchase-received', [], { full: true }); }
   }],
   ['jobs', 'owner', async (page) => {
     await go(page, '/jobs'); await snap(page, 'jobs');
-    await go(page, '/jobs/new'); await snap(page, 'job-new');
-    const j = jobs.installs[0]; if (j) { await go(page, `/jobs/${j.id}`); await snap(page, 'job-detail'); }
+    await stepForm(page, '/jobs/new', 'job-new');
+    const j = jobs.installs.find((x) => !['done', 'cancelled'].includes(x.status)) || jobs.installs[0]; if (j) { await go(page, `/jobs/${j.id}`); await snap(page, 'job-detail'); }
   }],
   ['repairs', 'owner', async (page) => {
     await go(page, '/repairs'); await snap(page, 'repairs-board', [{ at: '.page-header .actions', n: 1 }]);
     await go(page, '/repairs/new'); await snap(page, 'repair-intake', [], { full: true });
-    const A = repairBy('ເບກມີສຽງ'); if (A) { await go(page, `/repairs/${A.id}`); await snap(page, 'repair-inspecting', [], { full: true }); }
+    const A = repairBy('ເບກມີສຽງ'); if (A) { await go(page, `/repairs/${A.id}`); await snap(page, 'repair-inspecting', [], { full: true }); await openMore(page); await snap(page, 'repair-more', [{ at: '.v-overlay--active .v-list', n: 1 }]); await closeDialogs(page); }
     const B = repairBy('ຊ່ວງລ່າງ'); if (B) { await go(page, `/repairs/${B.id}`); await snap(page, 'repair-estimate', [], { full: true }); }
     const C = repairBy('ຜ້າເບກໝົດ'); if (C) { await go(page, `/repairs/${C.id}`); await snap(page, 'repair-repairing', [], { full: true }); }
     const D = repairBy('ຕາມໄລຍະ'); if (D) { await go(page, `/repairs/${D.id}`); await snap(page, 'repair-delivered', [], { full: true }); }
@@ -184,11 +200,12 @@ const SHOTS = [
   }],
   ['reports', 'owner', async (page) => {
     for (const t of ['sales', 'profit', 'stock', 'dailyClose', 'commission', 'repairs', 'voids']) {
-      await go(page, `/reports?tab=${t}`); await snap(page, `report-${t}`);
+      await go(page, `/reports?tab=${t}`); await snap(page, `report-${t}`, t === 'sales' ? [{ at: '.rep-groups', n: 1 }, { at: '[role=tablist]', n: 2 }] : []);
     }
   }],
   ['accountant-pack', 'owner', async (page) => { await go(page, '/accountant-pack'); await snap(page, 'accountant-pack'); }],
-  ['master', 'owner', async (page) => { await go(page, '/master'); await snap(page, 'master', [{ at: '[role=tablist]', n: 1 }]); }],
+  ['master', 'owner', async (page) => { await go(page, '/master'); await snap(page, 'master', [{ at: '.m-nav', n: 1 }, { at: '.page-header ~ * .toolbar, .toolbar', n: 2 }]); }],
+  ['master-mobile', 'owner', async (page) => { await go(page, '/master'); await snap(page, 'mobile-master', [{ at: '.m-pick', n: 1 }]); await go(page, '/orders'); await snap(page, 'mobile-orders'); }, { width: 390, height: 844 }],
   ['settings', 'owner', async (page) => {
     for (const t of ['rates', 'shop', 'repair', 'users', 'audit']) { await go(page, `/settings?tab=${t}`); await snap(page, `settings-${t}`); }
   }],

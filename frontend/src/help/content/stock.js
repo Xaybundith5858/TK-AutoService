@@ -42,7 +42,7 @@ export default [
     when: T('ກວດຂອງ, ນັບສາງປະຈຳເດືອນ, ຂອງເສຍ ຫຼື ຍ້າຍສາງ.', 'ตรวจของ นับคลังประจำเดือน ของเสีย หรือย้ายคลัง', 'Checking stock, monthly counts, damaged goods or moving stock.'),
     steps: [
       T('[[nav.gStock]] › [[nav.stock]]. ແຖບ [[stock.balances]] — ເປີດ [[stock.lowOnly]] ເພື່ອເບິ່ງສິ່ງທີ່ຕ້ອງສັ່ງ.', '[[nav.gStock]] › [[nav.stock]] แท็บ [[stock.balances]] เปิด [[stock.lowOnly]] เพื่อดูสิ่งที่ต้องสั่ง', '[[nav.gStock]] › [[nav.stock]]. [[stock.balances]] tab — turn on [[stock.lowOnly]] to see what to reorder.'),
-      T('ແຖບ [[stock.movements]]: ທຸກການເຂົ້າ/ອອກ ພ້ອມເອກະສານອ້າງອີງ.', 'แท็บ [[stock.movements]]: ทุกการเข้า/ออก พร้อมเอกสารอ้างอิง', '[[stock.movements]] tab: every in/out with its document.'),
+      T('ແຖບ [[stock.movements]]: ທຸກການເຂົ້າ/ອອກ ພ້ອມເອກະສານອ້າງອີງ. ກົດ [[stock.filterProduct]] ເພື່ອເບິ່ງສິນຄ້າດຽວ.', 'แท็บ [[stock.movements]]: ทุกการเข้า/ออก พร้อมเอกสารอ้างอิง กด [[stock.filterProduct]] เพื่อดูสินค้าเดียว', '[[stock.movements]] tab: every in/out with its document. [[stock.filterProduct]] to see one product only.'),
       T('[[stock.newDoc]] › [[stock.count]]: ໃສ່ຈຳນວນທີ່ນັບໄດ້ — ລະບົບຄິດສ່ວນຕ່າງໃຫ້.', '[[stock.newDoc]] › [[stock.count]]: ใส่จำนวนที่นับได้ ระบบคิดส่วนต่างให้', '[[stock.newDoc]] › [[stock.count]]: enter what you counted — the difference is calculated.'),
       T('[[stock.damage]]: ຂອງເສຍ (ໃສ່ເຫດຜົນ). [[stock.adjust]]: [[stock.increase]] / [[stock.decrease]]. [[stock.transfer]]: [[stock.fromWarehouse]] → [[stock.toWarehouse]].', '[[stock.damage]]: ของเสีย (ใส่เหตุผล) [[stock.adjust]]: [[stock.increase]] / [[stock.decrease]] [[stock.transfer]]: [[stock.fromWarehouse]] → [[stock.toWarehouse]]', '[[stock.damage]]: damaged goods (with reason). [[stock.adjust]]: [[stock.increase]] / [[stock.decrease]]. [[stock.transfer]]: [[stock.fromWarehouse]] → [[stock.toWarehouse]].'),
     ],
@@ -94,7 +94,8 @@ export default [
       T('[[po.returnToSupplier]]: ຄືນຈາກລັອດຂອງໃບຮັບເດີມ ລາຄາ = ຕົ້ນທຶນລັອດ. ຈ່າຍເກີນແລ້ວ → [[po.refund]] ເຂົ້າບັນຊີ.', '[[po.returnToSupplier]]: คืนจากล็อตของใบรับเดิม ราคา = ต้นทุนล็อต จ่ายเกินแล้ว → [[po.refund]] เข้าบัญชี', '[[po.returnToSupplier]]: return from the original receipt lots at lot cost. Overpaid → [[po.refund]] into an account.'),
       T('ຕິກແຖວແລ້ວ [[po.reorderSelected]] ຫຼື [[ph.reorder]] ທັງໃບ. [[po.cancel]] ສຳລັບ PO ທີ່ຍັງບໍ່ຮັບ.', 'ติ๊กบรรทัดแล้ว [[po.reorderSelected]] หรือ [[ph.reorder]] ทั้งใบ [[po.cancel]] สำหรับ PO ที่ยังไม่รับ', 'Tick lines and [[po.reorderSelected]], or [[ph.reorder]] the whole PO. [[po.cancel]] for POs not yet received.'),
     ],
-    shots: [{ src: 'purchase-detail', caption: T('PO ທີ່ຮັບບາງສ່ວນ', 'PO ที่รับบางส่วน', 'Partially received PO'), marks: [T('ປຸ່ມ ຮັບ / ຈ່າຍ / ຄືນ / ສັ່ງຊ້ຳ', 'ปุ่ม รับ / จ่าย / คืน / สั่งซ้ำ', 'Receive / pay / return / reorder')] },
+    shots: [{ src: 'purchase-detail', caption: T('PO ທີ່ຮັບບາງສ່ວນ', 'PO ที่รับบางส่วน', 'Partially received PO'), marks: [T('ປຸ່ມຫຼັກ ແລະ ເມນູ ⋮', 'ปุ่มหลักและเมนู ⋮', 'Main actions and the ⋮ menu')] },
+      { src: 'purchase-more', caption: T('ເມນູ ⋮: ຄືນ, ສັ່ງຊ້ຳ, ພິມ, ຍົກເລີກ', 'เมนู ⋮: คืน สั่งซ้ำ พิมพ์ ยกเลิก', 'The ⋮ menu: return, reorder, print, cancel'), marks: [T('ຄຳສັ່ງອື່ນໆ', 'คำสั่งอื่น ๆ', 'Other actions')] },
       { src: 'purchase-received', caption: T('PO ທີ່ຮັບຄົບ ແລະ ຈ່າຍແລ້ວ', 'PO ที่รับครบและจ่ายแล้ว', 'Fully received and paid PO') }],
     rules: [
       T('ຕົ້ນທຶນລັອດ = ລາຄາຊື້ (ຫຼັງສ່ວນຫຼຸດ) + ຄ່າໃຊ້ຈ່າຍທີ່ກະຈາຍແລ້ວ — ໃຊ້ FIFO ຕອນຂາຍ.', 'ต้นทุนล็อต = ราคาซื้อ (หลังส่วนลด) + ค่าใช้จ่ายที่กระจายแล้ว ใช้ FIFO ตอนขาย', 'Lot cost = purchase price (after discount) + allocated costs — used FIFO when selling.'),
@@ -113,11 +114,12 @@ export default [
       'Set up categories (SKU prefix, spec fields), units, brands, manufacturers, services, repair systems, inspection/QC items, suppliers, warehouses and income/expense categories.'),
     when: T('ກ່ອນເລີ່ມໃຊ້ງານ ແລະ ເມື່ອມີປະເພດໃໝ່.', 'ก่อนเริ่มใช้งาน และเมื่อมีประเภทใหม่', 'Before go-live and whenever a new type is needed.'),
     steps: [
-      T('[[nav.gSystem]] › [[nav.master]]. ເລືອກແຖບ (ເຫັນສະເພາະທີ່ມີສິດ).', '[[nav.gSystem]] › [[nav.master]] เลือกแท็บ (เห็นเฉพาะที่มีสิทธิ์)', '[[nav.gSystem]] › [[nav.master]]. Pick a tab (only those you may edit appear).'),
+      T('[[nav.gSystem]] › [[nav.master]]. ເລືອກໝວດຈາກເມນູດ້ານຊ້າຍ ແບ່ງ 4 ກຸ່ມ: [[nav.products]], [[m.grpRepair]], [[m.grpBuy]], [[nav.finance]] (ເຫັນສະເພາະທີ່ມີສິດ). ໂທລະສັບ: ກົດປຸ່ມໝວດດ້ານເທິງເພື່ອເລືອກ.', '[[nav.gSystem]] › [[nav.master]] เลือกหมวดจากเมนูด้านซ้าย แบ่ง 4 กลุ่ม: [[nav.products]] [[m.grpRepair]] [[m.grpBuy]] [[nav.finance]] (เห็นเฉพาะที่มีสิทธิ์) มือถือ: กดปุ่มหมวดด้านบนเพื่อเลือก', '[[nav.gSystem]] › [[nav.master]]. Pick a section from the left menu, grouped in 4: [[nav.products]], [[m.grpRepair]], [[m.grpBuy]], [[nav.finance]] (only those you may edit appear). On a phone tap the section button at the top.'),
       T('ກົດ [[c.add]] ຫຼື ກົດແຖວເພື່ອແກ້. ຊື່ລາວບັງຄັບ, ໄທ/ອັງກິດ ບໍ່ບັງຄັບ.', 'กด [[c.add]] หรือกดแถวเพื่อแก้ ชื่อลาวบังคับ ไทย/อังกฤษไม่บังคับ', 'Press [[c.add]] or click a row to edit. Lao name is required; Thai/English are optional.'),
       T('ບໍລິການ: ຄ່າແຮງ ເໝົາ/ຊົ່ວໂມງ, ລາຄາ, ປະກັນ ວັນ/ກມ., ໝາຍເປັນຄ່າກວດວິເຄາະໄດ້.', 'บริการ: ค่าแรง เหมา/ชั่วโมง ราคา ประกัน วัน/กม. ตั้งเป็นค่าตรวจวิเคราะห์ได้', 'Services: flat/hourly labour, price, warranty days/km, can be marked as a diagnosis fee.'),
     ],
-    shots: [{ src: 'master', caption: T('ຂໍ້ມູນຫຼັກ', 'ข้อมูลหลัก', 'Master data'), marks: [T('ແຖບປະເພດຂໍ້ມູນ', 'แท็บประเภทข้อมูล', 'Data type tabs')] }],
+    shots: [{ src: 'master', caption: T('ຂໍ້ມູນຫຼັກ', 'ข้อมูลหลัก', 'Master data'), marks: [T('ເມນູໝວດ ແບ່ງກຸ່ມ', 'เมนูหมวด แบ่งกลุ่ม', 'Grouped section menu'), T('ຄົ້ນຫາ ແລະ ເພີ່ມ', 'ค้นหาและเพิ่ม', 'Search and add')] },
+      { src: 'mobile-master', caption: T('ໂທລະສັບ: ປຸ່ມເລືອກໝວດ', 'มือถือ: ปุ่มเลือกหมวด', 'Phone: section picker'), marks: [T('ກົດເພື່ອເລືອກໝວດ', 'กดเพื่อเลือกหมวด', 'Tap to pick a section')] }],
     rules: [
       T('ບໍ່ລຶບ — ປິດການໃຊ້ງານແທນ ເພື່ອບໍ່ໃຫ້ເອກະສານເກົ່າເສຍ.', 'ไม่ลบ ใช้ปิดการใช้งานแทน เพื่อไม่ให้เอกสารเก่าเสีย', 'Nothing is deleted — deactivate instead so old documents stay intact.'),
       T('ໜ່ວຍ ແລະ ຕົວເລືອກສະເປັກ ມາຈາກຂໍ້ມູນຈິງ — ເພີ່ມທີ່ນີ້ ບໍ່ຕ້ອງແກ້ໂປຣແກຣມ.', 'หน่วยและตัวเลือกสเปกมาจากข้อมูลจริง เพิ่มที่นี่ ไม่ต้องแก้โปรแกรม', 'Units and spec options come from data — add them here, no code change needed.'),

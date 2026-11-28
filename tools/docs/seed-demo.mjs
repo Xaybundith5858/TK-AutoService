@@ -29,10 +29,8 @@ const post = (role, url, body = {}) => call(role, 'post', url, body);
 const put = (role, url, body = {}) => call(role, 'put', url, body);
 const cash = (currency, amount) => [{ method: 'cash', currency, amount: String(amount) }];
 
-const health = await (await fetch(API + '/health')).json();
-if (!health.test || !/_test$/.test(health.db) || health.db === 'tk_autoservice_test') {
-  throw new Error(`Refusing to seed ${health.db}: use a throwaway *_docs_test database`);
-}
+import { assertDocsDb } from './guard.mjs';
+const health = { db: await assertDocsDb(API) }; // ฐานทิ้ง *_docs_test เท่านั้น (ตรวจจากข้อมูลจริง ไม่ใช่จาก /health)
 const prodCount = (await (async () => {
   const r = await fetch(API + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: envTest.ADMIN_USERNAME, password: envTest.ADMIN_PASSWORD }) });
   tokens.owner = (await r.json()).token;
@@ -99,7 +97,8 @@ for (const [name, phone, type, price_level] of [
   ['ທ້າວ ບຸນມີ ພົມມະຈັນ', '020 5555 0103', 'general', 'retail'],
   ['ອູ່ ເພື່ອນຊ່າງ ອໍໂຕ້ (ຕົວຢ່າງ)', '020 5555 0104', 'garage', 'dealer'],
   ['ທ້າວ ວິໄລ ແສງອາລຸນ', '020 5555 0105', 'general', 'retail'],
-]) custs.push(await post('sales', '/customers', { name, phone, type, price_level }));
+// ระดับราคา dealer ต้องมีสิทธิ์อนุมัติราคา (SEC) → ผู้จัดการสร้างลูกค้า
+]) custs.push(await post('manager', '/customers', { name, phone, type, price_level }));
 const cars = [];
 for (const [ci, brand, model, year, plate] of [
   [0, 'Toyota', 'Hilux Revo', 2021, 'ກທ 1234'], [1, 'Ford', 'Ranger', 2022, 'ກຂ 5678'], [2, 'Isuzu', 'D-Max', 2020, 'ນວ 2468'],

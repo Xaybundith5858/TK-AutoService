@@ -99,13 +99,16 @@ export default [
     when: T('ສັ່ງຂອງໃຫ້ລູກຄ້າ ຫຼື ຈອງຂອງໄວ້.', 'สั่งของให้ลูกค้า หรือจองของไว้', 'Ordering in for a customer or holding items.'),
     steps: [
       T('ໜ້າຂາຍ ກົດ [[pos.preorder]] (ຫຼື ເປີດ /sell/order).', 'หน้าขาย กด [[pos.preorder]] (หรือเปิด /sell/order)', 'On the till press [[pos.preorder]] (or open /sell/order).'),
-      T('ເລືອກລູກຄ້າທີ່ມີເບີໂທ (ບັງຄັບ), ເພີ່ມສິນຄ້າ. ປິດ [[sale.deliverNow]].', 'เลือกลูกค้าที่มีเบอร์โทร (บังคับ) เพิ่มสินค้า ปิด [[sale.deliverNow]]', 'Pick a customer with a phone number (required), add items and leave [[sale.deliverNow]] off.'),
+      T('ຟອມມີ 3 ຂັ້ນ: [[sf.s1]] → [[sf.s2]] → [[sf.s3]]. ກົດ [[sf.next]] / [[c.back]] ຫຼື ກົດຊື່ຂັ້ນດ້ານເທິງ — ຂໍ້ມູນບໍ່ຫາຍ.', 'ฟอร์มมี 3 ขั้น: [[sf.s1]] → [[sf.s2]] → [[sf.s3]] กด [[sf.next]] / [[c.back]] หรือกดชื่อขั้นด้านบน ข้อมูลไม่หาย', 'The form has 3 steps: [[sf.s1]] → [[sf.s2]] → [[sf.s3]]. Use [[sf.next]] / [[c.back]] or click a step name at the top — nothing you typed is lost.'),
+      T('ຂັ້ນ [[sf.s1]]: ເລືອກລູກຄ້າທີ່ມີເບີໂທ (ບັງຄັບ). ຂັ້ນ [[sf.s2]]: ເພີ່ມສິນຄ້າ. ຂັ້ນ [[sf.s3]]: ກວດ ແລະ ປິດ [[sale.deliverNow]].', 'ขั้น [[sf.s1]]: เลือกลูกค้าที่มีเบอร์โทร (บังคับ) ขั้น [[sf.s2]]: เพิ่มสินค้า ขั้น [[sf.s3]]: ตรวจ และปิด [[sale.deliverNow]]', '[[sf.s1]]: pick a customer with a phone number (required). [[sf.s2]]: add items. [[sf.s3]]: check and leave [[sale.deliverNow]] off.'),
       T('ຮັບມັດຈຳ: ປຸ່ມ 20 / 30 / 50 / 100% ຫຼື ໃສ່ຈຳນວນເງິນ ແລ້ວ [[sale.saveOrder]].', 'รับมัดจำ: ปุ่ม 20 / 30 / 50 / 100% หรือใส่จำนวนเงิน แล้ว [[sale.saveOrder]]', 'Deposit: tap 20 / 30 / 50 / 100% or type an amount, then [[sale.saveOrder]].'),
       T('ເມື່ອຂອງມາ ບິນຂຶ້ນໃນ [[sale.readyPickup]] (ໜ້າບິນຂາຍ). ໂທແຈ້ງແລ້ວກົດ [[sale.logCall]].', 'เมื่อของมา บิลขึ้นใน [[sale.readyPickup]] (หน้าบิลขาย) โทรแจ้งแล้วกด [[sale.logCall]]', 'When stock arrives the bill shows under [[sale.readyPickup]] (sales bills). Call the customer and press [[sale.logCall]].'),
       T('ລູກຄ້າມາຮັບ: ເປີດບິນ › [[pay.title]] ສ່ວນທີ່ເຫຼືອ › [[sale.deliver]].', 'ลูกค้ามารับ: เปิดบิล › [[pay.title]] ส่วนที่เหลือ › [[sale.deliver]]', 'At pickup: open the bill › [[pay.title]] for the balance › [[sale.deliver]].'),
     ],
     shots: [{ src: 'order-preorder', caption: T('ບິນສັ່ງຈອງທີ່ຮັບມັດຈຳແລ້ວ', 'บิลสั่งจองที่รับมัดจำแล้ว', 'A pre-order with a deposit') },
-      { src: 'sell-order', caption: T('ຟອມສັ່ງຈອງ', 'ฟอร์มสั่งจอง', 'Pre-order form') }],
+      { src: 'sell-order', caption: T('ຂັ້ນ 1: ລູກຄ້າ ແລະ ລົດ', 'ขั้น 1: ลูกค้าและรถ', 'Step 1: customer & vehicle'), marks: [T('ຂັ້ນຕອນ', 'ขั้นตอน', 'Steps'), T('ລູກຄ້າ, ລົດ, ວັນທີ', 'ลูกค้า รถ วันที่', 'Customer, vehicle, date'), T('ກັບຄືນ / ຕໍ່ໄປ', 'กลับ / ถัดไป', 'Back / Next')] },
+      { src: 'sell-order-items', caption: T('ຂັ້ນ 2: ລາຍການ', 'ขั้น 2: รายการ', 'Step 2: items'), marks: [T('ສະແກນ ຫຼື ຄົ້ນຫາ', 'สแกนหรือค้นหา', 'Scan or search'), T('ລາຍການໃນບິນ', 'รายการในบิล', 'Lines on the bill'), T('ກັບຄືນ / ຕໍ່ໄປ', 'กลับ / ถัดไป', 'Back / Next')] },
+      { src: 'sell-order-review', caption: T('ຂັ້ນ 3: ກວດ, ມັດຈຳ ແລະ ບັນທຶກ', 'ขั้น 3: ตรวจ มัดจำ และบันทึก', 'Step 3: review, deposit and save'), marks: [T('ສະຫຼຸບລູກຄ້າ', 'สรุปลูกค้า', 'Customer summary'), T('ຍອດລວມ', 'ยอดรวม', 'Total')] }],
     fields: [
       { k: 'sale.pickupDeadline', desc: T('ບໍ່ບັງຄັບ. ໃຊ້ຫຼັງໂທຫຼາຍຄັ້ງ ແລະ ແຈ້ງລູກຄ້າແລ້ວ. ລະບົບບໍ່ຍົກເລີກເອງ.', 'ไม่บังคับ ใช้หลังโทรหลายครั้งและแจ้งลูกค้าแล้ว ระบบไม่ยกเลิกเอง', 'Optional. Use after several calls once the customer has been told. The system never cancels by itself.') },
     ],
@@ -170,11 +173,13 @@ export default [
       'Create a quotation, print it for the customer and convert it to a sales order when agreed (prices stay as quoted).'),
     when: T('ລູກຄ້າຂໍລາຄາກ່ອນຕັດສິນໃຈ.', 'ลูกค้าขอราคาก่อนตัดสินใจ', 'A customer wants a price before deciding.'),
     steps: [
-      T('[[nav.quotations]] › [[sale.newQuotation]]. ເລືອກລູກຄ້າ, ເພີ່ມສິນຄ້າ/ບໍລິການ, ໃສ່ [[sale.validUntil]].', '[[nav.quotations]] › [[sale.newQuotation]] เลือกลูกค้า เพิ่มสินค้า/บริการ ใส่ [[sale.validUntil]]', '[[nav.quotations]] › [[sale.newQuotation]]. Pick the customer, add products/services, set [[sale.validUntil]].'),
+      T('[[nav.quotations]] › [[sale.newQuotation]]. ຂັ້ນ [[sf.s1]]: ລູກຄ້າ ແລະ [[sale.validUntil]]. ຂັ້ນ [[sf.s2]]: ສິນຄ້າ/ບໍລິການ. ຂັ້ນ [[sf.s3]]: ກວດ ແລະ ສ່ວນຫຼຸດ.', '[[nav.quotations]] › [[sale.newQuotation]] ขั้น [[sf.s1]]: ลูกค้าและ [[sale.validUntil]] ขั้น [[sf.s2]]: สินค้า/บริการ ขั้น [[sf.s3]]: ตรวจและส่วนลด', '[[nav.quotations]] › [[sale.newQuotation]]. [[sf.s1]]: customer and [[sale.validUntil]]. [[sf.s2]]: products/services. [[sf.s3]]: review and discount.'),
+      T('ບໍ່ມີລາຍການ ໄປຂັ້ນ [[sf.s3]] ບໍ່ໄດ້. ຂັ້ນ [[sf.s3]] ສະແດງທຸກຢ່າງກ່ອນບັນທຶກ — ກົດ ແກ້ໄຂ ເພື່ອກັບໄປແກ້. ກົດບັນທຶກຊ້ຳໄດ້ເອກະສານດຽວ.', 'ไม่มีรายการไปขั้น [[sf.s3]] ไม่ได้ ขั้น [[sf.s3]] แสดงทุกอย่างก่อนบันทึก กด แก้ไข เพื่อกลับไปแก้ กดบันทึกซ้ำได้เอกสารเดียว', 'Without items you cannot reach [[sf.s3]]. [[sf.s3]] shows everything before saving — press Edit to go back. Pressing save twice still creates one document.'),
       T('[[sale.saveQuotation]] ແລ້ວ ພິມ ຫຼື ບັນທຶກ PDF ສົ່ງໃຫ້ລູກຄ້າ.', '[[sale.saveQuotation]] แล้วพิมพ์หรือบันทึก PDF ส่งให้ลูกค้า', '[[sale.saveQuotation]], then print or save a PDF for the customer.'),
       T('ລູກຄ້າຕົກລົງ: ເປີດໃບ › [[sale.convert]]. ບໍ່ເອົາ: [[sale.cancelQuotation]].', 'ลูกค้าตกลง: เปิดใบ › [[sale.convert]] ไม่เอา: [[sale.cancelQuotation]]', 'Accepted: open it › [[sale.convert]]. Declined: [[sale.cancelQuotation]].'),
     ],
-    shots: [{ src: 'quotations', caption: T('ລາຍການໃບສະເໜີລາຄາ', 'รายการใบเสนอราคา', 'Quotations list') }, { src: 'quotation-new', caption: T('ສ້າງໃບສະເໜີລາຄາ', 'สร้างใบเสนอราคา', 'New quotation') }],
+    shots: [{ src: 'quotations', caption: T('ລາຍການໃບສະເໜີລາຄາ', 'รายการใบเสนอราคา', 'Quotations list') }, { src: 'quotation-new', caption: T('ສ້າງໃບສະເໜີລາຄາ — ຂັ້ນ 1', 'สร้างใบเสนอราคา ขั้น 1', 'New quotation — step 1') },
+      { src: 'quotation-new-review', caption: T('ຂັ້ນ 3: ກວດກ່ອນບັນທຶກ', 'ขั้น 3: ตรวจก่อนบันทึก', 'Step 3: review before saving'), marks: [T('ສະຫຼຸບລູກຄ້າ', 'สรุปลูกค้า', 'Customer summary'), T('ຍອດລວມ', 'ยอดรวม', 'Total')] }],
     rules: [
       T('ໃບສະເໜີລາຄາບໍ່ຕັດສາງ ແລະ ບໍ່ມີເງິນ. ສາງຕັດເມື່ອສົ່ງຂອງຂອງບິນທີ່ແປງແລ້ວ.', 'ใบเสนอราคาไม่ตัดคลังและไม่มีเงิน คลังตัดเมื่อส่งของของบิลที่แปลงแล้ว', 'A quotation moves no stock or money; stock is cut when the converted bill is delivered.'),
     ],
@@ -191,6 +196,7 @@ export default [
     steps: [
       T('[[nav.customers]] › [[cust.add]]: ຊື່, ເບີໂທ, ປະເພດ, [[cust.priceLevel]].', '[[nav.customers]] › [[cust.add]]: ชื่อ เบอร์โทร ประเภท [[cust.priceLevel]]', '[[nav.customers]] › [[cust.add]]: name, phone, type, [[cust.priceLevel]].'),
       T('ແຖບ [[veh.title]] ຫຼື ໜ້າລູກຄ້າ › [[veh.add]]: ທະບຽນ, ຍີ່ຫໍ້, ລຸ້ນ, ປີ, ສີ.', 'แท็บ [[veh.title]] หรือหน้าลูกค้า › [[veh.add]]: ทะเบียน ยี่ห้อ รุ่น ปี สี', '[[veh.title]] tab or the customer page › [[veh.add]]: plate, make, model, year, colour.'),
+      T('ໜ້າລູກຄ້າ: ປຸ່ມ [[cust.sellTo]] ເປີດໜ້າຂາຍພ້ອມລູກຄ້າ, [[nav.repairIntake]] ເປີດໃບຮັບລົດພ້ອມລູກຄ້າ ແລະ ລົດທີ່ເລືອກ.', 'หน้าลูกค้า: ปุ่ม [[cust.sellTo]] เปิดหน้าขายพร้อมลูกค้า [[nav.repairIntake]] เปิดใบรับรถพร้อมลูกค้าและรถที่เลือก', 'Customer page: [[cust.sellTo]] opens the till with this customer; [[nav.repairIntake]] opens a check-in with the customer and selected vehicle.'),
       T('ກົດຊື່ລູກຄ້າ ເບິ່ງ [[cust.spent]], [[cust.lastVisit]] ແລະ [[cust.serviceHistory]] — ກອງຕາມລົດ ຫຼື [[cust.installs]] / [[cust.purchases]].', 'กดชื่อลูกค้า ดู [[cust.spent]] [[cust.lastVisit]] และ [[cust.serviceHistory]] กรองตามรถ หรือ [[cust.installs]] / [[cust.purchases]]', 'Click a customer to see [[cust.spent]], [[cust.lastVisit]] and [[cust.serviceHistory]] — filter by vehicle or [[cust.installs]] / [[cust.purchases]].'),
     ],
     shots: [{ src: 'customers', caption: T('ລາຍຊື່ລູກຄ້າ', 'รายชื่อลูกค้า', 'Customer list') }, { src: 'customer-detail', caption: T('ໜ້າລູກຄ້າ: ລົດ ແລະ ປະຫວັດ', 'หน้าลูกค้า: รถและประวัติ', 'Customer page: vehicles and history') }],

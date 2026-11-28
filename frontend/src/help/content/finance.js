@@ -24,6 +24,7 @@ export default [
       { k: 'acc.fxResult', desc: T('ກຳໄລ/ຂາດທຶນຈາກການແລກ ທຽບກັບເລດຂອງຮ້ານ.', 'กำไร/ขาดทุนจากการแลก เทียบกับเรตของร้าน', 'Gain/loss from the exchange versus the shop rate.') },
     ],
     rules: [
+      T('ແຖບລູກໜີ້ ເຊື່ອງໄວ້ເມື່ອປິດຂາຍຕິດໜີ້ ແລະ ບໍ່ມີຍອດຄ້າງ.', 'แท็บลูกหนี้ซ่อนเมื่อปิดขายติดหนี้และไม่มียอดค้าง', 'The receivables tab is hidden while credit sales are off and nothing is owed.'),
       T('ທຸກລາຍການເງິນຕ້ອງມີບັນຊີ. ຍອດບັນຊີ = ຍອດຍົກມາ + ເຂົ້າ − ອອກ (ບໍ່ເກັບຍອດກົງໆ).', 'ทุกรายการเงินต้องมีบัญชี ยอดบัญชี = ยอดยกมา + เข้า − ออก (ไม่เก็บยอดตรง ๆ)', 'Every money record has an account. Balance = opening + in − out (never stored directly).'),
       T('ຍອດບັນຊີຫ້າມຕິດລົບ — ຈ່າຍ/ທອນ/ໂອນ ເກີນຍອດບໍ່ໄດ້.', 'ยอดบัญชีห้ามติดลบ จ่าย/ทอน/โอน เกินยอดไม่ได้', 'Balances may not go negative — you cannot pay, give change or transfer beyond the balance.'),
       T('ການໂອນລະຫວ່າງບັນຊີ ບໍ່ນັບເປັນລາຍຮັບ/ລາຍຈ່າຍ.', 'การโอนระหว่างบัญชี ไม่นับเป็นรายรับ/รายจ่าย', 'Transfers between accounts are not income or expenses.'),
@@ -60,11 +61,11 @@ export default [
       'Reports with charts and Excel export: sales, profit & loss, best sellers, stock, purchases, commission, repairs, cancelled entries and more.'),
     when: T('ສະຫຼຸບປະຈຳວັນ/ເດືອນ ຫຼື ກວດຕົວເລກ.', 'สรุปประจำวัน/เดือน หรือตรวจตัวเลข', 'Daily/monthly reviews or checking figures.'),
     steps: [
-      T('[[nav.gFinance]] › [[nav.reports]]. ເລືອກແຖບລາຍງານ (ເຫັນຕາມສິດ).', '[[nav.gFinance]] › [[nav.reports]] เลือกแท็บรายงาน (เห็นตามสิทธิ์)', '[[nav.gFinance]] › [[nav.reports]]. Pick a report tab (shown by permission).'),
+      T('[[nav.gFinance]] › [[nav.reports]]. ເລືອກກຸ່ມ ([[rep.grp.sales]] / [[rep.grp.work]] / [[rep.grp.stock]] / [[rep.grp.money]]) ແລ້ວເລືອກແຖບລາຍງານ (ເຫັນຕາມສິດ).', '[[nav.gFinance]] › [[nav.reports]] เลือกกลุ่ม ([[rep.grp.sales]] / [[rep.grp.work]] / [[rep.grp.stock]] / [[rep.grp.money]]) แล้วเลือกแท็บรายงาน (เห็นตามสิทธิ์)', '[[nav.gFinance]] › [[nav.reports]]. Pick a group ([[rep.grp.sales]] / [[rep.grp.work]] / [[rep.grp.stock]] / [[rep.grp.money]]), then a report tab (shown by permission).'),
       T('ເລືອກຊ່ວງວັນທີ, ສະຫຼຸບຕາມ ມື້/ເດືອນ/ປີ, ສະກຸນສະແດງ THB / LAK / USD.', 'เลือกช่วงวันที่ สรุปตาม วัน/เดือน/ปี สกุลแสดง THB / LAK / USD', 'Choose dates, group by day/month/year and the display currency THB / LAK / USD.'),
       T('ກົດ Excel ຫຼື ພິມ.', 'กด Excel หรือพิมพ์', 'Press Excel or Print.'),
     ],
-    shots: [{ src: 'report-sales', caption: T('ລາຍງານຍອດຂາຍ', 'รายงานยอดขาย', 'Sales report') }, { src: 'report-profit', caption: T('ກຳໄລ-ຂາດທຶນ', 'กำไร-ขาดทุน', 'Profit & loss') }],
+    shots: [{ src: 'report-sales', caption: T('ລາຍງານຍອດຂາຍ', 'รายงานยอดขาย', 'Sales report'), marks: [T('ກຸ່ມລາຍງານ', 'กลุ่มรายงาน', 'Report groups'), T('ແຖບລາຍງານໃນກຸ່ມ', 'แท็บรายงานในกลุ่ม', 'Reports in the group')] }, { src: 'report-profit', caption: T('ກຳໄລ-ຂາດທຶນ', 'กำไร-ขาดทุน', 'Profit & loss') }],
     fields: [
       { k: 'rep.sales', desc: T('ຍອດຂາຍສຸດທິ, ສິນຄ້າ/ບໍລິການ, ຮັບຄືນ.', 'ยอดขายสุทธิ สินค้า/บริการ รับคืน', 'Net sales, products/services, returns.') },
       { k: 'rep.profit', desc: T('ຕົ້ນທຶນ FIFO, ກຳໄລຂັ້ນຕົ້ນ, ລາຍຈ່າຍ, ກຳໄລສຸດທິ (ຕ້ອງມີສິດເບິ່ງຕົ້ນທຶນ).', 'ต้นทุน FIFO กำไรขั้นต้น ค่าใช้จ่าย กำไรสุทธิ (ต้องมีสิทธิ์ดูต้นทุน)', 'FIFO cost, gross profit, expenses, net profit (needs cost permission).') },

@@ -10,13 +10,15 @@ export default [
       'Schedule an installation, assign technicians, they press start/complete — parts are deducted on completion and warranties are issued automatically.'),
     when: T('ລູກຄ້າຊື້ອຸປະກອນແລ້ວໃຫ້ຮ້ານຕິດຕັ້ງ (ລໍ້, ໄຟ, ຊ່ວງລຸ່ມ, ເຄື່ອງສຽງ…).', 'ลูกค้าซื้ออุปกรณ์แล้วให้ร้านติดตั้ง (ล้อ ไฟ ช่วงล่าง เครื่องเสียง…)', 'The customer buys parts and the shop installs them (wheels, lights, suspension, audio…).'),
     steps: [
-      T('[[nav.jobs]] › [[sale.newJob]]: ເລືອກລູກຄ້າ ແລະ ລົດ, ເພີ່ມບໍລິການ (ຄ່າແຮງ) ແລະ ສິນຄ້າ.', '[[nav.jobs]] › [[sale.newJob]]: เลือกลูกค้าและรถ เพิ่มบริการ (ค่าแรง) และสินค้า', '[[nav.jobs]] › [[sale.newJob]]: pick customer and vehicle, add services (labour) and products.'),
-      T('ໃສ່ [[job.scheduledAt]] ແລະ [[job.technicians]] ແລ້ວ [[sale.saveJob]]. ມັດຈຳ (ຖ້າມີ) ຮັບທີ່ໜ້າບິນຂອງໃບງານ.', 'ใส่ [[job.scheduledAt]] และ [[job.technicians]] แล้ว [[sale.saveJob]] มัดจำ (ถ้ามี) รับที่หน้าบิลของใบงาน', 'Set [[job.scheduledAt]] and [[job.technicians]], then [[sale.saveJob]]. Take any deposit on the job\'s bill page.'),
+      T('[[nav.jobs]] › [[sale.newJob]]. ຂັ້ນ [[sf.s1]]: ລູກຄ້າ, ລົດ, [[job.scheduledAt]] ແລະ [[job.technicians]]. ຂັ້ນ [[sf.s2]]: ບໍລິການ (ຄ່າແຮງ) ແລະ ສິນຄ້າ.', '[[nav.jobs]] › [[sale.newJob]] ขั้น [[sf.s1]]: ลูกค้า รถ [[job.scheduledAt]] และ [[job.technicians]] ขั้น [[sf.s2]]: บริการ (ค่าแรง) และสินค้า', '[[nav.jobs]] › [[sale.newJob]]. [[sf.s1]]: customer, vehicle, [[job.scheduledAt]] and [[job.technicians]]. [[sf.s2]]: services (labour) and products.'),
+      T('ຂັ້ນ [[sf.s3]]: ກວດ ແລ້ວ [[sale.saveJob]]. ມັດຈຳ (ຖ້າມີ) ຮັບທີ່ໜ້າບິນຂອງໃບງານ.', 'ขั้น [[sf.s3]]: ตรวจแล้ว [[sale.saveJob]] มัดจำ (ถ้ามี) รับที่หน้าบิลของใบงาน', '[[sf.s3]]: review, then [[sale.saveJob]]. Take any deposit on the job\'s bill page.'),
       T('ຊ່າງເປີດໃບງານຂອງຕົນ › [[job.start]] › ເຮັດວຽກ › [[job.addPhoto]] ກ່ອນ/ຫຼັງ › [[job.complete]].', 'ช่างเปิดใบงานของตน › [[job.start]] › ทำงาน › [[job.addPhoto]] ก่อน/หลัง › [[job.complete]]', 'The technician opens their job › [[job.start]] › works › [[job.addPhoto]] before/after › [[job.complete]].'),
       T('ພະນັກງານຂາຍເປີດບິນຂອງໃບງານ › ຮັບເງິນສ່ວນທີ່ເຫຼືອ.', 'พนักงานขายเปิดบิลของใบงาน › รับเงินส่วนที่เหลือ', 'Sales opens the job\'s bill › takes the remaining payment.'),
       T('ແຖບ [[job.warranties]] ສະແດງປະກັນທີ່ອອກແລ້ວ ([[job.warrantyStart]] – [[job.warrantyEnd]]).', 'แท็บ [[job.warranties]] แสดงประกันที่ออกแล้ว ([[job.warrantyStart]] – [[job.warrantyEnd]])', 'The [[job.warranties]] tab lists issued warranties ([[job.warrantyStart]] – [[job.warrantyEnd]]).'),
     ],
     shots: [{ src: 'jobs', caption: T('ລາຍການໃບງານຕິດຕັ້ງ', 'รายการใบงานติดตั้ง', 'Installation jobs list') },
+      { src: 'job-new', caption: T('ໃບງານໃໝ່ — ຂັ້ນ 1: ລູກຄ້າ, ລົດ, ນັດ, ຊ່າງ', 'ใบงานใหม่ ขั้น 1: ลูกค้า รถ นัด ช่าง', 'New job — step 1: customer, vehicle, schedule, technicians') },
+      { src: 'job-new-review', caption: T('ຂັ້ນ 3: ກວດກ່ອນສ້າງໃບງານ', 'ขั้น 3: ตรวจก่อนสร้างใบงาน', 'Step 3: review before creating the job'), marks: [T('ສະຫຼຸບລູກຄ້າ', 'สรุปลูกค้า', 'Customer summary'), T('ຍອດລວມ', 'ยอดรวม', 'Total')] },
       { src: 'job-detail', caption: T('ໜ້າໃບງານ: ບໍລິການ, ອາໄຫຼ່, ຮູບ, ປະກັນ', 'หน้าใบงาน: บริการ อะไหล่ รูป ประกัน', 'Job page: services, parts, photos, warranty') }],
     rules: [
       T('ອາໄຫຼ່ຕັດສາງເມື່ອກົດ [[job.complete]] ບໍ່ແມ່ນຕອນສ້າງໃບງານ.', 'อะไหล่ตัดคลังเมื่อกด [[job.complete]] ไม่ใช่ตอนสร้างใบงาน', 'Parts are deducted when [[job.complete]] is pressed, not when the job is created.'),
