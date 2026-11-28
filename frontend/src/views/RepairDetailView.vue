@@ -568,7 +568,7 @@ async function removePhoto(p) {
       </div>
 
       <!-- ปิดงาน / ออกบิล -->
-      <v-dialog v-model="sh.show" max-width="460">
+      <v-dialog content-class="rd-dlg" v-model="sh.show" max-width="460">
         <v-card :title="$t('rc.sharesTitle')">
           <v-card-text>
             <p class="small muted mb-3">{{ $t('rc.sharesHint') }}</p>
@@ -589,7 +589,7 @@ async function removePhoto(p) {
         </v-card>
       </v-dialog>
 
-      <v-dialog v-model="cl.show" max-width="680" persistent>
+      <v-dialog content-class="rd-dlg" v-model="cl.show" max-width="680" persistent>
         <v-card v-if="cl.show">
           <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('rc.closeTitle') }} · {{ j.number }}</v-card-title>
           <v-card-text class="px-5">
@@ -639,7 +639,7 @@ async function removePhoto(p) {
       </v-dialog>
 
       <!-- ส่งรถ + รับเงิน -->
-      <v-dialog v-model="ho.show" max-width="600" persistent>
+      <v-dialog content-class="rd-dlg" v-model="ho.show" max-width="600" persistent>
         <v-card v-if="ho.show">
           <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('rc.handoverTitle') }} · {{ plateOf(j.vehicle) }}</v-card-title>
           <v-card-text class="px-5 d-flex flex-column ga-3">
@@ -682,7 +682,7 @@ async function removePhoto(p) {
         </v-card>
       </v-dialog>
 
-      <v-dialog :model-value="!!printDoc" max-width="900" class="dlg-view" @update:model-value="(v) => { if (!v) printDoc = null; }">
+      <v-dialog content-class="rd-dlg" :model-value="!!printDoc" max-width="900" class="dlg-view" @update:model-value="(v) => { if (!v) printDoc = null; }">
         <v-card v-if="printDoc">
           <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" /></v-card-text>
           <v-card-actions class="px-5 pb-4 no-print">
@@ -693,7 +693,7 @@ async function removePhoto(p) {
         </v-card>
       </v-dialog>
 
-      <v-dialog v-model="pay.show" max-width="560" persistent>
+      <v-dialog content-class="rd-dlg" v-model="pay.show" max-width="560" persistent>
         <v-card v-if="pay.show">
           <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('dep.take') }} · {{ j.order?.number }}</v-card-title>
           <v-card-text class="px-5"><PaymentLines v-model="pay.lines" :due="dep.short_thb" :change-above="billBalance" /></v-card-text>
@@ -704,7 +704,7 @@ async function removePhoto(p) {
         </v-card>
       </v-dialog>
 
-      <v-dialog v-model="waive.show" max-width="460" persistent>
+      <v-dialog content-class="rd-dlg" v-model="waive.show" max-width="460" persistent>
         <v-card>
           <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('dep.waiveTitle') }}</v-card-title>
           <v-card-text class="px-5">
@@ -719,7 +719,7 @@ async function removePhoto(p) {
         </v-card>
       </v-dialog>
 
-      <v-dialog v-model="rt.show" max-width="480" persistent>
+      <v-dialog content-class="rd-dlg" v-model="rt.show" max-width="480" persistent>
         <v-card v-if="rt.show">
           <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5 text-wrap">{{ $t('ret.title') }} · {{ j.number }} · {{ plateOf(j.vehicle) }}</v-card-title>
           <v-card-text class="px-5 d-flex flex-column ga-3">
@@ -742,7 +742,7 @@ async function removePhoto(p) {
         </v-card>
       </v-dialog>
 
-      <v-dialog v-model="cx.show" max-width="460" persistent>
+      <v-dialog content-class="rd-dlg" v-model="cx.show" max-width="460" persistent>
         <v-card v-if="cx.show">
           <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('rp.cancelTitle') }} {{ j.number }}</v-card-title>
           <v-card-text class="px-5 d-flex flex-column ga-3">
@@ -764,7 +764,7 @@ async function removePhoto(p) {
         </v-card>
       </v-dialog>
 
-      <v-dialog v-model="edit.show" max-width="720" persistent>
+      <v-dialog content-class="rd-dlg" v-model="edit.show" max-width="720" persistent>
         <v-card>
           <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('rp.editIntake') }}</v-card-title>
           <v-card-text class="px-5">
@@ -845,5 +845,13 @@ async function removePhoto(p) {
   .step:nth-child(n + 4) { border-bottom: 0; }
   .page :deep(.v-btn--size-small:not(.v-btn--icon)) { height: 40px; }
   .page :deep(.v-btn--size-small.v-btn--icon) { width: 40px; height: 40px; }
+}
+</style>
+
+<style>
+/* หน้าต่างของหน้างานซ่อม (ถูกย้ายไปนอก .page จึงใช้ style ไม่ scoped): มือถือ ปุ่มสูงอย่างน้อย 40px เท่ากับในหน้า */
+@media (max-width: 700px) {
+  .rd-dlg .v-btn:not(.v-btn--icon) { min-height: 40px; }
+  .rd-dlg .v-btn--icon.v-btn--size-small { width: 40px; height: 40px; }
 }
 </style>
