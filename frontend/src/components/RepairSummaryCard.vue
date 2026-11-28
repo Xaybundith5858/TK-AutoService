@@ -20,7 +20,7 @@ const repDelta = computed(() => {
     </div>
     <div class="rp-steps">
       <router-link v-for="st in repairs.steps" :key="st.status" to="/repairs" class="rp-step" :class="{ zero: !st.jobs }">
-        <span class="rp-step-t"><span class="dot" :class="`tone-${LANES.find((l) => l.key === st.status)?.tone}`" />{{ $t(`rp.st.${st.status}`) }}</span>
+        <span class="rp-step-t"><span class="dot" :class="`tone-${LANES.find((l) => l.key === st.status)?.tone}`" /><span class="rp-step-l">{{ $t(`rp.st.${st.status}`) }}</span></span>
         <span class="rp-step-n num">{{ num(st.jobs) }}</span>
       </router-link>
     </div>
@@ -60,12 +60,19 @@ const repDelta = computed(() => {
 .rp-block.dim { opacity: 0.6; }
 .rp-sub { font-weight: 400; font-size: var(--fs-sm); }
 .rp-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-2); margin-bottom: var(--sp-3); }
-.rp-step { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--c-surface-2); color: inherit; text-decoration: none; min-width: 0; }
+.rp-step { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--c-surface-2); color: inherit; text-decoration: none; min-width: 0; }
 .rp-step:hover { background: var(--c-hover); }
 .rp-step:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 1px; }
-.rp-step-t { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* ชื่อขั้นตัดบรรทัดได้ 2 บรรทัด (ภาษาลาวยาว — เดิมถูกตัดหายบนจอแคบ) · ตัวเลขชิดล่างให้ตรงกันทุกช่อง */
+.rp-step-t { display: flex; align-items: flex-start; gap: 6px; font-size: var(--fs-xs); line-height: 1.4; color: var(--c-muted); min-width: 0; }
+.rp-step-l { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rp-step-n { font-size: 22px; font-weight: 700; text-align: left; }
 .rp-step.zero .rp-step-n { color: var(--c-faint); }
-.rp-step .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: currentColor; }
+.rp-step .dot { width: 8px; height: 8px; margin-top: 0.4em; border-radius: 50%; flex-shrink: 0; background: currentColor; }
 @media (max-width: 760px) { .rp-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* แท็บเล็ต/มือถือ/จอสัมผัส: ปุ่มและแถวกดง่าย ≥ 40px */
+@media (max-width: 1024px), (pointer: coarse) {
+  .sec-head :deep(.v-btn) { min-height: 40px; }
+  .list-row { min-height: 44px; }
+}
 </style>

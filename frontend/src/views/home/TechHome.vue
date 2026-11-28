@@ -129,4 +129,6 @@ const counts = computed(() => ({
   .job-top { flex-direction: column; align-items: flex-start; gap: 4px; }
   .chips { max-width: 100%; }
 }
+/* แท็บเล็ต/มือถือ/จอสัมผัส: ปุ่มกดง่าย ≥ 40px */
+@media (max-width: 1024px), (pointer: coarse) { .head-actions :deep(.v-btn), .sec-head :deep(.v-btn) { min-height: 40px; } }
 </style>

@@ -24,6 +24,8 @@ async function load() {
   } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
 }
 onMounted(load);
+// ตัดบรรทัดเฉพาะที่ช่องว่าง (ภาษาลาวไม่มีช่องว่างระหว่างคำ เบราว์เซอร์เคยตัดกลางคำ เช่น ມັດ|ຈຳ)
+const words = (s) => s.split(' ').filter(Boolean);
 </script>
 
 <template>
@@ -41,9 +43,9 @@ onMounted(load);
 
     <!-- ปุ่มลัด: ขาย = ปุ่มหลักปุ่มเดียว -->
     <div class="quick">
-      <router-link v-if="app.can('sales.manage')" to="/sell" class="q main"><v-icon icon="mdi-cash-register" size="26" /><span>{{ $t('nav.sell') }}</span></router-link>
-      <router-link v-if="app.can('sales.manage')" to="/sell/order" class="q"><v-icon icon="mdi-calendar-clock" size="24" /><span>{{ $t('sale.newPreorder') }}</span></router-link>
-      <router-link v-if="app.can('jobs.manage')" to="/repairs/new" class="q"><v-icon icon="mdi-car-arrow-right" size="24" /><span>{{ $t('nav.repairIntake') }}</span></router-link>
+      <router-link v-if="app.can('sales.manage')" to="/sell" class="q main"><v-icon icon="mdi-cash-register" size="26" /><span class="q-l"><span v-for="(w, i) in words($t('nav.sell'))" :key="i" class="w">{{ w }}</span></span></router-link>
+      <router-link v-if="app.can('sales.manage')" to="/sell/order" class="q"><v-icon icon="mdi-calendar-clock" size="24" /><span class="q-l"><span v-for="(w, i) in words($t('sale.newPreorder'))" :key="i" class="w">{{ w }}</span></span></router-link>
+      <router-link v-if="app.can('jobs.manage')" to="/repairs/new" class="q"><v-icon icon="mdi-car-arrow-right" size="24" /><span class="q-l"><span v-for="(w, i) in words($t('nav.repairIntake'))" :key="i" class="w">{{ w }}</span></span></router-link>
     </div>
 
     <v-alert v-if="error" type="error" variant="tonal">
@@ -93,6 +95,8 @@ onMounted(load);
 .q { display: flex; align-items: center; gap: var(--sp-3); min-height: 64px; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--c-border); border-radius: var(--r-md); background: var(--c-surface); color: inherit; text-decoration: none; font-weight: 600; font-size: var(--fs-md); }
 .q:hover { border-color: var(--c-border-strong); background: var(--c-hover); }
 .q:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.q-l { display: flex; flex-wrap: wrap; column-gap: 0.3em; min-width: 0; }
+.q-l .w { white-space: nowrap; }
 .q.main { background: var(--c-primary-fill); border-color: var(--c-primary-fill); color: var(--c-on-primary); }
 .q.main:hover { background: var(--c-primary-hover); }
 .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
@@ -106,9 +110,12 @@ onMounted(load);
 a.list-row:hover { background: var(--c-hover); }
 .clamp1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 900px) { .row2 { grid-template-columns: minmax(0, 1fr); } }
+/* มือถือ: ปุ่มลัด 3 ช่องแถวเดียว ไอคอนบน ชื่อล่าง (เดิมเรียงซ้อน 3 แถวเต็มจอ ดันงานซ่อมลงล่าง) */
 @media (max-width: 600px) {
   .head { align-items: flex-start; flex-direction: column; }
-  .quick { grid-template-columns: minmax(0, 1fr); }
-  .q { min-height: 52px; }
+  .q { flex-direction: column; justify-content: center; gap: var(--sp-1); min-height: 76px; padding: var(--sp-2); text-align: center; font-size: var(--fs-sm); line-height: 1.35; }
+  .q-l { justify-content: center; }
 }
+/* แท็บเล็ต/มือถือ/จอสัมผัส: ปุ่มกดง่าย ≥ 40px */
+@media (max-width: 1024px), (pointer: coarse) { .head-actions :deep(.v-btn), .sec-head :deep(.v-btn) { min-height: 40px; } }
 </style>
