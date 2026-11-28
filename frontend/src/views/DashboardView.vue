@@ -252,8 +252,8 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
         </div>
       </div>
       <div class="head-actions">
-        <div class="presets" role="tablist" :aria-label="$t('dsh.range')">
-          <button v-for="p in PRESETS" :key="p.k" type="button" role="tab" class="pill" :class="{ on: preset === p.k }" :aria-selected="preset === p.k" @click="usePreset(p)">{{ $t(`dsh.p_${p.k}`) }}</button>
+        <div class="presets" role="group" :aria-label="$t('dsh.range')">
+          <button v-for="p in PRESETS" :key="p.k" type="button" class="pill" :class="{ on: preset === p.k }" :aria-pressed="preset === p.k" @click="usePreset(p)">{{ $t(`dsh.p_${p.k}`) }}</button>
           <v-menu v-model="customOpen" :close-on-content-click="false" location="bottom end">
             <template #activator="{ props: mp }">
               <button v-bind="mp" type="button" class="pill" :class="{ on: preset === 'custom' }"><v-icon icon="mdi-calendar-range" size="16" /> {{ preset === 'custom' ? rangeText : $t('dsh.p_custom') }}</button>

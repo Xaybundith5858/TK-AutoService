@@ -144,12 +144,13 @@ onMounted(async () => {
         <!-- จอแคบ: ปุ่มบอกหมวดที่อยู่ + เมนูเลือกหมวดแบ่งกลุ่ม -->
         <v-menu v-if="!mdAndUp" v-model="pickOpen" location="bottom start">
           <template #activator="{ props: mp }">
-            <button v-bind="mp" type="button" class="m-pick card mb-4" :aria-label="`${$t('m.sections')}: ${$t(`m.${tab}`)}`">
+            <button v-bind="mp" type="button" class="m-pick card mb-4">
+              <span class="vh">{{ $t('m.sections') }}:</span>
               <span class="min-w-0">
                 <span class="small muted d-block">{{ groupOfTab ? $t(groupOfTab.label) : '' }}</span>
                 <span class="font-weight-bold">{{ $t(`m.${tab}`) }}</span>
               </span>
-              <span class="small muted ml-auto">{{ defs.findIndex((d) => d.key === tab) + 1 }} / {{ defs.length }}</span>
+              <span class="small muted ml-auto" aria-hidden="true">{{ defs.findIndex((d) => d.key === tab) + 1 }} / {{ defs.length }}</span>
               <v-icon icon="mdi-chevron-down" />
             </button>
           </template>

@@ -9,6 +9,7 @@ import { useApp } from './stores/app';
 import { setUnauthorizedHandler } from './api';
 import { installDialogKeys } from './utils/dialogKeys';
 import { vStack } from './utils/stackTable';
+import { installA11yFix } from './utils/a11yFix';
 
 const app = createApp(App);
 app.use(createPinia());
@@ -25,5 +26,6 @@ setUnauthorizedHandler(() => {
 store.init().then(() => {
   app.use(router);
   app.mount('#app');
+  installA11yFix(); // ตารางเลื่อนข้างให้ Tab เข้าได้ · การ์ดที่มีลิงก์ข้างในไม่เป็นปุ่มซ้อน (axe)
   installDialogKeys(); // ฟอร์มใน dialog: คลิกนอกกรอบไม่ปิด, Enter บันทึก, Esc ถามก่อนทิ้ง, โฟกัสช่องแรก
 });

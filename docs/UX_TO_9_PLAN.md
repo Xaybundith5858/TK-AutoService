@@ -61,3 +61,8 @@ Measured after each step: sweep at 5 sizes × 7 roles, E2E, keyboard tests, comp
 - Done: sale-form step 1 layout (S06 S10 S12), payment/pay-supplier dialog feedback (S08 S16 S22), named form titles (S17 S26), empty phone sub-fields hidden (S20), desktop table skeleton (CLS ≤ 0.007), repair page one primary button, Dashboard small fixes
 - Score 7.92 → **7.97**, ≥ 8.0: 15 → **24/31** (`QA_REPORT.md` section 63)
 - Left: 5 screens blocked only by accessibility = 7 (axe-core needs owner approval, or real screen reader) · Dashboard S02 and Reports S25 need a focused redesign pass
+
+## Progress, axe round (2026-11-28)
+- axe-core approved and added (devDependency). 690 → 0 violations across 31 screens × 2 widths × 2 themes + 6 dialogs
+- Score 7.97 → **7.98**, ≥ 8.0: 24 → **28/31** (`QA_REPORT.md` section 64). Accessibility capped at 8 until a real screen-reader pass (Phase C)
+- Left below 8: Dashboard S02, Reports S25, Help S27

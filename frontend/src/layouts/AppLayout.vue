@@ -109,7 +109,7 @@ async function changePassword() {
     v-model="drawer" :permanent="mdAndUp" :rail="isRail" width="248" rail-width="72" class="side" :class="{ 'is-rail': isRail }" border="0"
   >
     <template #prepend>
-      <router-link to="/" class="brand" aria-label="TK Offroad">
+      <router-link to="/" class="brand" :aria-label="isRail ? 'TK Offroad' : undefined">
         <span class="tk-logo brand-mark"><img :src="LOGO_SMALL" alt="" width="44" height="44" /></span>
         <div v-if="!isRail" class="brand-txt">
           <div class="brand-name">TK <span class="r">OFFROAD</span></div>
@@ -158,7 +158,7 @@ async function changePassword() {
     />
     <v-menu>
       <template #activator="{ props }">
-        <v-btn v-bind="props" variant="text" prepend-icon="mdi-translate" class="mx-1 lang-btn" :aria-label="$t('c.language')"><span class="lang-t">{{ LOCALES.find((l) => l.code === locale)?.short }}</span></v-btn>
+        <v-btn v-bind="props" variant="text" prepend-icon="mdi-translate" class="mx-1 lang-btn" :aria-label="`${LOCALES.find((l) => l.code === locale)?.short} ${$t('c.language')}`"><span class="lang-t">{{ LOCALES.find((l) => l.code === locale)?.short }}</span></v-btn>
       </template>
       <v-list density="compact">
         <v-list-item v-for="l in LOCALES" :key="l.code" :title="l.name" :active="l.code === locale" @click="setLocale(l.code)" />
@@ -166,9 +166,9 @@ async function changePassword() {
     </v-menu>
     <v-menu>
       <template #activator="{ props }">
-        <button v-bind="props" type="button" class="user mr-2 mr-sm-4" :aria-label="app.user?.full_name">
-          <span class="avatar">{{ initials }}</span>
-          <span class="d-none d-sm-flex flex-column text-left">
+        <button v-bind="props" type="button" class="user mr-2 mr-sm-4">
+          <span class="avatar" aria-hidden="true">{{ initials }}</span>
+          <span class="user-txt flex-column text-left">
             <b>{{ app.user?.full_name }}</b>
             <small>{{ $t(`role.${app.user?.role}`) }}</small>
           </span>
@@ -204,6 +204,8 @@ async function changePassword() {
 </template>
 
 <style scoped>
+.user-txt { display: flex; }
+@media (max-width: 599px) { .user-txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } } /* มือถือ: ชื่อ+บทบาทยังเป็นชื่อปุ่มให้ screen reader */
 .side { background: var(--c-side) !important; border-right: 1px solid var(--c-side-border) !important; color: var(--c-side-text); }
 .side :deep(.v-navigation-drawer__content) { scrollbar-width: thin; scrollbar-color: var(--c-side-scroll) transparent; }
 .brand:focus-visible, .top-brand:focus-visible { outline: 2px solid var(--c-focus); outline-offset: -2px; border-radius: var(--r-sm); }

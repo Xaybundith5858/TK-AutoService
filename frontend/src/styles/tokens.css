@@ -139,13 +139,13 @@
   --c-violet: #6e56cf;
   --c-violet-soft: rgba(110, 86, 207, 0.1);
 
-  --c-success: #1c7a52;   /* ≥4.5:1 บนขาวและพื้นเขียวจาง (critique 2026-11-28) */
+  --c-success: #186b47;   /* ≥4.5:1 บนขาวและพื้นเขียวจาง (critique 2026-11-28) */
   --c-success-soft: rgba(28, 143, 96, 0.1);
   --c-warning: #9a5c00;   /* ≥4.5:1 บนขาวและพื้นส้มจาง */
   --c-warning-soft: rgba(214, 140, 20, 0.13);
   --c-error: #c2410c;
   --c-error-soft: rgba(194, 65, 12, 0.09);
-  --c-info: #2f6fb0;
+  --c-info: #2a65a2;
   --c-info-soft: rgba(47, 111, 176, 0.1);
 
   --shadow-overlay: 0 12px 32px rgba(16, 24, 40, 0.16);
@@ -172,6 +172,10 @@ small { font-size: 12px !important; }
 .v-row--dense > [class*='v-col'] { padding-top: 6px; padding-bottom: 6px; }
 .v-text-field__suffix { padding-inline-start: 6px !important; font-size: var(--fs-xs); color: var(--c-muted); }
 .muted { color: var(--c-muted); }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } /* ซ่อนด้วยตา ยังอ่านด้วย screen reader */
+/* ป้ายช่องกรอกที่ไม่ได้โฟกัส: ใช้สี muted เต็ม (เดิม Vuetify ลดความทึบ → ธีมสว่าง 4.3:1 ไม่ผ่าน axe) · ตอนโฟกัส/ผิด ใช้สีของ Vuetify เดิม */
+.v-field:not(.v-field--focused):not(.v-field--error):not(.v-field--disabled) .v-field-label { color: var(--c-muted); opacity: 1; }
+.v-input:not(.v-input--error) .v-messages { color: var(--c-muted); opacity: 1; } /* คำแนะนำใต้ช่อง (hint) ≥4.5:1 ทั้ง 2 ธีม */
 .page { padding: var(--sp-6); }
 @media (max-width: 960px) { .page { padding: var(--sp-4); } }
 

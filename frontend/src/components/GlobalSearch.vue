@@ -74,10 +74,10 @@ defineExpose({ show });
 </script>
 
 <template>
-  <button type="button" class="gs-trigger" :aria-label="$t('gs.placeholder')" @click="show">
+  <button type="button" class="gs-trigger" @click="show">
     <v-icon icon="mdi-magnify" size="18" />
     <span class="gs-ph">{{ $t('gs.placeholder') }}</span>
-    <kbd class="kbd">Ctrl K</kbd>
+    <kbd class="kbd" aria-hidden="true">Ctrl K</kbd>
   </button>
 
   <v-dialog v-model="open" max-width="620" :scrollable="false" location="top" :persistent="false" class="gs-dialog dlg-view">
@@ -127,5 +127,6 @@ defineExpose({ show });
 .gs-text small { font-size: 12px; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gs-right { font-weight: 600; font-size: var(--fs-sm); }
 .ic-tile { width: 32px; height: 32px; }
-@media (max-width: 700px) { .gs-ph, .gs-trigger .kbd { display: none; } .gs-trigger { width: 38px; justify-content: center; padding: 0; } }
+/* มือถือ: ข้อความซ่อนด้วยตา แต่ยังเป็นชื่อปุ่มให้ screen reader (ชื่อ = ข้อความที่เห็นบนจอคอม — axe label-in-name) */
+@media (max-width: 700px) { .gs-ph { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } .gs-trigger .kbd { display: none; } .gs-trigger { width: 38px; justify-content: center; padding: 0; } }
 </style>

@@ -21,10 +21,11 @@ const set = (v) => { emit('update:modelValue', v); open.value = false; };
 <template>
   <v-menu v-if="xs && items.length > fit" v-model="open" location="bottom start">
     <template #activator="{ props: mp }">
-      <button v-bind="mp" type="button" class="tb-pick card mb-4" :aria-label="`${label}: ${cur?.label}`">
+      <button v-bind="mp" type="button" class="tb-pick card mb-4">
+        <span class="vh">{{ label }}:</span>
         <v-icon v-if="cur?.icon" :icon="cur.icon" size="20" />
         <span class="font-weight-bold tb-cur">{{ cur?.label }}</span>
-        <span class="small muted ml-auto">{{ idx + 1 }} / {{ items.length }}</span>
+        <span class="small muted ml-auto" aria-hidden="true">{{ idx + 1 }} / {{ items.length }}</span>
         <v-icon icon="mdi-chevron-down" />
       </button>
     </template>

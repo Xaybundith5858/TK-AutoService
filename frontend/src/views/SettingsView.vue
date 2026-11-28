@@ -166,8 +166,8 @@ const auditHeaders = computed(() => [
           <tbody>
             <tr v-for="r in curRows" :key="r.code">
               <td class="font-weight-medium">{{ r.code }} <span v-if="r.is_base" class="text-caption muted">· {{ $t('set.base') }}</span></td>
-              <td style="max-width: 170px"><MoneyInput v-model="r.due_step" :decimals="r.decimals" :suffix="r.code" density="compact" hide-details /></td>
-              <td style="max-width: 170px"><MoneyInput v-model="r.change_step" :decimals="r.decimals" :suffix="r.code" density="compact" hide-details /></td>
+              <td style="max-width: 170px"><MoneyInput v-model="r.due_step" :decimals="r.decimals" :suffix="r.code" density="compact" hide-details :aria-label="`${$t('set.dueStep')} ${r.code}`" /></td>
+              <td style="max-width: 170px"><MoneyInput v-model="r.change_step" :decimals="r.decimals" :suffix="r.code" density="compact" hide-details :aria-label="`${$t('set.changeStep')} ${r.code}`" /></td>
               <td><v-switch v-model="r.is_active" :disabled="r.is_base" :aria-label="`${$t('set.accept')} ${r.code}`" color="primary" density="compact" hide-details inset /></td>
             </tr>
           </tbody>

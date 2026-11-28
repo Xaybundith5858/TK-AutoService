@@ -311,7 +311,7 @@ function onCardKey(e, row) { if (moveRow(e)) return; if ((e.key === 'Enter' || e
 .m-meta dd { margin: 0; white-space: nowrap; font-weight: 500; }
 .m-act { position: relative; z-index: 1; flex: 0 0 auto; display: flex; align-items: center; }
 /* การ์ดที่ไม่ได้ตั้ง clickable แต่ชื่อเป็นลิงก์ (เช่น ลูกค้า): ขยายลิงก์คลุมทั้งการ์ด แตะตรงไหนก็เปิด — ปุ่มใน .m-act อยู่ข้างบน */
-.m-card:not(.clickable) .m-title :deep(a.link)::after { content: ''; position: absolute; inset: 0; }
+.m-card .m-title :deep(a.link)::after { content: ''; position: absolute; inset: 0; }
 .m-go { flex: 0 0 auto; color: var(--c-muted); }
 .m-pager { display: flex; align-items: center; justify-content: center; gap: var(--sp-3); padding: var(--sp-2); border-top: 1px solid var(--c-border); }
 .m-pager .v-btn { width: 44px; height: 44px; }

@@ -574,8 +574,8 @@ onMounted(() => {
         <v-btn variant="outlined" prepend-icon="mdi-calendar-clock" :to="{ name: 'sell-order' }" class="more" :title="$t(app.settings.credit_enabled ? 'sale.orderWhen' : 'sale.preorderWhen')">{{ $t(app.settings.credit_enabled ? 'pos.fullForm' : 'pos.preorder') }}</v-btn>
       </div>
 
-      <div ref="chipsEl" class="chips" role="tablist">
-        <button v-for="c in shownChips" :key="c.key" type="button" class="chip" :class="{ on: tab === c.key }" role="tab" :aria-selected="tab === c.key" @click="tab = c.key">
+      <div ref="chipsEl" class="chips" role="group" :aria-label="$t('prod.category')">
+        <button v-for="c in shownChips" :key="c.key" type="button" class="chip" :class="{ on: tab === c.key }" :aria-pressed="tab === c.key" @click="tab = c.key">
           <v-icon v-if="c.icon" size="16" :icon="c.icon" />{{ c.label }}
         </button>
         <v-menu v-if="moreChips.length" location="bottom end" :close-on-content-click="false" @update:model-value="(v) => { if (!v) moreQ = '' }">
@@ -637,7 +637,7 @@ onMounted(() => {
           <template v-if="showProducts">
             <button
               v-for="p in products" :key="p.id" type="button" class="tile" :class="{ flash: flash === `p${p.id}` }"
-              :aria-label="`${p.name} ฿${baht(priceOf(p))}`" :disabled="p.stock_qty < 1" @click="addProduct(p)"
+              :disabled="p.stock_qty < 1" @click="addProduct(p)"
             >
               <div class="thumb">
                 <img v-if="p.images?.[0]" :src="p.images[0].path" alt="" loading="lazy">
