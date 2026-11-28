@@ -206,6 +206,7 @@ async function changePassword() {
 <style scoped>
 .side { background: var(--c-side) !important; border-right: 1px solid var(--c-side-border) !important; color: var(--c-side-text); }
 .side :deep(.v-navigation-drawer__content) { scrollbar-width: thin; scrollbar-color: var(--c-side-scroll) transparent; }
+.brand:focus-visible, .top-brand:focus-visible { outline: 2px solid var(--c-focus); outline-offset: -2px; border-radius: var(--r-sm); }
 .brand { text-decoration: none; display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-4); height: 68px; border-bottom: 1px solid var(--c-side-border); }
 .is-rail .brand { padding: 0; justify-content: center; }
 .brand-mark { width: 44px; height: 44px; padding: 2px; }

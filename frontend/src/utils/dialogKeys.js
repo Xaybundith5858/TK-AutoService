@@ -4,6 +4,7 @@
 //  - Enter = กดปุ่มหลักของ dialog (ปุ่มทึบตัวท้ายใน v-card-actions) — ใช้เงื่อนไขเดิมของปุ่ม เช่น ปุ่มปิดอยู่ = ไม่บันทึก
 //    ยกเว้น: ช่องข้อความหลายบรรทัด (Ctrl+Enter ได้), รายการเลือกที่เปิดอยู่, ช่องเลือก/ค้นหา (Enter ใช้เลือกรายการ), ปุ่ม/ลิงก์
 //  - เปิดแล้วเคอร์เซอร์อยู่ช่องกรอกแรก
+//  - ปิดแล้วโฟกัสกลับไปที่ปุ่มที่เปิด dialog (ทุก dialog รวม dlg-view) — คนใช้คีย์บอร์ดไม่หลุดไปต้นหน้า (UX close-out T6)
 // dialog ดูอย่างเดียว / ยืนยัน ใส่ class "dlg-view" → ไม่ใช้กฎนี้ (คลิกนอกกรอบ/Esc ปิดได้ตามปกติ)
 import i18n from '../i18n';
 import { useApp } from '../stores/app';
@@ -56,7 +57,24 @@ function markDirty(e) {
   if (c && c.contains(e.target)) c.dataset.dirty = '1';
 }
 
+// ช่องที่โฟกัสล่าสุดนอก overlay = ตัวเปิด dialog
+let lastOutside = null;
+function trackFocus(e) {
+  const t = e.target;
+  if (t instanceof HTMLElement && t !== document.body && !t.closest('.v-overlay')) lastOutside = t;
+}
+function onClose(dialog) {
+  const back = dialog._tkOpener; dialog._tkOpener = null;
+  setTimeout(() => {
+    const a = document.activeElement;
+    if (document.querySelector('.v-overlay--active.v-dialog')) return; // ยังมี dialog อื่นเปิดอยู่
+    if (a && a !== document.body && a !== document.documentElement && document.contains(a)) return; // มีที่โฟกัสแล้ว (เช่นไปหน้าใหม่)
+    if (back && document.contains(back) && back.offsetParent !== null) back.focus({ preventScroll: true });
+  }, 320);
+}
+
 function onOpen(dialog) {
+  if (!dialog._tkOpener) dialog._tkOpener = lastOutside;
   if (dialog.classList.contains('dlg-view')) return;
   const c = dialog.querySelector('.v-overlay__content');
   if (!c) return;
@@ -73,6 +91,7 @@ function onOpen(dialog) {
 
 export function installDialogKeys() {
   document.addEventListener('keydown', onKeydown, true);
+  document.addEventListener('focusin', trackFocus, true);
   document.addEventListener('input', markDirty, true);
   document.addEventListener('change', markDirty, true);
   new MutationObserver((muts) => {
@@ -88,7 +107,9 @@ export function installDialogKeys() {
       const el = m.target;
       if (!(el instanceof HTMLElement) || !el.classList.contains('v-dialog')) continue;
       const was = (m.oldValue || '').includes('v-overlay--active');
-      if (!was && el.classList.contains('v-overlay--active')) onOpen(el);
+      const now = el.classList.contains('v-overlay--active');
+      if (!was && now) onOpen(el);
+      else if (was && !now) onClose(el);
     }
   }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
 }
