@@ -273,7 +273,7 @@ const auditHeaders = computed(() => [
 <style scoped>
 .narrow { max-width: 760px; }
 .hw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-4); }
-.rate-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--sp-4); }
+.rate-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: var(--sp-4); }
 .now { font-size: var(--fs-lg); font-weight: 600; margin-top: var(--sp-2); }
 .detail { display: inline-block; max-width: 560px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 </style>

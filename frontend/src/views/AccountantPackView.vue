@@ -205,8 +205,6 @@ const ICON = {
 @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
 .grid > * { min-width: 0; }
 @media (max-width: 560px) {
-  .pl .row { grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--sp-2); font-size: var(--fs-sm); }
-  .pl .row.sub { padding-left: var(--sp-3); }
   .pick { max-width: none; flex: 1 1 140px; }
 }
 .pl .row { display: grid; grid-template-columns: 1fr minmax(110px, auto) minmax(130px, auto); gap: var(--sp-3); padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border); align-items: baseline; }
@@ -214,6 +212,17 @@ const ICON = {
 .pl .row.sub { padding-left: var(--sp-5); color: var(--c-muted); font-size: var(--fs-xs); border-bottom: 0; padding-top: 2px; padding-bottom: 2px; }
 .pl .row.strong { font-weight: 600; }
 .pl .row.total { font-weight: 700; font-size: var(--fs-md); border-bottom: 0; border-top: 2px solid var(--c-text); margin-top: var(--sp-2); }
+/* มือถือ: ต้องอยู่หลังกฎ .pl .row ด้านบน (เดิมอยู่ก่อน จึงไม่เคยมีผล) */
+@media (max-width: 560px) {
+  .pl .row { grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--sp-2); font-size: var(--fs-sm); }
+  .pl .row.sub { padding-left: var(--sp-3); }
+}
+/* จอแคบมาก: ชื่อบรรทัดบน ยอด THB / LAK บรรทัดล่าง (3 คอลัมน์ไม่พอที่ 320px) */
+@media (max-width: 400px) {
+  .pl .row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 0; }
+  .pl .row > span:first-child { grid-column: 1 / -1; }
+  .pl .row.head > span:first-child { display: none; }
+}
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .neg { color: var(--c-error); }
 .hint { font-size: var(--fs-xs); color: var(--c-muted); font-weight: 400; }

@@ -240,6 +240,8 @@ async function changePassword() {
 .rates b { color: var(--c-text); font-weight: 600; }
 .user { display: flex; align-items: center; gap: var(--sp-2); padding: 4px 8px; border-radius: var(--r-sm); }
 .user:hover { background: var(--c-hover); }
+/* จอ 320–380px: ปุ่มผู้ใช้เคยเกินขอบขวา 8px → ซ่อนลูกศร ลดระยะ */
+@media (max-width: 380px) { .user { padding: 4px; margin-right: 4px !important; } .user .v-icon { display: none; } .lang-btn { margin-left: 0 !important; margin-right: 0 !important; } }
 .user b { font-size: 13px; font-weight: 600; line-height: 1.2; }
 .user small { font-size: 12px; color: var(--c-muted); line-height: 1.2; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--c-steel-soft); color: var(--c-text); border: 1px solid var(--c-border-strong); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
