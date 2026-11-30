@@ -12,6 +12,7 @@ const checks = require('../services/checkService');
 const finance = require('../services/financeService');
 const accounts = require('../services/accountService');
 const reports = require('../services/reportService');
+const prep = require('../services/purchaseReportService');
 const { hideCost, hideJob, hideContacts, uploadUrl, removeUpload } = require('../middleware');
 const { bad, forbidden } = require('../utils/errors');
 
@@ -194,6 +195,13 @@ module.exports = {
   reportStock: async (req) => hideCost(req, await reports.stockOnHand(req.query)),
   reportLowStock: async (req) => hideCost(req, await reports.lowStock(req.query)),
   reportPurchases: (req) => reports.purchases(req.query),
+  // จัดซื้อ P5 (อ่านอย่างเดียว) · เงินเฉพาะผู้มีสิทธิ์ดูต้นทุน
+  purchaseDashboard: (req) => prep.dashboard(req.can),
+  reportPoOutstanding: (req) => prep.poOutstanding(req.query, req.can('cost.view')),
+  reportGoodsReceipts: (req) => prep.goodsReceipts(req.query, req.can('cost.view')),
+  reportSupplierPayments: (req) => prep.supplierPayments(req.query),
+  reportPayables: (req) => prep.payables(req.query),
+  reportSupplierCompare: (req) => prep.supplierCompare(req.query),
   reportStaff: async (req) => hideCost(req, await reports.staff(req.query)),
   reportBreakdown: async (req) => hideCost(req, await reports.breakdown(req.query)),
   reportArAging: (req) => reports.arAging(req.query),

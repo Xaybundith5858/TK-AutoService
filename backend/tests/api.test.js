@@ -3500,3 +3500,60 @@ test('P4 / D46: รับของ ดี 6 เสีย 2 ปฏิเสธ 1 
   const fin = await ok('manager', 'get', `/purchase-orders/${po.id}`);
   assert.deepEqual([fin.received_amount, fin.paid_amount], ['600.00', '600.00']);
 });
+
+test('P5: Dashboard + รายงานจัดซื้อ — ค้างรับ, ใบรับ, เจ้าหนี้, จ่าย supplier, เทียบราคา 2 supplier · สิทธิ์และการซ่อนเงิน', async () => {
+  const pA = await ok('owner', 'post', '/products', { name: 'P5 Filter', price_retail: 50000 });
+  const sB = await ok('owner', 'post', '/suppliers', { name: 'P5 Second Co', currency: 'THB' });
+  const acc = await ok('owner', 'post', '/finance/accounts', { code: 'P5ACC', name: 'P5 account', type: 'bank', currency: 'THB', opening_balance: 5000 });
+  const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  const poA = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, expected_date: '2026-01-02', items: [{ product_id: pA.id, qty: 10, unit_price: 100 }] });
+  const poB = await ok('manager', 'post', '/purchase-orders', { supplier_id: sB.id, items: [{ product_id: pA.id, qty: 4, unit_price: 80 }] });
+  await ok('warehouse', 'post', `/purchase-orders/${poA.id}/receive`, { items: [{ po_item_id: poA.items[0].id, qty: 4, damaged_qty: 1, issue_note: 'cracked' }] });
+  await ok('warehouse', 'post', `/purchase-orders/${poB.id}/receive`, { items: [{ po_item_id: poB.items[0].id, qty: 4 }] });
+  await ok('accountant', 'post', `/purchase-orders/${poB.id}/pay`, { amount: 100, method: 'transfer', account_id: acc.id });
+
+  // ค้างรับ: PO A ค้าง 6 (ของเสียยังค้าง) มูลค่า 600 เลยกำหนด · คลังไม่เห็นเงิน
+  const out = await ok('manager', 'get', '/reports/po-outstanding?q=P5%20Filter');
+  assert.deepEqual(out.rows.map((r) => [r.po_no, r.left_qty, r.left_amount, r.left_thb, r.overdue]), [[poA.number, 6, '600.00', 60000, true]]);
+  const outW = await ok('warehouse', 'get', '/reports/po-outstanding?q=P5%20Filter');
+  assert.equal(outW.rows[0].left_qty, 6);
+  assert.equal(outW.rows[0].left_amount, undefined);
+  assert.equal(outW.total.left_thb, undefined);
+  await fail('sales', 'get', '/reports/po-outstanding', null, 403);
+
+  // ใบรับ: 2 ใบ ของเสีย 1 · มูลค่า 400 + 320
+  const gr = await ok('manager', 'get', `/reports/goods-receipts?from=${today}&to=${today}`);
+  const mine = gr.rows.filter((r) => [poA.number, poB.number].includes(r.po_no));
+  assert.deepEqual(mine.map((r) => [r.qty, r.damaged, r.goods_thb]).sort((a, b) => a[2] - b[2]), [[4, 0, 32000], [4, 1, 40000]]);
+  assert.ok(gr.issues.some((x) => x.note === 'cracked' && x.damaged_qty === 1));
+  assert.equal((await ok('warehouse', 'get', `/reports/goods-receipts?from=${today}&to=${today}`)).rows[0].goods_thb, undefined);
+
+  // เจ้าหนี้: A ค้างจ่าย 400, B ค้างจ่าย 220 · คลังเข้าไม่ได้
+  const pay = await ok('accountant', 'get', '/reports/payables');
+  const byPo = Object.fromEntries(pay.pos.map((p) => [p.po_no, [p.balance, p.kind]]));
+  assert.deepEqual(byPo[poA.number], ['400.00', 'payable']);
+  assert.deepEqual(byPo[poB.number], ['220.00', 'payable']);
+  assert.equal(pay.rows.find((r) => r.supplier_id === sB.id).payable_thb, 22000);
+  await fail('warehouse', 'get', '/reports/payables', null, 403);
+
+  // จ่าย supplier: มีรายการ 100 ของ B
+  const sp = await ok('accountant', 'get', `/reports/supplier-payments?from=${today}&to=${today}`);
+  assert.ok(sp.rows.some((r) => r.po_no === poB.number && r.amount === '100.00' && r.amount_thb === 10000));
+
+  // เทียบราคา: P5 Filter จาก 2 ราย · B (80) ถูกสุด · A แพงกว่า 25%
+  const cmp = await ok('manager', 'get', '/reports/supplier-compare?q=P5%20Filter');
+  const pr = cmp.products.find((p) => p.product_id === pA.id);
+  assert.deepEqual(pr.suppliers.map((s) => [s.supplier_id, s.last_cost, s.lowest, s.diff_bp]), [[sB.id, 8000, true, 0], [S.supThb.id, 10000, false, 2500]]);
+  await fail('warehouse', 'get', '/reports/supplier-compare', null, 403);
+
+  // Dashboard: คลังเห็นจำนวน ไม่เห็นเงิน · ผู้จัดการเห็นเงิน
+  const dw = await ok('warehouse', 'get', '/purchase-dashboard');
+  assert.equal(dw.money, undefined);
+  assert.ok(dw.open.overdue >= 1);
+  assert.ok(dw.overdue.some((o) => o.po_no === poA.number && o.left_qty === 6));
+  const dm = await ok('manager', 'get', '/purchase-dashboard');
+  assert.ok(dm.money.payable_thb >= 62000);
+  assert.equal(dm.money.trend.length, 6);
+  await fail('sales', 'get', '/purchase-dashboard', null, 403);
+  await fail('manager', 'get', '/reports/goods-receipts?from=2026-12-01&to=2026-01-01', null, 400);
+});

@@ -34,7 +34,7 @@ const routes = [
       page('rfqs/:id', 'rfq', () => import('./views/RfqDetailView.vue'), ['purchase.view'], true),
       page('finance', 'finance', () => import('./views/FinanceView.vue'), ['finance.view']),
       page('accountant-pack', 'accountant-pack', () => import('./views/AccountantPackView.vue'), ['reports.finance']),
-      page('reports', 'reports', () => import('./views/ReportsView.vue'), ['reports.sales', 'stock.view']),
+      page('reports', 'reports', () => import('./views/ReportsView.vue'), ['reports.sales', 'stock.view', 'purchase.view']),
       page('master', 'master', () => import('./views/MasterView.vue'), ['products.manage', 'suppliers.manage', 'stock.manage', 'finance.manage', 'purchase.view']),
       // ศูนย์ช่วยเหลือ (แทนคู่มือเดิม /manual) — ทุกบทบาทเปิดได้ เนื้อหาใน src/help/
       page('help', 'help', () => import('./views/HelpCenterView.vue')),

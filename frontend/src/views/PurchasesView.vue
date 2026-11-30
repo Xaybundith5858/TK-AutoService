@@ -14,6 +14,7 @@ import SmartPoDialog from '../components/SmartPoDialog.vue';
 import PurchaseHistory from '../components/PurchaseHistory.vue';
 import RfqDialog from '../components/RfqDialog.vue';
 import ReorderSuggestions from '../components/ReorderSuggestions.vue';
+import PurchaseDashboard from '../components/PurchaseDashboard.vue';
 import D from '../utils/decimal';
 
 const app = useApp();
@@ -22,9 +23,9 @@ const { t } = useI18n();
 const canManage = app.can('purchase.manage');
 const showMoney = app.can('cost.view');
 const status = ref(null);
-const view = ref('orders'); // orders | suggest | rfq | history
+const view = ref('orders'); // orders | overview | suggest | rfq | history
 const rfqStatus = ref(null);
-syncQuery({ status: [status, ['ordered', 'partial', 'received', 'cancelled']], tab: [view, ['orders', 'suggest', 'rfq', 'history']], rs: [rfqStatus, ['open', 'closed', 'cancelled']] });
+syncQuery({ status: [status, ['ordered', 'partial', 'received', 'cancelled']], tab: [view, ['orders', 'overview', 'suggest', 'rfq', 'history']], rs: [rfqStatus, ['open', 'closed', 'cancelled']] });
 const params = computed(() => ({ status: status.value }));
 const suppliers = ref([]);
 
@@ -86,11 +87,13 @@ function pick(i) { status.value = i?.filter.status || null; }
     </PageHeader>
     <v-tabs v-model="view" color="primary" density="compact" class="mb-4">
       <v-tab value="orders">{{ $t('ph.orders') }}</v-tab>
+      <v-tab value="overview"><v-icon icon="mdi-view-dashboard-outline" size="16" class="mr-1" />{{ $t('pd.tab') }}</v-tab>
       <v-tab value="suggest"><v-icon icon="mdi-lightbulb-on-outline" size="16" class="mr-1" />{{ $t('sug.tab') }}</v-tab>
       <v-tab value="rfq"><v-icon icon="mdi-file-question-outline" size="16" class="mr-1" />{{ $t('rfq.tab') }}</v-tab>
       <v-tab value="history"><v-icon icon="mdi-history" size="16" class="mr-1" />{{ $t('ph.title') }}</v-tab>
     </v-tabs>
-    <PurchaseHistory v-if="view === 'history'" :suppliers="suppliers" @reorder="reorder" />
+    <PurchaseDashboard v-if="view === 'overview'" />
+    <PurchaseHistory v-else-if="view === 'history'" :suppliers="suppliers" @reorder="reorder" />
     <ReorderSuggestions v-else-if="view === 'suggest'" :suppliers="suppliers" @create-po="fromSuggest" @create-rfq="rfqFromSuggest" />
     <template v-else-if="view === 'rfq'">
       <div class="small muted mb-3">{{ $t('rfq.tabHint') }}</div>
