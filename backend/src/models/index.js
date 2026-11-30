@@ -130,6 +130,7 @@ const Product = def('Product', 'products', {
   price_wholesale: thb('price_wholesale'),
   price_dealer: thb('price_dealer'),
   min_stock: qty(),
+  target_stock: { type: T.INTEGER, allowNull: true }, // P3: เติมถึงจำนวนนี้ (ว่าง = จุดแจ้งเตือน × 2, กฎ C52)
   // ประกันสินค้า (เพิ่ม 2026-11-16): 0 = ไม่มี · คัดลอกไปที่รายการบิลตอนขาย (ราคา/เงื่อนไขเปลี่ยนภายหลังไม่กระทบบิลเก่า)
   warranty_months: qty(), warranty_km: qty(), warranty_terms: str(255),
   is_stocked: bool(), // false = ไม่เก็บ stock ต้องสั่งก่อน
@@ -621,6 +622,11 @@ const SupplierQuoteItem = def('SupplierQuoteItem', 'supplier_quote_items', {
   lead_days: { type: T.INTEGER }, note: str(255),
 });
 
+// P3: บรรทัด PO นี้ซื้อให้บิลสั่งจองบรรทัดนั้น จำนวนเท่าไร (หน่วย stock) — ติดตามสั่ง/รับ/ค้าง ต่อบิลลูกค้า · PO ยกเลิก = ลิงก์ไม่นับ
+const PoItemLink = def('PoItemLink', 'po_item_links', {
+  po_item_id: fk(false), order_item_id: fk(false), qty: qty(), user_id: fk(),
+}, { updatedAt: false, indexes: [{ fields: ['po_item_id'] }, { fields: ['order_item_id'] }] });
+
 const link = (Child, Parent, key, as, many) => {
   Child.belongsTo(Parent, { foreignKey: key, as });
   if (many) Parent.hasMany(Child, { foreignKey: key, as: many });
@@ -678,6 +684,8 @@ link(SupplierQuote, Rfq, 'rfq_id', 'rfq', 'quotes');
 link(SupplierQuote, Supplier, 'supplier_id', 'supplier');
 link(SupplierQuoteItem, SupplierQuote, 'quote_id', 'quote', 'items');
 link(PurchaseOrder, Rfq, 'rfq_id', 'rfq');
+link(PoItemLink, PurchaseOrderItem, 'po_item_id', 'po_item', 'links');
+link(PoItemLink, SalesOrderItem, 'order_item_id', 'order_item', 'po_links');
 link(SupplierReturnItem, SupplierReturn, 'return_id', 'return', 'items');
 link(SupplierReturnItem, Product, 'product_id', 'product');
 link(SupplierReturnItem, GoodsReceiptItem, 'goods_receipt_item_id', 'receipt_item');
@@ -827,7 +835,7 @@ module.exports = {
   Supplier, Customer, Vehicle,
   Warehouse, StockLot, StockMovement, StockAdjustment, StockAdjustmentItem, StockTransfer, StockTransferItem,
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
-  Rfq, RfqItem, RfqSupplier, SupplierQuote, SupplierQuoteItem,
+  Rfq, RfqItem, RfqSupplier, SupplierQuote, SupplierQuoteItem, PoItemLink,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem,
   JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue,
   CheckItem, JobCheck, JobCheckResult, CHECK_STATUSES,

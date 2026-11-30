@@ -3382,3 +3382,57 @@ test('P2 / D47: ใบขอราคา 2 supplier → ใบเสนอรา
   const row = list.rows.find((x) => x.id === rfq.id);
   assert.equal(Number(row.ordered_count), 2);
 });
+
+test('P3: แนะนำสั่งซื้อ (คงเหลือ + กำลังมา − สั่งจอง เทียบจุดแจ้งเตือน/เป้า) · ผูก PO กับบิลสั่งจอง ไม่เกินค้างส่ง · PO ยกเลิก = ลิงก์ไม่นับ', async () => {
+  const pX = await ok('owner', 'post', '/products', { name: 'P3 Filter', price_retail: 10000, min_stock: 3, target_stock: 10 });
+  const pY = await ok('owner', 'post', '/products', { name: 'P3 Lightbar', price_retail: 90000 });
+  await fail('owner', 'put', `/products/${pX.id}`, { target_stock: -1 }, 400, 'INVALID_NUMBER');
+  // ลูกค้าสั่งจอง Lightbar 2 (ยังไม่ส่ง)
+  const order = await ok('sales', 'post', '/sales-orders', { customer_id: S.cust.id, items: [{ item_type: 'product', product_id: pY.id, qty: 2 }] });
+  const oi = order.items.find((i) => i.product_id === pY.id);
+
+  let s = await ok('manager', 'get', '/purchase-suggestions?q=P3');
+  let rx = s.rows.find((r) => r.product_id === pX.id);
+  let ry = s.rows.find((r) => r.product_id === pY.id);
+  assert.deepEqual([rx.on_hand, rx.incoming, rx.target, rx.suggested, rx.reason], [0, 0, 10, 10, 'out']);
+  assert.deepEqual([ry.preorder_qty, ry.projected, ry.suggested, ry.reason], [2, -2, 2, 'customer']);
+  assert.deepEqual(ry.preorders.map((p) => [p.number, p.outstanding, p.linked]), [[order.number, 2, 0]]);
+  // คลังดูได้ แต่ไม่เห็นราคาซื้อล่าสุด
+  const wh = await ok('warehouse', 'get', '/purchase-suggestions?q=P3');
+  assert.ok(wh.rows.length >= 2 && wh.rows.every((r) => !('last_price' in r)));
+  await fail('sales', 'get', '/purchase-suggestions', undefined, 403);
+
+  // ร่าง PO จากหน้าแนะนำ
+  const d = await ok('manager', 'get', `/purchase-orders/draft?supplier_id=${S.supThb.id}&product_ids=${pX.id},${pY.id}`);
+  assert.deepEqual(d.items.map((i) => i.product_id).sort(), [pX.id, pY.id].sort());
+
+  // PO: Filter 4 · Lightbar 2 ผูกบิล · ผูกสินค้าผิด/เกิน = ไม่ได้
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: pX.id, qty: 1, unit_price: 10, links: [{ order_item_id: oi.id, qty: 1 }] }] }, 400, 'INVALID_LINK');
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: pY.id, qty: 5, unit_price: 10, links: [{ order_item_id: oi.id, qty: 3 }] }] }, 409, 'LINK_OVER');
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: pY.id, qty: 1, unit_price: 10, links: [{ order_item_id: oi.id, qty: 2 }] }] }, 409, 'LINK_OVER_LINE');
+  const po = await ok('manager', 'post', '/purchase-orders', {
+    supplier_id: S.supThb.id, items: [{ product_id: pX.id, qty: 4, unit_price: 10 }, { product_id: pY.id, qty: 2, unit_price: 100, links: [{ order_item_id: oi.id, qty: 2 }] }],
+  });
+  const full = await ok('manager', 'get', `/purchase-orders/${po.id}`);
+  const ly = full.items.find((i) => i.product_id === pY.id).links;
+  assert.deepEqual(ly.map((l) => [l.qty, l.order_item.order.number, l.order_item.order.customer.name]), [[2, order.number, S.cust.name]]);
+  // ผูกครบแล้ว ใบที่ 2 ผูกเพิ่มไม่ได้ (กันสั่งซ้ำ)
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: pY.id, qty: 1, unit_price: 10, links: [{ order_item_id: oi.id, qty: 1 }] }] }, 409, 'LINK_OVER');
+  const ord = await ok('sales', 'get', `/sales-orders/${order.id}`);
+  assert.deepEqual(ord.po_links.map((l) => [l.order_item_id, l.qty, l.number]), [[oi.id, 2, po.number]]);
+
+  // กำลังมา 4 → Filter คาดว่าจะเหลือ 4 > 3 ไม่ต้องสั่ง · Lightbar มา 2 = พอบิลลูกค้า
+  s = await ok('manager', 'get', '/purchase-suggestions?q=P3');
+  assert.equal(s.rows.find((r) => r.product_id === pX.id), undefined);
+  assert.equal(s.rows.find((r) => r.product_id === pY.id), undefined);
+  s = await ok('manager', 'get', '/purchase-suggestions?q=P3&all=1');
+  rx = s.rows.find((r) => r.product_id === pX.id);
+  assert.deepEqual([rx.incoming, rx.projected, rx.suggested], [4, 4, 0]);
+
+  // ยกเลิก PO → กำลังมา/ลิงก์ไม่นับ กลับมาแนะนำ
+  await ok('manager', 'post', `/purchase-orders/${po.id}/cancel`, {});
+  s = await ok('manager', 'get', '/purchase-suggestions?q=P3');
+  ry = s.rows.find((r) => r.product_id === pY.id);
+  assert.deepEqual([ry.incoming, ry.suggested, ry.preorders[0].linked], [0, 2, 0]);
+  assert.equal((await ok('sales', 'get', `/sales-orders/${order.id}`)).po_links.length, 0);
+});

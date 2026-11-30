@@ -37,6 +37,7 @@ onMounted(async () => {
 });
 
 const canManage = app.can('purchase.manage');
+const canSeeOrders = app.can('sales.view');
 const labels = ref(null); // หน้าต่างพิมพ์ฉลากบาร์โค้ดของใบรับ
 // เลือกบางรายการเพื่อสั่งซ้ำ (ไม่เลือก = ทั้งใบ) — สร้าง PO ใหม่เสมอ ใบนี้ไม่ถูกแก้
 const sel = ref([]);
@@ -230,6 +231,9 @@ const moreActions = computed(() => !!po.value && (showMoney.value || canEdit.val
                       <div>
                         <div class="font-weight-medium">{{ i.name || i.product?.name }}</div>
                         <div class="small muted"><span class="num">{{ i.sku || i.product?.sku }}</span><template v-if="i.mpn"> · {{ i.mpn }}</template></div>
+                        <div v-for="k in i.links || []" :key="k.id" class="small text-info"><v-icon icon="mdi-account-clock-outline" size="13" />
+                          {{ $t('sug.forOrder', { n: '' }) }}<router-link v-if="k.order_item?.order && canSeeOrders" :to="`/orders/${k.order_item.order.id}`" class="num">{{ k.order_item.order.number }}</router-link><span v-else class="num">{{ k.order_item?.order?.number }}</span>
+                          <template v-if="k.order_item?.order?.customer"> · {{ k.order_item.order.customer.name }}</template> · {{ k.qty }} {{ i.product?.unit || '' }}</div>
                         <div v-if="i.product && i.name && i.product.name !== i.name" class="small muted">{{ $t('ph.nowNamed', { name: i.product.name }) }}</div>
                       </div>
                     </div>

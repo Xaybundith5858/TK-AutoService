@@ -2,7 +2,7 @@
 const {
   Op, tx, sequelize, Product, Supplier, Warehouse, User, StockLot, StockMovement, PartNumber, SupplierProductCode, SupplierVariantSetting, ProductImage,
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost,
-  SupplierPayment, SupplierReturn, SupplierReturnItem, Rfq,
+  SupplierPayment, SupplierReturn, SupplierReturnItem, Rfq, PoItemLink, SalesOrderItem, SalesOrder, Customer,
 } = require('../models');
 const { bad, conflict, notFound } = require('../utils/errors');
 const money = require('../utils/money');
@@ -169,6 +169,7 @@ function createPO(data, user, t0) {
     }, { transaction: t });
     await PurchaseOrderItem.bulkCreate(items.map((it) => ({ ...dbRow(it), po_id: po.id })), { transaction: t });
     await rememberMappings(supplier, items, t);
+    await require('./purchaseSuggestService').linkItems(po.id, data.items, user, t); // P3: ผูกบิลสั่งจอง
     await common.audit(user, 'create', 'purchase_order', po.id, { number, total, shipping_amount, supplier_charge_amount, currency, ...(data.reorder_of ? { reorder_of: data.reorder_of } : {}) }, t);
     return po.id;
   });
@@ -563,7 +564,11 @@ async function getPO(id) {
       { model: Supplier, as: 'supplier' },
       { model: User, as: 'user', attributes: ['id', 'full_name'] },
       { model: Rfq, as: 'rfq', attributes: ['id', 'number'] },
-      { model: PurchaseOrderItem, as: 'items', include: [{ model: Product, as: 'product', attributes: productAttr, include: [{ model: ProductImage, as: 'images', attributes: ['id', 'path'] }] }] },
+      { model: PurchaseOrderItem, as: 'items', include: [
+        { model: Product, as: 'product', attributes: productAttr, include: [{ model: ProductImage, as: 'images', attributes: ['id', 'path'] }] },
+        { model: PoItemLink, as: 'links', attributes: ['id', 'order_item_id', 'qty'], include: [{ model: SalesOrderItem, as: 'order_item', attributes: ['id', 'qty', 'delivered_qty'],
+          include: [{ model: SalesOrder, as: 'order', attributes: ['id', 'number', 'status'], include: [{ model: Customer, as: 'customer', attributes: ['id', 'name'] }] }] }] },
+      ] },
       { model: GoodsReceipt, as: 'receipts', include: [
         { model: GoodsReceiptItem, as: 'items', include: [{ model: Product, as: 'product', attributes: productAttr }] },
         { model: LandedCost, as: 'landed_costs' },

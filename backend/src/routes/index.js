@@ -119,6 +119,8 @@ r.post('/rfqs/:id/close', need('purchase.manage'), h(oc.closeRfq));
 r.post('/rfqs/:id/cancel', need('purchase.manage'), h(oc.cancelRfq));
 r.get('/purchase-orders', need('purchase.view'), h(oc.listPO));
 r.get('/purchase-orders/reorder/:id', need('purchase.view'), h(oc.reorderDraft));
+r.get('/purchase-orders/draft', need('purchase.view'), h(oc.poDraft));
+r.get('/purchase-suggestions', need('purchase.view'), h(oc.purchaseSuggestions));
 r.get('/purchase-history', need('purchase.view'), h(oc.purchaseHistory));
 r.get('/suppliers/:id/purchase-history', need('purchase.view'), h(oc.supplierHistory));
 r.get('/suppliers/:id/products', need('purchase.view'), h(oc.supplierProducts));

@@ -374,7 +374,7 @@ const financeCategories = crud(m.FinanceCategory, {
 
 // ---------- products ----------
 const PRODUCT_FIELDS = ['barcode', 'name', 'category_id', 'brand_id', 'default_supplier_id', 'model', 'mpn', 'supplier_sku', 'unit', 'specs', 'description',
-  'cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock', 'warranty_months', 'warranty_km', 'warranty_terms', 'is_stocked', 'is_active'];
+  'cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock', 'target_stock', 'warranty_months', 'warranty_km', 'warranty_terms', 'is_stocked', 'is_active'];
 const productInclude = [
   { model: m.Category, as: 'category', attributes: ['id', 'name', 'name_th', 'name_en', 'spec_schema'] },
   { model: m.Brand, as: 'brand', attributes: ['id', 'name'] },
@@ -453,6 +453,7 @@ function prepProduct(data, isCreate) {
     if (row[k] != null && String(row[k]).length > max) throw bad('TOO_LONG', `${k} is too long`, { field: k });
   }
   satangFields(row, ['cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock']);
+  if (row.target_stock !== undefined) row.target_stock = row.target_stock === null || row.target_stock === '' ? null : money.int(row.target_stock, 'target_stock', 0, 1000000);
   if (row.warranty_months != null) row.warranty_months = money.int(row.warranty_months, 'warranty_months', 0, 600);
   if (row.warranty_km != null) row.warranty_km = money.int(row.warranty_km, 'warranty_km', 0, 10000000);
   if (row.specs !== undefined && (row.specs === null || typeof row.specs !== 'object' || Array.isArray(row.specs))) throw bad('INVALID_VALUE', 'specs must be an object');

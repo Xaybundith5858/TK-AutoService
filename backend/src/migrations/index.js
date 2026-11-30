@@ -28,4 +28,5 @@ module.exports = [
   require('./024_payment_client_ref'),
   require('./025_po_unpriced'),
   require('./026_rfq_quotes'),
+  require('./027_purchase_suggest'),
 ];

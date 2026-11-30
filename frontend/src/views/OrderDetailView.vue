@@ -45,6 +45,9 @@ onMounted(async () => {
 });
 
 const active = computed(() => o.value && o.value.status !== 'cancelled');
+// P3: ใบสั่งซื้อที่ร้านสั่งจาก supplier ให้บรรทัดนี้ (ไม่มีราคา)
+const canSeePo = app.can('purchase.view');
+const poLinksOf = (i) => (o.value?.po_links || []).filter((k) => k.order_item_id === i.id);
 const can80 = app.can('sales.manage', 'sales.pay');
 /** ใบเสร็จ 80mm (H3) — พิมพ์ซ้ำจากหน้านี้ระบบนับครั้งและพิมพ์คำว่า "ສຳເນົາ" */
 function print80() {
@@ -305,6 +308,9 @@ const doPrint = () => window.print();
               <tbody>
                 <tr v-for="i in o.items" :key="i.id">
                   <td><div class="font-weight-medium">{{ i.description }}</div><div class="small muted">{{ i.product?.sku || $t('c.service') }}</div><div v-if="wText(i)" class="small warranty"><v-icon icon="mdi-shield-check-outline" size="14" /> {{ wText(i) }}</div>
+                    <div v-for="k in poLinksOf(i)" :key="k.po_id + '-' + k.qty" class="small text-info po-link"><v-icon icon="mdi-truck-delivery-outline" size="14" /> {{ $t('sug.poLinks') }}:
+                      <router-link v-if="canSeePo" :to="`/purchases/${k.po_id}`" class="num">{{ k.number }}</router-link><span v-else class="num">{{ k.number }}</span>
+                      · {{ k.qty }} {{ i.product?.unit || '' }} · {{ $t('sug.poReceived', { r: k.received_stock, o: k.ordered_stock }) }}</div>
                     <!-- มือถือ: ซ่อนคอลัมน์ตัวเลข แล้วสรุปเป็นบรรทัดเดียวใต้ชื่อ (ไม่ต้องเลื่อนตารางข้าง) -->
                     <div class="ph-only small muted num-l">{{ i.qty }} × {{ thb(i.unit_price_thb) }}<template v-if="i.discount_thb"> · {{ $t('c.discount') }} {{ thb(i.discount_thb) }}</template> · {{ $t('sale.delivered') }} {{ i.delivered_qty }}<template v-if="i.returned_qty"> (−{{ i.returned_qty }})</template><template v-if="showCost"> · {{ $t('c.cost') }} {{ thb(i.cost_thb) }}</template></div>
                   </td>

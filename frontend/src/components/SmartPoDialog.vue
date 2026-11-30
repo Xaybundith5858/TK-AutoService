@@ -51,6 +51,34 @@ async function openReorder(poId, only = null) {
     show.value = true;
   } catch (e) { app.fail(e); }
 }
+/**
+ * จากหน้าแนะนำสั่งซื้อ (P3): wants = [{ product_id, qty (หน่วย stock), links: [{ order_item_id, qty }] }]
+ * จำนวนแปลงเป็นหน่วยซื้อ (ปัดขึ้น) · links = บิลสั่งจองที่บรรทัดนี้ซื้อให้ ส่งไปตอนบันทึก
+ */
+async function openPrefill(supplierId, wants) {
+  try {
+    const d = await api.get('/purchase-orders/draft', { supplier_id: supplierId, product_ids: wants.map((w) => w.product_id).join(',') });
+    const want = new Map(wants.map((w) => [w.product_id, w]));
+    editing.value = null; source.value = null; skipped.value = [];
+    f.value = { ...blankHead(), supplier_id: d.supplier_id, currency: d.currency, is_import: d.currency !== 'THB' };
+    applyRate();
+    lines.value = d.items.map((i) => {
+      const w = want.get(i.product_id) || {};
+      const conv = Number(i.conversion_factor) || 1;
+      return { ...toLine(i, { qty: Math.max(1, Math.ceil((Number(w.qty) || 1) / conv)), unit_price: i.unit_price }), links: w.links || [] };
+    });
+    tab.value = 'catalog';
+    resetLists();
+    show.value = true;
+  } catch (e) { app.fail(e); }
+}
+/** ลิงก์บิลสั่งจองไม่เกินจำนวนบรรทัด (หน่วย stock) — ลดจำนวนในหน้านี้แล้ว ลิงก์ลดตาม */
+function capLinks(l) {
+  let left = Number(l.qty) * (Number(l.conversion_factor) || 1);
+  const out = [];
+  for (const k of l.links || []) { const q = Math.min(k.qty, left); if (q > 0) out.push({ order_item_id: k.order_item_id, qty: q }); left -= q; }
+  return out.length ? out : undefined;
+}
 /** แก้ PO ที่ยังไม่รับของ/ยังไม่จ่าย (D32) — ใช้ใส่ราคาเมื่อได้ใบเสนอราคาจาก supplier (D44) · supplier/สกุลเปลี่ยนไม่ได้ */
 async function openEdit(poId) {
   try {
@@ -75,7 +103,7 @@ async function openEdit(poId) {
     show.value = true;
   } catch (e) { app.fail(e); }
 }
-defineExpose({ open, openReorder, openEdit });
+defineExpose({ open, openReorder, openEdit, openPrefill });
 
 watch(() => f.value.supplier_id, (id, old) => {
   if (!id || id === old) return;
@@ -220,6 +248,7 @@ async function save() {
       product_id: l.product_id, qty: Number(l.qty), unit_price: noPrice(l) ? null : String(l.unit_price), discount_amount: l.discount_amount ? String(l.discount_amount) : undefined,
       tax_rate: l.tax_rate ? String(l.tax_rate) : undefined, purchase_unit: l.purchase_unit || undefined, conversion_factor: l.conversion_factor || 1,
       supplier_code: !l.supplier_code && l.new_code.trim() ? l.new_code.trim() : undefined,
+      links: editing.value ? undefined : capLinks(l),
     }));
     const head = {
       order_date: f.value.order_date, expected_date: f.value.expected_date || null, currency: f.value.currency, is_import: f.value.is_import,
@@ -354,6 +383,7 @@ const canSave = computed(() => !missing.value.length);
                   <div v-if="l.last_price != null" class="text-caption muted">{{ $t('spo.last') }} <span class="num">{{ cur(l.last_price, l.last_cur || f.currency) }}</span><template v-if="l.last_date"> · {{ date(l.last_date) }}</template>
                     <span v-if="l.last_source" class="src" :class="l.last_source">{{ $t(`spo.src.${l.last_source}`) }}</span>
                     <template v-if="l.last_disc"> · {{ $t('spo.lastDisc', { a: cur(l.last_disc, l.last_cur || f.currency), q: l.last_qty }) }}</template></div>
+                  <div v-if="l.links?.length" class="text-caption text-info"><v-icon icon="mdi-account-clock-outline" size="13" /> {{ $t('sug.forPreorders', { n: l.links.reduce((a, k) => a + k.qty, 0), u: l.unit }) }}</div>
                 </div>
                 <div class="c-code">
                   <div v-if="l.supplier_code" class="code num" :title="$t('spo.supplierCode')"><v-icon icon="mdi-truck-outline" size="13" /> {{ l.supplier_code }}</div>

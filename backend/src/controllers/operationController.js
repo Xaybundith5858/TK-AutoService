@@ -3,6 +3,7 @@ const stock = require('../services/stockService');
 const purchase = require('../services/purchaseService');
 const ph = require('../services/purchaseHistoryService');
 const rfq = require('../services/rfqService');
+const psug = require('../services/purchaseSuggestService');
 const sales = require('../services/salesService');
 const jobs = require('../services/jobService');
 const estimate = require('../services/repairEstimateService');
@@ -54,6 +55,8 @@ module.exports = {
   getPO: async (req) => hideCost(req, await purchase.getPO(id(req)), true),
   createPO: async (req) => purchase.getPO(await purchase.createPO(req.body, req.user)),
   addPOItems: async (req) => purchase.getPO(await purchase.addItems(id(req), req.body, req.user)),
+  purchaseSuggestions: async (req) => hideCost(req, await psug.suggestions(req.query), true),
+  poDraft: async (req) => hideCost(req, await psug.draft(req.query), true),
   reorderDraft: async (req) => hideCost(req, await ph.reorderDraft(id(req)), true),
   reorderPO: async (req) => purchase.getPO(await ph.reorder(id(req), req.body, req.user)),
   purchaseHistory: async (req) => hideCost(req, await ph.history(req.query), true),
@@ -82,7 +85,12 @@ module.exports = {
   convertQuotation: async (req) => hideCost(req, await sales.getOrder(await sales.convertQuotation(id(req), req.body, req.user))),
 
   listOrders: (req) => sales.listOrders(req.query),
-  getOrder: async (req) => hideCost(req, await sales.getOrder(id(req))),
+  getOrder: async (req) => {
+    const r = await sales.getOrder(id(req));
+    const o = typeof r?.toJSON === 'function' ? r.toJSON() : { ...r };
+    o.po_links = await psug.linksForOrder(o.id); // P3: PO ที่ซื้อให้บิลนี้ (ไม่มีราคา)
+    return hideCost(req, o);
+  },
   createOrder: async (req) => {
     if (Array.isArray(req.body.payments) && req.body.payments.length && !req.can('sales.pay')) throw forbidden('FORBIDDEN', 'Requires sales.pay');
     return hideCost(req, await sales.getOrder(await sales.createOrder(req.body, req.user)));

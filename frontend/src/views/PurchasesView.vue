@@ -13,6 +13,7 @@ import StatusChip from '../components/StatusChip.vue';
 import SmartPoDialog from '../components/SmartPoDialog.vue';
 import PurchaseHistory from '../components/PurchaseHistory.vue';
 import RfqDialog from '../components/RfqDialog.vue';
+import ReorderSuggestions from '../components/ReorderSuggestions.vue';
 import D from '../utils/decimal';
 
 const app = useApp();
@@ -21,9 +22,9 @@ const { t } = useI18n();
 const canManage = app.can('purchase.manage');
 const showMoney = app.can('cost.view');
 const status = ref(null);
-const view = ref('orders'); // orders | rfq | history
+const view = ref('orders'); // orders | suggest | rfq | history
 const rfqStatus = ref(null);
-syncQuery({ status: [status, ['ordered', 'partial', 'received', 'cancelled']], tab: [view, ['orders', 'rfq', 'history']], rs: [rfqStatus, ['open', 'closed', 'cancelled']] });
+syncQuery({ status: [status, ['ordered', 'partial', 'received', 'cancelled']], tab: [view, ['orders', 'suggest', 'rfq', 'history']], rs: [rfqStatus, ['open', 'closed', 'cancelled']] });
 const params = computed(() => ({ status: status.value }));
 const suppliers = ref([]);
 
@@ -55,6 +56,10 @@ const rfqHeaders = computed(() => [
 ]);
 const onRfqSaved = (r) => router.push(`/rfqs/${r.id}`);
 
+// ----- แนะนำสั่งซื้อ (P3) → PO ต่อ supplier / ใบขอราคา -----
+const fromSuggest = (sid, items) => spo.value?.openPrefill(sid, items);
+const rfqFromSuggest = (prefill) => rfqDlg.value?.open(prefill);
+
 // ----- สร้าง PO (Smart PO) / สั่งซ้ำ -----
 const spo = ref(null);
 const categories = ref([]);
@@ -81,10 +86,12 @@ function pick(i) { status.value = i?.filter.status || null; }
     </PageHeader>
     <v-tabs v-model="view" color="primary" density="compact" class="mb-4">
       <v-tab value="orders">{{ $t('ph.orders') }}</v-tab>
+      <v-tab value="suggest"><v-icon icon="mdi-lightbulb-on-outline" size="16" class="mr-1" />{{ $t('sug.tab') }}</v-tab>
       <v-tab value="rfq"><v-icon icon="mdi-file-question-outline" size="16" class="mr-1" />{{ $t('rfq.tab') }}</v-tab>
       <v-tab value="history"><v-icon icon="mdi-history" size="16" class="mr-1" />{{ $t('ph.title') }}</v-tab>
     </v-tabs>
     <PurchaseHistory v-if="view === 'history'" :suppliers="suppliers" @reorder="reorder" />
+    <ReorderSuggestions v-else-if="view === 'suggest'" :suppliers="suppliers" @create-po="fromSuggest" @create-rfq="rfqFromSuggest" />
     <template v-else-if="view === 'rfq'">
       <div class="small muted mb-3">{{ $t('rfq.tabHint') }}</div>
       <ListTable endpoint="/rfqs" :headers="rfqHeaders" :params="rfqParams" :active="rfqStatus ? [{ key: 'rs', label: `${$t('c.status')}: ${$t(`st.${rfqStatus}`)}`, clear: () => (rfqStatus = null) }] : []" clickable @row="(r) => router.push(`/rfqs/${r.id}`)">
