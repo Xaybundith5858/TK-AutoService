@@ -71,3 +71,8 @@ Measured after each step: sweep at 5 sizes × 7 roles, E2E, keyboard tests, comp
 - Dashboard phone: 3 rows per card + view-all links (page 5156 → 4332 px). Reports phone: 2-column KPIs, sticky first table column. Help: module jump row
 - Score 7.98 → **8.00**, ≥ 8.0: 28 → **30/31** (`QA_REPORT.md` section 65)
 - Left below 8: Reports S25 7.8 (visual V 7, loading/empty states S 7) · above 9 needs Phase C (real users, devices, screen reader)
+
+## Progress, round 5 (2026-11-30)
+- Reports: long tables show 50 rows + show more (Excel / print keep all rows), loading skeleton, red only for loss
+- Score 8.00 → **8.01**, ≥ 8.0: **31/31** (`QA_REPORT.md` section 66). Goal "every screen ≥ 8.0" reached
+- Next for ≥ 9: Phase C (real users, real devices, screen reader) — cannot be done by automated checks alone

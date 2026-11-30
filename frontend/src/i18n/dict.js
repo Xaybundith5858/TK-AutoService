@@ -1092,6 +1092,10 @@ export default {
   'rep.neverSold': ['ຍັງບໍ່ເຄີຍຂາຍ', 'ยังไม่เคยขาย', 'Never sold'],
   'rep.poCount': ['ຈຳນວນ PO', 'จำนวน PO', 'POs'],
   'rep.noData': ['ບໍ່ມີຂໍ້ມູນໃນຊ່ວງນີ້', 'ไม่มีข้อมูลในช่วงนี้', 'No data for this period'],
+  'rep.shownOf': ['ສະແດງ {n} ຈາກ {t} ແຖວ', 'แสดง {n} จาก {t} แถว', 'Showing {n} of {t} rows'],
+  'rep.showMore': ['ເພີ່ມອີກ {n}', 'เพิ่มอีก {n}', 'Show {n} more'],
+  'rep.showAll': ['ສະແດງທັງໝົດ', 'แสดงทั้งหมด', 'Show all'],
+  'rep.loadingTab': ['ກຳລັງໂຫຼດລາຍງານ', 'กำลังโหลดรายงาน', 'Loading report'],
   // ----- ชุด B: อายุสต็อก, ประวัติราคาซื้อ, ปิดยอดประจำวัน, DOT/ล็อต, งานเกินกำหนด -----
   'rep.stockAge': ['ອາຍຸສິນຄ້າໃນສາງ', 'อายุสต็อก', 'Stock aging'],
   'rep.purchasePrices': ['ປະຫວັດລາຄາຊື້', 'ประวัติราคาซื้อ', 'Purchase price history'],
