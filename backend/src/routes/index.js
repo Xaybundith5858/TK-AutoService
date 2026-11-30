@@ -1,7 +1,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const env = require('../config/env');
-const { auth, need, needAll, h, upload } = require('../middleware');
+const { auth, need, needAll, h, upload, uploadDoc } = require('../middleware');
 const mc = require('../controllers/masterController');
 const oc = require('../controllers/operationController');
 
@@ -107,6 +107,16 @@ r.get('/stock/transfers/:id', need('stock.view'), h(oc.getTransfer));
 r.post('/stock/transfers', need('stock.manage'), h(oc.createTransfer));
 
 // ----- purchasing -----
+r.get('/rfqs', need('purchase.view'), h(oc.listRfq));
+r.get('/rfqs/:id', need('purchase.view'), h(oc.getRfq));
+r.post('/rfqs', need('purchase.manage'), h(oc.createRfq));
+r.put('/rfqs/:id', need('purchase.manage'), h(oc.updateRfq));
+r.post('/rfqs/:id/quotes', needAll('purchase.manage', 'cost.view'), uploadDoc, h(oc.saveQuote));
+r.post('/rfqs/:id/quotes/:quoteId/void', needAll('purchase.manage', 'cost.view'), h(oc.voidQuote));
+r.put('/rfqs/:id/selection', needAll('purchase.manage', 'cost.view'), h(oc.selectRfq));
+r.post('/rfqs/:id/create-po', needAll('purchase.manage', 'cost.view'), h(oc.createPOsFromRfq));
+r.post('/rfqs/:id/close', need('purchase.manage'), h(oc.closeRfq));
+r.post('/rfqs/:id/cancel', need('purchase.manage'), h(oc.cancelRfq));
 r.get('/purchase-orders', need('purchase.view'), h(oc.listPO));
 r.get('/purchase-orders/reorder/:id', need('purchase.view'), h(oc.reorderDraft));
 r.get('/purchase-history', need('purchase.view'), h(oc.purchaseHistory));

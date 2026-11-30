@@ -2,7 +2,7 @@
 const {
   Op, tx, sequelize, Product, Supplier, Warehouse, User, StockLot, StockMovement, PartNumber, SupplierProductCode, SupplierVariantSetting, ProductImage,
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost,
-  SupplierPayment, SupplierReturn, SupplierReturnItem,
+  SupplierPayment, SupplierReturn, SupplierReturnItem, Rfq,
 } = require('../models');
 const { bad, conflict, notFound } = require('../utils/errors');
 const money = require('../utils/money');
@@ -562,6 +562,7 @@ async function getPO(id) {
     include: [
       { model: Supplier, as: 'supplier' },
       { model: User, as: 'user', attributes: ['id', 'full_name'] },
+      { model: Rfq, as: 'rfq', attributes: ['id', 'number'] },
       { model: PurchaseOrderItem, as: 'items', include: [{ model: Product, as: 'product', attributes: productAttr, include: [{ model: ProductImage, as: 'images', attributes: ['id', 'path'] }] }] },
       { model: GoodsReceipt, as: 'receipts', include: [
         { model: GoodsReceiptItem, as: 'items', include: [{ model: Product, as: 'product', attributes: productAttr }] },

@@ -31,6 +31,7 @@ const routes = [
       page('stock', 'stock', () => import('./views/StockView.vue'), ['stock.view']),
       page('purchases', 'purchases', () => import('./views/PurchasesView.vue'), ['purchase.view']),
       page('purchases/:id', 'purchase', () => import('./views/PurchaseDetailView.vue'), ['purchase.view'], true),
+      page('rfqs/:id', 'rfq', () => import('./views/RfqDetailView.vue'), ['purchase.view'], true),
       page('finance', 'finance', () => import('./views/FinanceView.vue'), ['finance.view']),
       page('accountant-pack', 'accountant-pack', () => import('./views/AccountantPackView.vue'), ['reports.finance']),
       page('reports', 'reports', () => import('./views/ReportsView.vue'), ['reports.sales', 'stock.view']),

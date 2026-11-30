@@ -291,6 +291,7 @@ const PurchaseOrder = def('PurchaseOrder', 'purchase_orders', {
   supplier_charge_amount: amt(), supplier_charge_note: str(200),
   total_amount: amt(), received_amount: amt(), paid_amount: amt(),
   sales_order_id: fk(), note: { type: T.TEXT }, user_id: fk(),
+  rfq_id: fk(), // สร้างจากใบขอราคา (P2)
 });
 // qty / received_qty / returned_qty นับเป็น "หน่วยซื้อ" · stock = qty × conversion_factor
 // สแนปช็อต (sku, name, mpn, supplier_code, หน่วย, ตัวคูณ) ไม่เปลี่ยนเมื่อสินค้าเปลี่ยนภายหลัง
@@ -300,6 +301,7 @@ const PurchaseOrderItem = def('PurchaseOrderItem', 'purchase_order_items', {
   returned_qty: qty(),
   sku: str(50), name: str(191), mpn: str(80), supplier_code: str(80), purchase_unit: str(30), conversion_factor: qty(1),
   discount_amount: amt(), tax_rate: { type: T.DECIMAL(5, 2), allowNull: false, defaultValue: 0 }, tax_amount: amt(), line_total: amt(),
+  quote_item_id: fk(), // ราคามาจากใบเสนอราคาบรรทัดนี้ (P2)
 });
 
 const GoodsReceipt = def('GoodsReceipt', 'goods_receipts', {
@@ -588,6 +590,37 @@ const AccountTransfer = def('AccountTransfer', 'account_transfers', {
 });
 
 // ---------- associations ----------
+// ---------- ใบขอราคา (RFQ) + ใบเสนอราคาจาก supplier (P2, กฎ D47) ----------
+// RFQ ไม่กระทบเงิน/สต็อก · ราคาในใบเสนอราคาเป็นสกุลของใบเสนอ · เทียบเป็นบาทด้วยเรตร้านปัจจุบัน (ดูอย่างเดียว)
+const Rfq = def('Rfq', 'rfqs', {
+  number: docNo(), rfq_date: { type: T.DATEONLY, allowNull: false }, needed_by: { type: T.DATEONLY },
+  status: { type: T.ENUM('open', 'closed', 'cancelled'), allowNull: false, defaultValue: 'open' },
+  note: { type: T.TEXT }, user_id: fk(), cancelled_by: fk(),
+});
+// qty นับเป็นหน่วยซื้อเหมือน PO · selected_quote_item_id = supplier ที่เลือกสำหรับรายการนี้ (คนเลือก ระบบไม่เลือกถูกสุดให้)
+const RfqItem = def('RfqItem', 'rfq_items', {
+  rfq_id: fk(false), product_id: fk(false), qty: qty(1), note: str(255),
+  selected_quote_item_id: fk(), po_item_id: fk(),
+});
+const RfqSupplier = def('RfqSupplier', 'rfq_suppliers', {
+  rfq_id: fk(false), supplier_id: fk(false),
+}, { indexes: [{ fields: ['rfq_id', 'supplier_id'], unique: true, name: 'rfq_suppliers_rfq_supplier' }] });
+const SupplierQuote = def('SupplierQuote', 'supplier_quotes', {
+  rfq_id: fk(false), supplier_id: fk(false), quote_ref: str(60),
+  quote_date: { type: T.DATEONLY, allowNull: false }, valid_until: { type: T.DATEONLY },
+  currency: CUR(), shipping_amount: amt(), lead_days: { type: T.INTEGER }, note: str(255),
+  attachment_url: str(255), attachment_name: str(191),
+  status: { type: T.ENUM('active', 'void'), allowNull: false, defaultValue: 'active' },
+  user_id: fk(), voided_by: fk(),
+});
+// unit_price NULL = supplier ไม่เสนอรายการนี้ · qty = จำนวนที่เสนอ (อาจน้อยกว่าที่ขอ)
+const SupplierQuoteItem = def('SupplierQuoteItem', 'supplier_quote_items', {
+  quote_id: fk(false), rfq_item_id: fk(false), product_id: fk(false),
+  qty: qty(1), unit_price: { type: T.DECIMAL(18, 2), allowNull: true },
+  discount_amount: amt(), tax_rate: { type: T.DECIMAL(5, 2), allowNull: false, defaultValue: 0 },
+  lead_days: { type: T.INTEGER }, note: str(255),
+});
+
 const link = (Child, Parent, key, as, many) => {
   Child.belongsTo(Parent, { foreignKey: key, as });
   if (many) Parent.hasMany(Child, { foreignKey: key, as: many });
@@ -636,6 +669,15 @@ link(LandedCost, GoodsReceipt, 'receipt_id', 'receipt', 'landed_costs');
 link(SupplierPayment, PurchaseOrder, 'po_id', 'po', 'payments');
 link(SupplierPayment, Supplier, 'supplier_id', 'supplier');
 link(SupplierReturn, PurchaseOrder, 'po_id', 'po', 'returns');
+link(Rfq, User, 'user_id', 'user');
+link(RfqItem, Rfq, 'rfq_id', 'rfq', 'items');
+link(RfqItem, Product, 'product_id', 'product');
+link(RfqSupplier, Rfq, 'rfq_id', 'rfq', 'suppliers');
+link(RfqSupplier, Supplier, 'supplier_id', 'supplier');
+link(SupplierQuote, Rfq, 'rfq_id', 'rfq', 'quotes');
+link(SupplierQuote, Supplier, 'supplier_id', 'supplier');
+link(SupplierQuoteItem, SupplierQuote, 'quote_id', 'quote', 'items');
+link(PurchaseOrder, Rfq, 'rfq_id', 'rfq');
 link(SupplierReturnItem, SupplierReturn, 'return_id', 'return', 'items');
 link(SupplierReturnItem, Product, 'product_id', 'product');
 link(SupplierReturnItem, GoodsReceiptItem, 'goods_receipt_item_id', 'receipt_item');
@@ -785,6 +827,7 @@ module.exports = {
   Supplier, Customer, Vehicle,
   Warehouse, StockLot, StockMovement, StockAdjustment, StockAdjustmentItem, StockTransfer, StockTransferItem,
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
+  Rfq, RfqItem, RfqSupplier, SupplierQuote, SupplierQuoteItem,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem,
   JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue,
   CheckItem, JobCheck, JobCheckResult, CHECK_STATUSES,

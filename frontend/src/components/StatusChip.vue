@@ -4,7 +4,7 @@ import { computed } from 'vue';
 const props = defineProps({ status: { type: String, default: '' } });
 const TONES = {
   open: 'info', ordered: 'info', scheduled: 'info', partial: 'warning', in_progress: 'warning',
-  delivered: 'success', received: 'success', completed: 'success', converted: 'success', posted: 'success',
+  delivered: 'success', received: 'success', closed: 'success', completed: 'success', converted: 'success', posted: 'success',
   cancelled: 'neutral', void: 'neutral', draft: 'neutral', expired: 'neutral',
   deposit: 'info', payment: 'success', refund: 'warning',
 };

@@ -185,6 +185,7 @@ const moreActions = computed(() => !!po.value && (showMoney.value || canEdit.val
         <template #subtitle>
           <StatusChip :status="po.status" /> <span>{{ po.supplier?.name }}</span> <span>· {{ date(po.order_date) }}</span>
           <span v-if="po.is_import">· {{ $t('po.isImport') }}</span>
+          <span v-if="po.rfq">· <router-link :to="`/rfqs/${po.rfq.id}`">{{ $t('rfq.fromRfq', { n: po.rfq.number }) }}</router-link></span>
           <v-chip v-if="unpriced.length" size="small" color="warning" variant="tonal" prepend-icon="mdi-tag-off-outline" class="ml-1">{{ $t('po.unpricedChip', { n: unpriced.length }) }}</v-chip>
         </template>
         <!-- ปุ่มรอง + ยกเลิก อยู่ในเมนู ⋮ เหลือปุ่มหลักแดงทึบหนึ่งปุ่ม (UX audit F8 · กฎแดง) -->

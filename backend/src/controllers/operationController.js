@@ -2,6 +2,7 @@
 const stock = require('../services/stockService');
 const purchase = require('../services/purchaseService');
 const ph = require('../services/purchaseHistoryService');
+const rfq = require('../services/rfqService');
 const sales = require('../services/salesService');
 const jobs = require('../services/jobService');
 const estimate = require('../services/repairEstimateService');
@@ -28,6 +29,27 @@ module.exports = {
   createTransfer: async (req) => hideCost(req, await stock.getTransfer(await stock.createTransfer(req.body, req.user))),
 
   // ----- purchasing -----
+  // ใบขอราคา + ใบเสนอราคา (P2) — ราคาเสนอซ่อนเหมือนราคาใน PO สำหรับผู้ไม่มี cost.view
+  listRfq: (req) => rfq.list(req.query),
+  getRfq: async (req) => hideCost(req, await rfq.get(id(req)), true),
+  createRfq: async (req) => hideCost(req, await rfq.get(await rfq.create(req.body, req.user)), true),
+  updateRfq: async (req) => hideCost(req, await rfq.get(await rfq.update(id(req), req.body, req.user)), true),
+  saveQuote: async (req) => {
+    // multipart: ช่อง data = JSON ของใบเสนอ + file = รูป/PDF (ไม่บังคับ) · JSON ล้วนก็ได้
+    let data = req.body;
+    if (typeof req.body.data === 'string') {
+      try { data = JSON.parse(req.body.data); } catch { if (req.file) removeUpload(req.file.path); throw bad('INVALID_VALUE', 'data must be JSON'); }
+    }
+    let out;
+    try { out = await rfq.saveQuote(id(req), data, req.file ? uploadUrl(req.file) : null, req.file?.displayName, req.user); } catch (e) { if (req.file) removeUpload(req.file.path); throw e; }
+    if (out.oldFile) removeUpload(out.oldFile);
+    return rfq.get(out.id);
+  },
+  voidQuote: async (req) => rfq.get(await rfq.voidQuote(id(req), Number(req.params.quoteId), req.user)),
+  selectRfq: async (req) => rfq.get(await rfq.select(id(req), req.body, req.user)),
+  createPOsFromRfq: async (req) => ({ purchase_order_ids: await rfq.createPOs(id(req), req.body, req.user), rfq: await rfq.get(id(req)) }),
+  closeRfq: async (req) => rfq.get(await rfq.setStatus(id(req), 'closed', req.user)),
+  cancelRfq: async (req) => rfq.get(await rfq.setStatus(id(req), 'cancelled', req.user)),
   listPO: async (req) => hideCost(req, await purchase.listPO(req.query), true),
   getPO: async (req) => hideCost(req, await purchase.getPO(id(req)), true),
   createPO: async (req) => purchase.getPO(await purchase.createPO(req.body, req.user)),

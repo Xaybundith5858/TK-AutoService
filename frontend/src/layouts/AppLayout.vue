@@ -70,7 +70,10 @@ const groups = [
   ] },
 ];
 const allTo = groups.flatMap((g) => g.items.map((i) => i.to));
-const isOn = (to, path) => {
+const SECTION = { '/rfqs': '/purchases' }; // หน้าลูกที่ไม่ได้อยู่ใต้ path ของเมนู (ใบขอราคา → สั่งซื้อ)
+const isOn = (to, p) => {
+  const alias = Object.keys(SECTION).find((x) => p === x || p.startsWith(`${x}/`));
+  const path = alias ? SECTION[alias] + p.slice(alias.length) : p;
   if (to === '/') return path === '/';
   const hit = (x) => x !== '/' && (path === x || path.startsWith(`${x}/`));
   return hit(to) && !allTo.some((x) => x.length > to.length && hit(x));

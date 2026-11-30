@@ -3282,3 +3282,103 @@ test('D44: PO เว้นราคาได้ → รับของไม่�
   const free = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p2.id, qty: 1, unit_price: 0 }] });
   await ok('manager', 'post', `/purchase-orders/${free.id}/receive`, { items: [{ po_item_id: free.items[0].id, qty: 1 }] });
 });
+
+test('P2 / D47: ใบขอราคา 2 supplier → ใบเสนอราคา → เทียบ (ไม่เลือกให้) → เลือกต่อรายการ → PO ละ supplier · หมดอายุ = เตือน · สิทธิ์', async () => {
+  const pA = await ok('owner', 'post', '/products', { name: 'P2 Bumper', price_retail: 90000 });
+  const pB = await ok('owner', 'post', '/products', { name: 'P2 Winch', price_retail: 90000 });
+  // ต้องมี supplier อย่างน้อย 1 · คลังสร้างไม่ได้
+  await fail('manager', 'post', '/rfqs', { supplier_ids: [], items: [{ product_id: pA.id, qty: 1 }] }, 400, 'NO_SUPPLIERS');
+  await fail('warehouse', 'post', '/rfqs', { supplier_ids: [S.supThb.id], items: [{ product_id: pA.id, qty: 1 }] }, 403);
+  const rfq = await ok('manager', 'post', '/rfqs', { supplier_ids: [S.supThb.id, S.supUsd.id], items: [{ product_id: pA.id, qty: 2 }, { product_id: pB.id, qty: 1 }], note: 'urgent' });
+  assert.match(rfq.number, /^RFQ-\d{4}-\d{5}$/);
+  assert.equal(rfq.items.length, 2);
+  assert.equal(rfq.suppliers.length, 2);
+  const iA = rfq.items.find((i) => i.product_id === pA.id);
+  const iB = rfq.items.find((i) => i.product_id === pB.id);
+  // ใบเสนอ THB: A 1,000 × 2 ส่วนลด 100 VAT 7% · B ไม่เสนอ · ขนส่ง 50
+  await fail('manager', 'post', `/rfqs/${rfq.id}/quotes`, { supplier_id: S.supThb.id, items: [{ rfq_item_id: iA.id }] }, 400, 'NO_PRICES');
+  await fail('manager', 'post', `/rfqs/${rfq.id}/quotes`, { supplier_id: S.supThb.id, items: [{ rfq_item_id: iA.id, discount_amount: 5 }] }, 400, 'INVALID_NUMBER');
+  let r = await ok('manager', 'post', `/rfqs/${rfq.id}/quotes`, {
+    supplier_id: S.supThb.id, quote_ref: 'Q-THB-1', valid_until: today, shipping_amount: 50, lead_days: 3,
+    items: [{ rfq_item_id: iA.id, unit_price: 1000, discount_amount: 100, tax_rate: 7 }, { rfq_item_id: iB.id }],
+  });
+  const qThb = r.quotes.find((q) => q.supplier_id === S.supThb.id);
+  assert.equal(qThb.items_total, '2033.00'); // (2000 − 100) × 1.07
+  assert.equal(qThb.quote_total, '2083.00');
+  // ใบเสนอ USD: A 20 USD/ชิ้น · B 300 USD
+  r = await ok('manager', 'post', `/rfqs/${rfq.id}/quotes`, {
+    supplier_id: S.supUsd.id, currency: 'USD', items: [{ rfq_item_id: iA.id, unit_price: 20 }, { rfq_item_id: iB.id, unit_price: 300 }],
+  });
+  const usdRate = r.compare_rates.USD;
+  const offA = r.items.find((i) => i.id === iA.id).offers;
+  const thbOffer = offA.find((o) => o.supplier_id === S.supThb.id);
+  const usdOffer = offA.find((o) => o.supplier_id === S.supUsd.id);
+  assert.equal(thbOffer.unit_net, '1016.50');
+  assert.equal(thbOffer.unit_net_thb, 101650);
+  assert.equal(usdOffer.unit_net_thb, Math.round(20 * Number(usdRate) * 100));
+  assert.equal([thbOffer, usdOffer].filter((o) => o.lowest).length, 1); // ป้ายถูกสุด 1 ราย
+  assert.equal(r.items.every((i) => i.selected_quote_item_id === null), true); // ไม่เลือกให้อัตโนมัติ
+  // คลังเห็น RFQ แต่ไม่เห็นราคา
+  const wh = await ok('warehouse', 'get', `/rfqs/${rfq.id}`);
+  assert.equal(wh.quotes[0].items[0].unit_price, undefined);
+  assert.equal(wh.items[0].offers[0].unit_net_thb, undefined);
+  // เลือกรายการที่ supplier ไม่ได้เสนอราคาไม่ได้
+  const thbB = r.items.find((i) => i.id === iB.id).offers.find((o) => o.supplier_id === S.supThb.id);
+  await fail('manager', 'put', `/rfqs/${rfq.id}/selection`, { items: [{ rfq_item_id: iB.id, quote_item_id: thbB.quote_item_id }] }, 400, 'QUOTE_UNPRICED');
+  await fail('manager', 'post', `/rfqs/${rfq.id}/create-po`, {}, 400, 'NOTHING_SELECTED');
+  const usdB = r.items.find((i) => i.id === iB.id).offers.find((o) => o.supplier_id === S.supUsd.id);
+  await ok('manager', 'put', `/rfqs/${rfq.id}/selection`, { items: [{ rfq_item_id: iA.id, quote_item_id: thbOffer.quote_item_id }, { rfq_item_id: iB.id, quote_item_id: usdB.quote_item_id }] });
+  // สร้าง PO: 2 ใบ ราคาตามใบเสนอ
+  const out = await ok('manager', 'post', `/rfqs/${rfq.id}/create-po`, {});
+  assert.equal(out.purchase_order_ids.length, 2);
+  assert.equal(out.rfq.status, 'closed');
+  const pos = await Promise.all(out.purchase_order_ids.map((id) => ok('manager', 'get', `/purchase-orders/${id}`)));
+  const poThb = pos.find((p) => p.supplier_id === S.supThb.id);
+  const poUsd = pos.find((p) => p.supplier_id === S.supUsd.id);
+  assert.equal(poThb.total_amount, '2083.00');
+  assert.equal(poThb.shipping_amount, '50.00');
+  assert.equal(poThb.rfq_id, rfq.id);
+  assert.equal(poThb.items[0].quote_item_id, thbOffer.quote_item_id);
+  assert.equal(poUsd.currency, 'USD');
+  assert.equal(poUsd.total_amount, '300.00');
+  // RFQ ปิดแล้ว บันทึกใบเสนอไม่ได้
+  await fail('manager', 'post', `/rfqs/${rfq.id}/quotes`, { supplier_id: S.supThb.id, items: [{ rfq_item_id: iA.id, unit_price: 1 }] }, 409, 'RFQ_LOCKED');
+
+  // ใบเสนอหมดอายุ: เตือน (409) แล้วยืนยันได้ · ยกเลิกใบเสนอที่สั่งแล้วไม่ได้
+  const rfq2 = await ok('manager', 'post', '/rfqs', { supplier_ids: [S.supThb.id], items: [{ product_id: pA.id, qty: 1 }, { product_id: pB.id, qty: 1 }] });
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  const r2 = await ok('manager', 'post', `/rfqs/${rfq2.id}/quotes`, {
+    supplier_id: S.supThb.id, quote_date: yesterday, valid_until: yesterday, shipping_amount: 40,
+    items: rfq2.items.map((i) => ({ rfq_item_id: i.id, unit_price: 500 })),
+  });
+  assert.equal(r2.quotes[0].expired, true);
+  const o1 = r2.items[0].offers[0];
+  const o2 = r2.items[1].offers[0];
+  await ok('manager', 'put', `/rfqs/${rfq2.id}/selection`, { items: [{ rfq_item_id: r2.items[0].id, quote_item_id: o1.quote_item_id }] });
+  const exp = await fail('manager', 'post', `/rfqs/${rfq2.id}/create-po`, {}, 409, 'QUOTE_EXPIRED');
+  assert.equal(exp.error.details.quotes.length, 1);
+  const first = await ok('manager', 'post', `/rfqs/${rfq2.id}/create-po`, { confirm_expired: true });
+  assert.equal(first.rfq.status, 'open'); // ยังเหลืออีกรายการ
+  const po1 = await ok('manager', 'get', `/purchase-orders/${first.purchase_order_ids[0]}`);
+  assert.equal(po1.shipping_amount, '40.00');
+  await fail('manager', 'post', `/rfqs/${rfq2.id}/quotes/${r2.quotes[0].id}/void`, {}, 409, 'QUOTE_ORDERED');
+  // รอบที่ 2 จากใบเสนอเดิม: ไม่คิดค่าขนส่งซ้ำ
+  await ok('manager', 'put', `/rfqs/${rfq2.id}/selection`, { items: [{ rfq_item_id: r2.items[1].id, quote_item_id: o2.quote_item_id }] });
+  const second = await ok('manager', 'post', `/rfqs/${rfq2.id}/create-po`, { confirm_expired: true });
+  const po2 = await ok('manager', 'get', `/purchase-orders/${second.purchase_order_ids[0]}`);
+  assert.equal(po2.shipping_amount, '0.00');
+  assert.equal(second.rfq.status, 'closed');
+
+  // แก้ RFQ: ลบ supplier ที่มีใบเสนอไม่ได้ · ราคาเสนอเดิมคงอยู่ · ยกเลิก RFQ
+  const rfq3 = await ok('manager', 'post', '/rfqs', { supplier_ids: [S.supThb.id, S.supUsd.id], items: [{ product_id: pA.id, qty: 1 }] });
+  await ok('manager', 'post', `/rfqs/${rfq3.id}/quotes`, { supplier_id: S.supThb.id, items: [{ rfq_item_id: rfq3.items[0].id, unit_price: 10 }] });
+  await fail('manager', 'put', `/rfqs/${rfq3.id}`, { supplier_ids: [S.supUsd.id], items: [{ product_id: pA.id, qty: 1 }] }, 409, 'SUPPLIER_HAS_QUOTE');
+  const upd = await ok('manager', 'put', `/rfqs/${rfq3.id}`, { supplier_ids: [S.supThb.id], items: [{ product_id: pA.id, qty: 4 }, { product_id: pB.id, qty: 1 }] });
+  assert.equal(upd.items.length, 2);
+  assert.equal(upd.quotes[0].items.length, 1);
+  const c = await ok('manager', 'post', `/rfqs/${rfq3.id}/cancel`, {});
+  assert.equal(c.status, 'cancelled');
+  const list = await ok('accountant', 'get', '/rfqs');
+  const row = list.rows.find((x) => x.id === rfq.id);
+  assert.equal(Number(row.ordered_count), 2);
+});
