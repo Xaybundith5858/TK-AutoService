@@ -1582,6 +1582,7 @@ export default {
   'err.WRONG_PASSWORD': ['ລະຫັດຜ່ານປັດຈຸບັນບໍ່ຖືກຕ້ອງ', 'รหัสผ่านปัจจุบันไม่ถูกต้อง', 'Current password is wrong'],
   'err.CANNOT_CHANGE_SELF': ['ປິດບັນຊີ ຫຼື ປ່ຽນບົດບາດຂອງຕົນເອງບໍ່ໄດ້', 'ปิดบัญชีหรือเปลี่ยนบทบาทของตัวเองไม่ได้', 'You cannot disable yourself or change your own role'],
   'err.INVALID_FILE': ['ຮອງຮັບສະເພາະຮູບ JPG, PNG, WEBP ບໍ່ເກີນ 5MB', 'รองรับเฉพาะรูป JPG, PNG, WEBP ไม่เกิน 5MB', 'Only JPG, PNG or WEBP images up to 5MB'],
+  'err.INVALID_DOC': ['ຮອງຮັບສະເພາະ PDF ຫຼື ຮູບ JPG, PNG, WEBP ບໍ່ເກີນ 10MB', 'รองรับเฉพาะ PDF หรือรูป JPG, PNG, WEBP ไม่เกิน 10MB', 'Only PDF or JPG, PNG, WEBP images up to 10MB'],
   'err.PAYMENT_ALREADY_REFUNDED': ['ລາຍການນີ້ຖືກຄືນເງິນບາງສ່ວນແລ້ວ ຍົກເລີກບໍ່ໄດ້', 'รายการนี้ถูกคืนเงินบางส่วนแล้ว ยกเลิกไม่ได้', 'Part of this payment was already refunded'],
   'err.BACKDATE_DENIED': ['ລົງວັນທີຍ້ອນຫຼັງໄດ້ສະເພາະຜູ້ມີສິດດ້ານການເງິນ', 'ลงวันที่ย้อนหลังได้เฉพาะผู้มีสิทธิ์ด้านการเงิน', 'Only finance roles can backdate a document'],
   'err.FUTURE_DATE': ['ວັນທີເອກະສານເປັນວັນໃນອະນາຄົດບໍ່ໄດ້', 'วันที่เอกสารเป็นวันในอนาคตไม่ได้', 'The document date cannot be in the future'],

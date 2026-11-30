@@ -81,10 +81,12 @@ const multerDoc = multer({
     filename: (req, file, cb) => cb(null, `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${DOC_EXT[file.mimetype]}`),
   }),
   limits: { fileSize: 10 * 1024 * 1024, files: 1 },
-  fileFilter: (req, file, cb) => (DOC_EXT[file.mimetype] ? cb(null, true) : cb(bad('INVALID_FILE', 'Only PDF, JPG, PNG or WEBP files are allowed'))),
+  fileFilter: (req, file, cb) => (DOC_EXT[file.mimetype] ? cb(null, true) : cb(bad('INVALID_DOC', 'Only PDF, JPG, PNG or WEBP files are allowed'))),
 }).single('file');
 function uploadDoc(req, res, next) {
   multerDoc(req, res, async (err) => {
+    // ไฟล์เกิน 10MB ฯลฯ → INVALID_DOC (ข้อความบอก PDF/รูป 10MB ไม่ใช่ข้อความของรูปสินค้า 5MB)
+    if (err instanceof multer.MulterError) return next(bad('INVALID_DOC', err.message));
     if (err || !req.file) return next(err);
     try {
       const fh = await fs.promises.open(req.file.path, 'r');
@@ -92,7 +94,7 @@ function uploadDoc(req, res, next) {
       try { await fh.read(buf, 0, 12, 0); } finally { await fh.close(); }
       if (!DOC_MAGIC[req.file.mimetype]?.(buf)) {
         await fs.promises.unlink(req.file.path).catch(() => {});
-        return next(bad('INVALID_FILE', 'File content does not match its type'));
+        return next(bad('INVALID_DOC', 'File content does not match its type'));
       }
       // ชื่อไฟล์จาก browser มาเป็น latin1 → แปลงกลับเป็น UTF-8 (ชื่อลาว/ไทย)
       req.file.displayName = Buffer.from(req.file.originalname || '', 'latin1').toString('utf8').slice(0, 191);

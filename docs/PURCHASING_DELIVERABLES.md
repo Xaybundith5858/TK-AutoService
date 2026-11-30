@@ -18,12 +18,12 @@
 
 | migration | เพิ่ม | ฐานทดสอบเจ้าของ | ฐานจริง |
 |---|---|---|---|
-| 025 | `purchase_order_items.unit_price` NULL ได้ | รันแล้ว | **ยังไม่รัน** |
-| 026 | `purchase_orders.rfq_id`, `purchase_order_items.quote_item_id` + ตาราง `rfqs`, `rfq_items`, `rfq_suppliers`, `supplier_quotes`, `supplier_quote_items` | รันแล้ว | **ยังไม่รัน** |
-| 027 | `products.target_stock` + ตาราง `po_item_links` | รันแล้ว | **ยังไม่รัน** |
-| 028 | `purchase_order_items.closed_qty`, `purchase_orders.closed_at/closed_by/close_note`, `goods_receipts.attachment_url/attachment_name` + ตาราง `goods_receipt_issues` | รันแล้ว (สำรอง `backups/tk_autoservice_test-20261130-1758.sql`) | **ยังไม่รัน** |
+| 025 | `purchase_order_items.unit_price` NULL ได้ | รันแล้ว | รันแล้ว |
+| 026 | `purchase_orders.rfq_id`, `purchase_order_items.quote_item_id` + ตาราง `rfqs`, `rfq_items`, `rfq_suppliers`, `supplier_quotes`, `supplier_quote_items` | รันแล้ว | รันแล้ว |
+| 027 | `products.target_stock` + ตาราง `po_item_links` | รันแล้ว | รันแล้ว |
+| 028 | `purchase_order_items.closed_qty`, `purchase_orders.closed_at/closed_by/close_note`, `goods_receipts.attachment_url/attachment_name` + ตาราง `goods_receipt_issues` | รันแล้ว (สำรอง `backups/tk_autoservice_test-20261130-1758.sql`) | รันแล้ว 2026-11-30 (สำรอง `backups/tk_autoservice-20261130-1837.sql`) |
 
-ฐานทดสอบเจ้าของหลัง 028: 79 ตาราง 950 คอลัมน์ 352 แถว (ตรงโครงสร้างฐานทิ้ง) · ฐานจริง 72 ตาราง 874 คอลัมน์ 320 แถว ไม่ถูกแตะ
+ฐานทดสอบเจ้าของหลัง 028: 79 ตาราง 950 คอลัมน์ 352 แถว · ฐานจริงหลัง 028: 72 → 79 ตาราง, 874 → 950 คอลัมน์ (โครงสร้างตรงฐานทดสอบทุกคอลัมน์), 320 → 324 แถว = schema_migrations +4 เท่านั้น ข้อมูลเดิมทุกตารางจำนวนแถวเท่าเดิม
 
 API ใหม่ (ทั้งหมดตรวจสิทธิ์ที่ backend):
 - P1/P2: `PUT /purchase-orders/:id` (ใส่ราคา), `/rfqs` (GET/POST/PUT), `/rfqs/:id/quotes`, `/quotes/:quoteId/void`, `/selection`, `/create-po`, `/close`, `/cancel`
@@ -35,8 +35,9 @@ API ใหม่ (ทั้งหมดตรวจสิทธิ์ที่ b
 
 | ชุด | ผล |
 |---|---|
-| backend `api.test.js` (ฐาน `tk_autoservice_p1_test`) | **76/76** |
-| Playwright E2E (backend 4102 + frontend 5182) | **18/18** — เพิ่ม `rfq.spec.js`, `reorder.spec.js`, `receive-issues.spec.js`, `purchase-reports.spec.js` |
+| backend `api.test.js` (ฐาน `tk_autoservice_p1_test`) | **77/77** (เพิ่มเทสต์ P5 PO ดอลลาร์/กีบ) |
+| Playwright E2E (backend 4102 + frontend 5182) | **19/19** — เพิ่ม `rfq.spec.js`, `reorder.spec.js`, `receive-issues.spec.js` (+ แนบไฟล์ผ่านหน้าต่างเลือกไฟล์), `purchase-reports.spec.js` |
+| พิมพ์รายงานเป็น PDF (Edge print, A4) 5 รายงานใหม่ | ครบทุกแถว (PO ค้างรับ: จอ 50 / PDF 73 แถว), หัวตารางซ้ำทุกหน้า |
 | security probe `security.test.js` (ฐาน `tk_autoservice_sec_test`) | 10/10 กลุ่ม |
 | audit probe `audit.test.js` (ฐาน `tk_autoservice_sec_test`) | 8/8 กลุ่ม |
 | axe-core หน้าจัดซื้อใหม่ทั้งหมด × 2 ธีม × 1366/390 | 0 |
@@ -65,8 +66,11 @@ API ใหม่ (ทั้งหมดตรวจสิทธิ์ที่ b
 
 ## 5. สิ่งที่เจ้าของต้องทำ / ยังไม่เสร็จ
 
-1. ฐานจริงยังไม่มี migration 025–028 → ก่อนใช้จัดซื้อชุดใหม่ที่ร้าน: `cd backend && npm run db:backup` แล้ว `npm run db:migrate` (หรือได้เองตอนติดตั้งชุดใหม่ผ่าน `update.cmd`)
-2. backend ทดสอบของเจ้าของ (4101) ต้องเปิดใหม่จึงจะเห็นฟีเจอร์ P4/P5
+1. ~~ฐานจริงยังไม่มี migration 025–028~~ → รันแล้ว 2026-11-30 (สำรอง `backups/tk_autoservice-20261130-1837.sql`)
+2. ~~backend 4101 ต้องเปิดใหม่~~ → เปิดใหม่แล้ว (18:23 หลัง commit P5) route ใหม่ตอบ 401 ไม่ใช่ 404
 3. ข้อสมมติ C49–C56 รอเจ้าของยืนยัน (ค่าตั้งต้นทำตามคำแนะนำ)
+4. ฟีเจอร์ใหม่ที่รอเจ้าของตัดสินว่าจะทำไหม: เทียบราคาผู้ขายรวมใบเสนอราคาที่ยังไม่ได้ซื้อ · ผูกบิลสั่งจองผ่านเส้นทางใบขอราคา → PO
 
-ยังไม่ได้ตรวจ: อุปกรณ์จริงไม่เกี่ยว · PDF ของรายงานใช้การพิมพ์ของเบราว์เซอร์ · แนบไฟล์ผ่านหน้าต่างเลือกไฟล์จริงของ OS (E2E ไม่ได้กด) · รายงาน P5 กับ PO สกุล LAK/USD ตรวจด้วยสูตร ไม่มีเทสต์แยกสกุล · เทียบราคาผู้ขายใช้ใบรับจริงเท่านั้น (ไม่รวมใบเสนอราคาที่ไม่ได้ซื้อ) · ลิงก์บิลสั่งจองผ่านเส้นทาง RFQ → PO ยังไม่ผูก (ผูกเฉพาะ PO จากหน้าแนะนำ)
+ตรวจเพิ่ม 2026-11-30 (QA_REPORT ข้อ 74): รายงาน P5 กับ PO ดอลลาร์/กีบ มีเทสต์แล้ว · แนบไฟล์กดปุ่มจริงจนหน้าต่างเลือกไฟล์ของเบราว์เซอร์เปิด (Playwright filechooser) · พิมพ์ PDF 5 รายงานด้วย Edge
+
+ยังไม่ได้ตรวจ: การคลิกในหน้าต่าง Windows เอง (เป็นของ OS ไม่ใช่ของโปรแกรม) · พิมพ์ออกเครื่องพิมพ์จริง

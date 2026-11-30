@@ -1165,7 +1165,7 @@ function exportExcelNow() {
               <tr v-for="r in lim('rows', data.rows)" :key="r.id">
                 <td>{{ date(r.receipt_date) }}</td>
                 <td><router-link :to="`/purchases/${r.po_id}`" class="link num">{{ r.number }}</router-link><div class="small muted">{{ r.po_no }}</div></td>
-                <td>{{ r.supplier_name }}</td><td>{{ r.warehouse_name }}</td>
+                <td class="gr-name">{{ r.supplier_name }}</td><td class="gr-name">{{ r.warehouse_name }}</td>
                 <td class="num">{{ num(r.qty) }}<div class="small muted">{{ $t('rep.linesShort', { n: r.line_count }) }}</div></td>
                 <td class="num" :class="{ 'text-warning font-weight-bold': r.damaged }">{{ r.damaged || '' }}</td>
                 <td class="num" :class="{ 'text-warning font-weight-bold': r.rejected }">{{ r.rejected || '' }}</td>
@@ -1393,7 +1393,12 @@ function exportExcelNow() {
 .pl .row.total { font-weight: 700; font-size: var(--fs-md); border-bottom: 0; border-top: 2px solid var(--c-text); margin-top: var(--sp-2); }
 .print-title { display: none; margin-bottom: 12px; }
 .print-logo { width: 14mm; height: 14mm; object-fit: contain; }
-@media print { .print-title { display: block; } .dc-detail { min-width: 210px !important; } }
+@media print {
+  .print-title { display: block; } .dc-detail { min-width: 210px !important; }
+  /* A4: การ์ดสรุปเรียงแถวเดียว (เดิมขึ้น 3 + 1) · ชื่อ supplier/คลังในใบรับไม่บีบเหลือคำละบรรทัด */
+  .kpis, .kpis-4 { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+  .v-table td.gr-name { min-width: 90px !important; } /* ชนะ min-width: 0 !important ของตารางพิมพ์ใน tokens.css */
+}
 .cur-toggle { height: 40px; }
 .lak { font-size: 12px; color: var(--c-muted); font-weight: 400; }
 .kpi-sub { font-size: var(--fs-sm); color: var(--c-muted); margin-top: 2px; text-align: left; }

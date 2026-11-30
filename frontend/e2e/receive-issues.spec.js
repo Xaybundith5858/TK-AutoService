@@ -71,3 +71,38 @@ test('receive with damaged + rejected → stock only the good ones, rest stays o
   expect([po.status, po.items[0].closed_qty, po.close_note]).toEqual(['received', 4, 'Supplier has no replacement']);
   await expect(page.getByRole('button', { name: 'Receive goods' })).toHaveCount(0);
 });
+
+// แนบไฟล์ใบรับผ่านปุ่มจริง → หน้าต่างเลือกไฟล์ของเบราว์เซอร์ (filechooser) — ใกล้ที่สุดกับการกดเลือกไฟล์จริง
+test('attach delivery note through the file chooser: PDF → link, replace with image, fake file refused', async ({ page, request }) => {
+  await page.goto(`/purchases/${D.po.id}`);
+  const pick = async (name) => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name }).first().click()]);
+    return chooser;
+  };
+  // 1) PDF (ชื่อลาว) → ลิงก์ชื่อไฟล์ขึ้น
+  let ch = await pick('Attach delivery note');
+  expect(ch.isMultiple()).toBe(false);
+  await ch.setFiles({ name: 'ໃບສົ່ງຂອງ-001.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n') });
+  const link = page.locator('a.attach').first();
+  await expect(link).toHaveText(/ໃບສົ່ງຂອງ-001\.pdf/);
+  let po = await api(request, 'GET', `/purchase-orders/${D.po.id}`);
+  const url1 = po.receipts[0].attachment_url;
+  expect(url1).toMatch(/\.pdf$/);
+  const f1 = await request.get(url1);
+  expect([f1.status(), f1.headers()['content-type']]).toEqual([200, 'application/pdf']);
+
+  // 2) เปลี่ยนเป็นรูป PNG → ชื่อใหม่ ไฟล์เก่าถูกลบ
+  ch = await pick('Replace attachment');
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a1c2b5f20000000049454e44ae426082', 'hex');
+  await ch.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png });
+  await expect(link).toHaveText(/photo\.png/);
+  po = await api(request, 'GET', `/purchase-orders/${D.po.id}`);
+  expect(po.receipts[0].attachment_url).toMatch(/\.png$/);
+  expect((await request.get(url1)).status()).toBe(404);
+
+  // 3) ไฟล์ปลอม (ข้อความตั้งชื่อ .pdf) → ข้อความผิดพลาดบอกชนิดที่รับได้ ไฟล์เดิมยังอยู่
+  ch = await pick('Replace attachment');
+  await ch.setFiles({ name: 'fake.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
+  await expect(page.getByText('Only PDF or JPG, PNG, WEBP images up to 10MB')).toBeVisible();
+  await expect(link).toHaveText(/photo\.png/);
+});

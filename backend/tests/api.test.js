@@ -3557,3 +3557,39 @@ test('P5: Dashboard + รายงานจัดซื้อ — ค้าง�
   await fail('sales', 'get', '/purchase-dashboard', null, 403);
   await fail('manager', 'get', '/reports/goods-receipts?from=2026-12-01&to=2026-01-01', null, 400);
 });
+
+test('P5: รายงานจัดซื้อกับ PO ดอลลาร์/กีบ — ≈ บาทคิดด้วยเรตของเอกสาร (USD ×, LAK ÷)', async () => {
+  const p = await ok('owner', 'post', '/products', { name: 'P5 FX Lamp', price_retail: 50000 });
+  const sU = await ok('owner', 'post', '/suppliers', { name: 'P5 USD Co', currency: 'USD' });
+  const sL = await ok('owner', 'post', '/suppliers', { name: 'P5 LAK Co', currency: 'LAK' });
+  // USD: 10 × 2.00 เรต 35 บาท/ดอลลาร์ · รับ 4 ที่เรต 35 → ค่าของ 280 บาท
+  const poU = await ok('manager', 'post', '/purchase-orders', { supplier_id: sU.id, currency: 'USD', exchange_rate: 35, items: [{ product_id: p.id, qty: 10, unit_price: 2 }] });
+  await ok('manager', 'post', `/purchase-orders/${poU.id}/receive`, { exchange_rate: 35, items: [{ po_item_id: poU.items[0].id, qty: 4 }] });
+  // LAK: 5 × 60,000 กีบ เรต 600 กีบ/บาท · รับ 2 → 120,000 กีบ = 200 บาท
+  const poL = await ok('manager', 'post', '/purchase-orders', { supplier_id: sL.id, currency: 'LAK', exchange_rate: 600, items: [{ product_id: p.id, qty: 5, unit_price: 60000 }] });
+  await ok('manager', 'post', `/purchase-orders/${poL.id}/receive`, { exchange_rate: 600, items: [{ po_item_id: poL.items[0].id, qty: 2 }] });
+
+  // ค้างรับ: USD 6 × 2 = 12.00 USD ≈ 420 บาท · LAK 3 × 60,000 = 180,000 กีบ ≈ 300 บาท
+  const out = await ok('manager', 'get', '/reports/po-outstanding?q=P5%20FX');
+  const o = Object.fromEntries(out.rows.map((r) => [r.currency, [r.left_qty, r.left_amount, r.left_thb]]));
+  assert.deepEqual(o.USD, [6, '12.00', 42000]);
+  assert.deepEqual(o.LAK, [3, '180000.00', 30000]);
+  assert.equal(out.total.left_thb, 72000);
+
+  // ใบรับ: ค่าของเป็นบาทตามเรตใบรับ
+  const gr = await ok('manager', 'get', '/reports/goods-receipts');
+  const g = Object.fromEntries(gr.rows.filter((r) => [poU.number, poL.number].includes(r.po_no)).map((r) => [r.currency, r.goods_thb]));
+  assert.deepEqual(g, { USD: 28000, LAK: 20000 });
+
+  // หนี้ผู้ขาย: ยอดสกุลเดิม + ≈ บาท แยกต่อสกุล
+  const pay = await ok('accountant', 'get', '/reports/payables');
+  const rU = pay.rows.find((r) => r.supplier_id === sU.id);
+  const rL = pay.rows.find((r) => r.supplier_id === sL.id);
+  assert.deepEqual([rU.currency, rU.payable, rU.payable_thb], ['USD', '8.00', 28000]);
+  assert.deepEqual([rL.currency, rL.payable, rL.payable_thb], ['LAK', '120000.00', 20000]);
+
+  // เทียบราคา: ต้นทุน/หน่วยเป็นบาท USD 70 < LAK 100 → USD ถูกสุด แพงกว่า 42.86%
+  const cmp = await ok('manager', 'get', '/reports/supplier-compare?q=P5%20FX');
+  const pr = cmp.products.find((x) => x.product_id === p.id);
+  assert.deepEqual(pr.suppliers.map((s) => [s.supplier_id, s.last_cost, s.lowest, s.diff_bp]), [[sU.id, 7000, true, 0], [sL.id, 10000, false, 4286]]);
+});
