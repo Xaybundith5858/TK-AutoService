@@ -29,6 +29,7 @@ const T = {
   home: { lo: 'ທຸກຫົວຂໍ້', th: 'ทุกหัวข้อ', en: 'All topics' },
   pdf: { lo: 'ດາວໂຫລດ PDF', th: 'ดาวน์โหลด PDF', en: 'Download PDF' },
   pdfAll: { lo: 'ຄູ່ມືສະບັບເຕັມ (PDF)', th: 'คู่มือฉบับเต็ม (PDF)', en: 'Complete manual (PDF)' },
+  modules: { lo: 'ໝວດ', th: 'หมวด', en: 'Sections' },
   print: { lo: 'ພິມບົດນີ້', th: 'พิมพ์บทนี้', en: 'Print this article' },
   tips: { lo: 'ກົດ (?) ຢູ່ແຖບດ້ານເທິງ ຫຼື F1 ໃນທຸກໜ້າ ເພື່ອເປີດວິທີໃຊ້ຂອງໜ້ານັ້ນ', th: 'กด (?) ที่แถบด้านบน หรือ F1 ในทุกหน้า เพื่อเปิดวิธีใช้ของหน้านั้น', en: 'Press (?) in the top bar or F1 on any page to open help for that page' },
   articles: { lo: 'ບົດຄວາມ', th: 'บทความ', en: 'articles' },
@@ -43,6 +44,7 @@ const nextId = computed(() => (idx.value >= 0 && idx.value < ORDER.length - 1 ? 
 const currentModule = computed(() => (props.id ? moduleOf(props.id) : null));
 
 // PDF: ลาว = คู่มือรายหมวด · ไทย/อังกฤษ = คู่มือฉบับเต็มภาษานั้น
+const jumpTo = (id) => { const el = document.getElementById(`mod-${id}`); el?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); el?.querySelector('.mod-item')?.focus({ preventScroll: true }); };
 const fullPdf = (lc) => `${PDF_BASE}/${lc}/TK-AutoService-Manual-${lc}.pdf`;
 const pdfFor = (id) => {
   if (locale.value !== 'lo') return fullPdf(locale.value);
@@ -128,8 +130,12 @@ function print() { window.print(); }
 
         <template v-else-if="articles">
           <div class="tip card">{{ tt('tips') }}</div>
+          <!-- มือถือ: ไปหมวดได้ทันที (หน้ายาว 28 บทความ) — แถวเดียวเลื่อนข้าง -->
+          <nav class="mod-jump no-print" :aria-label="tt('modules')">
+            <button v-for="m in MODULES" :key="m.id" type="button" class="jump-chip" @click="jumpTo(m.id)"><v-icon :icon="m.icon" size="16" />{{ L(m.title, locale) }}</button>
+          </nav>
           <div class="help-modules">
-            <section v-for="m in MODULES" :key="m.id" class="card card-pad-lg mod">
+            <section v-for="m in MODULES" :id="`mod-${m.id}`" :key="m.id" class="card card-pad-lg mod">
               <h2 class="mod-title"><span class="mod-icon"><v-icon :icon="m.icon" size="20" /></span>{{ L(m.title, locale) }}
                 <small class="muted">{{ m.articles.length }} {{ tt('articles') }}</small></h2>
               <button v-for="id in m.articles" :key="id" type="button" class="mod-item" @click="open(id)">
@@ -165,7 +171,9 @@ function print() { window.print(); }
 .help-main { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-4); }
 .crumb { font-size: var(--fs-xs); }
 .tip { padding: var(--sp-3) var(--sp-4); background: var(--c-info-soft); border-color: transparent; font-size: var(--fs-sm); }
-.help-modules { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: var(--sp-4); }
+.help-modules { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: var(--sp-4); align-items: start; } /* การ์ดสูงตามเนื้อหา ไม่ยืดเป็นกล่องว่าง */
+.mod { scroll-margin-top: 76px; }
+.mod-jump { display: none; }
 .mod-title { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; margin: 0 0 var(--sp-2); }
 .mod-title small { margin-left: auto; font-weight: 400; font-size: var(--fs-xs); }
 .mod-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--c-steel-soft); color: var(--c-text); }
@@ -186,6 +194,13 @@ function print() { window.print(); }
   .help-nav { position: static; max-height: none; }
   .help-toc { display: none; }
   .help-modules { grid-template-columns: 1fr; }
+  .mod-jump { display: flex; gap: var(--sp-2); overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); padding-right: var(--sp-6); }
+  .mod-jump::-webkit-scrollbar { display: none; }
+  .jump-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 var(--sp-3); border: 1px solid var(--c-border); border-radius: 999px; background: var(--c-surface); color: var(--c-text); font-size: var(--fs-sm); white-space: nowrap; }
+  .jump-chip:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 1px; }
+  .pdfs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pdfs > b { grid-column: 1 / -1; }
+  .pdfs .v-btn { min-height: 40px; }
 }
 @media print {
   .help-layout { display: block; }

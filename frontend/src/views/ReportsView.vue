@@ -1119,7 +1119,12 @@ function exportExcel() {
 .pl-side { min-width: 0; }
 .kpis-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 1100px) { .kpis-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .kpis-4 { grid-template-columns: 1fr; } }
+/* มือถือ: การ์ดตัวเลข 2 คอลัมน์ (เดิม 1 คอลัมน์ ยาว ~650px ก่อนถึงกราฟ) */
+@media (max-width: 560px) { .kpis-4, .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); } }
+/* มือถือ: ตารางรายงานเลื่อนข้าง คอลัมน์แรก (ช่วงเวลา/ชื่อ) ค้างไว้ ไม่หลุดว่ากำลังดูแถวไหน */
+@media (max-width: 600px) {
+  .v-table :deep(.v-table__wrapper > table > tbody > tr > td:first-child), .v-table :deep(.v-table__wrapper > table > thead > tr > th:first-child), .v-table :deep(.v-table__wrapper > table > tfoot > tr > td:first-child) { position: sticky; left: 0; z-index: 1; background: var(--c-surface); box-shadow: 1px 0 0 var(--c-border); }
+}
 @media (max-width: 1100px) { .pl-grid { grid-template-columns: 1fr; } }
 @media print { .pl-grid { display: block; } }
 .pl .row { display: flex; justify-content: space-between; padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border); }

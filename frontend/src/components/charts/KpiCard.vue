@@ -63,4 +63,10 @@ const color = (t) => `var(--c-${t === 'primary' ? 'primary' : t})`;
 .min-w-0 { min-width: 0; }
 .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-width: 0; flex: 1 1 auto; line-height: 1.35; }
 .clamp1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 560px) { /* 2 การ์ดต่อแถว: ตัดเส้นแนวโน้ม ตัวเลขเล็กลง ตัดบรรทัดได้แทนล้น */
+  .kpi { padding: var(--sp-3); }
+  .kpi-spark { display: none; }
+  .kpi-num { font-size: 17px; white-space: normal; overflow-wrap: anywhere; }
+  .kpi-mid { min-height: 0; }
+}
 </style>

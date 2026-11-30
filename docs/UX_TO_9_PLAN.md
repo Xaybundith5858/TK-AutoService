@@ -66,3 +66,8 @@ Measured after each step: sweep at 5 sizes × 7 roles, E2E, keyboard tests, comp
 - axe-core approved and added (devDependency). 690 → 0 violations across 31 screens × 2 widths × 2 themes + 6 dialogs
 - Score 7.97 → **7.98**, ≥ 8.0: 24 → **28/31** (`QA_REPORT.md` section 64). Accessibility capped at 8 until a real screen-reader pass (Phase C)
 - Left below 8: Dashboard S02, Reports S25, Help S27
+
+## Progress, round 4 (2026-11-30)
+- Dashboard phone: 3 rows per card + view-all links (page 5156 → 4332 px). Reports phone: 2-column KPIs, sticky first table column. Help: module jump row
+- Score 7.98 → **8.00**, ≥ 8.0: 28 → **30/31** (`QA_REPORT.md` section 65)
+- Left below 8: Reports S25 7.8 (visual V 7, loading/empty states S 7) · above 9 needs Phase C (real users, devices, screen reader)

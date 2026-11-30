@@ -3,12 +3,17 @@
 // รายงานบริหารแบบ BOTH: ยอดบาท (สกุลฐาน) + ยอดกีบตามเรตของเอกสารแต่ละใบ · เงินที่รับแสดงยอดจริงแยกสกุล ไม่บวกข้ามสกุล
 import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useDisplay } from 'vuetify';
 import api from '../api';
 import { useApp } from '../stores/app';
 import { thb, cur, lak, num, date, dateTime, today, monthStart, locName } from '../utils/format';
 import StatusChip from '../components/StatusChip.vue';
 import DateField from '../components/DateField.vue';
 import RepairSummaryCard from '../components/RepairSummaryCard.vue';
+
+// มือถือ: รายการในการ์ดแสดง 3 แถวแรก (หน้ายาวเกิน 5,000px) — ปุ่ม 'ເບິ່ງທັງໝົດ' ของการ์ดพาไปข้อมูลเต็ม
+const { xs } = useDisplay();
+const cap = (arr, n = 6) => (arr || []).slice(0, xs.value ? 3 : n);
 
 const app = useApp();
 const { t, locale } = useI18n();
@@ -206,6 +211,7 @@ const actions = computed(() => {
 
 // ---------- กิจกรรมล่าสุด ----------
 const actTab = ref('orders');
+const ACT_TO = { orders: '/orders', payments: '/finance', returns: '/orders', stock: { path: '/stock', query: { tab: 'movements' } } };
 const actTabs = computed(() => ['orders', 'payments', 'returns', 'stock'].filter((k) => d.value?.recent?.[k]));
 const lineText = (ls) => ls.map((l) => `${cur(l.amount, l.currency)} ${t(`method.${l.method}`)}`).join(' + ');
 const mvSign = (q) => (q > 0 ? `+${q}` : String(q));
@@ -399,7 +405,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
           <table v-if="d.top_products.length" class="mini">
             <thead><tr><th>{{ $t('c.product') }}</th><th class="text-right">{{ $t('c.qty') }}</th><th class="text-right">THB</th><th v-if="d.top_products[0].gross_profit !== undefined" class="text-right">{{ $t('dsh.gp') }}</th></tr></thead>
             <tbody>
-              <tr v-for="p in d.top_products" :key="p.product_id">
+              <tr v-for="p in cap(d.top_products, 99)" :key="p.product_id">
                 <td class="name-cell"><div class="pc"><span class="thumb"><v-icon icon="mdi-package-variant-closed" size="16" /></span><div class="min-w-0"><div class="clamp1 fw">{{ p.name }}</div><div class="small faint">{{ p.sku }}</div></div></div></td>
                 <td class="num text-right">{{ num(p.qty) }}</td>
                 <td class="num text-right">{{ thb(p.revenue) }}</td>
@@ -429,7 +435,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
         <section v-if="d.low_stock" class="card pad">
           <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-alert-outline" size="18" class="muted" /> {{ $t('dsh.lowStock') }} <span v-if="d.low_stock.count" class="count warn">{{ d.low_stock.count }}</span></div><v-btn variant="text" size="small" color="primary" :to="{ path: '/stock', query: { low: 1 } }">{{ $t('c.viewAll') }}</v-btn></div>
           <div v-if="!d.low_stock.count" class="empty"><v-icon icon="mdi-check-circle-outline" size="28" color="success" /><div class="muted">{{ $t('dsh.stockOk') }}</div></div>
-          <div v-for="s in d.low_stock.rows" :key="s.product_id" class="list-row">
+          <div v-for="s in cap(d.low_stock.rows, 99)" :key="s.product_id" class="list-row">
             <div class="pc min-w-0"><span class="thumb"><v-icon icon="mdi-package-variant-closed" size="16" /></span><div class="min-w-0"><div class="clamp1 fw">{{ s.name }}</div><div class="small faint clamp1">{{ s.sku }} · {{ $t('dsh.min', { n: s.min_stock }) }}</div></div></div>
             <span class="badge num" :class="s.stock_status === 'out' ? 'tone-error' : 'tone-warning'">{{ s.stock_status === 'out' ? $t('stock.out') : `${$t('stock.low')} · ${num(s.qty)} ${s.unit || ''}` }}</span>
           </div>
@@ -488,7 +494,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
             <div v-if="actTab === k || (!actTabs.includes(actTab) && k === actTabs[0])">
               <div v-if="!d.recent[k].length" class="empty"><div class="muted">{{ $t('c.empty') }}</div></div>
               <template v-if="k === 'orders'">
-                <router-link v-for="o in d.recent.orders.slice(0, 6)" :key="o.id" :to="`/orders/${o.id}`" class="list-row link-row">
+                <router-link v-for="o in cap(d.recent.orders)" :key="o.id" :to="`/orders/${o.id}`" class="list-row link-row">
                   <div class="pc min-w-0"><span class="ic-tile tone-navy sm"><v-icon icon="mdi-receipt-text-outline" /></span><div class="min-w-0"><div><b>{{ o.number }}</b></div><div class="small muted clamp1">{{ o.customer_name || $t('c.walkIn') }} · {{ date(o.order_date) }}</div></div></div>
                   <div class="text-right"><div class="num fw">฿{{ thb(o.total_thb - o.returned_thb) }}</div>
                     <span v-if="o.status !== 'cancelled' && o.total_thb - o.returned_thb - o.paid_thb > 0" class="small text-warning">{{ $t('dsh.owes', { a: thb(o.total_thb - o.returned_thb - o.paid_thb) }) }}</span>
@@ -496,23 +502,24 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
                 </router-link>
               </template>
               <template v-if="k === 'payments'">
-                <router-link v-for="p in d.recent.payments.slice(0, 6)" :key="p.id" :to="`/orders/${p.order_id}`" class="list-row link-row" :class="{ void: p.status === 'void' }">
+                <router-link v-for="p in cap(d.recent.payments)" :key="p.id" :to="`/orders/${p.order_id}`" class="list-row link-row" :class="{ void: p.status === 'void' }">
                   <div class="pc min-w-0"><span class="ic-tile sm" :class="p.type === 'refund' ? 'tone-error' : 'tone-success'"><v-icon :icon="p.type === 'refund' ? 'mdi-cash-refund' : 'mdi-cash-check'" /></span><div class="min-w-0"><div><b>{{ p.number }}</b> <span class="muted small">{{ date(p.pay_date) }} · {{ p.order_number }}</span></div><div class="small muted clamp1">{{ lineText(p.lines) || $t(`dsh.pt_${p.type}`) }}</div></div></div>
                   <div class="text-right"><div class="num" :class="{ 'text-error': p.type === 'refund' }">{{ p.type === 'refund' ? '−' : '' }}฿{{ thb(p.total_thb) }}</div><div class="small muted">{{ $t(`dsh.pt_${p.type}`) }}</div></div>
                 </router-link>
               </template>
               <template v-if="k === 'returns'">
-                <router-link v-for="r in d.recent.returns.slice(0, 6)" :key="r.id" :to="`/orders/${r.order_id}`" class="list-row link-row">
+                <router-link v-for="r in cap(d.recent.returns)" :key="r.id" :to="`/orders/${r.order_id}`" class="list-row link-row">
                   <div class="min-w-0"><div><b>{{ r.number }}</b> <span class="muted small">{{ date(r.return_date) }} · {{ r.order_number }}</span></div></div>
                   <div class="text-right"><div class="num">฿{{ thb(r.total_thb) }}</div><div v-if="r.refund_thb" class="small muted">{{ $t('dsh.refunded', { a: thb(r.refund_thb) }) }}</div></div>
                 </router-link>
               </template>
               <template v-if="k === 'stock'">
-                <div v-for="m in d.recent.stock.slice(0, 6)" :key="m.id" class="list-row">
+                <div v-for="m in cap(d.recent.stock)" :key="m.id" class="list-row">
                   <div class="min-w-0"><div class="clamp1">{{ m.product_name }}</div><div class="small muted">{{ $t(`dsh.mv_${m.type}`) }}<template v-if="m.ref_no"> · {{ m.ref_no }}</template> · {{ dateTime(m.created_at) }}</div></div>
                   <div class="num" :class="m.qty > 0 ? 'text-success' : 'text-error'">{{ mvSign(m.qty) }} {{ m.unit }}</div>
                 </div>
               </template>
+              <v-btn v-if="xs && d.recent[k].length > 3" variant="text" size="small" color="primary" block class="mt-1" :to="ACT_TO[k]">{{ $t('c.viewAll') }}</v-btn>
             </div>
           </template>
         </section>
@@ -521,7 +528,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
       <section v-if="app.can('jobs.view', 'jobs.work')" class="card pad mt-4">
         <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-calendar-clock" size="18" class="muted" /> {{ $t('dash.upcomingJobs') }}</div><v-btn variant="text" size="small" color="primary" :to="{ path: '/jobs', query: { status: 'scheduled' } }">{{ $t('c.viewAll') }}</v-btn></div>
         <div v-if="!jobs.length" class="empty"><div class="muted">{{ $t('dash.noJobs') }}</div></div>
-        <router-link v-for="j in jobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row link-row">
+        <router-link v-for="j in cap(jobs, 99)" :key="j.id" :to="`/jobs/${j.id}`" class="list-row link-row">
           <div class="min-w-0"><div><b>{{ j.customer?.name || $t('c.walkIn') }}</b> <span class="muted small">· {{ j.number }}</span></div><div class="small muted">{{ [j.vehicle?.brand, j.vehicle?.model, j.vehicle?.plate].filter(Boolean).join(' ') }}</div></div>
           <div class="text-right"><div v-if="j.scheduled_at" class="small muted">{{ dateTime(j.scheduled_at) }}</div><StatusChip :status="j.status" /></div>
         </router-link>
