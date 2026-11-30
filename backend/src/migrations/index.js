@@ -26,4 +26,5 @@ module.exports = [
   require('./022_order_client_ref'),
   require('./023_supplier_refund'),
   require('./024_payment_client_ref'),
+  require('./025_po_unpriced'),
 ];

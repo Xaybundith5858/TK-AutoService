@@ -1,6 +1,6 @@
 // จัดซื้อ: PO → รับสินค้า (ครบ/บางส่วน) + ค่าใช้จ่ายนำเข้า → ล็อต FIFO → จ่าย supplier → คืน supplier
 const {
-  Op, tx, Product, Supplier, Warehouse, User, StockLot, StockMovement, PartNumber, SupplierProductCode, SupplierVariantSetting, ProductImage,
+  Op, tx, sequelize, Product, Supplier, Warehouse, User, StockLot, StockMovement, PartNumber, SupplierProductCode, SupplierVariantSetting, ProductImage,
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost,
   SupplierPayment, SupplierReturn, SupplierReturnItem,
 } = require('../models');
@@ -37,9 +37,12 @@ async function parsePoItems(items, supplier, t) {
     const p = await Product.findByPk(product_id, { transaction: t, include: [{ model: PartNumber, as: 'part_numbers', attributes: ['type', 'part_no', 'is_primary'] }] });
     if (!p) throw bad('INVALID_PRODUCT', `Product ${product_id} not found`);
     const qty = money.int(it.qty, f('qty'), 1, 100000);
-    const unit_price = money.amount(it.unit_price, f('unit_price'), { allowZero: true });
-    const gross = money.dec(unit_price).mul(qty);
+    // ราคาว่าง = ยังไม่ได้ราคาจาก supplier (D44): ยอดบรรทัด 0, ห้ามมีส่วนลด, รับของไม่ได้จนใส่ราคา · 0 = ตั้งใจ (ของแถม)
+    const unpriced = it.unit_price == null || it.unit_price === '';
+    const unit_price = unpriced ? null : money.amount(it.unit_price, f('unit_price'), { allowZero: true });
+    const gross = unpriced ? money.dec(0) : money.dec(unit_price).mul(qty);
     const discount_amount = it.discount_amount == null || it.discount_amount === '' ? '0.00' : money.amount(it.discount_amount, f('discount_amount'), { allowZero: true });
+    if (unpriced && money.dec(discount_amount).gt(0)) throw bad('INVALID_NUMBER', `${f('discount_amount')} needs a unit price`, { field: f('discount_amount') });
     if (money.dec(discount_amount).gt(gross)) throw bad('INVALID_NUMBER', `${f('discount_amount')} is more than the line amount`, { field: f('discount_amount') });
     let tax_rate = '0';
     if (it.tax_rate != null && it.tax_rate !== '') {
@@ -95,7 +98,7 @@ async function refreshLastPrice(supplierId, variantId, t) {
   const st = await SupplierVariantSetting.findOne({ where: { supplier_id: supplierId, variant_id: variantId }, transaction: t });
   const unit = st?.purchase_unit || p?.unit || null;
   const poInc = () => ({ model: PurchaseOrder, as: 'po', where: { supplier_id: supplierId, status: { [Op.ne]: 'cancelled' } }, attributes: ['id', 'order_date', 'currency', 'exchange_rate'] });
-  const itemWhere = { product_id: variantId, purchase_unit: unit };
+  const itemWhere = { product_id: variantId, purchase_unit: unit, unit_price: { [Op.ne]: null } }; // รายการที่ยังไม่มีราคาไม่ใช่ราคาซื้อล่าสุด
   const gri = await GoodsReceiptItem.findOne({
     where: { product_id: variantId }, transaction: t,
     include: [
@@ -255,6 +258,9 @@ function receive(poId, data, user, t0) {
     if (!Array.isArray(data.items) || data.items.length === 0) throw bad('NO_ITEMS', 'At least one item is required');
 
     const poItems = await PurchaseOrderItem.findAll({ where: { po_id: po.id }, transaction: t, lock: t.LOCK.UPDATE });
+    // D44: ต้นทุนล็อต/เจ้าหนี้มาจากราคาใน PO → ทุกรายการต้องมีราคาก่อนรับ (ค่าขนส่งกระจายตามมูลค่าทั้งใบด้วย)
+    const unpricedItems = poItems.filter((x) => x.unit_price === null);
+    if (unpricedItems.length) throw conflict('PO_UNPRICED', `Enter prices for ${unpricedItems.length} item(s) before receiving`, { po_item_ids: unpricedItems.map((x) => x.id) });
     const byId = new Map(poItems.map((x) => [x.id, x]));
     const lines = [];
     const seen = new Set();
@@ -585,6 +591,8 @@ async function listPO(query) {
   const { rows, count } = await PurchaseOrder.findAndCountAll({
     where, limit, offset, order: [['id', 'DESC']],
     include: [{ model: Supplier, as: 'supplier', attributes: ['id', 'code', 'name'] }],
+    // D44: จำนวนรายการที่ยังไม่มีราคา (แสดงป้ายในรายการ PO)
+    attributes: { include: [[sequelize.literal('(SELECT COUNT(*) FROM purchase_order_items poi WHERE poi.po_id = `PurchaseOrder`.`id` AND poi.unit_price IS NULL)'), 'unpriced_count']] },
   });
   return { rows, count, page, limit };
 }

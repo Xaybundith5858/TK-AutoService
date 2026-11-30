@@ -12,6 +12,7 @@ import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
 import DocShare from '../components/DocShare.vue';
 import ReceiptLabelsDialog from '../components/ReceiptLabelsDialog.vue';
+import SmartPoDialog from '../components/SmartPoDialog.vue';
 import D from '../utils/decimal';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
@@ -22,6 +23,8 @@ const loading = ref(true);
 const error = ref('');
 const busy = ref(false);
 const warehouses = ref([]);
+const suppliers = ref([]);
+const spo = ref(null); // หน้าต่างแก้ PO / ใส่ราคา (D44)
 
 async function load() {
   loading.value = true; error.value = '';
@@ -30,6 +33,7 @@ async function load() {
 onMounted(async () => {
   await load();
   try { warehouses.value = (await api.get('/warehouses', { active: 1 })).rows; } catch (e) { app.fail(e); }
+  if (app.can('purchase.manage')) { try { suppliers.value = (await api.get('/suppliers', { limit: 500 })).rows; } catch (e) { app.fail(e); } }
 });
 
 const canManage = app.can('purchase.manage');
@@ -52,6 +56,10 @@ const lotOf = (ri) => {
 };
 const showMoney = computed(() => po.value?.total_amount !== undefined);
 const open = computed(() => ['ordered', 'partial'].includes(po.value?.status));
+// D44: รายการที่ยังไม่มีราคา → รับของไม่ได้ · แก้/ใส่ราคาได้จนกว่าจะรับของหรือจ่ายเงิน (D32)
+const unpriced = computed(() => (po.value?.items || []).filter((i) => i.unit_price === null));
+const canEdit = computed(() => app.can('purchase.manage') && showMoney.value && po.value?.status === 'ordered' && !Number(po.value?.paid_amount));
+const openEdit = () => spo.value?.openEdit(po.value.id);
 const payable = computed(() => (showMoney.value ? Number(D.sub(po.value.received_amount, po.value.paid_amount)) : 0));
 // ยังจ่ายได้อีก = ยอด PO − มูลค่าที่คืนแล้ว − จ่ายแล้ว (กฎ C48 ตรงกับเพดานฝั่ง server)
 const returnedValue = computed(() => (po.value?.returns || []).reduce((a, r) => D.sub(a, D.sub('0', r.amount || 0)), '0'));
@@ -127,7 +135,7 @@ async function cancelPO() {
 
 // ----- พิมพ์ PO -----
 const print = ref(false);
-const doc = computed(() => po.value && showMoney.value && {
+const doc = computed(() => po.value && showMoney.value && (unpriced.value.length ? rfqDoc() : {
   title: t('doc.purchaseOrder'), number: po.value.number,
   meta: [[t('c.date'), date(po.value.order_date)], [t('po.expected'), po.value.expected_date && date(po.value.expected_date)], [t('c.currency'), po.value.currency], [t('c.by'), po.value.user?.full_name]],
   party: { label: t('po.supplier'), name: po.value.supplier?.name, lines: [po.value.supplier?.address, po.value.supplier?.phone, po.value.supplier?.email] },
@@ -144,11 +152,27 @@ const doc = computed(() => po.value && showMoney.value && {
     [t('c.grandTotal'), cur(po.value.total_amount, po.value.currency), true],
   ],
   note: po.value.note || '', signatures: [t('doc.signBuyer'), t('doc.signApprover')],
-});
+}));
+/** ยังมีรายการไม่มีราคา → พิมพ์/ส่งเป็นใบขอราคา: ไม่มีราคาเรา มีช่องว่างให้ supplier เขียนราคา (D44) */
+function rfqDoc() {
+  const p = po.value;
+  return {
+    title: t('doc.rfq'), number: p.number,
+    meta: [[t('c.date'), date(p.order_date)], [t('po.expected'), p.expected_date && date(p.expected_date)], [t('c.currency'), p.currency], [t('c.by'), p.user?.full_name]],
+    party: { label: t('po.supplier'), name: p.supplier?.name, lines: [p.supplier?.address, p.supplier?.phone, p.supplier?.email] },
+    columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'code', title: t('spo.supplierCode') }, { key: 'sku', title: 'SKU' }, { key: 'name', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' }, { key: 'price', title: t('doc.rfqPrice'), align: 'r' }, { key: 'lead', title: t('doc.rfqLead'), align: 'r' }],
+    rows: p.items.map((i, k) => ({
+      no: k + 1, code: i.supplier_code || '', sku: i.sku || i.product?.sku, name: [i.name || i.product?.name, i.mpn].filter(Boolean).join(' · '),
+      qty: `${i.qty} ${i.purchase_unit || ''}`.trim(), price: '', lead: '',
+    })),
+    totals: [],
+    note: [t('doc.rfqAsk'), p.note].filter(Boolean).join(' · '), signatures: [t('doc.signBuyer')],
+  };
+}
 const doPrint = () => window.print();
 // เมนู ⋮ ของหัวหน้า: มีอย่างน้อยหนึ่งรายการจึงแสดง
 const canReturn = computed(() => app.can('purchase.manage', 'purchase.receive') && !!po.value?.items.some((i) => i.received_qty - i.returned_qty > 0));
-const moreActions = computed(() => !!po.value && (showMoney.value || (canManage && !sel.value.length) || canReturn.value || (canManage && po.value.status === 'ordered')));
+const moreActions = computed(() => !!po.value && (showMoney.value || canEdit.value || (canManage && !sel.value.length) || canReturn.value || (canManage && po.value.status === 'ordered')));
 </script>
 
 <template>
@@ -161,6 +185,7 @@ const moreActions = computed(() => !!po.value && (showMoney.value || (canManage 
         <template #subtitle>
           <StatusChip :status="po.status" /> <span>{{ po.supplier?.name }}</span> <span>· {{ date(po.order_date) }}</span>
           <span v-if="po.is_import">· {{ $t('po.isImport') }}</span>
+          <v-chip v-if="unpriced.length" size="small" color="warning" variant="tonal" prepend-icon="mdi-tag-off-outline" class="ml-1">{{ $t('po.unpricedChip', { n: unpriced.length }) }}</v-chip>
         </template>
         <!-- ปุ่มรอง + ยกเลิก อยู่ในเมนู ⋮ เหลือปุ่มหลักแดงทึบหนึ่งปุ่ม (UX audit F8 · กฎแดง) -->
         <v-btn v-if="canManage && sel.length" variant="outlined" prepend-icon="mdi-repeat" @click="reorderPO">{{ $t('po.reorderSelected', { n: sel.length }) }}</v-btn>
@@ -168,6 +193,7 @@ const moreActions = computed(() => !!po.value && (showMoney.value || (canManage 
           <template #activator="{ props: mp }"><v-btn v-bind="mp" variant="outlined" prepend-icon="mdi-dots-vertical">{{ $t('c.more') }}</v-btn></template>
           <v-list density="comfortable">
             <v-list-item v-if="showMoney" prepend-icon="mdi-printer-outline" :title="$t('c.print')" @click="print = true" />
+            <v-list-item v-if="canEdit && !unpriced.length" prepend-icon="mdi-pencil-outline" :title="$t('po.edit')" @click="openEdit" />
             <v-list-item v-if="canManage && !sel.length" prepend-icon="mdi-repeat" :title="$t('ph.reorder')" @click="reorderPO" />
             <v-list-item v-if="canReturn" prepend-icon="mdi-keyboard-return" :title="$t('po.returnToSupplier')" @click="openReturn" />
             <v-divider v-if="canManage && po.status === 'ordered'" class="my-1" />
@@ -176,9 +202,13 @@ const moreActions = computed(() => !!po.value && (showMoney.value || (canManage 
         </v-menu>
         <v-btn v-if="app.can('purchase.pay') && po.status !== 'cancelled' && unpaid > 0" :variant="open && app.can('purchase.receive') ? 'outlined' : 'flat'" :color="open && app.can('purchase.receive') ? undefined : 'primary'" prepend-icon="mdi-cash" @click="openPay">{{ $t('po.pay') }}</v-btn>
         <v-btn v-if="app.can('purchase.pay') && refundDue > 0" variant="flat" color="primary" prepend-icon="mdi-cash-refund" @click="openRefund">{{ $t('po.refund') }}</v-btn>
-        <v-btn variant="flat" v-if="app.can('purchase.receive') && open" color="primary" prepend-icon="mdi-package-down" @click="openReceive">{{ $t('po.receive') }}</v-btn>
+        <v-btn v-if="canEdit && unpriced.length" variant="flat" color="primary" prepend-icon="mdi-tag-edit-outline" @click="openEdit">{{ $t('po.enterPrices') }}</v-btn>
+        <v-btn v-if="app.can('purchase.receive') && open" :variant="unpriced.length ? 'outlined' : 'flat'" :color="unpriced.length ? undefined : 'primary'" :disabled="unpriced.length > 0" prepend-icon="mdi-package-down" @click="openReceive">{{ $t('po.receive') }}</v-btn>
       </PageHeader>
 
+      <v-alert v-if="unpriced.length && open" type="warning" variant="tonal" class="mb-4" icon="mdi-tag-off-outline">
+        {{ $t('po.unpricedAlert', { n: unpriced.length }) }}
+      </v-alert>
       <div class="layout">
         <div class="d-flex flex-column ga-4">
           <div class="card">
@@ -207,11 +237,11 @@ const moreActions = computed(() => !!po.value && (showMoney.value || (canManage 
                   <td class="num">{{ i.qty }} <span class="small muted">{{ i.purchase_unit }}</span><div v-if="i.conversion_factor > 1" class="small muted">= {{ i.qty * i.conversion_factor }} {{ i.product?.unit }}</div></td>
                   <td class="num" :class="i.received_qty >= i.qty ? 'text-success' : ''">{{ i.received_qty }}<span v-if="i.returned_qty" class="text-warning"> (−{{ i.returned_qty }})</span></td>
                   <template v-if="showMoney">
-                    <td class="num">{{ cur(i.unit_price, po.currency) }}
+                    <td class="num"><span v-if="i.unit_price === null" class="text-warning small font-weight-medium">{{ $t('po.noPriceYet') }}</span><template v-else>{{ cur(i.unit_price, po.currency) }}</template>
                       <div v-if="Number(i.discount_amount)" class="small muted">{{ $t('spo.discount') }} −{{ cur(i.discount_amount, po.currency) }}</div>
                       <div v-if="Number(i.tax_amount)" class="small muted">VAT {{ Number(i.tax_rate) }}% +{{ cur(i.tax_amount, po.currency) }}</div>
                     </td>
-                    <td class="num font-weight-medium">{{ cur(lineTotal(i), po.currency) }}</td>
+                    <td class="num font-weight-medium">{{ i.unit_price === null ? '–' : cur(lineTotal(i), po.currency) }}</td>
                   </template>
                 </tr>
               </tbody>
@@ -391,6 +421,7 @@ const moreActions = computed(() => !!po.value && (showMoney.value || (canManage 
     </v-dialog>
 
     <ReceiptLabelsDialog ref="labels" />
+    <SmartPoDialog v-if="canManage" ref="spo" :suppliers="suppliers" @saved="load" />
     <v-dialog v-model="print" max-width="900" :persistent="false" class="dlg-view">
       <v-card>
         <v-card-text class="pa-4"><PrintDoc v-if="doc" v-bind="doc" /></v-card-text>

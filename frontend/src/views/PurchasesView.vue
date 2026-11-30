@@ -82,7 +82,7 @@ function pick(i) { status.value = i?.filter.status || null; }
       </template>
       <template #item.order_date="{ item }">{{ date(item.order_date) }}</template>
       <template #item.supplier="{ item }">{{ item.supplier?.name }}</template>
-      <template #item.status="{ item }"><StatusChip :status="item.status" /></template>
+      <template #item.status="{ item }"><StatusChip :status="item.status" /><v-chip v-if="Number(item.unpriced_count) && item.status === 'ordered'" size="x-small" color="warning" variant="tonal" class="ml-1">{{ $t('po.unpricedChip', { n: item.unpriced_count }) }}</v-chip></template>
       <template #item.total_amount="{ item }"><span class="num">{{ cur(item.total_amount, item.currency) }}</span></template>
       <template #item.payable="{ item }">
         <span class="num" :class="Number(payable(item)) > 0 ? 'text-warning font-weight-medium' : 'muted'">{{ item.status === 'cancelled' ? '–' : cur(payable(item), item.currency) }}</span>

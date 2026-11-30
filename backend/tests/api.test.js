@@ -3250,3 +3250,35 @@ test('C48: จ่าย supplier ได้ไม่เกินยอด PO − 
   await ok('accountant', 'post', `/purchase-orders/${pre.id}/pay`, { amount: 1000 });
   await fail('accountant', 'post', `/purchase-orders/${pre.id}/pay`, { amount: 0.01 }, 409, 'OVER_PAYMENT');
 });
+
+test('D44: PO เว้นราคาได้ → รับของไม่ได้จนใส่ราคาครบ · ส่วนลดต้องมีราคา · ราคาซื้อล่าสุดไม่ใช้รายการที่ยังไม่มีราคา', async () => {
+  const p1 = await ok('owner', 'post', '/products', { name: 'D44 Shock A', price_retail: 50000 });
+  const p2 = await ok('owner', 'post', '/products', { name: 'D44 Shock B', price_retail: 50000 });
+  // ส่วนลดในบรรทัดที่ยังไม่มีราคา = ผิด
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p1.id, qty: 2, discount_amount: 10 }] }, 400, 'INVALID_NUMBER');
+  // บรรทัดหนึ่งยังไม่มีราคา อีกบรรทัดมีราคา
+  const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p1.id, qty: 2 }, { product_id: p2.id, qty: 3, unit_price: 100 }] });
+  const a = po.items.find((i) => i.product_id === p1.id);
+  assert.equal(a.unit_price, null);
+  assert.equal(a.line_total, '0.00');
+  assert.equal(po.total_amount, '300.00');
+  // รับของไม่ได้ (ทั้งบรรทัดที่มีราคาก็ไม่ได้) — กันต้นทุน 0 / เจ้าหนี้ 0
+  const b = po.items.find((i) => i.product_id === p2.id);
+  const err = await fail('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: b.id, qty: 3 }] }, 409, 'PO_UNPRICED');
+  assert.deepEqual(err.error.details.po_item_ids, [a.id]);
+  // ราคาซื้อล่าสุดของ p1 ยังว่าง (ไม่เอารายการไม่มีราคามาเป็นราคาล่าสุด)
+  const sp = await ok('manager', 'get', `/suppliers/${S.supThb.id}/products`);
+  const row = (sp.rows || sp).find((r) => (r.variant_id ?? r.product_id ?? r.id) === p1.id);
+  if (row) assert.equal(row.last_purchase_price ?? null, null);
+  // ใส่ราคาแล้วรับได้ ต้นทุนล็อตถูกต้อง
+  await ok('manager', 'put', `/purchase-orders/${po.id}`, { items: [{ product_id: p1.id, qty: 2, unit_price: 250 }, { product_id: p2.id, qty: 3, unit_price: 100 }] });
+  const po2 = await ok('manager', 'get', `/purchase-orders/${po.id}`);
+  assert.equal(po2.total_amount, '800.00');
+  const a2 = po2.items.find((i) => i.product_id === p1.id);
+  await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: a2.id, qty: 2 }] });
+  const lots = await m.sequelize.query('SELECT unit_cost_thb FROM stock_lots WHERE product_id = ?', { replacements: [p1.id], type: m.sequelize.QueryTypes.SELECT });
+  assert.equal(Number(lots[0].unit_cost_thb), 250);
+  // ราคา 0 ที่ตั้งใจ (ของแถม) ยังรับได้
+  const free = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p2.id, qty: 1, unit_price: 0 }] });
+  await ok('manager', 'post', `/purchase-orders/${free.id}/receive`, { items: [{ po_item_id: free.items[0].id, qty: 1 }] });
+});

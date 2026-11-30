@@ -296,7 +296,8 @@ const PurchaseOrder = def('PurchaseOrder', 'purchase_orders', {
 // สแนปช็อต (sku, name, mpn, supplier_code, หน่วย, ตัวคูณ) ไม่เปลี่ยนเมื่อสินค้าเปลี่ยนภายหลัง
 // line_total = (qty × unit_price − discount_amount) + tax_amount · VAT ซื้อรวมเข้าต้นทุน (เจ้าของ 2026-11-20)
 const PurchaseOrderItem = def('PurchaseOrderItem', 'purchase_order_items', {
-  po_id: fk(false), product_id: fk(false), qty: qty(), unit_price: amt(), received_qty: qty(), returned_qty: qty(),
+  po_id: fk(false), product_id: fk(false), qty: qty(), unit_price: { type: T.DECIMAL(18, 2), allowNull: true, defaultValue: 0 }, received_qty: qty(), // unit_price NULL = ยังไม่มีราคา (D44)
+  returned_qty: qty(),
   sku: str(50), name: str(191), mpn: str(80), supplier_code: str(80), purchase_unit: str(30), conversion_factor: qty(1),
   discount_amount: amt(), tax_rate: { type: T.DECIMAL(5, 2), allowNull: false, defaultValue: 0 }, tax_amount: amt(), line_total: amt(),
 });

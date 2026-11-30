@@ -178,6 +178,7 @@ small { font-size: 12px !important; }
 /* ป้ายช่องกรอกที่ไม่ได้โฟกัส: ใช้สี muted เต็ม (เดิม Vuetify ลดความทึบ → ธีมสว่าง 4.3:1 ไม่ผ่าน axe) · ตอนโฟกัส/ผิด ใช้สีของ Vuetify เดิม */
 .v-field:not(.v-field--focused):not(.v-field--error):not(.v-field--disabled) .v-field-label { color: var(--c-muted); opacity: 1; }
 .v-input:not(.v-input--error) .v-messages { color: var(--c-muted); opacity: 1; } /* คำแนะนำใต้ช่อง (hint) ≥4.5:1 ทั้ง 2 ธีม */
+.v-input.v-input--disabled .v-input__details { opacity: 1; } /* ช่องที่ล็อก (เช่น supplier ตอนแก้ PO) คำแนะนำยังอ่านได้ */
 .page { padding: var(--sp-6); }
 @media (max-width: 960px) { .page { padding: var(--sp-4); } }
 
