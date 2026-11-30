@@ -28,6 +28,7 @@
 | ติดตั้งเครื่องร้าน | [DEPLOY.md](DEPLOY.md) |
 | ออกแบบระบบ / requirement | [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md), [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) |
 | ผลตรวจหน้าจอและ audit ที่ผ่านมา | [QA_REPORT.md](QA_REPORT.md), [FULL_SYSTEM_AUDIT_REPORT.md](FULL_SYSTEM_AUDIT_REPORT.md) และไฟล์ `*_AUDIT.md` |
+| ระบบจัดซื้อ P1–P5 (ส่งมอบ, สิทธิ์, ผลทดสอบ, migration ที่ฐานจริงยังไม่รัน) | [PURCHASING_DELIVERABLES.md](PURCHASING_DELIVERABLES.md) · ผลตรวจก่อนทำ [PURCHASING_AUDIT.md](PURCHASING_AUDIT.md) |
 | เอกสารออกแบบรายเรื่อง | `REPAIR_R*_DESIGN.md`, `THB_BASE_PLAN.md`, `PRODUCT_MASTER_PLAN.md`, `ACCOUNTANT_PACK.md`, `MULTI_CURRENCY_CHECKLIST.md`, `HARDWARE_AUDIT.md` |
 
 ## 4. สร้างเอกสารใหม่ (เมื่อหน้าจอหรือกฎเปลี่ยน)
