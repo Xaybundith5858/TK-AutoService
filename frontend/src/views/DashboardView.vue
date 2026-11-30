@@ -406,7 +406,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
             <thead><tr><th>{{ $t('c.product') }}</th><th class="text-right">{{ $t('c.qty') }}</th><th class="text-right">THB</th><th v-if="d.top_products[0].gross_profit !== undefined" class="text-right">{{ $t('dsh.gp') }}</th></tr></thead>
             <tbody>
               <tr v-for="p in cap(d.top_products, 99)" :key="p.product_id">
-                <td class="name-cell"><div class="pc"><span class="thumb"><v-icon icon="mdi-package-variant-closed" size="16" /></span><div class="min-w-0"><div class="clamp1 fw">{{ p.name }}</div><div class="small faint">{{ p.sku }}</div></div></div></td>
+                <td class="name-cell"><div class="pc"><span class="thumb"><v-icon icon="mdi-package-variant-closed" size="16" /></span><div class="min-w-0"><div class="clamp1 fw">{{ p.name }}</div><div class="small faint sku">{{ p.sku }}</div></div></div></td>
                 <td class="num text-right">{{ num(p.qty) }}</td>
                 <td class="num text-right">{{ thb(p.revenue) }}</td>
                 <td v-if="p.gross_profit !== undefined" class="num text-right text-success">{{ thb(p.gross_profit) }}</td>

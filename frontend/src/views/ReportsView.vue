@@ -493,7 +493,7 @@ function exportExcelNow() {
           <thead><tr><th>#</th><th>SKU</th><th>{{ $t('c.item') }}</th><th class="num">{{ $t('rep.qtySold') }}</th><th class="num">{{ $t('rep.revenue') }}</th><th v-if="showCost" class="num">{{ $t('rep.grossProfit') }}</th></tr></thead>
           <tbody>
             <tr v-if="!data.rows.length"><td colspan="6" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
-            <tr v-for="(r, k) in data.rows" :key="r.product_id"><td class="muted">{{ k + 1 }}</td><td>{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium">{{ num(r.qty) }}</td><td class="num">{{ thb(r.revenue) }}</td><td v-if="showCost" class="num">{{ thb(r.profit) }}</td></tr>
+            <tr v-for="(r, k) in data.rows" :key="r.product_id"><td class="muted">{{ k + 1 }}</td><td class="sku">{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium">{{ num(r.qty) }}</td><td class="num">{{ thb(r.revenue) }}</td><td v-if="showCost" class="num">{{ thb(r.profit) }}</td></tr>
           </tbody>
         </v-table>
       </div>
@@ -791,7 +791,7 @@ function exportExcelNow() {
             <tbody>
               <tr v-if="!data.rows.length"><td colspan="5" class="text-center muted py-8">{{ $t(tab === 'low' ? 'rep.noLow' : 'rep.noData') }}</td></tr>
               <tr v-for="r in lim('rows', data.rows)" :key="r.product_id">
-                <td>{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium" :class="{ 'text-error': r.stock_status === 'out', 'text-warning': r.stock_status === 'low' }">{{ num(r.qty) }}<span v-if="r.stock_status === 'out'" class="small"> · {{ $t('stock.out') }}</span></td>
+                <td class="sku">{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium" :class="{ 'text-error': r.stock_status === 'out', 'text-warning': r.stock_status === 'low' }">{{ num(r.qty) }}<span v-if="r.stock_status === 'out'" class="small"> · {{ $t('stock.out') }}</span></td>
                 <td v-if="tab !== 'slow'" class="num muted">{{ r.min_stock }}</td>
                 <td v-if="tab === 'slow'">{{ r.last_sold_at ? dateTime(r.last_sold_at) : $t('rep.neverSold') }}</td>
                 <td v-if="showCost" class="num">{{ thb(r.value_thb) }}</td>
@@ -913,7 +913,7 @@ function exportExcelNow() {
             <tbody>
               <tr v-if="!data.by_product.length"><td colspan="7" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
               <tr v-for="r in lim('by_product', data.by_product)" :key="r.product_id">
-                <td>{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium">{{ num(r.qty) }}</td><td class="num">{{ num(r.jobs) }}</td>
+                <td class="sku">{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium">{{ num(r.qty) }}</td><td class="num">{{ num(r.jobs) }}</td>
                 <td class="num">{{ thb(r.revenue) }}</td><td v-if="showCost" class="num">{{ thb(r.cost) }}</td><td v-if="showCost" class="num">{{ thb(r.profit) }}</td>
               </tr>
             </tbody>
@@ -928,7 +928,7 @@ function exportExcelNow() {
               <tr v-for="(r, k) in data.rows" :key="k">
                 <td><router-link :to="`/jobs/${r.job_id}`" class="link">{{ r.job_no }}</router-link></td>
                 <td>{{ date(r.completed_at) }}</td><td>{{ r.customer_name || $t('c.walkIn') }}</td><td>{{ r.vehicle || '–' }}</td>
-                <td>{{ r.name }}<div class="small muted">{{ r.sku }}</div></td><td class="num">{{ num(r.qty) }}</td><td class="num">{{ thb(r.revenue) }}</td>
+                <td>{{ r.name }}<div class="small muted sku">{{ r.sku }}</div></td><td class="num">{{ num(r.qty) }}</td><td class="num">{{ thb(r.revenue) }}</td>
               </tr>
             </tbody>
           </v-table>
@@ -985,7 +985,7 @@ function exportExcelNow() {
             <tbody>
               <tr v-if="!data.rows.length"><td :colspan="data.buckets.length + 5" class="text-center muted py-8">{{ $t('rep.noStock') }}</td></tr>
               <tr v-for="r in lim('rows', data.rows)" :key="r.product_id">
-                <td>{{ r.sku }}</td><td>{{ r.name }}</td><td class="small">{{ r.lot_codes.join(', ') }}</td>
+                <td class="sku">{{ r.sku }}</td><td>{{ r.name }}</td><td class="small">{{ r.lot_codes.join(', ') }}</td>
                 <td class="num" :class="{ 'text-error': r.oldest_days > 365, 'text-warning': r.oldest_days > 180 && r.oldest_days <= 365 }">{{ $t('rep.days', { n: r.oldest_days }) }}</td>
                 <td v-for="b in data.buckets" :key="b" class="num">{{ ageCell(r, b) }}</td>
                 <td class="num font-weight-medium">{{ ageCell(r, 'all') }}</td>
@@ -1020,7 +1020,7 @@ function exportExcelNow() {
             <tbody>
               <tr v-if="!data.rows.length"><td colspan="9" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
               <tr v-for="r in lim('rows', data.rows)" :key="r.id">
-                <td>{{ r.name }}<div class="small muted">{{ [r.sku, r.lot_code && `${$t('po.lotCode')} ${r.lot_code}`].filter(Boolean).join(' · ') }}</div></td>
+                <td>{{ r.name }}<div class="small muted"><span class="sku">{{ r.sku }}</span><template v-if="r.lot_code">{{ r.sku ? ' · ' : '' }}{{ $t('po.lotCode') }} {{ r.lot_code }}</template></div></td>
                 <td>{{ date(r.receipt_date) }}</td>
                 <td><router-link :to="`/purchases/${r.po_id}`" class="link">{{ r.receipt_no }}</router-link><div class="small muted">{{ r.po_no }}</div></td>
                 <td>{{ r.supplier_name }}</td>
@@ -1166,6 +1166,7 @@ function exportExcelNow() {
 /* มือถือ: ตารางรายงานเลื่อนข้าง คอลัมน์แรก (ช่วงเวลา/ชื่อ) ค้างไว้ ไม่หลุดว่ากำลังดูแถวไหน */
 @media (max-width: 600px) {
   .v-table :deep(.v-table__wrapper > table > tbody > tr > td:first-child), .v-table :deep(.v-table__wrapper > table > thead > tr > th:first-child), .v-table :deep(.v-table__wrapper > table > tfoot > tr > td:first-child) { position: sticky; left: 0; z-index: 1; background: var(--c-surface); box-shadow: 1px 0 0 var(--c-border); }
+  .v-table td.sku + td { min-width: 160px; } /* ชื่อสินค้าถัดจากรหัส ไม่บีบเหลือคำละบรรทัด */
 }
 @media (max-width: 1100px) { .pl-grid { grid-template-columns: 1fr; } }
 @media print { .pl-grid { display: block; } }

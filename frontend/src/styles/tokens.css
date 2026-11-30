@@ -172,6 +172,8 @@ small { font-size: 12px !important; }
 .v-row--dense > [class*='v-col'] { padding-top: 6px; padding-bottom: 6px; }
 .v-text-field__suffix { padding-inline-start: 6px !important; font-size: var(--fs-xs); color: var(--c-muted); }
 .muted { color: var(--c-muted); }
+/* รหัสสินค้า TK-XXX-000001: ไม่ตัดบรรทัดที่ขีด (มือถือแคบเคยแตกเป็น 2–3 บรรทัด) */
+.sku { white-space: nowrap; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } /* ซ่อนด้วยตา ยังอ่านด้วย screen reader */
 /* ป้ายช่องกรอกที่ไม่ได้โฟกัส: ใช้สี muted เต็ม (เดิม Vuetify ลดความทึบ → ธีมสว่าง 4.3:1 ไม่ผ่าน axe) · ตอนโฟกัส/ผิด ใช้สีของ Vuetify เดิม */
 .v-field:not(.v-field--focused):not(.v-field--error):not(.v-field--disabled) .v-field-label { color: var(--c-muted); opacity: 1; }
