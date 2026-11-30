@@ -3436,3 +3436,67 @@ test('P3: แนะนำสั่งซื้อ (คงเหลือ + ก�
   assert.deepEqual([ry.incoming, ry.suggested, ry.preorders[0].linked], [0, 2, 0]);
   assert.equal((await ok('sales', 'get', `/sales-orders/${order.id}`)).po_links.length, 0);
 });
+
+
+test('P4 / D46: รับของ ดี 6 เสีย 2 ปฏิเสธ 1 → สต็อกเข้า 6 เจ้าหนี้ 600 ยังค้าง 4 · ปิดส่วนที่ค้าง → จ่ายได้เท่าที่รับ · ไฟล์แนบใบรับ', async () => {
+  const pZ = await ok('owner', 'post', '/products', { name: 'P4 Shock', price_retail: 90000 });
+  const acc = await ok('owner', 'post', '/finance/accounts', { code: 'P4ACC', name: 'P4 account', type: 'bank', currency: 'THB', opening_balance: 5000 });
+  const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: pZ.id, qty: 10, unit_price: 100 }] });
+  const item = po.items[0].id;
+  const before = await qtyOf(pZ.id);
+  // ของเสีย/ปฏิเสธ ต้องบอกเหตุผล · รวมเกินค้างรับไม่ได้
+  await fail('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item, qty: 6, damaged_qty: 2 }] }, 400, 'ISSUE_NOTE_REQUIRED');
+  await fail('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item, qty: 9, damaged_qty: 2, issue_note: 'x' }] }, 409, 'OVER_RECEIPT');
+  let r = await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item, qty: 6, damaged_qty: 2, rejected_qty: 1, issue_note: 'ກ່ອງແຕກ 2, ຜິດລຸ້ນ 1' }] });
+  assert.equal(await qtyOf(pZ.id), before + 6);
+  assert.equal(r.status, 'partial');
+  assert.equal(r.items[0].received_qty, 6);
+  const gr = r.receipts[0];
+  assert.deepEqual(gr.issues.map((x) => [x.damaged_qty, x.rejected_qty, x.note]), [[2, 1, 'ກ່ອງແຕກ 2, ຜິດລຸ້ນ 1']]);
+  const pm = await ok('manager', 'get', `/purchase-orders/${po.id}`);
+  assert.equal(pm.received_amount, '600.00'); // ของเสีย/ปฏิเสธไม่เป็นเจ้าหนี้
+  // บันทึกของเสียอย่างเดียว (ไม่มีของดี) ได้ · สต็อกไม่เปลี่ยน · ค่าใช้จ่ายนำเข้าต้องมีของที่รับ
+  await fail('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item, qty: 0, damaged_qty: 1, issue_note: 'ແຕກ' }], landed_costs: [{ type: 'freight', amount: 10 }] }, 400, 'NO_GOODS_FOR_COST');
+  r = await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item, qty: 0, damaged_qty: 1, issue_note: 'ແຕກອີກ 1' }] });
+  assert.equal(r.status, 'partial');
+  assert.equal(r.receipts.length, 2);
+  assert.equal(await qtyOf(pZ.id), before + 6);
+  // แนะนำสั่งซื้อ: ยังรอ 4
+  let s = await ok('manager', 'get', '/purchase-suggestions?q=P4%20Shock&all=1');
+  assert.equal(s.rows.find((x) => x.product_id === pZ.id).incoming, 4);
+  // จ่ายล่วงหน้าเกินที่รับได้ (ยังไม่ปิด) → 700
+  await ok('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 700, method: 'transfer', account_id: acc.id });
+
+  // ไฟล์แนบใบรับ: PDF ได้ · ไฟล์อื่นไม่ได้
+  const up = (role, buf, name, type) => request(app).post(`/api/goods-receipts/${gr.id}/attachment`).set('Authorization', `Bearer ${tokens[role]}`).attach('file', buf, { filename: name, contentType: type });
+  let res = await up('warehouse', Buffer.from('%PDF-1.4\n%test\n'), 'ໃບສົ່ງຂອງ.pdf', 'application/pdf');
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const att = res.body.receipts.find((x) => x.id === gr.id);
+  assert.match(att.attachment_url, /^\/uploads\//);
+  assert.equal(att.attachment_name, 'ໃບສົ່ງຂອງ.pdf');
+  res = await up('warehouse', Buffer.from('MZ fake exe'), 'x.pdf', 'application/pdf');
+  assert.equal(res.status, 400);
+  res = await up('sales', Buffer.from('%PDF-1.4\n'), 'x.pdf', 'application/pdf');
+  assert.equal(res.status, 403);
+
+  // ปิดส่วนที่ค้าง: ต้องมีเหตุผล · คลังทำไม่ได้ · PO ยังไม่รับเลย = ให้ยกเลิกแทน
+  await fail('manager', 'post', `/purchase-orders/${po.id}/close-remaining`, { note: '' }, 400, 'REASON_REQUIRED');
+  await fail('warehouse', 'post', `/purchase-orders/${po.id}/close-remaining`, { note: 'supplier out of stock' }, 403);
+  const po2 = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: pZ.id, qty: 1, unit_price: 100 }] });
+  await fail('manager', 'post', `/purchase-orders/${po2.id}/close-remaining`, { note: 'no longer needed' }, 409, 'NOTHING_RECEIVED');
+  await ok('manager', 'post', `/purchase-orders/${po2.id}/cancel`, {});
+  r = await ok('manager', 'post', `/purchase-orders/${po.id}/close-remaining`, { note: 'supplier out of stock' });
+  assert.equal(r.status, 'received');
+  assert.equal(r.items[0].closed_qty, 4);
+  assert.equal(r.close_note, 'supplier out of stock');
+  assert.ok(r.closed_at);
+  await fail('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item, qty: 1 }] }, 409, 'PO_CLOSED');
+  s = await ok('manager', 'get', '/purchase-suggestions?q=P4%20Shock&all=1');
+  assert.equal(s.rows.find((x) => x.product_id === pZ.id).incoming, 0);
+  // จ่ายได้เท่าที่รับจริง 600 → จ่ายเกิน 100 → จ่ายเพิ่มไม่ได้ · รับเงินคืนได้ 100
+  await fail('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 1, method: 'transfer', account_id: acc.id }, 409, 'OVER_PAYMENT');
+  await fail('accountant', 'post', `/purchase-orders/${po.id}/refund`, { amount: 101, method: 'transfer', account_id: acc.id }, 409, 'OVER_REFUND');
+  await ok('accountant', 'post', `/purchase-orders/${po.id}/refund`, { amount: 100, method: 'transfer', account_id: acc.id });
+  const fin = await ok('manager', 'get', `/purchase-orders/${po.id}`);
+  assert.deepEqual([fin.received_amount, fin.paid_amount], ['600.00', '600.00']);
+});

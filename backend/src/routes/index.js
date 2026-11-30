@@ -131,6 +131,8 @@ r.put('/purchase-orders/:id', need('purchase.manage'), h(oc.updatePO));
 r.post('/purchase-orders/:id/items', need('purchase.manage'), h(oc.addPOItems));
 r.post('/purchase-orders/:id/reorder', need('purchase.manage'), h(oc.reorderPO));
 r.post('/purchase-orders/:id/cancel', need('purchase.manage'), h(oc.cancelPO));
+r.post('/purchase-orders/:id/close-remaining', need('purchase.manage'), h(oc.closeRemainingPO));
+r.post('/goods-receipts/:id/attachment', need('purchase.receive', 'purchase.manage'), uploadDoc, h(oc.receiptFile));
 r.post('/purchase-orders/:id/receive', need('purchase.receive'), h(oc.receivePO));
 r.post('/purchase-orders/:id/pay', need('purchase.pay'), h(oc.payPO));
 r.post('/purchase-orders/:id/refund', need('purchase.pay'), h(oc.refundPO));

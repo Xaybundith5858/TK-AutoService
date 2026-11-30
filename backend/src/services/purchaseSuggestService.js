@@ -27,8 +27,8 @@ async function suggestions(query = {}) {
   const rows = await sequelize.query(`
     SELECT p.id AS product_id, p.sku, p.name, p.unit, p.min_stock, p.target_stock, p.is_stocked, p.default_supplier_id, p.category_id,
       CAST(COALESCE((SELECT SUM(l.qty_remaining) FROM stock_lots l WHERE l.product_id = p.id AND l.qty_remaining > 0), 0) AS SIGNED) AS on_hand,
-      CAST(COALESCE((SELECT SUM((poi.qty - poi.received_qty) * poi.conversion_factor) FROM purchase_order_items poi JOIN purchase_orders po ON po.id = poi.po_id
-        WHERE poi.product_id = p.id AND ${OPEN_PO} AND poi.qty > poi.received_qty), 0) AS SIGNED) AS incoming,
+      CAST(COALESCE((SELECT SUM((poi.qty - poi.received_qty - poi.closed_qty) * poi.conversion_factor) FROM purchase_order_items poi JOIN purchase_orders po ON po.id = poi.po_id
+        WHERE poi.product_id = p.id AND ${OPEN_PO} AND poi.qty > poi.received_qty + poi.closed_qty), 0) AS SIGNED) AS incoming,
       CAST(COALESCE((SELECT SUM(i.qty - i.delivered_qty) FROM sales_order_items i JOIN sales_orders o ON o.id = i.order_id
         WHERE i.product_id = p.id AND ${PREORDER_WHERE}), 0) AS SIGNED) AS preorder_qty,
       CAST(COALESCE((SELECT SUM(CEIL(e.qty) - e.issued_qty) FROM job_estimate_lines e JOIN job_orders j ON j.id = e.job_id

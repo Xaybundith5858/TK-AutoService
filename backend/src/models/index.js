@@ -292,6 +292,7 @@ const PurchaseOrder = def('PurchaseOrder', 'purchase_orders', {
   supplier_charge_amount: amt(), supplier_charge_note: str(200),
   total_amount: amt(), received_amount: amt(), paid_amount: amt(),
   sales_order_id: fk(), note: { type: T.TEXT }, user_id: fk(),
+  closed_at: { type: T.DATE }, closed_by: fk(), close_note: str(255), // P4: ปิดส่วนที่ค้าง (ใคร เมื่อไร ทำไม)
   rfq_id: fk(), // สร้างจากใบขอราคา (P2)
 });
 // qty / received_qty / returned_qty นับเป็น "หน่วยซื้อ" · stock = qty × conversion_factor
@@ -303,6 +304,7 @@ const PurchaseOrderItem = def('PurchaseOrderItem', 'purchase_order_items', {
   sku: str(50), name: str(191), mpn: str(80), supplier_code: str(80), purchase_unit: str(30), conversion_factor: qty(1),
   discount_amount: amt(), tax_rate: { type: T.DECIMAL(5, 2), allowNull: false, defaultValue: 0 }, tax_amount: amt(), line_total: amt(),
   quote_item_id: fk(), // ราคามาจากใบเสนอราคาบรรทัดนี้ (P2)
+  closed_qty: qty(), // P4 (D46): ส่วนที่ค้างแล้วกด "ปิดส่วนที่ค้าง" — ไม่รอรับอีก
 });
 
 const GoodsReceipt = def('GoodsReceipt', 'goods_receipts', {
@@ -313,6 +315,7 @@ const GoodsReceipt = def('GoodsReceipt', 'goods_receipts', {
   charge_amount: amt(), charge_thb: thb('charge_thb'), // ส่วนของค่าใช้จ่ายอื่นจาก supplier (D34) รวมอยู่ใน landed_thb แล้ว
   goods_amount: amt(), // มูลค่าสินค้าที่รับ สกุล PO หลังส่วนลด + VAT
   goods_thb: thb('goods_thb'), landed_thb: thb('landed_thb'), note: str(255), user_id: fk(),
+  attachment_url: str(255), attachment_name: str(191), // P4: รูป/PDF ใบส่งของ หรือของเสีย
 });
 const GoodsReceiptItem = def('GoodsReceiptItem', 'goods_receipt_items', {
   receipt_id: fk(false), po_item_id: fk(false), product_id: fk(false), qty: qty(), unit_price: amt(),
@@ -320,6 +323,10 @@ const GoodsReceiptItem = def('GoodsReceiptItem', 'goods_receipt_items', {
   lot_code: str(40),
   conversion_factor: qty(1), stock_qty: qty(), // qty หน่วยซื้อ × ตัวคูณ = stock_qty ที่เข้าล็อต · unit_cost_thb ต่อหน่วย stock
 });
+// P4 (D46): ของเสีย/ปฏิเสธตอนรับ — ไม่เข้าสต็อก ไม่สร้างเจ้าหนี้ ยังค้างใน PO (หน่วยซื้อ)
+const GoodsReceiptIssue = def('GoodsReceiptIssue', 'goods_receipt_issues', {
+  receipt_id: fk(false), po_item_id: fk(false), product_id: fk(false), damaged_qty: qty(), rejected_qty: qty(), note: str(255),
+}, { updatedAt: false, indexes: [{ fields: ['receipt_id'] }, { fields: ['po_item_id'] }] });
 const LandedCost = def('LandedCost', 'landed_costs', {
   receipt_id: fk(false),
   type: { type: T.ENUM('freight', 'import_tax', 'handling', 'bank_fee', 'other'), allowNull: false },
@@ -671,6 +678,9 @@ link(GoodsReceipt, Warehouse, 'warehouse_id', 'warehouse');
 link(GoodsReceiptItem, GoodsReceipt, 'receipt_id', 'receipt', 'items');
 link(GoodsReceiptItem, PurchaseOrderItem, 'po_item_id', 'po_item');
 link(GoodsReceiptItem, Product, 'product_id', 'product');
+link(GoodsReceiptIssue, GoodsReceipt, 'receipt_id', 'receipt', 'issues');
+link(GoodsReceiptIssue, PurchaseOrderItem, 'po_item_id', 'po_item');
+link(GoodsReceiptIssue, Product, 'product_id', 'product');
 link(LandedCost, GoodsReceipt, 'receipt_id', 'receipt', 'landed_costs');
 link(SupplierPayment, PurchaseOrder, 'po_id', 'po', 'payments');
 link(SupplierPayment, Supplier, 'supplier_id', 'supplier');
@@ -835,7 +845,7 @@ module.exports = {
   Supplier, Customer, Vehicle,
   Warehouse, StockLot, StockMovement, StockAdjustment, StockAdjustmentItem, StockTransfer, StockTransferItem,
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
-  Rfq, RfqItem, RfqSupplier, SupplierQuote, SupplierQuoteItem, PoItemLink,
+  Rfq, RfqItem, RfqSupplier, SupplierQuote, SupplierQuoteItem, PoItemLink, GoodsReceiptIssue,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem,
   JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue,
   CheckItem, JobCheck, JobCheckResult, CHECK_STATUSES,

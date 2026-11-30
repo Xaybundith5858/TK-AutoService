@@ -65,6 +65,14 @@ module.exports = {
   importSupplierFile: (req) => ph.importSupplierFile(id(req), req.body, req.user, { canCreate: req.can('products.manage') }),
   updatePO: async (req) => purchase.getPO(await purchase.updatePO(id(req), req.body, req.user)),
   cancelPO: async (req) => purchase.getPO(await purchase.cancelPO(id(req), req.user)),
+  closeRemainingPO: async (req) => hideCost(req, await purchase.getPO(await purchase.closeRemaining(id(req), req.body, req.user)), true),
+  receiptFile: async (req) => {
+    if (!req.file) throw bad('NO_FILE', 'Choose a PDF or image file');
+    let out;
+    try { out = await purchase.setReceiptFile(id(req), uploadUrl(req.file), req.file.displayName, req.user); } catch (e) { removeUpload(req.file.path); throw e; }
+    if (out.old) removeUpload(out.old);
+    return hideCost(req, await purchase.getPO(out.po_id), true);
+  },
   receivePO: async (req) => {
     const body = { ...req.body };
     if (!req.can('purchase.manage')) { delete body.landed_costs; delete body.exchange_rate; } // คลังรับของได้ แต่ไม่กรอกเงิน
