@@ -275,6 +275,7 @@ function createPOs(rfqId, data, user) {
       throw conflict('QUOTE_EXPIRED', 'Some selected quotes have expired', { quotes: expired.map((g) => ({ id: g.quote.id, supplier_id: g.quote.supplier_id, valid_until: g.quote.valid_until })) });
     }
     const poIds = [];
+    let linked = 0;
     for (const { quote, lines } of byQuote.values()) {
       const allQuoteItemIds = (await SupplierQuoteItem.findAll({ where: { quote_id: quote.id }, attributes: ['id'], transaction: t })).map((x) => x.id);
       const shippingUsed = await PurchaseOrderItem.count({
@@ -296,10 +297,12 @@ function createPOs(rfqId, data, user) {
         await pi.update({ quote_item_id: qi.id }, { transaction: t });
         await ri.update({ po_item_id: pi.id }, { transaction: t });
       }
+      // C57: ผูกบิลสั่งจองที่ยังไม่มี PO ให้เอง เหมือน PO จากหน้าแนะนำ (กันสั่งซ้ำ, หน้าบิลเห็นว่าของกำลังมา)
+      linked += await require('./purchaseSuggestService').autoLink(poId, user, t);
       poIds.push(poId);
     }
     if (!await RfqItem.count({ where: { rfq_id: rfq.id, po_item_id: null }, transaction: t })) await rfq.update({ status: 'closed' }, { transaction: t });
-    await common.audit(user, 'create_po', 'rfq', rfq.id, { purchase_orders: poIds, confirm_expired: !!(expired.length && data.confirm_expired) }, t);
+    await common.audit(user, 'create_po', 'rfq', rfq.id, { purchase_orders: poIds, linked_preorder_qty: linked, confirm_expired: !!(expired.length && data.confirm_expired) }, t);
     return poIds;
   });
 }

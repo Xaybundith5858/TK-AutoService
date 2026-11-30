@@ -83,6 +83,7 @@ const ageMode = ref('qty'); // อายุสต็อก: qty | value (มู�
 const pq = ref(''); // ประวัติราคาซื้อ: ค้นสินค้า/supplier
 const pqApplied = ref('');
 const cmpMulti = ref(true); // เทียบราคา supplier: เฉพาะสินค้าที่ซื้อจาก ≥ 2 ราย
+const cmpQuotes = ref(true); // รวมใบเสนอราคาที่ยังไม่ได้ซื้อ (C57)
 let pqTimer;
 watch(pq, (v) => { clearTimeout(pqTimer); pqTimer = setTimeout(() => { pqApplied.value = (v || '').trim(); }, 350); });
 // ยอดขาย/กำไร ดูได้ 3 สกุล (กฎ E7) แปลงด้วยเรตที่บันทึกกับเอกสารแต่ละใบ ตัวเลขย้อนหลังไม่เปลี่ยนตามเรตวันนี้
@@ -115,11 +116,12 @@ async function load() {
     if (tab.value === 'dailyClose') params.date = dcDate.value;
     if (['purchasePrices', 'supplierCompare', 'poOutstanding'].includes(tab.value) && pqApplied.value) params.q = pqApplied.value;
     if (tab.value === 'supplierCompare' && !cmpMulti.value) params.multi = '0';
+    if (tab.value === 'supplierCompare' && !cmpQuotes.value) params.quotes = '0';
     const [r, r2] = await Promise.all([api.get(current.value.url, params), dual.value ? api.get(current.value.url, { ...params, currency: 'LAK' }) : null]);
     if (my === seq) { data.value = r; data2.value = r2; }
   } catch (e) { if (my === seq) error.value = app.errText(e); } finally { if (my === seq) loading.value = false; }
 }
-watch([tab, from, to, group, days, repCur, by, asOf, dcDate, pqApplied, cmpMulti], load, { immediate: true });
+watch([tab, from, to, group, days, repCur, by, asOf, dcDate, pqApplied, cmpMulti, cmpQuotes], load, { immediate: true });
 
 const period = (p) => (p.length === 10 ? date(p) : p.length === 7 ? p.split('-').reverse().join('/') : p);
 // ตารางยาว: แสดงทีละ PAGE แถว · Excel / พิมพ์ ใช้ทุกแถว (fullRows)
@@ -368,7 +370,8 @@ function exportExcelNow() {
       <DateField v-if="tab === 'aging'" v-model="asOf" :label="$t('rep.asOf')" style="max-width: 170px" />
       <DateField v-if="tab === 'dailyClose'" v-model="dcDate" :label="$t('c.date')" style="max-width: 170px" />
       <v-switch v-if="tab === 'supplierCompare'" v-model="cmpMulti" color="primary" hide-details density="compact" :label="$t('rep.cmpMulti')" class="flex-grow-0" />
-      <v-text-field v-if="['purchasePrices', 'supplierCompare', 'poOutstanding'].includes(tab)" v-model="pq" prepend-inner-icon="mdi-magnify" clearable :label="$t('rep.searchProduct')" style="max-width: 300px" />
+      <v-switch v-if="tab === 'supplierCompare'" v-model="cmpQuotes" color="primary" hide-details density="compact" :label="$t('rep.cmpQuotes')" class="flex-grow-0" />
+      <v-text-field v-if="['purchasePrices', 'supplierCompare', 'poOutstanding'].includes(tab)" v-model="pq" prepend-inner-icon="mdi-magnify" clearable :label="$t('rep.searchProduct')" style="max-width: 300px; min-width: 220px" />
       <v-btn-toggle v-if="tab === 'stockAge' && showCost" v-model="ageMode" mandatory divided variant="outlined" density="comfortable" color="primary" class="cur-toggle" :aria-label="$t('rep.show')">
         <v-btn value="qty">{{ $t('rep.qtyMode') }}</v-btn><v-btn value="value">{{ $t('rep.valueMode') }}</v-btn>
       </v-btn-toggle>
@@ -1276,6 +1279,7 @@ function exportExcelNow() {
       <template v-else-if="tab === 'supplierCompare'">
         <div class="kpis mb-4">
           <KpiCard :label="$t('rep.cmpProducts')" icon="mdi-scale-balance" tone="navy" :value="num(data.total.compared)" :progress="{ pct: null, text: $t('rep.cmpShown', { n: data.total.products }) }" />
+          <KpiCard v-if="data.quotes" :label="$t('rep.cmpQuoteN')" icon="mdi-file-document-outline" tone="violet" :value="num(data.total.quotes || 0)" :sub="$t('rep.quoteNotBought')" />
         </div>
         <div class="small muted mb-3 no-print">{{ $t('rep.cmpHint') }}</div>
         <div class="card">
@@ -1294,6 +1298,21 @@ function exportExcelNow() {
                   <td class="num">{{ thb(sp.min_cost) }}</td><td class="num">{{ thb(sp.avg_cost) }}</td>
                   <td class="num">{{ sp.receipts }}</td><td class="num">{{ num(sp.qty) }} <span class="small muted">{{ p.unit || '' }}</span></td>
                   <td>{{ date(sp.last_date) }}</td>
+                </tr>
+                <!-- ใบเสนอราคาที่ยังไม่ได้ซื้อ (C57): เทียบกับราคาที่เคยซื้อต่ำสุด ไม่ได้ป้ายถูกสุด -->
+                <tr v-for="(q, j) in p.quotes" :key="`${p.product_id}-q${q.quote_id}`" class="quote-row" :class="{ 'grp-first': !p.suppliers.length && j === 0 }">
+                  <td><template v-if="!p.suppliers.length && j === 0">{{ p.name }}<div class="small muted sku">{{ p.sku }}</div></template><span v-else class="small muted">{{ p.name }}</span></td>
+                  <td>{{ q.supplier_name }}
+                    <router-link :to="`/rfqs/${q.rfq_id}`" class="quote-tag" :title="q.rfq_no"><v-icon icon="mdi-file-document-outline" size="12" /> {{ $t('rep.quoteTag') }}</router-link>
+                    <span v-if="q.expired" class="small text-warning d-block">{{ $t('rep.quoteExpired', { d: date(q.valid_until) }) }}</span>
+                  </td>
+                  <td class="num font-weight-medium">
+                    <template v-if="q.unit_cost != null">{{ thb(q.unit_cost) }}</template><span v-else class="small text-warning">{{ $t('pos.noRateShort') }}</span>
+                    <div v-if="q.currency !== 'THB'" class="small muted">{{ q.unit_net }} {{ q.currency }}</div>
+                  </td>
+                  <td class="num"><span v-if="q.diff_bp > 0" class="chg up">+{{ (q.diff_bp / 100).toFixed(1) }}%</span><span v-else-if="q.diff_bp < 0" class="chg down">{{ (q.diff_bp / 100).toFixed(1) }}%</span></td>
+                  <td colspan="4" class="small muted">{{ $t('rep.quoteNotBoughtShort') }}<template v-if="q.valid_until && !q.expired"> · {{ $t('rep.quoteValid', { d: date(q.valid_until) }) }}</template></td>
+                  <td>{{ date(q.quote_date) }}</td>
                 </tr>
               </template>
             </tbody>
@@ -1412,6 +1431,8 @@ function exportExcelNow() {
 .chg.down { background: var(--c-success-soft); color: var(--c-success); }
 .cur-chip { font-size: var(--fs-xs); padding: 4px 10px; border-radius: 999px; background: var(--c-surface-2); border: 1px solid var(--c-border); }
 .refund-tag { margin-left: var(--sp-2); padding: 0 6px; border-radius: 6px; font-size: 12px; background: var(--c-success-soft); color: var(--c-success); }
+.quote-tag { white-space: nowrap; display: inline-flex; align-items: center; gap: 2px; margin-left: var(--sp-2); padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--c-info); background: var(--c-info-soft, var(--c-surface-2)); text-decoration: none; }
+tr.quote-row td { background: var(--c-surface-2); }
 .low-tag { display: inline-flex; align-items: center; gap: 2px; margin-left: var(--sp-2); padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 600; background: var(--c-surface-2); border: 1px solid var(--c-border-strong); }
 tr.grp-first td { border-top: 2px solid var(--c-border-strong) !important; }
 .foot td { font-weight: 700; border-top: 2px solid var(--c-border); }

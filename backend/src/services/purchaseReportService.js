@@ -163,6 +163,7 @@ async function payables(query) {
 async function supplierCompare(query) {
   const rep = { ...range(query, 365), q: like(query.q) };
   const multi = query.multi !== '0';
+  const withQuotes = query.quotes !== '0';
   const rows = await sequelize.query(`
     SELECT gi.product_id, pr.sku, pr.name, pr.unit, s.id AS supplier_id, s.name AS supplier_name,
            COUNT(*) AS receipts, SUM(gi.stock_qty) AS qty, MAX(g.receipt_date) AS last_date,
@@ -179,15 +180,54 @@ async function supplierCompare(query) {
     const x = byProduct.get(r.product_id) || byProduct.set(r.product_id, { product_id: r.product_id, sku: r.sku, name: r.name, unit: r.unit, suppliers: [] }).get(r.product_id);
     x.suppliers.push({ supplier_id: r.supplier_id, supplier_name: r.supplier_name, receipts: n(r.receipts), qty: n(r.qty), last_date: r.last_date, last_cost: n(r.last_cost), min_cost: n(r.min_cost), avg_cost: n(r.avg_cost) });
   }
-  const products = [...byProduct.values()].filter((p) => !multi || p.suppliers.length > 1).map((p) => {
-    const low = Math.min(...p.suppliers.map((s) => s.last_cost));
-    const high = Math.max(...p.suppliers.map((s) => s.last_cost));
+  // C57: ใบเสนอราคาที่ยังไม่ได้ซื้อ (ใบใช้งาน, วันที่ใบเสนออยู่ในช่วง, บรรทัดมีราคา, ยังไม่อยู่ใน PO ที่ไม่ยกเลิก) — ล่าสุดต่อสินค้า+supplier
+  // ต่อหน่วย stock = ยอดบรรทัดหลังส่วนลด+VAT ÷ จำนวน ÷ ตัวคูณหน่วยซื้อของ supplier · ไม่รวมค่าขนส่ง · ≈ บาทด้วยเรตร้านวันนี้ (C50) · ไม่ใช้ตัดสินป้าย "ຖືກສຸດ"
+  const quotes = withQuotes ? await sequelize.query(`
+    SELECT qi.id, qi.product_id, pr.sku, pr.name, pr.unit, s.id AS supplier_id, s.name AS supplier_name, q.id AS quote_id, q.rfq_id, r.number AS rfq_no,
+           q.quote_date, q.valid_until, q.currency, COALESCE(st.conversion_factor, 1) AS factor,
+           (qi.unit_price * qi.qty - qi.discount_amount) * (1 + qi.tax_rate / 100) / qi.qty AS unit_net
+    FROM supplier_quote_items qi JOIN supplier_quotes q ON q.id = qi.quote_id JOIN rfqs r ON r.id = q.rfq_id
+    JOIN suppliers s ON s.id = q.supplier_id JOIN products pr ON pr.id = qi.product_id
+    LEFT JOIN supplier_variant_settings st ON st.supplier_id = q.supplier_id AND st.variant_id = qi.product_id
+    WHERE q.status = 'active' AND r.status <> 'cancelled' AND qi.unit_price IS NOT NULL AND q.quote_date BETWEEN :from AND :to
+      AND NOT EXISTS (SELECT 1 FROM purchase_order_items pi JOIN purchase_orders po ON po.id = pi.po_id WHERE pi.quote_item_id = qi.id AND po.status <> 'cancelled')
+      ${rep.q ? 'AND (pr.sku LIKE :q OR pr.name LIKE :q OR pr.mpn LIKE :q OR s.name LIKE :q)' : ''}
+    ORDER BY q.quote_date DESC, qi.id DESC LIMIT 3000`, { replacements: rep, ...SELECT }) : [];
+  const rates = { THB: '1' };
+  for (const c of new Set(quotes.map((x) => x.currency))) {
+    if (rates[c] !== undefined) continue;
+    try { rates[c] = await require('./commonService').shopRate(c, money.today()); } catch { rates[c] = null; }
+  }
+  const today = money.today();
+  const seenQ = new Set();
+  for (const x of quotes) {
+    const key = `${x.product_id}-${x.supplier_id}`;
+    if (seenQ.has(key)) continue; // ล่าสุดเท่านั้น
+    seenQ.add(key);
+    const p = byProduct.get(x.product_id) || byProduct.set(x.product_id, { product_id: x.product_id, sku: x.sku, name: x.name, unit: x.unit, suppliers: [] }).get(x.product_id);
+    const perStock = money.dec(x.unit_net).div(n(x.factor) || 1);
+    (p.quotes ||= []).push({
+      quote_id: x.quote_id, rfq_id: x.rfq_id, rfq_no: x.rfq_no, supplier_id: x.supplier_id, supplier_name: x.supplier_name,
+      quote_date: x.quote_date, valid_until: x.valid_until, expired: !!(x.valid_until && x.valid_until < today), currency: x.currency,
+      unit_net: perStock.toDecimalPlaces(2, 4).toFixed(2), unit_cost: rates[x.currency] == null ? null : money.toBase(perStock, x.currency, rates[x.currency]),
+    });
+  }
+  const sources = (p) => new Set([...p.suppliers.map((s) => s.supplier_id), ...(p.quotes || []).map((q) => q.supplier_id)]).size;
+  const products = [...byProduct.values()].filter((p) => !multi || sources(p) > 1).map((p) => {
+    const costs = p.suppliers.map((s) => s.last_cost);
+    const low = costs.length ? Math.min(...costs) : null;
+    const high = costs.length ? Math.max(...costs) : null;
+    const vs = (c) => (low > 0 && c != null ? Math.round(((c - low) * 10000) / low) : null);
     return {
       ...p, low_cost: low, spread_bp: low > 0 ? Math.round(((high - low) * 10000) / low) : null,
-      suppliers: p.suppliers.sort((a, b) => a.last_cost - b.last_cost).map((s) => ({ ...s, lowest: s.last_cost === low, diff_bp: low > 0 ? Math.round(((s.last_cost - low) * 10000) / low) : null })),
+      suppliers: p.suppliers.sort((a, b) => a.last_cost - b.last_cost).map((s) => ({ ...s, lowest: s.last_cost === low, diff_bp: vs(s.last_cost) })),
+      quotes: (p.quotes || []).sort((a, b) => (a.unit_cost ?? Infinity) - (b.unit_cost ?? Infinity)).map((q) => ({ ...q, diff_bp: vs(q.unit_cost) })),
     };
   });
-  return { from: rep.from, to: rep.to, multi, products, total: { products: products.length, compared: products.filter((p) => p.suppliers.length > 1).length } };
+  return {
+    from: rep.from, to: rep.to, multi, quotes: withQuotes, products,
+    total: { products: products.length, compared: products.filter((p) => sources(p) > 1).length, quotes: products.reduce((a, p) => a + p.quotes.length, 0) },
+  };
 }
 
 /** Dashboard จัดซื้อ (หน้าใบสั่งซื้อ แท็บภาพรวม) */

@@ -142,6 +142,35 @@ async function linkItems(poId, dataItems, user, t) {
   }
 }
 
+/**
+ * ผูกให้เอง (C54 ขยาย C57): บรรทัด PO ใหม่ → บรรทัดบิลสั่งจองสินค้าเดียวกันที่ยังไม่มี PO เรียงวันที่บิล ไม่เกินจำนวนที่สั่ง (หน่วย stock)
+ * ใช้ตอนสร้าง PO จากใบขอราคา (RFQ → PO) · ตรวจซ้ำ/ล็อกแถวบิลผ่าน linkItems เหมือนเส้นทางหน้าแนะนำ · คืนจำนวนหน่วยที่ผูก
+ */
+async function autoLink(poId, user, t) {
+  const poItems = await m.PurchaseOrderItem.findAll({ where: { po_id: poId }, transaction: t });
+  const items = [];
+  let total = 0;
+  for (const poi of poItems) {
+    let left = poi.qty * (poi.conversion_factor || 1);
+    const open = await sequelize.query(`
+      SELECT i.id, CAST(i.qty - i.delivered_qty - COALESCE((SELECT SUM(k.qty) FROM po_item_links k JOIN purchase_order_items x ON x.id = k.po_item_id
+        JOIN purchase_orders po ON po.id = x.po_id WHERE k.order_item_id = i.id AND po.status <> 'cancelled'), 0) AS SIGNED) AS open_qty
+      FROM sales_order_items i JOIN sales_orders o ON o.id = i.order_id
+      WHERE i.product_id = :pid AND ${PREORDER_WHERE} ORDER BY o.order_date, o.id, i.id`, { ...SELECT, replacements: { pid: poi.product_id }, transaction: t });
+    const links = [];
+    for (const r of open) {
+      const q = Math.min(Number(r.open_qty), left);
+      if (q <= 0) continue;
+      links.push({ order_item_id: r.id, qty: q });
+      left -= q; total += q;
+      if (!left) break;
+    }
+    if (links.length) items.push({ product_id: poi.product_id, links });
+  }
+  await linkItems(poId, items, user, t);
+  return total;
+}
+
 /** PO ที่ซื้อให้บรรทัดบิลเหล่านี้ (สำหรับหน้าบิล) */
 async function linksForOrder(orderId, t) {
   return sequelize.query(`
@@ -152,4 +181,4 @@ async function linksForOrder(orderId, t) {
     WHERE i.order_id = :orderId AND po.status <> 'cancelled' ORDER BY k.id`, { ...SELECT, replacements: { orderId }, transaction: t });
 }
 
-module.exports = { suggestions, draft, linkItems, linksForOrder, targetOf };
+module.exports = { suggestions, draft, linkItems, autoLink, linksForOrder, targetOf };

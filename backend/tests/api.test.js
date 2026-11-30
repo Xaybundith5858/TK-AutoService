@@ -3593,3 +3593,40 @@ test('P5: รายงานจัดซื้อกับ PO ดอลลาร
   const pr = cmp.products.find((x) => x.product_id === p.id);
   assert.deepEqual(pr.suppliers.map((s) => [s.supplier_id, s.last_cost, s.lowest, s.diff_bp]), [[sU.id, 7000, true, 0], [sL.id, 10000, false, 4286]]);
 });
+
+test('C57: PO จากใบขอราคาผูกบิลสั่งจองให้เอง (เก่าสุดก่อน ไม่เกินที่สั่ง) · เทียบราคาผู้ขายรวมใบเสนอที่ยังไม่ซื้อ (ไม่ใช้ตัดสินถูกสุด)', async () => {
+  const pZ = await ok('owner', 'post', '/products', { name: 'C57 Snorkel', price_retail: 90000 });
+  const supB = await ok('owner', 'post', '/suppliers', { name: 'C57 Quote Co', currency: 'THB' });
+  const o1 = await ok('sales', 'post', '/sales-orders', { customer_id: S.cust.id, items: [{ item_type: 'product', product_id: pZ.id, qty: 2 }] });
+  const o2 = await ok('sales', 'post', '/sales-orders', { customer_id: S.cust.id, items: [{ item_type: 'product', product_id: pZ.id, qty: 3 }] });
+  // RFQ 4 ชิ้น → ใบเสนอ A 100 → เลือก → PO
+  const rfq = await ok('manager', 'post', '/rfqs', { supplier_ids: [S.supThb.id], items: [{ product_id: pZ.id, qty: 4 }] });
+  let r = await ok('manager', 'post', `/rfqs/${rfq.id}/quotes`, { supplier_id: S.supThb.id, items: [{ rfq_item_id: rfq.items[0].id, unit_price: 100 }] });
+  const offer = r.items[0].offers[0];
+  await ok('manager', 'put', `/rfqs/${rfq.id}/selection`, { items: [{ rfq_item_id: rfq.items[0].id, quote_item_id: offer.quote_item_id }] });
+  const out = await ok('manager', 'post', `/rfqs/${rfq.id}/create-po`, {});
+  const po = await ok('manager', 'get', `/purchase-orders/${out.purchase_order_ids[0]}`);
+  // บิลเก่าก่อน: o1 ได้ 2 (ครบ), o2 ได้ 2 (จาก 3) — รวม = จำนวนที่สั่ง 4
+  assert.deepEqual(po.items[0].links.map((k) => [k.order_item_id, k.qty]), [[o1.items[0].id, 2], [o2.items[0].id, 2]]);
+  const s = await ok('manager', 'get', '/purchase-suggestions?q=C57&all=1');
+  assert.deepEqual(s.rows.find((x) => x.product_id === pZ.id).preorders.map((p) => [p.number, p.outstanding, p.linked]), [[o1.number, 2, 2], [o2.number, 3, 2]]);
+
+  // รับของ 100/ชิ้น → ใบขอราคาใหม่ ผู้ขาย B เสนอ 90 + VAT 10% ยังไม่ซื้อ
+  await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 4 }] });
+  const rfq2 = await ok('manager', 'post', '/rfqs', { supplier_ids: [supB.id], items: [{ product_id: pZ.id, qty: 10 }] });
+  await ok('manager', 'post', `/rfqs/${rfq2.id}/quotes`, { supplier_id: supB.id, items: [{ rfq_item_id: rfq2.items[0].id, unit_price: 90, tax_rate: 10 }] });
+  const cmp = await ok('manager', 'get', '/reports/supplier-compare?q=C57');
+  const p = cmp.products.find((x) => x.product_id === pZ.id);
+  assert.ok(p, 'ซื้อจริง 1 ราย + ใบเสนอ 1 ราย = 2 ผู้ขาย ผ่านตัวกรอง ≥ 2');
+  assert.deepEqual(p.suppliers.map((x) => [x.supplier_id, x.last_cost, x.lowest]), [[S.supThb.id, 10000, true]]); // ป้ายถูกสุดจากที่ซื้อจริงเท่านั้น
+  // ใบเสนอ A ที่ซื้อแล้วไม่ขึ้น · B 90 × 1.10 = 99.00 ≈ ฿99 ถูกกว่าที่เคยซื้อ 1%
+  assert.deepEqual(p.quotes.map((q) => [q.supplier_id, q.rfq_id, q.unit_net, q.unit_cost, q.diff_bp, q.expired]), [[supB.id, rfq2.id, '99.00', 9900, -100, false]]);
+  assert.ok(cmp.total.quotes >= 1);
+  const noQ = await ok('manager', 'get', '/reports/supplier-compare?q=C57&quotes=0');
+  assert.equal(noQ.products.find((x) => x.product_id === pZ.id), undefined); // ไม่รวมใบเสนอ → เหลือ 1 ผู้ขาย ไม่ผ่านตัวกรอง
+  await fail('warehouse', 'get', '/reports/supplier-compare', undefined, 403);
+  // ยกเลิกใบขอราคา → ใบเสนอไม่ขึ้นแล้ว
+  await ok('manager', 'post', `/rfqs/${rfq2.id}/cancel`, {});
+  const after = await ok('manager', 'get', '/reports/supplier-compare?q=C57&multi=0');
+  assert.deepEqual(after.products.find((x) => x.product_id === pZ.id).quotes, []);
+});
