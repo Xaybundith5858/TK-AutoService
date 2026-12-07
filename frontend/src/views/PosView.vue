@@ -488,11 +488,11 @@ const displayPhase = computed(() => {
 });
 const displayState = computed(() => {
   const hw = hwConfig(app.settings);
-  const acct = method.value === 'transfer' && !isSplit.value && hw.showAccount ? qrAccount.value : null; // ค่าตั้ง PD-3
+  const acct = method.value === 'transfer' && !isSplit.value && hw.showAccount ? qrAccount.value : null; // กฎ D48 (ค่าตั้ง display_show_account) · บัญชี = กฎ D50
   const paid = payState.value && payState.value !== 'unpaid';
   return {
     phase: displayPhase.value,
-    doneSeconds: hw.doneSeconds, // ค่าตั้ง PD-6
+    doneSeconds: hw.doneSeconds, // กฎ D49
     shop: app.settings.shop_name || '',
     lines: cart.value.map((i) => ({ key: i.key, name: i.description, qty: i.qty, unit: i.unit || '', price: i.unit_price_thb || 0, discount: i.discount_thb || 0, total: lineTotal(i) })),
     count: count.value, subtotal: subtotal.value, discount: discount.value || 0, total: total.value,

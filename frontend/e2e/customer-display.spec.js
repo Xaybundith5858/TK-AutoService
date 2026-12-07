@@ -265,6 +265,18 @@ test('finance › accounts: bank row has a QR button; dialog shows the uploaded 
   await ctx.close();
 });
 
+test('settings › shop: display settings show the owner-confirmed rules D48 / D49 (PD-3/PD-6), default 20 seconds', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  await init(ctx);
+  const page = await ctx.newPage();
+  await page.goto('/settings?tab=shop');
+  await expect(page.getByText('Confirmed by the owner (D48) — can be changed any time')).toBeVisible();
+  await expect(page.getByText('Confirmed by the owner (D49) — can be changed any time')).toBeVisible();
+  await expect(page.getByText('20 seconds, then welcome screen')).toBeVisible();
+  await expect(page.getByText('Awaiting owner decision (PD-4)')).toBeVisible(); // ข้อที่ยังรอ ยังบอกว่ารอ
+  await ctx.close();
+});
+
 test('success screen goes back to welcome after the configured seconds (default 20)', async ({ browser }) => {
   test.slow();
   const { ctx, pos, cd } = await open(browser);

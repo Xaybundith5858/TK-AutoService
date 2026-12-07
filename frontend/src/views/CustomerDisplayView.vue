@@ -16,7 +16,7 @@ const s = ref(null);
 const online = ref(false);
 const listEl = ref(null);
 const lastKey = ref(null);
-const hiddenDone = ref(null); // บิลที่จอ "ຊຳລະສຳເລັດ" หมดเวลาแล้ว → กลับหน้าต้อนรับ (ค่าตั้ง PD-6)
+const hiddenDone = ref(null); // บิลที่จอ "ຊຳລະສຳເລັດ" หมดเวลาแล้ว → กลับหน้าต้อนรับ (กฎ D49 ค่าตั้ง display_done_seconds)
 let stop = () => {};
 let doneTimer = null;
 

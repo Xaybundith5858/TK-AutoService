@@ -2150,6 +2150,7 @@ test('ค่าตั้งอุปกรณ์หน้าร้าน: ค่
   );
   assert.deepEqual(meta.hardware.receipt_paper_mm.options, ['80', '58']);
   assert.equal(meta.hardware.receipt_print_mode.pending, 'PD-4');
+  assert.deepEqual([meta.hardware.display_show_account.confirmed, meta.hardware.display_done_seconds.confirmed, meta.settings.display_done_seconds], ['D48', 'D49', '20']); // เจ้าของยืนยัน PD-3/PD-6
   await fail('owner', 'put', '/settings', { receipt_paper_mm: '72' }, 400, 'INVALID_OPTION');
   await fail('manager', 'put', '/settings', { receipt_paper_mm: '58' }, 403);
   const s = await ok('owner', 'put', '/settings', { receipt_paper_mm: '58', receipt_language: 'en', receipt_print_mode: 'auto' });

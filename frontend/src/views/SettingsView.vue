@@ -61,7 +61,7 @@ onMounted(() => { if (tabs.some((x) => x.key === 'rates')) loadRates(); });
 
 // ----- ร้าน -----
 const shop = ref({ ...app.settings, busy: false });
-// ค่าตั้งอุปกรณ์หน้าร้าน: ตัวเลือกมาจาก backend (config/hardware.js) · ทุกข้อยังรอเจ้าของตัดสิน (PD-1…5)
+// ค่าตั้งอุปกรณ์หน้าร้าน: ตัวเลือกมาจาก backend (config/hardware.js) · PD-1/2/4/5 ยังรอเจ้าของ · PD-3/6/7 ยืนยันแล้ว (D48–D50)
 const hwKeys = computed(() => Object.keys(app.meta?.hardware || {}));
 const hwItems = (k) => (app.meta?.hardware?.[k]?.options || []).map((v) => ({ value: v, title: t(`hw.opt.${k}.${v}`) }));
 async function saveShop() {
@@ -222,7 +222,7 @@ const auditHeaders = computed(() => [
       <div class="section-title mt-6">{{ $t('hw.title') }}</div>
       <div class="text-caption muted mb-3">{{ $t('hw.hint') }}</div>
       <div class="hw-grid">
-        <v-select v-for="k in hwKeys" :key="k" v-model="shop[k]" :items="hwItems(k)" :label="$t(`hw.k.${k}`)" :hint="$t('hw.pending', { id: app.meta.hardware[k].pending })" persistent-hint />
+        <v-select v-for="k in hwKeys" :key="k" v-model="shop[k]" :items="hwItems(k)" :label="$t(`hw.k.${k}`)" :hint="app.meta.hardware[k].pending ? $t('hw.pending', { id: app.meta.hardware[k].pending }) : $t('hw.confirmed', { id: app.meta.hardware[k].confirmed })" persistent-hint />
       </div>
       <div class="d-flex justify-end mt-4"><v-btn variant="flat" color="primary" :loading="shop.busy" @click="saveShop">{{ $t('c.save') }}</v-btn></div>
     </div>

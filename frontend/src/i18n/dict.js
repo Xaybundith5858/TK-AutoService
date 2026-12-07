@@ -2086,6 +2086,7 @@ export default {
   'cd.blocked': ['Browser ບລັອກໜ້າຕ່າງໃໝ່ ອະນຸຍາດ pop-up ກ່ອນ', 'Browser บล็อกหน้าต่างใหม่ อนุญาต pop-up ก่อน', 'The browser blocked the new window — allow pop-ups'],
   'hw.title': ['ອຸປະກອນໜ້າຮ້ານ', 'อุปกรณ์หน้าร้าน', 'Shop devices'],
   'hw.hint': ['ຄ່າຕັ້ງຕົ້ນຄືການເຮັດວຽກປັດຈຸບັນ ລໍຖ້າເຈົ້າຂອງຮ້ານຢືນຢັນ — ປ່ຽນໄດ້ທຸກເວລາ', 'ค่าตั้งต้นคือการทำงานปัจจุบัน รอเจ้าของร้านยืนยัน — เปลี่ยนได้ทุกเวลา', 'Defaults match current behaviour and await the owner\'s confirmation — change any time'],
+  'hw.confirmed': ['ເຈົ້າຂອງຢືນຢັນແລ້ວ ({id}) — ປ່ຽນໄດ້ທຸກເວລາ', 'เจ้าของยืนยันแล้ว ({id}) — เปลี่ยนได้ทุกเวลา', 'Confirmed by the owner ({id}) — can be changed any time'],
   'hw.pending': ['ລໍຖ້າເຈົ້າຂອງຢືນຢັນ ({id})', 'รอเจ้าของยืนยัน ({id})', 'Awaiting owner decision ({id})'],
   'hw.k.receipt_print_mode': ['ພິມໃບບິນ', 'พิมพ์ใบเสร็จ', 'Receipt printing'],
   'hw.k.receipt_paper_mm': ['ຂະໜາດເຈ້ຍໃບບິນ', 'ขนาดกระดาษใบเสร็จ', 'Receipt paper'],
