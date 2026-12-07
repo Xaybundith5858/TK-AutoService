@@ -182,6 +182,12 @@ module.exports = {
   listAccounts: (req) => accounts.list(req.query),
   createAccount: async (req) => ({ id: await accounts.create(req.body, req.user) }),
   updateAccount: async (req) => ({ id: await accounts.update(id(req), req.body, req.user) }),
+  setAccountQr: async (req) => {
+    if (!req.file) throw bad('INVALID_FILE', 'file is required');
+    const url = uploadUrl(req.file);
+    try { const old = await accounts.setQr(id(req), url, req.user); if (old) removeUpload(old); return { qr_image: url }; } catch (e) { removeUpload(req.file.path); throw e; }
+  },
+  removeAccountQr: async (req) => { const old = await accounts.setQr(id(req), null, req.user); if (old) removeUpload(old); return { qr_image: null }; },
   accountStatement: (req) => accounts.statement(id(req), req.query),
   listAccountTransfers: (req) => accounts.listTransfers(req.query),
   createAccountTransfer: async (req) => ({ id: await accounts.createTransfer(req.body, req.user) }),

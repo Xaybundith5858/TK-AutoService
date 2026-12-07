@@ -6,7 +6,8 @@ const HW_SETTINGS = {
   receipt_paper_mm: { options: ['80', '58'], default: '80', pending: 'PD-1' }, // ขนาดกระดาษตามรุ่นเครื่องพิมพ์
   receipt_language: { options: ['ui', 'lo', 'th', 'en'], default: 'ui', pending: 'PD-5' }, // ui = ภาษาที่พนักงานใช้อยู่
   receipt_show_fx: { options: ['true', 'false'], default: 'true', pending: 'PD-5' }, // แสดงยอดเทียบกีบ/ดอลลาร์ตามเรตของบิล
-  display_show_account: { options: ['true', 'false'], default: 'true', pending: 'PD-3' }, // จอลูกค้าแสดงชื่อธนาคาร/เลขบัญชีตอนจ่ายโอน
+  display_show_account: { options: ['true', 'false'], default: 'true', pending: 'PD-3' }, // จอลูกค้าแสดงชื่อธนาคาร/เลขบัญชี + รูป QR ของบัญชี (ถ้าตั้งไว้) ตอนจ่ายโอน
+  display_done_seconds: { options: ['20', '60', '0'], default: '20', pending: 'PD-6' }, // หน้าจอ "ຊຳລະສຳເລັດ" ค้างกี่วินาทีแล้วกลับหน้าต้อนรับ (0 = จนกดบิลใหม่)
 };
 const HW_KEYS = Object.keys(HW_SETTINGS);
 

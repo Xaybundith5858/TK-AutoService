@@ -1,7 +1,7 @@
 // บัญชีเงินสด/ธนาคารแยกสกุล: ยอดคงเหลือ, รายการเดินบัญชี, โอน/ฝาก/ถอน/แลกเงินข้ามสกุล
 // ยอดคงเหลือไม่เก็บตรง ๆ: ยอดยกมา (ณ ต้นวัน opening_date) + Σ เข้า − Σ ออก ของ cash_transactions ที่ไม่ถูกยกเลิก
 // ห้ามรวมยอดต่างสกุลเป็นตัวเลขเดียว: รวมแยกสกุล ส่วนมูลค่าเทียบบาทแสดงพร้อมเรตที่ใช้
-const { sequelize, Op, tx, FinancialAccount, AccountTransfer, CashTransaction, CashCount, User } = require('../models');
+const { sequelize, Op, tx, FinancialAccount, AccountTransfer, CashTransaction, CashCount, User, Setting } = require('../models');
 const { bad, conflict, notFound } = require('../utils/errors');
 const money = require('../utils/money');
 const common = require('./commonService');
@@ -42,10 +42,32 @@ async function balanceOf(account, t) {
   return money.dec(account.opening_balance).add(s ? s.in.minus(s.out) : 0);
 }
 
+// รูป QR คงที่ของบัญชีธนาคาร (ภาพที่ธนาคารออกให้ ไม่มียอดเงินในตัว) แสดงบนจอลูกค้าตอนจ่ายโอน
+// เก็บในตาราง settings key `account_qr_<id>` = /uploads/… (ไม่เพิ่มคอลัมน์) · ระบบไม่สร้าง QR เอง
+const qrKey = (id) => `account_qr_${id}`;
+async function qrMap(t) {
+  const rows = await Setting.findAll({ where: { key: { [Op.like]: 'account_qr_%' } }, transaction: t });
+  return new Map(rows.filter((r) => r.value).map((r) => [Number(r.key.slice(11)), r.value]));
+}
+/** ตั้ง/ลบรูป QR ของบัญชีธนาคาร · คืน url รูปเดิม (ให้ controller ลบไฟล์) */
+function setQr(id, url, user) {
+  return tx(null, async (t) => {
+    const a = await FinancialAccount.findByPk(id, { transaction: t });
+    if (!a) throw notFound('Account');
+    if (a.type !== 'bank') throw bad('QR_BANK_ONLY', 'QR image is only for bank accounts');
+    const old = await Setting.findByPk(qrKey(a.id), { transaction: t });
+    if (url) await Setting.upsert({ key: qrKey(a.id), value: url }, { transaction: t });
+    else if (old) await old.destroy({ transaction: t });
+    await common.audit(user, url ? 'update' : 'delete', 'financial_account_qr', a.id, { code: a.code }, t);
+    return old?.value || null;
+  });
+}
+
 /** รายการบัญชีสำหรับเลือกตอนรับ/จ่ายเงิน (ไม่มียอดเงิน — ทุกบทบาทที่รับ/จ่ายเงินเห็นได้) */
 async function options() {
   const rows = await FinancialAccount.findAll({ where: { is_active: true }, order: [['type', 'ASC'], ['currency', 'ASC'], ['is_default', 'DESC'], ['code', 'ASC']] });
-  return rows.map((a) => ({ id: a.id, code: a.code, name: a.name, type: a.type, currency: a.currency, is_default: a.is_default, bank_name: a.bank_name, account_no: a.account_no }));
+  const qr = await qrMap();
+  return rows.map((a) => ({ id: a.id, code: a.code, name: a.name, type: a.type, currency: a.currency, is_default: a.is_default, bank_name: a.bank_name, account_no: a.account_no, qr_image: qr.get(a.id) || null }));
 }
 
 /** บัญชีทั้งหมด + ยอดคงเหลือในสกุลของบัญชี + มูลค่าเทียบบาทตามเรตร้าน ณ วันที่ (ค่าเริ่มต้นวันนี้) */
@@ -53,6 +75,7 @@ async function list(query = {}) {
   const asOf = query.date ? money.dateOnly(query.date) : money.today();
   const sums = await movementSums({ upto: asOf });
   const accounts = await FinancialAccount.findAll({ order: [['type', 'ASC'], ['currency', 'ASC'], ['code', 'ASC']] });
+  const qr = await qrMap();
   const rates = {};
   for (const c of common.CURRENCIES) rates[c] = await common.shopRate(c, asOf).catch(() => null);
   const rows = accounts.map((a) => {
@@ -60,7 +83,7 @@ async function list(query = {}) {
     const balance = money.dec(a.opening_balance).add(s.in).minus(s.out);
     const rate = rates[a.currency];
     return {
-      ...a.toJSON(), in_amount: s.in.toFixed(2), out_amount: s.out.toFixed(2), balance: balance.toFixed(2),
+      ...a.toJSON(), qr_image: qr.get(a.id) || null, in_amount: s.in.toFixed(2), out_amount: s.out.toFixed(2), balance: balance.toFixed(2),
       rate, value_thb: rate ? money.toBase(balance, a.currency, rate) : null,
     };
   });
@@ -329,4 +352,4 @@ async function listTransfers(query = {}) {
   return { rows, count, page, limit };
 }
 
-module.exports = { movementSums, options, list, create, update, statement, dailyClose, createCount, createTransfer, voidTransfer, listTransfers, balanceOf };
+module.exports = { movementSums, options, setQr, list, create, update, statement, dailyClose, createCount, createTransfer, voidTransfer, listTransfers, balanceOf };

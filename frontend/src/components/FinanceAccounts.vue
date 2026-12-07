@@ -65,6 +65,31 @@ async function saveAcc(form) {
   } catch (e) { app.fail(e); } finally { accDlg.value.busy = false; }
 }
 
+// ----- รูป QR คงที่ของบัญชีธนาคาร (รูปจากธนาคาร ไม่มียอดเงิน) → จอลูกค้าตอนจ่ายโอน -----
+const qrDlg = ref({ show: false, acc: null, busy: false });
+const qrFile = ref(null);
+const openQr = (a) => { qrDlg.value = { show: true, acc: a, busy: false }; };
+async function uploadQr(e) {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f) return;
+  qrDlg.value.busy = true;
+  try {
+    const r = await api.upload(`/finance/accounts/${qrDlg.value.acc.id}/qr`, f);
+    qrDlg.value.acc = { ...qrDlg.value.acc, qr_image: r.qr_image };
+    app.ok(); await Promise.all([load(), app.loadAccounts()]);
+  } catch (err) { app.fail(err); } finally { qrDlg.value.busy = false; }
+}
+async function removeQr() {
+  if (!(await app.confirm(t('acc.qrRemove')))) return;
+  qrDlg.value.busy = true;
+  try {
+    await api.del(`/finance/accounts/${qrDlg.value.acc.id}/qr`);
+    qrDlg.value.acc = { ...qrDlg.value.acc, qr_image: null };
+    app.ok(); await Promise.all([load(), app.loadAccounts()]);
+  } catch (err) { app.fail(err); } finally { qrDlg.value.busy = false; }
+}
+
 // ----- โอน / ฝาก / ถอน / แลกเงิน -----
 const tf = ref({ show: false });
 const tfTable = ref(null);
@@ -173,7 +198,7 @@ defineExpose({ openTransfer, openAcc });
           <tr v-for="a in accounts" :key="a.id" :class="{ off: !a.is_active }">
             <td>
               <div class="font-weight-medium">{{ a.name }} <v-icon v-if="a.is_default" icon="mdi-star" size="14" color="primary" :title="$t('acc.default')" /></div>
-              <div class="text-caption muted">{{ a.code }}<span v-if="a.bank_name || a.account_no"> · {{ [a.bank_name, a.account_no].filter(Boolean).join(' ') }}</span><span v-if="!a.is_active"> · {{ $t('c.inactive') }}</span></div>
+              <div class="text-caption muted">{{ a.code }}<span v-if="a.bank_name || a.account_no"> · {{ [a.bank_name, a.account_no].filter(Boolean).join(' ') }}</span><span v-if="!a.is_active"> · {{ $t('c.inactive') }}</span><span v-if="a.qr_image"> · <v-icon icon="mdi-qrcode" size="14" /> QR</span></div>
             </td>
             <td><v-icon :icon="a.type === 'cash' ? 'mdi-cash' : 'mdi-bank-outline'" size="18" class="mr-1" />{{ $t(`acc.${a.type}`) }}</td>
             <td>{{ a.currency }}</td>
@@ -182,6 +207,7 @@ defineExpose({ openTransfer, openAcc });
             <td class="text-end text-no-wrap">
               <v-btn icon="mdi-text-box-outline" variant="text" size="small" :title="$t('acc.statement')" :aria-label="$t('acc.statement')" @click="openStatement(a)" />
               <v-btn v-if="canManage && a.is_active" icon="mdi-swap-horizontal" variant="text" size="small" :title="$t('acc.transferShort')" :aria-label="$t('acc.transferShort')" @click="openTransfer(a)" />
+              <v-btn v-if="canManage && a.type === 'bank'" icon="mdi-qrcode" variant="text" size="small" :title="$t('acc.qr')" :aria-label="$t('acc.qr')" @click="openQr(a)" />
               <v-btn v-if="canManage" icon="mdi-pencil-outline" variant="text" size="small" :title="$t('c.edit')" :aria-label="$t('c.edit')" @click="openAcc(a)" />
             </td>
           </tr>
@@ -218,6 +244,28 @@ defineExpose({ openTransfer, openAcc });
         <div v-if="accDlg.edit" class="text-caption muted">{{ accDlg.edit.code }} · {{ $t(`acc.${accDlg.edit.type}`) }} · {{ accDlg.edit.currency }} — {{ $t('acc.lockedHint') }}</div>
       </template>
     </FormDialog>
+
+    <!-- รูป QR ของบัญชีธนาคาร -->
+    <v-dialog v-model="qrDlg.show" max-width="460" :aria-label="$t('acc.qr')">
+      <v-card v-if="qrDlg.acc">
+        <v-card-title class="pt-5 px-6">{{ $t('acc.qr') }} · {{ qrDlg.acc.name }}</v-card-title>
+        <v-card-text class="px-6">
+          <div class="muted small mb-3">{{ [qrDlg.acc.bank_name, qrDlg.acc.account_no, qrDlg.acc.currency].filter(Boolean).join(' · ') }}</div>
+          <div class="qr-box">
+            <img v-if="qrDlg.acc.qr_image" :src="qrDlg.acc.qr_image" class="qr-img" :alt="$t('acc.qr')" />
+            <div v-else class="muted small text-center">{{ $t('acc.qrNone') }}</div>
+          </div>
+          <div class="small muted mt-3">{{ $t('acc.qrHint') }}</div>
+          <input ref="qrFile" type="file" accept="image/png,image/jpeg,image/webp" class="d-none" :aria-label="$t('acc.qrUpload')" @change="uploadQr" />
+        </v-card-text>
+        <v-card-actions class="px-6 pb-5">
+          <v-btn v-if="qrDlg.acc.qr_image" variant="text" color="error" prepend-icon="mdi-delete-outline" :disabled="qrDlg.busy" @click="removeQr">{{ $t('c.delete') }}</v-btn>
+          <v-spacer />
+          <v-btn variant="text" @click="qrDlg.show = false">{{ $t('c.close') }}</v-btn>
+          <v-btn variant="flat" color="primary" prepend-icon="mdi-upload" :loading="qrDlg.busy" @click="qrFile?.click()">{{ qrDlg.acc.qr_image ? $t('acc.qrReplace') : $t('acc.qrUpload') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
 
     <!-- โอน / ฝาก / ถอน / แลกเงิน -->
     <v-dialog v-model="tf.show" max-width="640">
@@ -308,6 +356,8 @@ defineExpose({ openTransfer, openAcc });
 .acc-table tr.off td { opacity: 0.55; }
 .preview { margin-top: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--c-border); border-radius: var(--r-sm, 6px); display: grid; gap: 2px; }
 .preview .row { display: flex; justify-content: space-between; gap: var(--sp-3); }
+.qr-box { display: grid; place-items: center; min-height: 220px; padding: var(--sp-3); border: 1px dashed var(--c-border); border-radius: var(--r-sm); }
+.qr-img { width: 240px; height: 240px; object-fit: contain; background: #fff; border-radius: var(--r-sm); padding: 6px; }
 .st-sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-3); }
 @media (max-width: 600px) { .st-sum { grid-template-columns: repeat(2, 1fr); } }
 </style>

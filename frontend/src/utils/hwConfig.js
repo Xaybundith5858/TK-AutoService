@@ -12,5 +12,6 @@ export function hwConfig(settings = {}) {
     receiptLocale: ['lo', 'th', 'en'].includes(settings.receipt_language) ? settings.receipt_language : null, // null = ภาษาที่ใช้อยู่
     showFx: settings.receipt_show_fx !== 'false',
     showAccount: settings.display_show_account !== 'false',
+    doneSeconds: ['20', '60', '0'].includes(String(settings.display_done_seconds)) ? Number(settings.display_done_seconds) : 20,
   };
 }

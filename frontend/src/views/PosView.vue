@@ -19,7 +19,7 @@ import CustomerQuickAdd from '../components/CustomerQuickAdd.vue';
 import { fitParams, vehicleText } from '../utils/fitment';
 import { listenScanner, beep } from '../utils/scanner';
 import { hwConfig } from '../utils/hwConfig';
-import { publishDisplay, openDisplay } from '../utils/customerDisplay';
+import { publishDisplay, stopDisplay, openDisplay } from '../utils/customerDisplay';
 
 const app = useApp();
 const router = useRouter();
@@ -447,7 +447,7 @@ async function submit(approve = false) {
     done.value = {
       id: o.id, number: o.number, total: o.total_thb, balance: o.balance_thb, rounding: pay?.rounding_thb || 0, customer: customer.value?.name || null,
       received: pl.filter((l) => Number(l.amount) > 0).map((l) => ({
-        text: cur(l.amount, l.currency), method: t(`method.${l.method}`), rate: l.currency === 'THB' ? '' : rateLabel(l.currency, l.exchange_rate),
+        text: cur(l.amount, l.currency), m: l.method, method: t(`method.${l.method}`), rate: l.currency === 'THB' ? '' : rateLabel(l.currency, l.exchange_rate),
       })),
       change: pl.filter((l) => Number(l.amount) < 0).map((l) => cur(String(l.amount).replace('-', ''), l.currency)).join(' + '),
     };
@@ -477,22 +477,41 @@ function printReceipt() {
 function openCustomerDisplay() {
   if (!openDisplay(router.resolve({ name: 'customer-display' }).href)) app.warn(t('cd.blocked'));
 }
+// สถานะจอ: idle (ไม่มีตะกร้า) · waiting (รอชำระ) · verifying (พนักงานกำลังตรวจสลิป/ยืนยันแล้ว/กำลังบันทึก) · success (server บันทึกบิลแล้วเท่านั้น)
+// จอไม่ยืนยันเงินเอง: success มาจาก done (ผลของ POST /sales-orders) เท่านั้น
+const displayPhase = computed(() => {
+  if (done.value) return 'success';
+  if (!cart.value.length) return 'idle';
+  if (busy.value) return 'verifying';
+  if (!isSplit.value && isTransfer.value && (qrDlg.value || transferOk.value)) return 'verifying';
+  return 'waiting';
+});
 const displayState = computed(() => {
-  const qr = method.value === 'transfer' && !isSplit.value && hwConfig(app.settings).showAccount ? qrAccount.value : null; // ค่าตั้ง PD-3
+  const hw = hwConfig(app.settings);
+  const acct = method.value === 'transfer' && !isSplit.value && hw.showAccount ? qrAccount.value : null; // ค่าตั้ง PD-3
+  const paid = payState.value && payState.value !== 'unpaid';
   return {
+    phase: displayPhase.value,
+    doneSeconds: hw.doneSeconds, // ค่าตั้ง PD-6
     shop: app.settings.shop_name || '',
-    lines: cart.value.map((i) => ({ key: i.key, name: i.description, sku: i.sku || '', qty: i.qty, unit: i.unit || '', price: i.unit_price_thb || 0, discount: i.discount_thb || 0, total: lineTotal(i) })),
+    lines: cart.value.map((i) => ({ key: i.key, name: i.description, qty: i.qty, unit: i.unit || '', price: i.unit_price_thb || 0, discount: i.discount_thb || 0, total: lineTotal(i) })),
     count: count.value, subtotal: subtotal.value, discount: discount.value || 0, total: total.value,
     vat: vat.value, vatRate: app.settings.vat_enabled ? app.settings.vat_rate : 0,
-    fx: totalFx.value.filter((x) => x.v !== null),
+    fx: totalFx.value.filter((x) => x.v !== null), // ยอดเทียบ LAK/USD ด้วยเรตร้าน + ขั้นปัดเดียวกับหน้าขาย
+    method: isSplit.value ? 'split' : method.value,
     payCur: isSplit.value ? 'THB' : payCur.value,
     dueInCur: isSplit.value ? null : dueIn(payCur.value),
-    method: isSplit.value ? 'split' : method.value,
-    received: payState.value && payState.value !== 'unpaid' ? received.value : 0,
-    receivedText: payState.value && payState.value !== 'unpaid' ? payments.value.map((l) => cur(l.amount, l.currency)).join(' + ') : '',
+    split: isSplit.value ? split.value.map((l) => ({ m: l.method, text: cur(l.amount, l.currency) })) : [],
+    received: paid ? received.value : 0,
+    receivedText: paid ? payments.value.map((l) => cur(l.amount, l.currency)).join(' + ') : '',
+    remaining: paid && shortBy.value > 0 ? remainingText.value : '',
     change: plan.value.change > 0 ? plan.value.text : '',
-    qr: qr ? { name: qr.name, bank: qr.bank_name || '', no: qr.account_no || '' } : null,
-    done: done.value ? { number: done.value.number, total: done.value.total, change: done.value.change, received: done.value.received.map((r) => r.text) } : null,
+    // บัญชีรับโอน = บัญชีที่พนักงานเลือกในหน้าขาย (ไม่เลือก = บัญชีหลักของสกุลนั้น) · รูป QR = รูปที่ตั้งไว้ในการเงิน › บัญชีเงิน เท่านั้น ไม่สร้างเอง
+    qr: acct ? { name: acct.name, bank: acct.bank_name || '', no: acct.account_no || '', image: acct.qr_image || null } : null,
+    done: done.value ? {
+      number: done.value.number, total: done.value.total, change: done.value.change, balance: done.value.balance,
+      received: done.value.received.map((r) => ({ m: r.m, text: r.text })),
+    } : null,
   };
 });
 watch(displayState, (v) => publishDisplay(v), { deep: true, immediate: true });
@@ -511,11 +530,11 @@ function onKey(e) {
 }
 let rateTimer;
 onMounted(() => {
-  loadAll(); searchCustomers(''); window.addEventListener('keydown', onKey);
+  loadAll(); searchCustomers(''); window.addEventListener('keydown', onKey); window.addEventListener('pagehide', stopDisplay);
   app.loadMeta().catch(() => {}); // เรตอาจถูกแก้หลังเข้าระบบ
   rateTimer = setInterval(() => { if (!busy.value) app.loadMeta().catch(() => {}); }, 5 * 60 * 1000);
 });
-onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInterval(rateTimer); chipObs?.disconnect(); stopScan(); });
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); window.removeEventListener('pagehide', stopDisplay); clearInterval(rateTimer); chipObs?.disconnect(); stopScan(); stopDisplay(); });
 
 // ---------- ร่างตะกร้า (FORM_FLOW_AUDIT H3) ----------
 // ออกจากหน้า/รีเฟรช/ไฟดับ แล้วกลับมา → ตะกร้าเดิมคืนมา (เก็บในเครื่องนี้ แยกตามผู้ใช้ ไม่เกิน 12 ชั่วโมง)

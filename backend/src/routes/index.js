@@ -215,6 +215,8 @@ r.get('/finance/accounts/options', need('finance.view', 'sales.pay', 'purchase.p
 r.get('/finance/accounts', need('finance.view'), h(oc.listAccounts));
 r.post('/finance/accounts', need('finance.manage'), h(oc.createAccount));
 r.put('/finance/accounts/:id', need('finance.manage'), h(oc.updateAccount));
+r.post('/finance/accounts/:id/qr', need('finance.manage'), upload, h(oc.setAccountQr));
+r.delete('/finance/accounts/:id/qr', need('finance.manage'), h(oc.removeAccountQr));
 r.get('/finance/accounts/:id/statement', need('finance.view'), h(oc.accountStatement));
 r.get('/finance/transfers', need('finance.view'), h(oc.listAccountTransfers));
 r.post('/finance/transfers', need('finance.manage'), h(oc.createAccountTransfer));

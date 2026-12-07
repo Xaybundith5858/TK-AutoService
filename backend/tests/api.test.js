@@ -3647,3 +3647,25 @@ test('C57: PO จากใบขอราคาผูกบิลสั่งจ
   const after = await ok('manager', 'get', '/reports/supplier-compare?q=C57&multi=0');
   assert.deepEqual(after.products.find((x) => x.product_id === pZ.id).quotes, []);
 });
+
+test('จอลูกค้า: รูป QR คงที่ของบัญชีธนาคาร (settings account_qr_<id>) — ธนาคารเท่านั้น, finance.manage, ตรวจเนื้อไฟล์, รายชื่อบัญชีส่ง qr_image', async () => {
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d3a0b70000000049454e44ae426082', 'hex');
+  const accs = (await ok('owner', 'get', '/finance/accounts')).rows;
+  const bank = accs.find((a) => a.type === 'bank' && a.is_active);
+  const cashAcc = accs.find((a) => a.type === 'cash');
+  const up = (role, accId, buf, name, type) => request(app).post(`/api/finance/accounts/${accId}/qr`).set('Authorization', `Bearer ${tokens[role]}`).attach('file', buf, { filename: name, contentType: type });
+  let r = await up('owner', bank.id, png, 'qr.png', 'image/png');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const url = r.body.data?.qr_image ?? r.body.qr_image;
+  assert.match(url, /^\/uploads\/.+\.png$/);
+  const opts = await ok('sales', 'get', '/finance/accounts/options');
+  assert.equal(opts.find((a) => a.id === bank.id).qr_image, url);
+  assert.equal(opts.find((a) => a.id === cashAcc.id).qr_image, null);
+  // บัญชีเงินสดตั้ง QR ไม่ได้ · พนักงานขายตั้งไม่ได้ · ไฟล์ที่ไม่ใช่รูปจริงถูกปฏิเสธ
+  assert.equal((await up('owner', cashAcc.id, png, 'qr.png', 'image/png')).status, 400);
+  assert.equal((await up('sales', bank.id, png, 'qr.png', 'image/png')).status, 403);
+  assert.equal((await up('owner', bank.id, Buffer.from('not an image at all'), 'qr.png', 'image/png')).status, 400);
+  assert.equal((await ok('owner', 'get', '/finance/accounts')).rows.find((a) => a.id === bank.id).qr_image, url); // ไฟล์เสียไม่ทับรูปเดิม
+  await ok('owner', 'delete', `/finance/accounts/${bank.id}/qr`);
+  assert.equal((await ok('sales', 'get', '/finance/accounts/options')).find((a) => a.id === bank.id).qr_image, null);
+});
