@@ -1094,6 +1094,7 @@ export default {
   'acc.out': ['ອອກ', 'ออก', 'Out'],
   'acc.bankName': ['ທະນາຄານ', 'ธนาคาร', 'Bank'],
   'acc.accountNo': ['ເລກບັນຊີ', 'เลขบัญชี', 'Account no.'],
+  'hw.qrLink': ['ຕັ້ງຮູບ QR ຮັບໂອນ (ການເງິນ › ບັນຊີເງິນ)', 'ตั้งรูป QR รับโอน (การเงิน › บัญชีเงิน)', 'Set transfer QR (Finance › Accounts)'],
   'acc.qr': ['ຮູບ QR ຮັບໂອນ', 'รูป QR รับโอน', 'Transfer QR image'],
   'acc.qrNone': ['ຍັງບໍ່ໄດ້ຕັ້ງຮູບ QR — ຈໍລູກຄ້າຈະສະແດງແຕ່ເລກບັນຊີ', 'ยังไม่ได้ตั้งรูป QR — จอลูกค้าจะแสดงเฉพาะเลขบัญชี', 'No QR image yet — the customer display shows the account number only'],
   'acc.qrHint': ['ໃຊ້ຮູບ QR ທີ່ທະນາຄານອອກໃຫ້ບັນຊີນີ້ (JPG/PNG/WEBP ບໍ່ເກີນ 5MB) · QR ນີ້ບໍ່ມີຍອດເງິນ ລູກຄ້າໃສ່ຍອດເອງ ແລະ ພະນັກງານຕ້ອງກວດສະລິບກ່ອນກົດ "ເງິນເຂົ້າແລ້ວ"', 'ใช้รูป QR ที่ธนาคารออกให้บัญชีนี้ (JPG/PNG/WEBP ไม่เกิน 5MB) · QR นี้ไม่มียอดเงิน ลูกค้าใส่ยอดเอง และพนักงานต้องตรวจสลิปก่อนกด "เงินเข้าแล้ว"', 'Use the QR image your bank issued for this account (JPG/PNG/WEBP, max 5MB). It carries no amount — the customer enters it and the cashier checks the slip before confirming'],

@@ -222,7 +222,11 @@ const auditHeaders = computed(() => [
       <div class="section-title mt-6">{{ $t('hw.title') }}</div>
       <div class="text-caption muted mb-3">{{ $t('hw.hint') }}</div>
       <div class="hw-grid">
-        <v-select v-for="k in hwKeys" :key="k" v-model="shop[k]" :items="hwItems(k)" :label="$t(`hw.k.${k}`)" :hint="app.meta.hardware[k].pending ? $t('hw.pending', { id: app.meta.hardware[k].pending }) : $t('hw.confirmed', { id: app.meta.hardware[k].confirmed })" persistent-hint />
+        <div v-for="k in hwKeys" :key="k">
+          <v-select v-model="shop[k]" :items="hwItems(k)" :label="$t(`hw.k.${k}`)" :hint="app.meta.hardware[k].pending ? $t('hw.pending', { id: app.meta.hardware[k].pending }) : $t('hw.confirmed', { id: app.meta.hardware[k].confirmed })" persistent-hint />
+          <!-- รูป QR ตั้งต่อบัญชีธนาคารที่ การเงิน › บัญชีเงิน — ลิงก์ไปตรงนั้น (ไม่ซ่อนฟีเจอร์) -->
+          <router-link v-if="k === 'display_show_account' && app.can('finance.manage')" to="/finance?tab=accounts" class="small d-inline-flex align-center mt-1 ml-4" data-testid="qr-link"><v-icon icon="mdi-qrcode" size="16" class="mr-1" />{{ $t('hw.qrLink') }}</router-link>
+        </div>
       </div>
       <div class="d-flex justify-end mt-4"><v-btn variant="flat" color="primary" :loading="shop.busy" @click="saveShop">{{ $t('c.save') }}</v-btn></div>
     </div>

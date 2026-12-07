@@ -272,6 +272,10 @@ test('settings › shop: every shop-device setting shows "confirmed by the owner
   await page.goto('/settings?tab=shop');
   for (const d of ['D48', 'D49', 'D51', 'D52', 'D53']) await expect(page.getByText(`Confirmed by the owner (${d}) — can be changed any time`).first()).toBeVisible();
   await expect(page.getByText(/Awaiting owner decision/)).toHaveCount(0);
+  // ลิงก์ไปตั้งรูป QR อยู่ใต้ค่าตั้ง "บัญชีและ QR บนจอลูกค้า" → เปิดแท็บบัญชีเงิน
+  await page.getByTestId('qr-link').click();
+  await expect(page).toHaveURL(/\/finance\?tab=accounts/);
+  await expect(page.getByRole('button', { name: 'Transfer QR image' }).first()).toBeVisible();
   await ctx.close();
 });
 
