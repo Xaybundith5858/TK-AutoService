@@ -1,6 +1,6 @@
 <script setup>
 // กระดานงานซ่อม (แบบ A — เจ้าของเลือก 2026-11-25): รถที่อยู่ในร้านแยกตามขั้นตอน ลากการ์ดหรือใช้เมนูเพื่อย้ายขั้นตอน
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
@@ -24,14 +24,30 @@ const isTech = !app.can('jobs.view'); // ช่าง: backend ส่งมา�
 async function load() {
   error.value = '';
   try {
-    rows.value = (await api.get('/jobs', { job_type: 'repair', open: '1', sort: 'asc', limit: 200 })).rows;
+    // โหลดงานที่เปิดอยู่ให้ครบทุกหน้า (เดิม limit 200 — เกินแล้วการ์ดหายเงียบ และตัวเลข "รถในร้าน" นับผิด)
+    const all = [];
+    for (let page = 1; page <= 20; page += 1) {
+      const r = await api.get('/jobs', { job_type: 'repair', open: '1', sort: 'asc', limit: 500, page });
+      all.push(...r.rows);
+      if (!r.rows.length || all.length >= r.count) break;
+    }
+    rows.value = all;
     // มือถือ: เปิดที่ขั้นแรกที่มีรถ
     if (!rows.value.some((j) => j.repair_status === phoneLane.value)) phoneLane.value = (LANES.find((l) => rows.value.some((j) => j.repair_status === l.key)) || LANES[0]).key;
-  } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
+  } catch (e) { error.value = app.errText(e); } finally { loading.value = false; nextTick(fitBoard); }
+}
+// แต่ละคอลัมน์เลื่อนในตัวเอง (เจ้าของเลือกแบบ A 2026-12-07): กระดานสูงพอดีจอ หัวคอลัมน์อยู่กับที่ หน้าไม่ยาวลงตามจำนวนการ์ด
+const boardEl = ref(null);
+const boardH = ref(0);
+function fitBoard() {
+  const el = boardEl.value;
+  if (!el) return;
+  const top = el.getBoundingClientRect().top + (document.scrollingElement?.scrollTop || 0);
+  boardH.value = Math.max(360, Math.floor(window.innerHeight - top - 16));
 }
 let timer;
-onMounted(() => { load(); timer = setInterval(() => { now.value = Date.now(); }, 60000); });
-onBeforeUnmount(() => clearInterval(timer));
+onMounted(() => { load(); timer = setInterval(() => { now.value = Date.now(); }, 60000); window.addEventListener('resize', fitBoard); });
+onBeforeUnmount(() => { clearInterval(timer); window.removeEventListener('resize', fitBoard); });
 
 const mine = (j) => j.technicians.some((x) => x.user_id === app.user.id);
 const canHandover = app.can('jobs.manage') || app.can('sales.manage');
@@ -106,7 +122,7 @@ function onDrop(lane) {
     </v-tabs>
 
     <div v-if="error" class="card card-pad text-error">{{ error }} <v-btn variant="text" color="primary" @click="load">{{ $t('c.retry') }}</v-btn></div>
-    <div v-else class="board" :class="{ busy: loading }">
+    <div v-else ref="boardEl" class="board" :class="{ busy: loading }" :style="boardH ? { '--board-h': `${boardH}px` } : null" data-testid="repair-board">
       <section
         v-for="l in LANES" :key="l.key" class="lane" :class="{ over: overLane === l.key, sel: phoneLane === l.key }"
         @dragover.prevent="overLane = l.key" @dragleave="overLane === l.key && (overLane = '')" @drop.prevent="onDrop(l.key)"
@@ -116,6 +132,7 @@ function onDrop(lane) {
           <span class="lane-t">{{ $t(`rp.st.${l.key}`) }}</span>
           <span class="lane-n">{{ byLane[l.key].length }}</span>
         </header>
+        <div class="lane-body">
         <div v-if="!loading && !byLane[l.key].length" class="empty">{{ $t('rp.emptyLane') }}</div>
         <article
           v-for="j in byLane[l.key]" :key="j.id" class="job" :class="{ late: late(j) }" :draggable="canMove(j)" tabindex="0"
@@ -162,6 +179,7 @@ function onDrop(lane) {
             <span class="tn">{{ since(t, j.scheduled_at, now) }}</span>
           </div>
         </article>
+        </div>
       </section>
     </div>
   </div>
@@ -173,7 +191,9 @@ function onDrop(lane) {
 .tools { display: flex; align-items: center; gap: var(--sp-4); }
 .board { display: grid; grid-template-columns: repeat(5, minmax(184px, 1fr)); gap: var(--sp-3); overflow-x: auto; padding-bottom: var(--sp-2); align-items: start; }
 .board.busy { opacity: 0.6; }
-.lane { background: var(--c-surface-2); border: 1px solid var(--c-border); border-radius: var(--r-md); padding: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-2); min-height: 160px; transition: border-color 0.15s; }
+.lane { background: var(--c-surface-2); border: 1px solid var(--c-border); border-radius: var(--r-md); padding: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-2); min-height: 160px; max-height: var(--board-h, none); transition: border-color 0.15s; }
+.lane-body { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin-right: calc(-1 * var(--sp-1)); padding-right: var(--sp-1); }
+.lane-h { flex-shrink: 0; }
 .lane.over { border-color: var(--c-primary); border-style: dashed; }
 .lane-h { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); font-weight: 700; }
 .lane-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -207,7 +227,8 @@ function onDrop(lane) {
   .board { grid-template-columns: minmax(0, 1fr); overflow: visible; }
   .lane:not(.sel) { display: none; }
   .lane-h { display: none; }
-  .lane { background: transparent; border: 0; padding: 0; min-height: 0; }
+  .lane { background: transparent; border: 0; padding: 0; min-height: 0; max-height: none; }
+  .lane-body { overflow: visible; margin-right: 0; padding-right: 0; }
   .tools { flex-wrap: nowrap; gap: var(--sp-2); }
   /* KPI 4 ช่องแถวเดียวแบบย่อ (เดิมกินจอ ~40%) */
   .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }
