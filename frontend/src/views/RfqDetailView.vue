@@ -1,6 +1,6 @@
 <script setup>
 // ใบขอราคา (P2, กฎ D47): ส่งให้ supplier → บันทึกใบเสนอราคา → เทียบต่อรายการ → เลือกเอง → สร้าง PO ละ supplier
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useDisplay } from 'vuetify';
@@ -9,7 +9,8 @@ import { useApp } from '../stores/app';
 import { cur, thb, date } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
 import StatusChip from '../components/StatusChip.vue';
-import PrintDoc from '../components/PrintDoc.vue';
+import RfqDoc from '../components/RfqDoc.vue';
+import { LOCALES } from '../i18n';
 import DocShare from '../components/DocShare.vue';
 import RfqDialog from '../components/RfqDialog.vue';
 import QuoteDialog from '../components/QuoteDialog.vue';
@@ -17,7 +18,7 @@ import QuoteDialog from '../components/QuoteDialog.vue';
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const app = useApp();
 const router = useRouter();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const { smAndDown } = useDisplay();
 const canManage = app.can('purchase.manage');
 const showMoney = app.can('cost.view');
@@ -91,19 +92,17 @@ async function setStatus(kind) {
 
 // ----- พิมพ์ใบขอราคาต่อ supplier (ไม่มีราคา มีช่องว่างให้เติม) -----
 const printFor = ref(null);
-const doc = computed(() => {
-  const s = printFor.value;
-  const r = rfq.value;
-  if (!s || !r) return null;
-  return {
-    title: t('doc.rfq'), number: r.number,
-    meta: [[t('c.date'), date(r.rfq_date)], [t('rfq.neededBy'), r.needed_by && date(r.needed_by)], [t('c.currency'), s.currency], [t('c.by'), r.user?.full_name]],
-    party: { label: t('po.supplier'), name: s.name, lines: [s.phone] },
-    columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'sku', title: 'SKU' }, { key: 'name', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' }, { key: 'price', title: t('doc.rfqPrice'), align: 'r' }, { key: 'lead', title: t('doc.rfqLead'), align: 'r' }],
-    rows: r.items.map((i, k) => ({ no: k + 1, sku: i.product?.sku, name: [i.product?.name, i.note].filter(Boolean).join(' · '), qty: `${i.qty} ${i.product?.unit || ''}`.trim(), price: '', lead: '' })),
-    totals: [], note: [t('doc.rfqAsk'), r.note].filter(Boolean).join(' · '), signatures: [t('doc.signBuyer')],
-  };
-});
+// เอกสารที่ส่งให้ supplier (RfqDoc): ภาษาเอกสาร + เงื่อนไขที่ขอให้ระบุ เลือกตอนพิมพ์ จำไว้ในเครื่องนี้ (ไม่เก็บในฐานข้อมูล)
+const TERM_KEYS = ['validity', 'payment', 'lead', 'delivery', 'vat', 'shipping'];
+const readPref = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const savePref = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ไม่มีที่เก็บ = ใช้ค่าเดิม */ } };
+const docLang = ref(readPref('tk_rfq_doc_lang', null) || locale.value || 'lo');
+const docTerms = ref(readPref('tk_rfq_doc_terms', TERM_KEYS));
+watch(docLang, (v) => savePref('tk_rfq_doc_lang', v));
+watch(docTerms, (v) => savePref('tk_rfq_doc_terms', v), { deep: true });
+const printSupplier = computed(() => (printFor.value && rfq.value ? rfq.value.suppliers.find((x) => x.supplier_id === printFor.value.id)?.supplier || printFor.value : null));
+const doc = computed(() => (printSupplier.value ? { title: t('doc.rfq'), number: [rfq.value.number, printSupplier.value.code].filter(Boolean).join('-') } : null));
+const shopInfoMissing = computed(() => !app.settings?.shop_address || !app.settings?.shop_phone);
 const doPrint = () => window.print();
 const moreActions = computed(() => !!rfq.value && (rfq.value.suppliers.length || (canManage && isOpen.value)));
 </script>
@@ -269,7 +268,26 @@ const moreActions = computed(() => !!rfq.value && (rfq.value.suppliers.length ||
     <QuoteDialog v-if="canQuote && rfq" ref="qd" :rfq="rfq" :suppliers="suppliers" @saved="(r) => (rfq = r)" />
     <v-dialog :model-value="!!printFor" max-width="900" class="dlg-view" @update:model-value="(v) => !v && (printFor = null)">
       <v-card>
-        <v-card-text class="pa-4"><PrintDoc v-if="doc" v-bind="doc" /></v-card-text>
+        <v-card-text class="pa-4">
+          <div class="doc-opts no-print">
+            <span class="small muted">{{ $t('rfqd.lang') }}</span>
+            <v-btn-toggle v-model="docLang" mandatory divided variant="outlined" density="comfortable" color="primary" :aria-label="$t('rfqd.lang')">
+              <v-btn v-for="l in LOCALES" :key="l.code" :value="l.code">{{ l.name }}</v-btn>
+            </v-btn-toggle>
+            <v-menu :close-on-content-click="false">
+              <template #activator="{ props: tp }"><v-btn v-bind="tp" variant="outlined" prepend-icon="mdi-format-list-checks">{{ $t('rfqd.showTerms') }} ({{ docTerms.length }})</v-btn></template>
+              <v-list density="compact" select-strategy="classic" :selected="docTerms" @update:selected="(v) => (docTerms = v)">
+                <v-list-item v-for="k in TERM_KEYS" :key="k" :value="k" :title="$t(`rfqd.t.${k}`)">
+                  <template #prepend="{ isSelected }"><v-checkbox-btn :model-value="isSelected" tabindex="-1" /></template>
+                </v-list-item>
+              </v-list>
+            </v-menu>
+          </div>
+          <v-alert v-if="shopInfoMissing" type="warning" variant="tonal" density="compact" class="mb-3 no-print">
+            {{ $t('rfqd.noShopInfo') }} <router-link v-if="app.can('settings.manage')" to="/settings" class="link">{{ $t('nav.settings') }}</router-link>
+          </v-alert>
+          <RfqDoc v-if="printSupplier" :rfq="rfq" :supplier="printSupplier" :locale="docLang" :terms="docTerms" />
+        </v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
           <DocShare v-if="doc" :doc="doc" :phone="printFor?.phone || ''" />
           <v-spacer /><v-btn variant="text" @click="printFor = null">{{ $t('c.close') }}</v-btn>
@@ -281,6 +299,7 @@ const moreActions = computed(() => !!rfq.value && (rfq.value.suppliers.length ||
 </template>
 
 <style scoped>
+.doc-opts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-3); }
 .sup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: var(--sp-3); }
 .min-w-0 { min-width: 0; }
 .tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }

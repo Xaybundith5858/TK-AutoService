@@ -67,9 +67,9 @@ const hwItems = (k) => (app.meta?.hardware?.[k]?.options || []).map((v) => ({ va
 async function saveShop() {
   shop.value.busy = true;
   try {
-    const { shop_name, shop_address, shop_phone, shop_tax_id, vat_enabled, vat_rate, credit_enabled } = shop.value;
+    const { shop_name, shop_address, shop_phone, shop_email, shop_tax_id, vat_enabled, vat_rate, credit_enabled } = shop.value;
     const hw = Object.fromEntries(hwKeys.value.map((k) => [k, shop.value[k]]));
-    await api.put('/settings', { shop_name, shop_address, shop_phone, shop_tax_id, vat_enabled, vat_rate, credit_enabled: !!credit_enabled, ...hw });
+    await api.put('/settings', { shop_name, shop_address, shop_phone, shop_email: (shop_email || '').trim(), shop_tax_id, vat_enabled, vat_rate, credit_enabled: !!credit_enabled, ...hw });
     await app.loadMeta(); app.ok();
   } catch (e) { app.fail(e); } finally { shop.value.busy = false; }
 }
@@ -207,6 +207,7 @@ const auditHeaders = computed(() => [
         <v-text-field v-model="shop.shop_name" :label="$t('set.shopName')" />
         <v-textarea v-model="shop.shop_address" :label="$t('c.address')" />
         <v-text-field v-model="shop.shop_phone" :label="$t('c.phone')" />
+        <v-text-field v-model="shop.shop_email" type="email" :label="$t('c.email')" :hint="$t('set.shopEmailHint')" persistent-hint class="mb-2" />
         <v-text-field v-model="shop.shop_tax_id" :label="$t('doc.taxId')" />
       </div>
       <div class="section-title mt-6">VAT</div>

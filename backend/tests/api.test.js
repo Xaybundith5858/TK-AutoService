@@ -3283,6 +3283,23 @@ test('D44: PO เว้นราคาได้ → รับของไม่�
   await ok('manager', 'post', `/purchase-orders/${free.id}/receive`, { items: [{ po_item_id: free.items[0].id, qty: 1 }] });
 });
 
+test('ใบขอราคาที่ส่งให้ผู้ขาย: API ให้ข้อมูลติดต่อผู้ขาย, MPN, supplier_refs, อีเมลร้าน · ไม่มีราคาขาย/ต้นทุน', async () => {
+  await ok('owner', 'put', '/settings', { shop_email: 'shop@example.com' });
+  const st = await ok('owner', 'get', '/settings');
+  assert.equal(st.shop_email, 'shop@example.com');
+  const sup = await ok('owner', 'post', '/suppliers', { name: 'Doc Supplier', currency: 'THB', contact_name: 'Khun A', email: 'a@example.com', phone: '+66 1', address: 'Bangkok' });
+  const p = await ok('owner', 'post', '/products', { name: 'Doc Shock', price_retail: 90000, mpn: 'MG4-1' });
+  const created = await ok('manager', 'post', '/rfqs', { supplier_ids: [sup.id], items: [{ product_id: p.id, qty: 3 }] });
+  const rfq = await ok('manager', 'get', `/rfqs/${created.id}`);
+  const s = rfq.suppliers[0].supplier;
+  assert.deepEqual([s.contact_name, s.email, s.phone, s.address], ['Khun A', 'a@example.com', '+66 1', 'Bangkok']);
+  assert.equal(rfq.items[0].product.mpn, 'MG4-1');
+  assert.ok(rfq.items[0].supplier_refs && sup.id in rfq.items[0].supplier_refs);
+  assert.equal(rfq.items[0].supplier_refs[sup.id].code, null); // ยังไม่มีรหัส supplier → เอกสารแสดง MPN แทน
+  assert.ok(rfq.user && 'phone' in rfq.user);
+  assert.equal(rfq.items[0].product.price_retail, undefined); // ราคาขายไม่ติดไปกับข้อมูลเอกสาร
+});
+
 test('P2 / D47: ใบขอราคา 2 supplier → ใบเสนอราคา → เทียบ (ไม่เลือกให้) → เลือกต่อรายการ → PO ละ supplier · หมดอายุ = เตือน · สิทธิ์', async () => {
   const pA = await ok('owner', 'post', '/products', { name: 'P2 Bumper', price_retail: 90000 });
   const pB = await ok('owner', 'post', '/products', { name: 'P2 Winch', price_retail: 90000 });

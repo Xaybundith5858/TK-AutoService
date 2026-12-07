@@ -2,7 +2,7 @@
 // RFQ / ใบเสนอราคา ไม่กระทบเงินหรือสต็อก · PO ที่สร้างใช้ purchaseService.createPO เดิมทั้งหมด (ตรวจราคา/ส่วนลด/VAT ที่เดียว)
 // ระบบไม่เลือก supplier ถูกสุดให้อัตโนมัติ: แสดงป้าย "ຖືກສຸດ" แต่คนเลือกเอง · ใบเสนอหมดอายุ = เตือน ยืนยันแล้วสร้าง PO ได้
 const {
-  Op, tx, sequelize, Product, Supplier, User, SupplierProductCode,
+  Op, tx, sequelize, Product, Supplier, User, SupplierProductCode, SupplierVariantSetting,
   PurchaseOrder, PurchaseOrderItem, Rfq, RfqItem, RfqSupplier, SupplierQuote, SupplierQuoteItem,
 } = require('../models');
 const { bad, conflict, notFound } = require('../utils/errors');
@@ -330,9 +330,10 @@ async function compareRates(currencies) {
 async function get(id) {
   const rfq = await Rfq.findByPk(id, {
     include: [
-      { model: User, as: 'user', attributes: ['id', 'full_name'] },
-      { model: RfqItem, as: 'items', include: [{ model: Product, as: 'product', attributes: ['id', 'sku', 'name', 'unit', 'min_stock'] }] },
-      { model: RfqSupplier, as: 'suppliers', include: [{ model: Supplier, as: 'supplier', attributes: ['id', 'code', 'name', 'currency', 'phone'] }] },
+      { model: User, as: 'user', attributes: ['id', 'full_name', 'phone'] },
+      { model: RfqItem, as: 'items', include: [{ model: Product, as: 'product', attributes: ['id', 'sku', 'name', 'unit', 'min_stock', 'mpn'] }] },
+      // ผู้ติดต่อ/อีเมล/ที่อยู่ ใช้ในเอกสารใบขอราคาที่ส่งให้ supplier
+      { model: RfqSupplier, as: 'suppliers', include: [{ model: Supplier, as: 'supplier', attributes: ['id', 'code', 'name', 'currency', 'phone', 'contact_name', 'email', 'address'] }] },
       { model: SupplierQuote, as: 'quotes', include: [{ model: SupplierQuoteItem, as: 'items' }, { model: Supplier, as: 'supplier', attributes: ['id', 'code', 'name'] }] },
     ],
     order: [[{ model: RfqItem, as: 'items' }, 'id', 'ASC'], [{ model: SupplierQuote, as: 'quotes' }, 'id', 'ASC']],
@@ -352,8 +353,21 @@ async function get(id) {
   // ราคาซื้อล่าสุดจาก supplier ต่อสินค้า (D31) ไว้เทียบ
   const codes = await SupplierProductCode.findAll({
     where: { supplier_id: out.suppliers.map((s) => s.supplier_id), variant_id: out.items.map((i) => i.product_id) },
-    attributes: ['supplier_id', 'variant_id', 'last_purchase_price', 'currency_code', 'last_purchase_date'],
+    attributes: ['supplier_id', 'variant_id', 'last_purchase_price', 'currency_code', 'last_purchase_date', 'supplier_sku', 'supplier_part_no'],
   });
+  // เอกสารใบขอราคาต่อ supplier: รหัสสินค้าของ supplier + หน่วยซื้อ (จำนวนใน RFQ นับเป็นหน่วยซื้อของ supplier เหมือน PO) — ไม่มีเงิน
+  const settings = await SupplierVariantSetting.findAll({
+    where: { supplier_id: out.suppliers.map((s) => s.supplier_id), variant_id: out.items.map((i) => i.product_id) },
+    attributes: ['supplier_id', 'variant_id', 'purchase_unit'],
+  });
+  for (const ri of out.items) {
+    ri.supplier_refs = {};
+    for (const rs of out.suppliers) {
+      const c = codes.find((x) => x.supplier_id === rs.supplier_id && x.variant_id === ri.product_id);
+      const st = settings.find((x) => x.supplier_id === rs.supplier_id && x.variant_id === ri.product_id);
+      ri.supplier_refs[rs.supplier_id] = { code: c?.supplier_sku || c?.supplier_part_no || null, unit: st?.purchase_unit || null };
+    }
+  }
   for (const ri of out.items) {
     ri.offers = [];
     for (const q of active) {

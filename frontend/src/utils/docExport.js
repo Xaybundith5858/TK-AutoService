@@ -49,6 +49,7 @@ export async function docToCanvas(el, scale = 2) {
   let clone;
   let w;
   let h;
+  let breaks = [];
   try {
     const box = el.getBoundingClientRect();
     w = Math.ceil(box.width);
@@ -58,6 +59,8 @@ export async function docToCanvas(el, scale = 2) {
     // margin: 0 auto ถูกคำนวณเป็น px ตามความกว้าง dialog — ต้องรีเซ็ต ไม่งั้นเนื้อหาเลื่อนขวาจนขอบถูกตัด
     clone.style.margin = '0';
     clone.style.width = `${w}px`;
+    // จุดตัดหน้าที่ปลอดภัย (ใต้แถวตาราง / บล็อก .keep) วัดตอนกว้าง A4 — PDF ตัดหน้าตรงนี้แทนการตัดกลางแถว
+    breaks = [...el.querySelectorAll('tr, .keep')].map((x) => Math.round(x.getBoundingClientRect().bottom - box.top)).filter((y) => y > 0 && y < h).sort((a, b) => a - b);
   } finally {
     if (keep == null) el.removeAttribute('style'); else el.setAttribute('style', keep);
   }
@@ -82,6 +85,7 @@ export async function docToCanvas(el, scale = 2) {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    canvas.breaks = breaks.map((y) => y * scale);
     return canvas;
   }
 }
@@ -97,8 +101,14 @@ export async function canvasToPdf(canvas) {
   const pxPerPt = canvas.width / iw;
   const sliceH = Math.floor((PH - M * 2) * pxPerPt);
   const pages = [];
-  for (let y = 0; y < canvas.height; y += sliceH) {
-    const hpx = Math.min(sliceH, canvas.height - y);
+  const breaks = canvas.breaks || [];
+  for (let y = 0, hpx; y < canvas.height; y += hpx) {
+    hpx = Math.min(sliceH, canvas.height - y);
+    // ตัดใต้แถวสุดท้ายที่ลงหน้านี้ได้ (ไม่ตัดกลางแถว) — ถ้าจุดนั้นสั้นกว่าครึ่งหน้า ตัดตามความสูงหน้าเหมือนเดิม
+    if (y + hpx < canvas.height) {
+      const b = breaks.filter((v) => v > y + sliceH / 2 && v <= y + sliceH).pop();
+      if (b) hpx = b - y;
+    }
     const c = document.createElement('canvas');
     c.width = canvas.width;
     c.height = hpx;

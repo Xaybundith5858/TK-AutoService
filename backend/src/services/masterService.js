@@ -96,7 +96,7 @@ const staffOptions = (query) => m.User.findAll({
 // ---------- settings & rates ----------
 const { HW_SETTINGS, HW_KEYS } = require('../config/hardware');
 const { REPAIR_MONEY_KEYS } = require('./commonService');
-const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', 'qc_mode', 'qc_self_check', ...REPAIR_MONEY_KEYS];
+const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_email', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', 'qc_mode', 'qc_self_check', ...REPAIR_MONEY_KEYS];
 async function updateSettings(data, actor) {
   for (const k of SETTING_KEYS) {
     if (data[k] === undefined) continue;

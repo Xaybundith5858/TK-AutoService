@@ -249,6 +249,11 @@ small { font-size: 12px !important; }
   .print-area, .print-area * { visibility: visible !important; }
   .print-area { position: absolute; left: 0; top: 0; width: 100%; padding: 0 !important; border: 0 !important; }
   .no-print { display: none !important; }
+  /* ธีมมืด: ตอนสลับเป็นสื่อพิมพ์ transition ของ v-card เริ่มจากสีเข้มบนจอ → กระดาษมีขอบดำ/ตัดขวา ปิด transition ตอนพิมพ์ */
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+  /* color-scheme มืด = พื้นนอกเนื้อหา/แถบเลื่อนสีเข้ม · Vuetify ล็อก html (fixed + scroll) ตอนเปิด dialog = เนื้อหาเลื่อนขวาจนตกขอบ */
+  :root, html, body, .v-theme--dark { color-scheme: light !important; }
+  html.v-overlay-scroll-blocked { position: static !important; overflow: visible !important; inset: auto !important; }
   @page { size: A4; margin: 14mm; }
   /* เอกสารใน dialog (ใบสั่งขาย, ใบเสนอราคา, ใบรับเงิน, PO): dialog ตรึงกลางจอ + ตัดส่วนเกิน ทำให้พิมพ์ได้แค่หัว
      → ซ่อนหน้าหลัก แล้วปลด dialog ให้ไหลตามหน้ากระดาษตั้งแต่บนสุด (หลายหน้าได้) */
