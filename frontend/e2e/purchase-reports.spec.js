@@ -20,10 +20,21 @@ test.beforeAll(async ({ request }) => {
   if (!health.test) throw new Error(`E2E runs only on the test DB — backend is using ${health.db}`);
   if (!PASSWORD) throw new Error('TEST_PASSWORD not found (backend/.env.test or E2E_PASSWORD)');
   D.token = (await (await request.post('/api/auth/login', { data: { username: 'owner', password: PASSWORD } })).json()).token;
+  // การ์ด "PO เกินกำหนด" แสดง 8 ใบเก่าสุด — ยกเลิก PO เกินกำหนดที่รอบก่อนของเทสต์นี้ทิ้งไว้ (เดิมสะสมจนใบของรอบนี้ไม่ติด 8 ใบ)
+  await cancelLeftovers(request);
   D.sup = await api(request, 'POST', '/suppliers', { name: `E2E Late Sup ${stamp}`, currency: 'THB' });
   D.prod = await api(request, 'POST', '/products', { name: `E2E Late Part ${stamp}`, unit: 'ຊິ້ນ', price_retail: 10000 });
   D.po = await api(request, 'POST', '/purchase-orders', { supplier_id: D.sup.id, expected_date: '2026-01-05', items: [{ product_id: D.prod.id, qty: 3, unit_price: 250 }] });
 });
+
+// ยกเลิก PO ของเทสต์นี้ที่ยังเปิดอยู่ (ซัพพลายเออร์ "E2E Late Sup …", ยังไม่รับ/ไม่จ่าย) — ฐานทดสอบเท่านั้น
+async function cancelLeftovers(request) {
+  const { rows } = await api(request, 'GET', '/purchase-orders?status=ordered&limit=500');
+  for (const po of rows.filter((r) => (r.supplier?.name || '').startsWith('E2E Late Sup '))) {
+    await api(request, 'POST', `/purchase-orders/${po.id}/cancel`, {});
+  }
+}
+test.afterAll(async ({ request }) => { if (D.token) await cancelLeftovers(request); });
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript((token) => { localStorage.setItem('tk_token', token); localStorage.setItem('tk_locale', 'en'); }, D.token);

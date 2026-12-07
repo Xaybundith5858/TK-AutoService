@@ -56,19 +56,22 @@ test('desktop: each lane scrolls by itself, board fits the screen, lane header s
 });
 
 test('all open jobs are loaded even when there are more than one page', async ({ page }) => {
+  // หน้าละ ~1/3 ของงานเปิดทั้งหมด → ต้องโหลด 3–4 หน้า (ฐานทดสอบมีงานสะสมเพิ่มทุกรอบ ห้ามใช้ขนาดคงที่ เพราะโค้ดหยุดที่ 20 หน้า)
+  const total = (await api(page.request, 'GET', '/jobs?job_type=repair&open=1&limit=1')).count;
+  const size = String(Math.max(2, Math.ceil(total / 3)));
   let calls = 0;
   await page.route(/\/api\/jobs\?/, (route) => {
     const u = new URL(route.request().url());
     if (u.searchParams.get('open') !== '1') return route.continue();
     calls += 1;
-    u.searchParams.set('limit', '5'); // บังคับหน้าเล็ก — จำลองงานเปิดเกินหนึ่งหน้า
+    u.searchParams.set('limit', size); // บังคับหน้าเล็ก — จำลองงานเปิดเกินหนึ่งหน้า
     return route.continue({ url: u.toString() });
   });
   await page.goto('/repairs');
   const board = page.getByTestId('repair-board');
   for (const p of D.plates) await expect(board.locator('.job .plate').getByText(p, { exact: true })).toHaveCount(1);
-  const real = (await api(page.request, 'GET', '/jobs?job_type=repair&open=1&limit=500')).count;
-  expect(calls).toBeGreaterThan(1);
+  const real = (await api(page.request, 'GET', '/jobs?job_type=repair&open=1&limit=1')).count;
+  expect(calls).toBeGreaterThanOrEqual(3);
   await expect(page.locator('.kpi').first()).toContainText(String(real)); // "รถในร้าน" นับครบ
   expect(await board.locator('.job').count()).toBe(real);
 });
