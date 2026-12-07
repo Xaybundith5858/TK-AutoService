@@ -16,6 +16,8 @@ import RepairChecks from '../components/RepairChecks.vue';
 import PaymentLines from '../components/PaymentLines.vue';
 import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
+import DocLangToggle from '../components/DocLangToggle.vue';
+import { useDocLang } from '../utils/docLang';
 import DocShare from '../components/DocShare.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import D from '../utils/decimal';
@@ -271,36 +273,40 @@ const stepDisabled = (s) => {
 };
 // ----- ใบแจ้งหนี้งานซ่อม A4 (R-3 หัวข้อ 6): รถ, เลขไมล์เข้า/ออก, รายการที่คิดจริง, มัดจำ/รับเงิน, เงื่อนไขประกัน -----
 const printDoc = ref(null);
+const { docLang, docPick, dt } = useDocLang(); // ภาษาเอกสาร (กฎ D53)
+let lastPrint = null; // เปลี่ยนภาษาในหน้าต่างพิมพ์ → สร้างเอกสารใหม่
+watch(docLang, () => { if (printDoc.value && lastPrint) lastPrint(); });
 const doPrint = () => window.print();
 function openInvoice() {
+  lastPrint = () => openInvoice();
   const x = j.value;
   const o = x.order || {};
   const items = new Map((o.items || []).map((i) => [i.id, i]));
   const rows = approvedLines.value.map((l, k) => {
     const it = items.get(l.order_item_id);
     let qty = l.line_type === 'customer_part' ? String(l.qty) : it ? String(it.qty) : '0';
-    if (l.line_type === 'labor' && l.pricing === 'hourly') qty = `${l.actual_hours ?? l.qty} ${t('est.h')}`;
+    if (l.line_type === 'labor' && l.pricing === 'hourly') qty = `${l.actual_hours ?? l.qty} ${dt('est.h')}`;
     if (l.line_type === 'part') qty = String(l.used_qty ?? it?.qty ?? 0);
-    const tag = l.warranty_id ? ` (${t('rc.claimTag')})` : l.line_type === 'customer_part' ? ` (${t('est.type.customer_part')})` : '';
+    const tag = l.warranty_id ? ` (${dt('rc.claimTag')})` : l.line_type === 'customer_part' ? ` (${dt('est.type.customer_part')})` : '';
     return { no: k + 1, description: `${l.description}${tag}`, qty, total: l.line_type === 'customer_part' ? '–' : thb(it ? it.line_total_thb : 0) };
   });
   const ws = x.repair_status === 'delivered' ? (x.warranties || []).map((w) => ({ description: w.description, end: w.end_date, endKm: w.end_km }))
     : warrantyPreview.value.map((w) => ({ description: w.description, end: w.end ? w.end.toISOString().slice(0, 10) : null, endKm: w.endKm }));
-  const terms = ws.map((w) => `• ${w.description}: ${[w.end ? t('rc.wUntil', { d: date(w.end) }) : '', w.endKm != null ? `${num(w.endKm)} km` : ''].filter(Boolean).join(` ${t('rc.or')} `)}`);
+  const terms = ws.map((w) => `• ${w.description}: ${[w.end ? dt('rc.wUntil', { d: date(w.end) }) : '', w.endKm != null ? `${num(w.endKm)} km` : ''].filter(Boolean).join(` ${dt('rc.or')} `)}`);
   const balance = (o.total_thb || 0) - (o.returned_thb || 0) - (o.paid_thb || 0);
   printDoc.value = {
-    title: t('rc.invoice'), number: x.number,
-    party: { label: t('doc.signCustomer'), name: x.customer?.name, lines: [x.customer?.phone, [plateOf(x.vehicle), carOf(x.vehicle)].filter(Boolean).join(' · ')] },
+    title: dt('rc.invoice'), number: x.number,
+    party: { label: dt('doc.signCustomer'), name: x.customer?.name, lines: [x.customer?.phone, [plateOf(x.vehicle), carOf(x.vehicle)].filter(Boolean).join(' · ')] },
     meta: [
-      [t('c.date'), date(x.closed_at)], [t('doc.refOrder'), o.number],
-      [t('rp.odometerIn'), x.odometer_in != null ? `${num(x.odometer_in)} km` : ''], [t('rc.odometerOut'), x.odometer_out != null ? `${num(x.odometer_out)} km` : ''],
-      [t('job.technicians'), x.technicians.map((y) => y.user?.full_name).filter(Boolean).join(', ')],
+      [dt('c.date'), date(x.closed_at)], [dt('doc.refOrder'), o.number],
+      [dt('rp.odometerIn'), x.odometer_in != null ? `${num(x.odometer_in)} km` : ''], [dt('rc.odometerOut'), x.odometer_out != null ? `${num(x.odometer_out)} km` : ''],
+      [dt('job.technicians'), x.technicians.map((y) => y.user?.full_name).filter(Boolean).join(', ')],
     ],
-    columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'description', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' }, { key: 'total', title: t('c.amount'), align: 'r' }],
+    columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'description', title: dt('c.item') }, { key: 'qty', title: dt('c.qty'), align: 'r' }, { key: 'total', title: dt('c.amount'), align: 'r' }],
     rows,
-    totals: [[t('rc.finalTotal'), `฿${thb((o.total_thb || 0) - (o.returned_thb || 0))}`, true], [x.repair_status === 'delivered' ? t('rc.paidAll') : t('rc.paid'), thb(o.paid_thb || 0)], ...(balance ? [[balance < 0 ? t('rc.refundDue') : t('c.balance'), thb(Math.abs(balance))]] : [])],
-    note: [t('rp.symptom') + ': ' + (x.symptom || ''), ...(terms.length ? [t('rc.warranties') + ':', ...terms, t('rc.termsHint')] : [])].join('\n'),
-    signatures: [t('doc.signCustomer'), t('rc.signShop')],
+    totals: [[dt('rc.finalTotal'), `฿${thb((o.total_thb || 0) - (o.returned_thb || 0))}`, true], [x.repair_status === 'delivered' ? dt('rc.paidAll') : dt('rc.paid'), thb(o.paid_thb || 0)], ...(balance ? [[balance < 0 ? dt('rc.refundDue') : dt('c.balance'), thb(Math.abs(balance))]] : [])],
+    note: [dt('rp.symptom') + ': ' + (x.symptom || ''), ...(terms.length ? [dt('rc.warranties') + ':', ...terms, dt('rc.termsHint')] : [])].join('\n'),
+    signatures: [dt('doc.signCustomer'), dt('rc.signShop')],
   };
 }
 const showNext = computed(() => mine.value && open.value && nextLane.value && !j.value.closed_at && !['ready', 'delivered'].includes(nextLane.value.key));
@@ -694,8 +700,9 @@ async function removePhoto(p) {
 
       <v-dialog content-class="rd-dlg" :model-value="!!printDoc" max-width="900" class="dlg-view" @update:model-value="(v) => { if (!v) printDoc = null; }">
         <v-card v-if="printDoc">
-          <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" /></v-card-text>
+          <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" :locale="docLang" /></v-card-text>
           <v-card-actions class="px-5 pb-4 no-print">
+            <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
             <DocShare :doc="printDoc" :phone="j.customer?.phone || ''" />
             <v-spacer /><v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
             <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>

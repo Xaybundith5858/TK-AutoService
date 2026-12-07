@@ -10,6 +10,8 @@ import StatusChip from '../components/StatusChip.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
+import DocLangToggle from '../components/DocLangToggle.vue';
+import { useDocLang } from '../utils/docLang';
 import DocShare from '../components/DocShare.vue';
 import ReceiptLabelsDialog from '../components/ReceiptLabelsDialog.vue';
 import SmartPoDialog from '../components/SmartPoDialog.vue';
@@ -162,11 +164,12 @@ async function cancelPO() {
 
 // ----- พิมพ์ PO -----
 const print = ref(false);
+const { docLang, docPick, dt } = useDocLang(); // ภาษาเอกสาร (กฎ D53)
 const doc = computed(() => po.value && showMoney.value && (unpriced.value.length ? rfqDoc() : {
-  title: t('doc.purchaseOrder'), number: po.value.number,
-  meta: [[t('c.date'), date(po.value.order_date)], [t('po.expected'), po.value.expected_date && date(po.value.expected_date)], [t('c.currency'), po.value.currency], [t('c.by'), po.value.user?.full_name]],
-  party: { label: t('po.supplier'), name: po.value.supplier?.name, lines: [po.value.supplier?.address, po.value.supplier?.phone, po.value.supplier?.email] },
-  columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'code', title: t('spo.supplierCode') }, { key: 'sku', title: 'SKU' }, { key: 'name', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' }, { key: 'price', title: t('po.unitPrice'), align: 'r' }, { key: 'disc', title: t('spo.discount'), align: 'r' }, { key: 'total', title: t('c.total'), align: 'r' }],
+  title: dt('doc.purchaseOrder'), number: po.value.number,
+  meta: [[dt('c.date'), date(po.value.order_date)], [dt('po.expected'), po.value.expected_date && date(po.value.expected_date)], [dt('c.currency'), po.value.currency], [dt('c.by'), po.value.user?.full_name]],
+  party: { label: dt('po.supplier'), name: po.value.supplier?.name, lines: [po.value.supplier?.address, po.value.supplier?.phone, po.value.supplier?.email] },
+  columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'code', title: dt('spo.supplierCode') }, { key: 'sku', title: 'SKU' }, { key: 'name', title: dt('c.item') }, { key: 'qty', title: dt('c.qty'), align: 'r' }, { key: 'price', title: dt('po.unitPrice'), align: 'r' }, { key: 'disc', title: dt('spo.discount'), align: 'r' }, { key: 'total', title: dt('c.total'), align: 'r' }],
   rows: po.value.items.map((i, k) => ({
     no: k + 1, code: i.supplier_code || '', sku: i.sku || i.product?.sku, name: [i.name || i.product?.name, i.mpn].filter(Boolean).join(' · '),
     qty: `${i.qty} ${i.purchase_unit || ''}`.trim(), price: cur(i.unit_price, po.value.currency),
@@ -174,26 +177,26 @@ const doc = computed(() => po.value && showMoney.value && (unpriced.value.length
     total: cur(lineTotal(i), po.value.currency),
   })),
   totals: [
-    ...(Number(po.value.shipping_amount) ? [[t('po.shipping'), cur(po.value.shipping_amount, po.value.currency)]] : []),
-    ...(Number(po.value.supplier_charge_amount) ? [[t('po.charge'), cur(po.value.supplier_charge_amount, po.value.currency)]] : []),
-    [t('c.grandTotal'), cur(po.value.total_amount, po.value.currency), true],
+    ...(Number(po.value.shipping_amount) ? [[dt('po.shipping'), cur(po.value.shipping_amount, po.value.currency)]] : []),
+    ...(Number(po.value.supplier_charge_amount) ? [[dt('po.charge'), cur(po.value.supplier_charge_amount, po.value.currency)]] : []),
+    [dt('c.grandTotal'), cur(po.value.total_amount, po.value.currency), true],
   ],
-  note: po.value.note || '', signatures: [t('doc.signBuyer'), t('doc.signApprover')],
+  note: po.value.note || '', signatures: [dt('doc.signBuyer'), dt('doc.signApprover')],
 }));
 /** ยังมีรายการไม่มีราคา → พิมพ์/ส่งเป็นใบขอราคา: ไม่มีราคาเรา มีช่องว่างให้ supplier เขียนราคา (D44) */
 function rfqDoc() {
   const p = po.value;
   return {
-    title: t('doc.rfq'), number: p.number,
-    meta: [[t('c.date'), date(p.order_date)], [t('po.expected'), p.expected_date && date(p.expected_date)], [t('c.currency'), p.currency], [t('c.by'), p.user?.full_name]],
-    party: { label: t('po.supplier'), name: p.supplier?.name, lines: [p.supplier?.address, p.supplier?.phone, p.supplier?.email] },
-    columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'code', title: t('spo.supplierCode') }, { key: 'sku', title: 'SKU' }, { key: 'name', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' }, { key: 'price', title: t('doc.rfqPrice'), align: 'r' }, { key: 'lead', title: t('doc.rfqLead'), align: 'r' }],
+    title: dt('doc.rfq'), number: p.number,
+    meta: [[dt('c.date'), date(p.order_date)], [dt('po.expected'), p.expected_date && date(p.expected_date)], [dt('c.currency'), p.currency], [dt('c.by'), p.user?.full_name]],
+    party: { label: dt('po.supplier'), name: p.supplier?.name, lines: [p.supplier?.address, p.supplier?.phone, p.supplier?.email] },
+    columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'code', title: dt('spo.supplierCode') }, { key: 'sku', title: 'SKU' }, { key: 'name', title: dt('c.item') }, { key: 'qty', title: dt('c.qty'), align: 'r' }, { key: 'price', title: dt('doc.rfqPrice'), align: 'r' }, { key: 'lead', title: dt('doc.rfqLead'), align: 'r' }],
     rows: p.items.map((i, k) => ({
       no: k + 1, code: i.supplier_code || '', sku: i.sku || i.product?.sku, name: [i.name || i.product?.name, i.mpn].filter(Boolean).join(' · '),
       qty: `${i.qty} ${i.purchase_unit || ''}`.trim(), price: '', lead: '',
     })),
     totals: [],
-    note: [t('doc.rfqAsk'), p.note].filter(Boolean).join(' · '), signatures: [t('doc.signBuyer')],
+    note: [dt('doc.rfqAsk'), p.note].filter(Boolean).join(' · '), signatures: [dt('doc.signBuyer')],
   };
 }
 const doPrint = () => window.print();
@@ -495,8 +498,9 @@ const moreActions = computed(() => !!po.value && (showMoney.value || canEdit.val
     <SmartPoDialog v-if="canManage" ref="spo" :suppliers="suppliers" @saved="load" />
     <v-dialog v-model="print" max-width="900" :persistent="false" class="dlg-view">
       <v-card>
-        <v-card-text class="pa-4"><PrintDoc v-if="doc" v-bind="doc" /></v-card-text>
+        <v-card-text class="pa-4"><PrintDoc v-if="doc" v-bind="doc" :locale="docLang" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
+          <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
           <DocShare :doc="doc" :phone="po.supplier?.phone || ''" />
           <v-spacer /><v-btn variant="text" @click="print = false">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>

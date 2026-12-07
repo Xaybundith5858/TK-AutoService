@@ -14,6 +14,8 @@ import PaymentLines from '../components/PaymentLines.vue';
 import { payCurrency } from '../utils/changePlan';
 import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
+import DocLangToggle from '../components/DocLangToggle.vue';
+import { useDocLang } from '../utils/docLang';
 import DocShare from '../components/DocShare.vue';
 import DateField from '../components/DateField.vue';
 import { warrantyText } from '../utils/warranty';
@@ -174,11 +176,7 @@ async function doJob() {
 
 // ----- พิมพ์ -----
 const print = ref({ show: false, doc: null, args: null });
-// ภาษาเอกสาร (กฎ D53): ตั้งต้นจากค่าตั้ง "ภาษาใบเสร็จ" (ลาว) เลือกใหม่ได้ในหน้าต่างพิมพ์ · ui = ภาษาหน้าจอ
-// (คิดตอนพิมพ์ ไม่ใช่ตอนเปิดหน้า: หน้าที่เปิดจาก POS อาจโหลดค่าตั้งเสร็จทีหลัง)
-const docPick = ref(null);
-const docLang = computed(() => docPick.value || hwConfig(app.settings).receiptLocale || locale.value);
-const dt = (k, p = {}) => t(k, p, { locale: docLang.value });
+const { docLang, docPick, dt } = useDocLang(); // กฎ D53
 watch(docLang, () => { if (print.value.show && print.value.args) printDoc(...print.value.args); });
 const party = computed(() => ({
   label: dt('c.customer'), name: o.value.customer?.name || dt('c.walkIn'),
@@ -584,9 +582,7 @@ const doPrint = () => window.print();
       <v-card>
         <v-card-text class="pa-4"><PrintDoc v-if="print.doc" v-bind="print.doc" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
-          <v-btn-toggle :model-value="docLang" mandatory density="compact" variant="outlined" divided :aria-label="$t('doc.language')" @update:model-value="docPick = $event">
-            <v-btn v-for="l in ['lo', 'th', 'en']" :key="l" :value="l" size="small">{{ $t(`hw.opt.receipt_language.${l}`) }}</v-btn>
-          </v-btn-toggle>
+          <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
           <DocShare :doc="print.doc" :phone="o.customer?.phone || ''" />
           <v-spacer /><v-btn variant="text" @click="print.show = false">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>

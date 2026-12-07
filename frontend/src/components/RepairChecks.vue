@@ -2,11 +2,13 @@
 // งานซ่อม R-5: ใบตรวจรถ (ฟรี ไม่สร้างเงิน) + QC ก่อนปิดบิล — docs/REPAIR_R5_DESIGN.md · กฎ Q1–Q8, RQ-16…RQ-23
 // หน้าตรวจแบบ A (เจ้าของเลือก): รายการจัดกลุ่ม 4 ปุ่มต่อข้อ · ข้อที่ไม่กด = ไม่ได้ตรวจ (ไม่ใช่ดี)
 // + ผลกวดวิเคราะ (workflow C, RQ-24) · QC ไม่ผ่าน → งานต้องแก้ + ช่างแจ้ง "แก้แล้ว ส่ง QC" (workflow F, RQ-29/30)
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
 import PrintDoc from './PrintDoc.vue';
+import DocLangToggle from './DocLangToggle.vue';
+import { useDocLang } from '../utils/docLang';
 import DocShare from './DocShare.vue';
 import { dateTime, date, num, locName } from '../utils/format';
 import { plateOf, carOf } from '../utils/repair';
@@ -116,7 +118,7 @@ const grouped = (c, keep) => {
 };
 const insItems = computed(() => (insShow.value ? grouped(insDone.value, (r) => (r.status || 'not_checked') === insShow.value) : []));
 const qcItems = computed(() => (qcShow.value ? grouped(qcLast.value, () => true) : []));
-const label = (r) => `${locName(r, locale.value)}${r.unit && r.value != null ? ` ${num(r.value)} ${r.unit}` : ''}`;
+const label = (r, loc = locale.value) => `${locName(r, loc)}${r.unit && r.value != null ? ` ${num(r.value)} ${r.unit}` : ''}`;
 
 const busy = ref(false);
 async function run(fn, okText) {
@@ -206,16 +208,20 @@ const prevOf = (r) => {
 
 // ----- พิมพ์ A4 + WhatsApp (RQ-23) -----
 const printDoc = ref(null);
+const { docLang, docPick, dt } = useDocLang(); // ภาษาเอกสาร (กฎ D53)
+let lastPrint = null; // เปลี่ยนภาษาในหน้าต่างพิมพ์ → สร้างเอกสารใหม่
+watch(docLang, () => { if (printDoc.value && lastPrint) lastPrint(); });
 const doPrint = () => window.print();
 function openPrintDiag(c) {
+  lastPrint = () => openPrintDiag(c);
   printDoc.value = {
-    title: t('dg.title'), number: j.value.number,
-    party: { label: t('doc.signCustomer'), name: j.value.customer?.name, lines: [j.value.customer?.phone, [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' · ')] },
-    meta: [[t('c.date'), dateTime(c.done_at || c.updated_at)], [t('ck.inspector'), c.inspector?.full_name || '']],
-    columns: [{ key: 'status', title: t('ck.result') }, { key: 'item', title: t('dg.recItem') }, { key: 'note', title: t('c.note') }],
-    rows: c.results.map((r) => ({ status: t(`ck.st.${r.status}`), item: r.name, note: r.note || '' })),
-    note: [`${t('dg.findings')}: ${c.findings || ''}`, c.procedure ? `${t('dg.procedure')}: ${c.procedure}` : '', c.recommendation ? `${t('dg.recommendation')}: ${c.recommendation}` : ''].filter(Boolean).join('\n'),
-    signatures: [t('ck.inspector'), t('doc.signCustomer')],
+    title: dt('dg.title'), number: j.value.number,
+    party: { label: dt('doc.signCustomer'), name: j.value.customer?.name, lines: [j.value.customer?.phone, [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' · ')] },
+    meta: [[dt('c.date'), dateTime(c.done_at || c.updated_at)], [dt('ck.inspector'), c.inspector?.full_name || '']],
+    columns: [{ key: 'status', title: dt('ck.result') }, { key: 'item', title: dt('dg.recItem') }, { key: 'note', title: dt('c.note') }],
+    rows: c.results.map((r) => ({ status: dt(`ck.st.${r.status}`), item: r.name, note: r.note || '' })),
+    note: [`${dt('dg.findings')}: ${c.findings || ''}`, c.procedure ? `${dt('dg.procedure')}: ${c.procedure}` : '', c.recommendation ? `${dt('dg.recommendation')}: ${c.recommendation}` : ''].filter(Boolean).join('\n'),
+    signatures: [dt('ck.inspector'), dt('doc.signCustomer')],
   };
 }
 function sendDiagWhatsApp() {
@@ -226,24 +232,25 @@ function sendDiagWhatsApp() {
   window.open(`https://wa.me/${waPhone.value}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 }
 function openPrint(c) {
+  lastPrint = () => openPrint(c);
   if (c.kind === 'diagnosis') return openPrintDiag(c);
   const k = counts(c);
   const isQc = c.kind === 'qc';
   printDoc.value = {
-    title: isQc ? t('ck.qcTitle', { n: c.round }) : t('ck.insTitle'), number: j.value.number,
-    party: { label: t('doc.signCustomer'), name: j.value.customer?.name, lines: [j.value.customer?.phone, [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' · ')] },
+    title: isQc ? dt('ck.qcTitle', { n: c.round }) : dt('ck.insTitle'), number: j.value.number,
+    party: { label: dt('doc.signCustomer'), name: j.value.customer?.name, lines: [j.value.customer?.phone, [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' · ')] },
     meta: [
-      [t('c.date'), dateTime(c.done_at || c.updated_at)], [t('ck.inspector'), c.inspector?.full_name || ''],
-      [t('ck.odometer'), c.odometer != null ? `${num(c.odometer)} km` : (j.value.odometer_in != null ? `${num(j.value.odometer_in)} km` : '')],
-      [t('ck.summary'), isQc ? `${t('ck.st.pass')} ${k.pass} · ${t('ck.st.fail')} ${k.fail} · ${t('ck.st.na')} ${k.na}` : INS.map((s) => `${t(`ck.st.${s}`)} ${k[s]}`).join(' · ')],
+      [dt('c.date'), dateTime(c.done_at || c.updated_at)], [dt('ck.inspector'), c.inspector?.full_name || ''],
+      [dt('ck.odometer'), c.odometer != null ? `${num(c.odometer)} km` : (j.value.odometer_in != null ? `${num(j.value.odometer_in)} km` : '')],
+      [dt('ck.summary'), isQc ? `${dt('ck.st.pass')} ${k.pass} · ${dt('ck.st.fail')} ${k.fail} · ${dt('ck.st.na')} ${k.na}` : INS.map((s) => `${dt(`ck.st.${s}`)} ${k[s]}`).join(' · ')],
     ],
-    columns: [{ key: 'group', title: t('ck.group') }, { key: 'item', title: t('c.item') }, { key: 'status', title: t('ck.result') }, { key: 'note', title: t('c.note') }],
+    columns: [{ key: 'group', title: dt('ck.group') }, { key: 'item', title: dt('c.item') }, { key: 'status', title: dt('ck.result') }, { key: 'note', title: dt('c.note') }],
     rows: c.results.map((r) => ({
-      group: r.group_name || '', item: label(r), status: r.status ? t(`ck.st.${r.status}`) : '–',
-      note: [r.note, r.status === 'fail' && r.action ? `${t('ck.action')}: ${r.action}` : '', r.status === 'fail' && r.assignee ? r.assignee.full_name : ''].filter(Boolean).join(' · '),
+      group: r.group_name || '', item: label(r, docLang.value), status: r.status ? dt(`ck.st.${r.status}`) : '–',
+      note: [r.note, r.status === 'fail' && r.action ? `${dt('ck.action')}: ${r.action}` : '', r.status === 'fail' && r.assignee ? r.assignee.full_name : ''].filter(Boolean).join(' · '),
     })),
-    note: [isQc ? (c.result === 'pass' ? t('ck.qcPassNote') : t('ck.qcFailNote')) : t('ck.printFree'), c.note || ''].filter(Boolean).join('\n'),
-    signatures: [t('ck.inspector'), t('doc.signCustomer')],
+    note: [isQc ? (c.result === 'pass' ? dt('ck.qcPassNote') : dt('ck.qcFailNote')) : dt('ck.printFree'), c.note || ''].filter(Boolean).join('\n'),
+    signatures: [dt('ck.inspector'), dt('doc.signCustomer')],
   };
 }
 const waPhone = computed(() => {
@@ -557,8 +564,9 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
 
     <v-dialog :model-value="!!printDoc" max-width="900" class="dlg-view" @update:model-value="(v) => { if (!v) printDoc = null; }">
       <v-card v-if="printDoc">
-        <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" /></v-card-text>
+        <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" :locale="docLang" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
+          <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
           <DocShare :doc="printDoc" :phone="j.customer?.phone || ''" />
           <v-spacer /><v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
