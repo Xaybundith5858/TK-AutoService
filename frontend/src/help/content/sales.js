@@ -131,6 +131,7 @@ export default [
     steps: [
       T('ເປີດ [[nav.gSales]] › [[nav.orders]].', 'เปิด [[nav.gSales]] › [[nav.orders]]', 'Open [[nav.gSales]] › [[nav.orders]].'),
       T('ກົດບັດດ້ານເທິງ ([[ls.billsToday]], [[sale.readyPickup]], [[sale.pickupOverdue]], [[st.open]]) ເພື່ອກອງ.', 'กดการ์ดด้านบน ([[ls.billsToday]] [[sale.readyPickup]] [[sale.pickupOverdue]] [[st.open]]) เพื่อกรอง', 'Click a card at the top ([[ls.billsToday]], [[sale.readyPickup]], [[sale.pickupOverdue]], [[st.open]]) to filter.'),
+      T('ຖັນ [[c.type]] ບອກວ່າເປັນບິນ [[bk.sale]] / [[bk.preorder]] / [[bk.repair]] / [[bk.install]]. ເລືອກ [[c.type]] ໃນຕົວກອງເພື່ອເບິ່ງສະເພາະປະເພດນັ້ນ.', 'คอลัมน์ [[c.type]] บอกว่าเป็นบิล [[bk.sale]] / [[bk.preorder]] / [[bk.repair]] / [[bk.install]] เลือก [[c.type]] ในตัวกรองเพื่อดูเฉพาะประเภทนั้น', 'The [[c.type]] column tells you whether a bill is a [[bk.sale]], [[bk.preorder]], [[bk.repair]] or [[bk.install]]. Pick a [[c.type]] in the filters to see only that kind.'),
       T('ຄົ້ນຫາດ້ວຍເລກບິນ ຫຼື ຊື່ລູກຄ້າ, ເລືອກຊ່ວງວັນທີ. ກົດແຖວເພື່ອເປີດບິນ.', 'ค้นหาด้วยเลขบิลหรือชื่อลูกค้า เลือกช่วงวันที่ กดแถวเพื่อเปิดบิล', 'Search by bill number or customer, set dates, click a row to open the bill.'),
     ],
     shots: [{ src: 'orders', caption: T('ລາຍການບິນຂາຍ', 'รายการบิลขาย', 'Sales bills list'), marks: [T('ຄົ້ນຫາ ແລະ ກອງ', 'ค้นหาและกรอง', 'Search and filters'), T('ກົດແຖວເພື່ອເປີດບິນ', 'กดแถวเพื่อเปิดบิล', 'Click a row to open')] }],

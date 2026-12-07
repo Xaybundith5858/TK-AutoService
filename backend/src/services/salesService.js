@@ -700,6 +700,17 @@ async function getOrder(id) {
   return json;
 }
 
+// ประเภทบิล (อ่านอย่างเดียว ไม่มีช่องใน DB — ข้อสมมติ C58): งานซ่อม / งานติดตั้ง มาจาก job_orders.order_id ·
+// ขาย = ส่งของพร้อมตอนสร้างบิล (หน้าขาย / deliver_now: ใบส่งของสร้างใน transaction เดียวกัน ห่างไม่เกิน 5 วินาที) ·
+// สั่งจอง = บิลที่มีสินค้าแต่ไม่ได้ส่งตอนสร้าง · บิลบริการอย่างเดียวที่ไม่ใช่งาน = ขาย
+const KINDS = ['sale', 'preorder', 'repair', 'install'];
+const KIND_SQL = `(CASE
+  WHEN EXISTS (SELECT 1 FROM job_orders j WHERE j.order_id = \`SalesOrder\`.\`id\` AND j.job_type = 'repair') THEN 'repair'
+  WHEN EXISTS (SELECT 1 FROM job_orders j WHERE j.order_id = \`SalesOrder\`.\`id\` AND j.job_type = 'install') THEN 'install'
+  WHEN EXISTS (SELECT 1 FROM deliveries d WHERE d.order_id = \`SalesOrder\`.\`id\` AND d.created_at <= \`SalesOrder\`.\`created_at\` + INTERVAL 5 SECOND) THEN 'sale'
+  WHEN EXISTS (SELECT 1 FROM sales_order_items i WHERE i.order_id = \`SalesOrder\`.\`id\` AND i.item_type = 'product') THEN 'preorder'
+  ELSE 'sale' END)`;
+
 async function listOrders(query) {
   const { limit, offset, page } = common.paging(query);
   const where = {};
@@ -729,6 +740,7 @@ async function listOrders(query) {
     where.status = { [Op.in]: ['open', 'partial'] };
     and.push({ pickup_deadline: { [Op.lt]: money.today() } });
   }
+  if (query.kind) and.push(sequelize.where(sequelize.literal(KIND_SQL), common.oneOf(query.kind, KINDS, 'kind')));
   if (and.length) where[Op.and] = and;
   const { rows, count } = await SalesOrder.findAndCountAll({
     where, limit, offset, order: [['id', 'DESC']],
@@ -737,6 +749,7 @@ async function listOrders(query) {
       include: [
         [sequelize.literal('(SELECT COUNT(*) FROM order_contacts c WHERE c.order_id = `SalesOrder`.`id`)'), 'contact_count'],
         [sequelize.literal('(SELECT MAX(c.created_at) FROM order_contacts c WHERE c.order_id = `SalesOrder`.`id`)'), 'last_contact_at'],
+        [sequelize.literal(KIND_SQL), 'bill_kind'],
       ],
     },
     include: [

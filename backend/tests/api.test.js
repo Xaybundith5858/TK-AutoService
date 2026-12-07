@@ -3670,3 +3670,29 @@ test('จอลูกค้า: รูป QR คงที่ของบัญ�
   await ok('owner', 'delete', `/finance/accounts/${bank.id}/qr`);
   assert.equal((await ok('sales', 'get', '/finance/accounts/options')).find((a) => a.id === bank.id).qr_image, null);
 });
+
+test('ประเภทบิลในรายการบิล (C58): ขาย / สั่งจอง / งานซ่อม / งานติดตั้ง — คิดจากข้อมูลเดิม อ่านอย่างเดียว, กรองด้วย kind', async () => {
+  const cust = await ok('sales', 'post', '/customers', { name: 'C58 kind', phone: '020 5858 5858', type: 'general', price_level: 'retail' });
+  const p = await ok('owner', 'post', '/products', { name: 'C58 lamp', price_retail: 100000 });
+  const po = await ok('owner', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p.id, qty: 3, unit_price: '100' }] });
+  await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 3 }] });
+  const items = [{ item_type: 'product', product_id: p.id, qty: 1 }];
+  const sale = await ok('sales', 'post', '/sales-orders', { customer_id: cust.id, items, payments: cashThb(100000), deliver_now: true });
+  const pre = await ok('sales', 'post', '/sales-orders', { customer_id: cust.id, items, deliver_now: false, payments: cashThb(50000) });
+  // สั่งจองแล้วมารับทีหลัง ยังเป็นสั่งจอง (ใบส่งของสร้างหลังบิล)
+  await new Promise((r) => setTimeout(r, 6000));
+  await ok('sales', 'post', `/sales-orders/${pre.id}/deliver`, { payments: cashThb(50000) });
+  const all = (await ok('owner', 'get', '/sales-orders?limit=200')).rows;
+  const kindOf = (id) => all.find((o) => o.id === id)?.bill_kind;
+  assert.deepEqual([kindOf(sale.id), kindOf(pre.id)], ['sale', 'preorder']);
+  assert.ok(all.every((o) => ['sale', 'preorder', 'repair', 'install'].includes(o.bill_kind)));
+  assert.ok(all.some((o) => o.bill_kind === 'repair')); // บิลของงานซ่อมจากเทสต์ก่อนหน้า
+  let total = 0;
+  for (const k of ['sale', 'preorder', 'repair', 'install']) {
+    const r = await ok('owner', 'get', `/sales-orders?limit=200&kind=${k}`);
+    assert.ok(r.rows.every((o) => o.bill_kind === k), k);
+    total += r.count;
+  }
+  assert.equal(total, (await ok('owner', 'get', '/sales-orders?limit=1')).count);
+  await fail('owner', 'get', '/sales-orders?kind=bogus', undefined, 400);
+});
