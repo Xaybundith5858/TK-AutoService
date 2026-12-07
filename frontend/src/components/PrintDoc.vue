@@ -1,9 +1,10 @@
 <script setup>
 // แบบพิมพ์เอกสาร A4 ใช้ร่วมทุกเอกสาร (ใบเสนอราคา, ใบสั่งขาย, ใบส่งสินค้า, ใบเสร็จ, ใบกำกับภาษี, ใบมัดจำ, ใบคืนสินค้า, PO)
+import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
 import { LOGO } from '../utils/brand';
 
-defineProps({
+const props = defineProps({
   title: { type: String, required: true },
   number: { type: String, default: '' },
   meta: { type: Array, default: () => [] }, // [[label, value]]
@@ -13,8 +14,11 @@ defineProps({
   totals: { type: Array, default: () => [] }, // [[label, value, bold]]
   note: { type: String, default: '' },
   signatures: { type: Array, default: () => [] },
+  locale: { type: String, default: '' }, // ภาษาเอกสาร (กฎ D53) ว่าง = ภาษาหน้าจอ
 });
 const app = useApp();
+const { t } = useI18n();
+const dt = (k) => (props.locale ? t(k, {}, { locale: props.locale }) : t(k));
 </script>
 
 <template>
@@ -25,8 +29,8 @@ const app = useApp();
         <div>
         <div class="shop">{{ app.settings.shop_name }}</div>
         <div v-if="app.settings.shop_address" class="small">{{ app.settings.shop_address }}</div>
-        <div v-if="app.settings.shop_phone" class="small">{{ $t('c.phone') }}: {{ app.settings.shop_phone }}</div>
-        <div v-if="app.settings.shop_tax_id" class="small">{{ $t('doc.taxId') }}: {{ app.settings.shop_tax_id }}</div>
+        <div v-if="app.settings.shop_phone" class="small">{{ dt('c.phone') }}: {{ app.settings.shop_phone }}</div>
+        <div v-if="app.settings.shop_tax_id" class="small">{{ dt('doc.taxId') }}: {{ app.settings.shop_tax_id }}</div>
         </div>
       </div>
       <div class="right">
@@ -55,7 +59,7 @@ const app = useApp();
     </table>
 
     <div class="foot">
-      <div class="note small"><template v-if="note">{{ $t('c.note') }}: {{ note }}</template></div>
+      <div class="note small"><template v-if="note">{{ dt('c.note') }}: {{ note }}</template></div>
       <table class="totals">
         <tr v-for="(x, i) in totals" :key="i" :class="{ bold: x[2] }"><td>{{ x[0] }}</td><td class="r">{{ x[1] }}</td></tr>
       </table>

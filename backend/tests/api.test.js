@@ -2146,10 +2146,10 @@ test('ค่าตั้งอุปกรณ์หน้าร้าน: ค่
   const meta = await ok('sales', 'get', '/meta');
   assert.deepEqual(
     ['receipt_print_mode', 'receipt_paper_mm', 'receipt_language', 'receipt_show_fx', 'display_show_account'].map((k) => meta.settings[k]),
-    ['button', '80', 'ui', 'true', 'true'],
+    ['button', 'a4', 'lo', 'true', 'true'], // กฎ D51–D53 (เจ้าของยืนยัน 2026-12-07)
   );
-  assert.deepEqual(meta.hardware.receipt_paper_mm.options, ['80', '58']);
-  assert.equal(meta.hardware.receipt_print_mode.pending, 'PD-4');
+  assert.deepEqual(meta.hardware.receipt_paper_mm.options, ['a4', '80', '58']);
+  assert.ok(Object.values(meta.hardware).every((h) => h.confirmed && !h.pending)); // PD ทุกข้อของค่าตั้งอุปกรณ์ได้คำตอบแล้ว
   assert.deepEqual([meta.hardware.display_show_account.confirmed, meta.hardware.display_done_seconds.confirmed, meta.settings.display_done_seconds], ['D48', 'D49', '20']); // เจ้าของยืนยัน PD-3/PD-6
   await fail('owner', 'put', '/settings', { receipt_paper_mm: '72' }, 400, 'INVALID_OPTION');
   await fail('manager', 'put', '/settings', { receipt_paper_mm: '58' }, 403);

@@ -453,7 +453,7 @@ async function submit(approve = false) {
     };
     cart.value = []; discount.value = 0; customer.value = null; showDisc.value = false;
     resetPay();
-    if (hwConfig(app.settings).autoPrint) printReceipt(); // ค่าตั้ง "พิมพ์ทันทีหลังรับเงิน" (รอเจ้าของตัดสิน PD-4)
+    if (hwConfig(app.settings).autoPrint) printReceipt(); // ค่าตั้ง "พิมพ์ทันทีหลังรับเงิน" (กฎ D52 ค่าตั้งต้น = กดปุ่มเอง)
     loadAll(); // ยอดคงเหลือใหม่
     app.loadMeta().catch(() => {}); // เรตล่าสุดสำหรับบิลถัดไป
   } catch (e) {
@@ -469,8 +469,12 @@ async function submit(approve = false) {
 function newSale() { done.value = null; cartOpen.value = false; nextTick(() => searchEl.value?.focus()); }
 /** ใบเสร็จ 80mm เปิดในหน้าต่างใหม่แล้วสั่งพิมพ์ทันที — หน้า POS อยู่ที่เดิมพร้อมขายบิลต่อไป (A4 ยังพิมพ์ได้จากหน้ารายละเอียดบิล) */
 function printReceipt() {
-  const href = router.resolve({ name: 'receipt', params: { id: done.value.id }, query: { auto: 1 } }).href;
-  if (!window.open(href, `receipt-${done.value.id}`, 'popup,width=420,height=760')) app.warn(t('cd.blocked'));
+  // กฎ D51: ร้านพิมพ์ A4 → เปิดใบเสร็จ A4 ของบิล (หน้ารายละเอียดบิล ภาษาตามกฎ D53) · 80/58 มม. → ใบเสร็จม้วน
+  const a4 = hwConfig(app.settings).a4;
+  const href = a4
+    ? router.resolve({ name: 'order', params: { id: done.value.id }, query: { print: 'receipt' } }).href
+    : router.resolve({ name: 'receipt', params: { id: done.value.id }, query: { auto: 1 } }).href;
+  if (!window.open(href, `receipt-${done.value.id}`, a4 ? 'popup,width=1000,height=900' : 'popup,width=420,height=760')) app.warn(t('cd.blocked'));
 }
 
 // ---------- จอลูกค้า (H4): ส่งสถานะผ่าน BroadcastChannel ทุกครั้งที่ตะกร้า/การรับเงินเปลี่ยน ----------

@@ -1,6 +1,6 @@
 <script setup>
 import D from '../utils/decimal';
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
@@ -22,7 +22,7 @@ const props = defineProps({ id: { type: [String, Number], required: true } });
 const app = useApp();
 const router = useRouter();
 const route = useRoute();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const o = ref(null);
 const loading = ref(true);
@@ -173,45 +173,52 @@ async function doJob() {
 }
 
 // ----- พิมพ์ -----
-const print = ref({ show: false, doc: null });
+const print = ref({ show: false, doc: null, args: null });
+// ภาษาเอกสาร (กฎ D53): ตั้งต้นจากค่าตั้ง "ภาษาใบเสร็จ" (ลาว) เลือกใหม่ได้ในหน้าต่างพิมพ์ · ui = ภาษาหน้าจอ
+// (คิดตอนพิมพ์ ไม่ใช่ตอนเปิดหน้า: หน้าที่เปิดจาก POS อาจโหลดค่าตั้งเสร็จทีหลัง)
+const docPick = ref(null);
+const docLang = computed(() => docPick.value || hwConfig(app.settings).receiptLocale || locale.value);
+const dt = (k, p = {}) => t(k, p, { locale: docLang.value });
+watch(docLang, () => { if (print.value.show && print.value.args) printDoc(...print.value.args); });
 const party = computed(() => ({
-  label: t('c.customer'), name: o.value.customer?.name || t('c.walkIn'),
-  lines: [o.value.customer?.address, o.value.customer?.phone, o.value.customer?.tax_id && `${t('doc.taxId')}: ${o.value.customer.tax_id}`,
+  label: dt('c.customer'), name: o.value.customer?.name || dt('c.walkIn'),
+  lines: [o.value.customer?.address, o.value.customer?.phone, o.value.customer?.tax_id && `${dt('doc.taxId')}: ${o.value.customer.tax_id}`,
     o.value.vehicle && [o.value.vehicle.brand, o.value.vehicle.model, o.value.vehicle.plate].filter(Boolean).join(' ')],
 }));
 const itemCols = () => [
-  { key: 'no', title: '#', align: 'c' }, { key: 'description', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' },
-  { key: 'price', title: t('c.unitPrice'), align: 'r' }, { key: 'discount', title: t('c.discount'), align: 'r' }, { key: 'total', title: t('c.total'), align: 'r' },
+  { key: 'no', title: '#', align: 'c' }, { key: 'description', title: dt('c.item') }, { key: 'qty', title: dt('c.qty'), align: 'r' },
+  { key: 'price', title: dt('c.unitPrice'), align: 'r' }, { key: 'discount', title: dt('c.discount'), align: 'r' }, { key: 'total', title: dt('c.total'), align: 'r' },
 ];
 /** ประกันเริ่มนับวันส่งมอบครั้งแรก (ยังไม่ส่ง = วันที่ขาย) */
 const warrantyStart = computed(() => (o.value?.deliveries || []).map((d) => d.delivery_date).sort()[0] || o.value?.order_date);
-const wText = (i) => warrantyText(i, t, warrantyStart.value);
-const itemRows = () => o.value.items.map((i, k) => ({ no: k + 1, description: [i.description, wText(i)].filter(Boolean).join('\n'), qty: i.qty, price: thb(i.unit_price_thb), discount: i.discount_thb ? thb(i.discount_thb) : '', total: thb(i.line_total_thb) }));
+const wText = (i) => warrantyText(i, t, warrantyStart.value); // หน้าจอ
+const wDoc = (i) => warrantyText(i, dt, warrantyStart.value); // เอกสาร (ภาษาเอกสาร)
+const itemRows = () => o.value.items.map((i, k) => ({ no: k + 1, description: [i.description, wDoc(i)].filter(Boolean).join('\n'), qty: i.qty, price: thb(i.unit_price_thb), discount: i.discount_thb ? thb(i.discount_thb) : '', total: thb(i.line_total_thb) }));
 const totalRows = () => [
-  ...(o.value.discount_thb ? [[t('c.subtotal'), thb(o.value.subtotal_thb)], [t('c.discount'), `-${thb(o.value.discount_thb)}`]] : []),
-  [t('c.grandTotal'), `฿${thb(o.value.total_thb)}`, true],
-  ...(o.value.vat_thb ? [[t('sale.vatIncluded', { r: app.settings.vat_rate }), thb(o.value.vat_thb)]] : []),
+  ...(o.value.discount_thb ? [[dt('c.subtotal'), thb(o.value.subtotal_thb)], [dt('c.discount'), `-${thb(o.value.discount_thb)}`]] : []),
+  [dt('c.grandTotal'), `฿${thb(o.value.total_thb)}`, true],
+  ...(o.value.vat_thb ? [[dt('sale.vatIncluded', { r: app.settings.vat_rate }), thb(o.value.vat_thb)]] : []),
 ];
 function printDoc(kind, x) {
   const base = { party: party.value, note: o.value.note || '' };
-  const meta = [[t('c.date'), date(o.value.order_date)], [t('doc.refOrder'), o.value.number], [t('sale.salesperson'), o.value.salesperson?.full_name]];
+  const meta = [[dt('c.date'), date(o.value.order_date)], [dt('doc.refOrder'), o.value.number], [dt('sale.salesperson'), o.value.salesperson?.full_name]];
   let doc;
   if (kind === 'order' || kind === 'tax') {
     doc = {
-      ...base, title: t(kind === 'tax' ? 'doc.taxInvoice' : 'doc.salesOrder'), number: kind === 'tax' ? o.value.tax_invoice_no : o.value.number,
-      meta: [[t('c.date'), date(o.value.order_date)], kind === 'tax' ? [t('doc.refOrder'), o.value.number] : [t('sale.term'), t(`term.${o.value.payment_term}`)],
-        [t('sale.dueDate'), o.value.due_date && date(o.value.due_date)], [t('sale.salesperson'), o.value.salesperson?.full_name]],
+      ...base, title: dt(kind === 'tax' ? 'doc.taxInvoice' : 'doc.salesOrder'), number: kind === 'tax' ? o.value.tax_invoice_no : o.value.number,
+      meta: [[dt('c.date'), date(o.value.order_date)], kind === 'tax' ? [dt('doc.refOrder'), o.value.number] : [dt('sale.term'), dt(`term.${o.value.payment_term}`)],
+        [dt('sale.dueDate'), o.value.due_date && date(o.value.due_date)], [dt('sale.salesperson'), o.value.salesperson?.full_name]],
       columns: itemCols(), rows: itemRows(),
-      totals: [...totalRows(), [t('c.paid'), thb(o.value.paid_thb)], [t('c.balance'), thb(o.value.balance_thb)]],
-      signatures: [t('doc.signCustomer'), t('doc.signSeller')],
+      totals: [...totalRows(), [dt('c.paid'), thb(o.value.paid_thb)], [dt('c.balance'), thb(o.value.balance_thb)]],
+      signatures: [dt('doc.signCustomer'), dt('doc.signSeller')],
     };
   } else if (kind === 'delivery') {
     const byId = Object.fromEntries(o.value.items.map((i) => [i.id, i]));
     doc = {
-      ...base, title: t('doc.deliveryNote'), number: x.number, meta: [[t('c.date'), date(x.delivery_date)], [t('doc.refOrder'), o.value.number]],
-      columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'description', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' }],
+      ...base, title: dt('doc.deliveryNote'), number: x.number, meta: [[dt('c.date'), date(x.delivery_date)], [dt('doc.refOrder'), o.value.number]],
+      columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'description', title: dt('c.item') }, { key: 'qty', title: dt('c.qty'), align: 'r' }],
       rows: x.items.map((i, k) => ({ no: k + 1, description: byId[i.order_item_id]?.description, qty: i.qty })), totals: [],
-      signatures: [t('doc.signReceiver'), t('doc.signSender')],
+      signatures: [dt('doc.signReceiver'), dt('doc.signSender')],
     };
   } else if (kind === 'sale') {
     // ใบเสร็จขายหน้าร้าน: รายการสินค้า + ยอดรับเงิน/เงินทอน ของการรับเงินครั้งนี้
@@ -219,42 +226,42 @@ function printDoc(kind, x) {
     const outs = x.lines.filter((l) => Number(l.amount) < 0);
     const fx = [...new Map(x.lines.filter((l) => l.currency !== 'THB').map((l) => [l.currency, l.exchange_rate])).entries()];
     doc = {
-      ...base, title: t('doc.receipt'), number: x.number,
-      meta: [[t('c.date'), date(x.pay_date)], [t('doc.refOrder'), o.value.number], [t('doc.cashier'), x.user?.full_name]],
+      ...base, title: dt('doc.receipt'), number: x.number,
+      meta: [[dt('c.date'), date(x.pay_date)], [dt('doc.refOrder'), o.value.number], [dt('doc.cashier'), x.user?.full_name]],
       columns: itemCols(), rows: itemRows(),
       totals: [
         ...totalRows(),
         ...fx.map(([c, r]) => [`= ${c} (${rateLabel(c, r)})`, cur(D.dueIn(o.value.total_thb, c, r, app.stepOf(c)), c)]),
-        ...pos.map((l) => [`${t('pay.received')} · ${t(`method.${l.method}`)}`, l.currency === 'THB' ? cur(l.amount, 'THB') : `${cur(l.amount, l.currency)} = ฿${thb(l.amount_thb)}`]),
-        ...outs.map((l) => [t('pay.change'), cur(String(l.amount).replace('-', ''), l.currency)]),
-        ...(x.rounding_thb ? [[t('pay.rounding'), thb(x.rounding_thb)]] : []),
-        ...(o.value.balance_thb ? [[t('c.balance'), thb(o.value.balance_thb)]] : []),
+        ...pos.map((l) => [`${dt('pay.received')} · ${dt(`method.${l.method}`)}`, l.currency === 'THB' ? cur(l.amount, 'THB') : `${cur(l.amount, l.currency)} = ฿${thb(l.amount_thb)}`]),
+        ...outs.map((l) => [dt('pay.change'), cur(String(l.amount).replace('-', ''), l.currency)]),
+        ...(x.rounding_thb ? [[dt('pay.rounding'), thb(x.rounding_thb)]] : []),
+        ...(o.value.balance_thb ? [[dt('c.balance'), thb(o.value.balance_thb)]] : []),
       ],
-      signatures: [t('doc.signCustomer'), t('doc.cashier')],
+      signatures: [dt('doc.signCustomer'), dt('doc.cashier')],
     };
   } else if (kind === 'payment') {
     doc = {
-      ...base, title: t({ deposit: 'doc.depositReceipt', payment: 'doc.receipt', refund: 'doc.refund' }[x.type]), number: x.number,
-      meta: [[t('c.date'), date(x.pay_date)], [t('doc.refOrder'), o.value.number], [t('doc.cashier'), x.user?.full_name]],
-      columns: [{ key: 'method', title: t('pay.method') }, { key: 'amount', title: t('c.amount'), align: 'r' }, { key: 'rate', title: t('pay.rate'), align: 'r' }, { key: 'base', title: 'THB', align: 'r' }],
+      ...base, title: dt({ deposit: 'doc.depositReceipt', payment: 'doc.receipt', refund: 'doc.refund' }[x.type]), number: x.number,
+      meta: [[dt('c.date'), date(x.pay_date)], [dt('doc.refOrder'), o.value.number], [dt('doc.cashier'), x.user?.full_name]],
+      columns: [{ key: 'method', title: dt('pay.method') }, { key: 'amount', title: dt('c.amount'), align: 'r' }, { key: 'rate', title: dt('pay.rate'), align: 'r' }, { key: 'base', title: 'THB', align: 'r' }],
       rows: x.lines.map((l) => ({
-        method: Number(l.amount) < 0 && x.type !== 'refund' ? t('pay.change') : t(`method.${l.method}`), amount: cur(l.amount, l.currency),
+        method: Number(l.amount) < 0 && x.type !== 'refund' ? dt('pay.change') : dt(`method.${l.method}`), amount: cur(l.amount, l.currency),
         rate: l.currency === 'THB' ? '' : rateLabel(l.currency, l.exchange_rate), base: thb(l.amount_thb),
       })),
-      totals: [[t(x.type === 'refund' ? 'doc.refunded' : 'doc.receivedTotal'), `฿${thb(x.total_thb)}`, true], ...(x.rounding_thb ? [[t('pay.rounding'), thb(x.rounding_thb)]] : []), [t('doc.billTotal'), thb(o.value.total_thb)], [t('c.balance'), thb(o.value.balance_thb)]],
-      signatures: [t('doc.signCustomer'), t('doc.cashier')],
+      totals: [[dt(x.type === 'refund' ? 'doc.refunded' : 'doc.receivedTotal'), `฿${thb(x.total_thb)}`, true], ...(x.rounding_thb ? [[dt('pay.rounding'), thb(x.rounding_thb)]] : []), [dt('doc.billTotal'), thb(o.value.total_thb)], [dt('c.balance'), thb(o.value.balance_thb)]],
+      signatures: [dt('doc.signCustomer'), dt('doc.cashier')],
     };
   } else {
     const byId = Object.fromEntries(o.value.items.map((i) => [i.id, i]));
     doc = {
-      ...base, title: t('doc.returnNote'), number: x.number, meta,
-      columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'description', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' }, { key: 'total', title: t('c.amount'), align: 'r' }],
+      ...base, title: dt('doc.returnNote'), number: x.number, meta,
+      columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'description', title: dt('c.item') }, { key: 'qty', title: dt('c.qty'), align: 'r' }, { key: 'total', title: dt('c.amount'), align: 'r' }],
       rows: x.items.map((i, k) => ({ no: k + 1, description: byId[i.order_item_id]?.description, qty: i.qty, total: thb(i.amount_thb) })),
-      totals: [[t('doc.returnTotal'), `฿${thb(x.total_thb)}`, true], [t('doc.refunded'), thb(x.refund_thb)]],
-      signatures: [t('doc.signCustomer'), t('doc.signSeller')],
+      totals: [[dt('doc.returnTotal'), `฿${thb(x.total_thb)}`, true], [dt('doc.refunded'), thb(x.refund_thb)]],
+      signatures: [dt('doc.signCustomer'), dt('doc.signSeller')],
     };
   }
-  print.value = { show: true, doc };
+  print.value = { show: true, doc: { ...doc, locale: docLang.value }, args: [kind, x] };
 }
 const doPrint = () => window.print();
 </script>
@@ -276,7 +283,7 @@ const doPrint = () => window.print();
             <v-list-subheader>{{ $t('c.print') }}</v-list-subheader>
             <v-list-item prepend-icon="mdi-printer-outline" :title="$t('doc.salesOrder')" @click="printDoc('order')" />
             <v-list-item v-if="lastPayment" prepend-icon="mdi-printer-outline" :title="$t('doc.saleReceipt')" @click="printDoc('sale', lastPayment)" />
-            <v-list-item v-if="active && lastPayment && can80" prepend-icon="mdi-receipt-text-outline" :title="$t('rc.printBtn', { mm: hwConfig(app.settings).paperMm })" :subtitle="o.receipt_prints ? $t('rc.printed', { n: o.receipt_prints }) : ''" @click="print80" />
+            <v-list-item v-if="active && lastPayment && can80 && !hwConfig(app.settings).a4" prepend-icon="mdi-receipt-text-outline" :title="$t('rc.printBtn', { mm: hwConfig(app.settings).paperMm })" :subtitle="o.receipt_prints ? $t('rc.printed', { n: o.receipt_prints }) : ''" @click="print80" />
             <v-list-item v-if="o.tax_invoice_no" prepend-icon="mdi-printer-outline" :title="$t('doc.taxInvoice')" @click="printDoc('tax')" />
             <template v-if="canJob || canReturn">
               <v-divider class="my-1" />
@@ -577,6 +584,9 @@ const doPrint = () => window.print();
       <v-card>
         <v-card-text class="pa-4"><PrintDoc v-if="print.doc" v-bind="print.doc" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
+          <v-btn-toggle :model-value="docLang" mandatory density="compact" variant="outlined" divided :aria-label="$t('doc.language')" @update:model-value="docPick = $event">
+            <v-btn v-for="l in ['lo', 'th', 'en']" :key="l" :value="l" size="small">{{ $t(`hw.opt.receipt_language.${l}`) }}</v-btn>
+          </v-btn-toggle>
           <DocShare :doc="print.doc" :phone="o.customer?.phone || ''" />
           <v-spacer /><v-btn variant="text" @click="print.show = false">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>

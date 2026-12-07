@@ -265,16 +265,47 @@ test('finance › accounts: bank row has a QR button; dialog shows the uploaded 
   await ctx.close();
 });
 
-test('settings › shop: display settings show the owner-confirmed rules D48 / D49 (PD-3/PD-6), default 20 seconds', async ({ browser }) => {
+test('settings › shop: every shop-device setting shows "confirmed by the owner" (D48–D53), no pending left', async ({ browser }) => {
   const ctx = await browser.newContext();
   await init(ctx);
   const page = await ctx.newPage();
   await page.goto('/settings?tab=shop');
-  await expect(page.getByText('Confirmed by the owner (D48) — can be changed any time')).toBeVisible();
-  await expect(page.getByText('Confirmed by the owner (D49) — can be changed any time')).toBeVisible();
-  await expect(page.getByText('20 seconds, then welcome screen')).toBeVisible();
-  await expect(page.getByText('Awaiting owner decision (PD-4)')).toBeVisible(); // ข้อที่ยังรอ ยังบอกว่ารอ
+  for (const d of ['D48', 'D49', 'D51', 'D52', 'D53']) await expect(page.getByText(`Confirmed by the owner (${d}) — can be changed any time`).first()).toBeVisible();
+  await expect(page.getByText(/Awaiting owner decision/)).toHaveCount(0);
   await ctx.close();
+});
+
+test('D51/D53: A4 receipt mode — POS "Print receipt" opens the A4 receipt in Lao; switching the document language to English/Thai; no 80mm button', async ({ browser, request }) => {
+  const before = await call(request, 'GET', '/settings');
+  await call(request, 'PUT', '/settings', { receipt_paper_mm: 'a4', receipt_language: 'lo' });
+  try {
+    const { ctx, pos } = await open(browser);
+    await add(pos, D.c);
+    await pos.locator('.pay-btn').click();
+    const saved = pos.waitForResponse((r) => r.url().endsWith('/api/sales-orders') && r.request().method() === 'POST');
+    await pos.locator('.pay-btn').click();
+    const o = await (await saved).json();
+    const popup = pos.waitForEvent('popup');
+    await pos.getByRole('button', { name: 'Print receipt' }).click();
+    const doc = await popup;
+    const errors = []; doc.on('pageerror', (e) => errors.push(e.message));
+    await expect(doc).toHaveURL(new RegExp(`/orders/${o.id}`));
+    const dlg = doc.locator('.v-dialog .print-area, .v-dialog').filter({ hasText: o.payments.at(-1).number }).first();
+    await expect(dlg).toContainText('ໃບຮັບເງິນ'); // ภาษาลาวตามค่าตั้ง (หน้าจอเป็นอังกฤษ)
+    await expect(dlg).toContainText('ຍອດລວມທັງໝົດ');
+    await doc.getByRole('button', { name: 'English', exact: true }).click();
+    await expect(dlg).toContainText('Receipt');
+    await expect(dlg).toContainText('Grand total');
+    await doc.getByRole('button', { name: 'Thai', exact: true }).click();
+    await expect(dlg).toContainText('ใบเสร็จรับเงิน');
+    await doc.keyboard.press('Escape');
+    await doc.getByRole('button', { name: /More|ອື່ນໆ/ }).first().click().catch(() => {});
+    await expect(doc.getByText(/Print 80mm receipt|Print 58mm receipt/)).toHaveCount(0);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  } finally {
+    await call(request, 'PUT', '/settings', { receipt_paper_mm: before.receipt_paper_mm, receipt_language: before.receipt_language });
+  }
 });
 
 test('success screen goes back to welcome after the configured seconds (default 20)', async ({ browser }) => {

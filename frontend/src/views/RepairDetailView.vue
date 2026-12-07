@@ -8,6 +8,7 @@ import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import api from '../api';
 import { useApp } from '../stores/app';
+import { hwConfig } from '../utils/hwConfig';
 import PageHeader from '../components/PageHeader.vue';
 import DateField from '../components/DateField.vue';
 import RepairEstimate from '../components/RepairEstimate.vue';
@@ -404,7 +405,7 @@ async function removePhoto(p) {
         </v-menu>
         <template v-if="j.order_id && j.closed_at && showPrice">
           <v-btn variant="outlined" prepend-icon="mdi-file-document-outline" @click="openInvoice">{{ $t('rc.invoice') }}</v-btn>
-          <v-btn variant="outlined" prepend-icon="mdi-printer-outline" :to="`/receipt/${j.order_id}`" target="_blank">{{ $t('rc.receipt') }}</v-btn>
+          <v-btn variant="outlined" prepend-icon="mdi-printer-outline" :to="hwConfig(app.settings).a4 ? `/orders/${j.order_id}?print=receipt` : `/receipt/${j.order_id}`" target="_blank">{{ $t('rc.receipt') }}</v-btn>
         </template>
         <v-btn v-if="showNext" variant="flat" color="primary" :prepend-icon="nextLane.icon" :loading="busy" :disabled="nextLane.key === 'repairing' && !!startBlock" @click="move(nextLane.key)">{{ $t('rp.next', { s: $t(`rp.st.${nextLane.key}`) }) }}</v-btn>
         <v-btn v-if="canClose && j.repair_status !== 'ready'" variant="flat" color="primary" prepend-icon="mdi-receipt-text-check-outline" :loading="busy" :disabled="!!closeBlock" :title="closeBlock" @click="openClose">{{ $t('rc.close') }}</v-btn>
