@@ -11,3 +11,8 @@ defineEmits(['update:modelValue']);
     <v-btn v-for="l in DOC_LANGS" :key="l" :value="l" size="small">{{ $t(`hw.opt.receipt_language.${l}`) }}</v-btn>
   </v-btn-toggle>
 </template>
+
+<style scoped>
+/* แถวปุ่มหน้าต่างพิมพ์แน่น → ไม่ให้ปุ่มภาษาถูกบีบจนปุ่มสุดท้าย (English) หายไป */
+.doc-lang { flex-shrink: 0; }
+</style>

@@ -103,6 +103,7 @@ const doPrint = () => window.print();
           <DocShare :doc="doc" :phone="view.q.customer?.phone || ''" />
           <v-btn variant="text" @click="view.show = false">{{ $t('c.close') }}</v-btn>
           <v-btn variant="outlined" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
+          <v-btn v-if="app.can('sales.manage')" variant="outlined" prepend-icon="mdi-content-copy" :to="`/quotations/new?copy=${view.q.id}`" data-testid="copy-quote">{{ $t('sale.copyQuotation') }}</v-btn>
           <v-menu v-if="view.q.status === 'open' && app.can('sales.manage')" location="top end">
             <template #activator="{ props: mp }"><v-btn v-bind="mp" icon="mdi-dots-vertical" variant="text" :aria-label="$t('c.more')" /></template>
             <v-list density="compact">
@@ -115,3 +116,8 @@ const doPrint = () => window.print();
     </v-dialog>
   </div>
 </template>
+
+<style scoped>
+/* ปุ่มในหน้าต่างใบเสนอราคามีหลายปุ่ม → ขึ้นบรรทัดใหม่แทนการบีบ */
+.q-view :deep(.v-card-actions) { flex-wrap: wrap; row-gap: var(--sp-2); }
+</style>

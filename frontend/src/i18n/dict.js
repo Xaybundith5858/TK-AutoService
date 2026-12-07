@@ -299,6 +299,10 @@ export default {
   // ----- ขาย -----
   'sale.newOrder': ['ບິນສັ່ງຈອງ / ມັດຈຳ / ຂາຍຕິດໜີ້', 'บิลสั่งจอง / มัดจำ / ขายติดหนี้', 'Pre-order / deposit / credit sale'],
   'sale.orderWhen': ['ໃຊ້ເມື່ອລູກຄ້າຍັງບໍ່ຮັບສິນຄ້າມື້ນີ້, ຈ່າຍມັດຈຳກ່ອນ ຫຼື ຂາຍຕິດໜີ້ · ຂາຍໜ້າຮ້ານທົ່ວໄປ ໃຊ້ໜ້າ ຂາຍສິນຄ້າ', 'ใช้เมื่อลูกค้ายังไม่รับสินค้าวันนี้, จ่ายมัดจำก่อน หรือขายติดหนี้ · ขายหน้าร้านทั่วไป ใช้หน้า ขายสินค้า', 'Use when the customer takes goods later, pays a deposit, or buys on credit · normal counter sales use New sale'],
+  'sale.copyQuotation': ['ຄັດລອກເປັນໃບໃໝ່', 'คัดลอกเป็นใบใหม่', 'Copy as new'],
+  'sale.copiedFrom': ['ຄັດລອກຈາກ {n} · ລາຄາເປັນລາຄາປັດຈຸບັນ — ກວດແລ້ວບັນທຶກເປັນໃບໃໝ່', 'คัดลอกจาก {n} · ราคาเป็นราคาปัจจุบัน — ตรวจแล้วบันทึกเป็นใบใหม่', 'Copied from {n} · current prices — check, then save as a new quotation'],
+  'sale.copyChanged': ['ລາຄາປ່ຽນຈາກໃບເດີມ {n} ລາຍການ', 'ราคาเปลี่ยนจากใบเดิม {n} รายการ', '{n} line(s) priced differently from the original'],
+  'sale.copySkipped': ['ບໍ່ໄດ້ຄັດລອກ (ປິດໃຊ້ງານ ຫຼື ບໍ່ພົບ): {list}', 'ไม่ได้คัดลอก (ปิดใช้งานหรือไม่พบ): {list}', 'Not copied (inactive or not found): {list}'],
   'sale.newQuotation': ['ສ້າງໃບສະເໜີລາຄາ', 'สร้างใบเสนอราคา', 'New quotation'],
   'sale.newJob': ['ເປີດໃບງານບໍລິການ', 'เปิดใบงานบริการ', 'New service job'],
   'sale.searchProduct': ['ສະແກນບາໂຄດ ຫຼື ຄົ້ນຫາຊື່ / SKU', 'สแกนบาร์โค้ด หรือค้นหาชื่อ / SKU', 'Scan barcode or search name / SKU'],
