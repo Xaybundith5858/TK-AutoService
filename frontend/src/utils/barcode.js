@@ -87,7 +87,10 @@ body { font-family: 'Phetsarath OT', 'Noto Sans Lao', 'Noto Sans Thai', sans-ser
 .bc svg { width: 100%; height: 100%; display: block; }
 .cd { font-size: 6.5pt; text-align: center; letter-spacing: .5px; font-family: monospace; }
 @media screen { body { background: #ddd; padding: 8px; } .lb { background: #fff; margin: 0 auto 8px; } }
-</style></head><body>${pages}<script>window.onload = function () { setTimeout(function () { window.print(); }, 150); };<\/script></body></html>`);
+</style></head><body>${pages}</body></html>`);
   w.document.close();
+  // สั่งพิมพ์จากหน้าหลัก (ไม่ใช้ <script> ในหน้าต่าง — CSP ของ backend ที่ร้านบล็อก inline script) · พิมพ์เสร็จ/ยกเลิกแล้วปิดหน้าต่างเอง
+  w.addEventListener('afterprint', () => w.close());
+  setTimeout(() => { if (!w.closed) { w.focus(); w.print(); } }, 300);
   return true;
 }

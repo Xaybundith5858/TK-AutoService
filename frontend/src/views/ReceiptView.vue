@@ -11,6 +11,7 @@ import { thb, cur, dateTime, rateLabel } from '../utils/format';
 import D from '../utils/decimal';
 import { hwConfig } from '../utils/hwConfig';
 import { LOGO_RECEIPT } from '../utils/brand';
+import { usePrintWindow } from '../utils/printWindow';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const route = useRoute();
@@ -45,6 +46,7 @@ const fx = computed(() => {
 const qtyText = (i) => `${i.qty}${i.product?.unit ? ` ${i.product.unit}` : ''}`;
 
 // ขนาดกระดาษใบเสร็จใช้เฉพาะหน้านี้ (แบบพิมพ์ A4 ของระบบตั้ง @page A4 ไว้ทั้งแอป)
+const printWin = usePrintWindow();
 let pageStyle;
 onMounted(async () => {
   pageStyle = document.createElement('style');
@@ -55,7 +57,7 @@ onMounted(async () => {
     o.value = await api.get(`/sales-orders/${props.id}`);
     if (o.value.status === 'cancelled') error.value = t('rc.cancelled');
   } catch (e) { error.value = app.errText(e); return; }
-  if (route.query.auto && canPrint && !error.value) doPrint();
+  if (route.query.auto && canPrint && !error.value) { printWin.enable(); doPrint(); } // เปิดจากปุ่มพิมพ์ → พิมพ์เสร็จแล้วปิดหน้าต่างเอง
 });
 onBeforeUnmount(() => pageStyle?.remove());
 

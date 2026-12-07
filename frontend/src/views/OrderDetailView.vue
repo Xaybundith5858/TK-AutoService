@@ -16,6 +16,7 @@ import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
 import DocLangToggle from '../components/DocLangToggle.vue';
 import { useDocLang } from '../utils/docLang';
+import { usePrintWindow } from '../utils/printWindow';
 import DocShare from '../components/DocShare.vue';
 import DateField from '../components/DateField.vue';
 import { warrantyText } from '../utils/warranty';
@@ -35,10 +36,12 @@ async function load() {
   loading.value = true; error.value = '';
   try { o.value = await api.get(`/sales-orders/${props.id}`); } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
 }
+const printWin = usePrintWindow();
 onMounted(async () => {
   await load();
-  // มาจากหน้า POS: เปิดใบเสร็จของการรับเงินล่าสุดให้พิมพ์ทันที
+  // มาจากหน้า POS: เปิดใบเสร็จของการรับเงินล่าสุดให้พิมพ์ทันที · หน้าต่างนี้มีไว้พิมพ์ → พิมพ์เสร็จหรือกดปิดแล้วปิดตัวเอง
   if (route.query.print === 'receipt' && o.value) {
+    printWin.enable();
     const p = [...(o.value.payments || [])].reverse().find((x) => x.status === 'posted' && x.type === 'payment');
     if (p) printDoc('sale', p);
     // ล้าง ?print ออกจาก URL โดยไม่ navigate (router.replace จะสร้างหน้าใหม่และปิดหน้าพิมพ์)
@@ -178,6 +181,7 @@ async function doJob() {
 const print = ref({ show: false, doc: null, args: null });
 const { docLang, docPick, dt } = useDocLang(); // กฎ D53
 watch(docLang, () => { if (print.value.show && print.value.args) printDoc(...print.value.args); });
+watch(() => print.value.show, (v) => { if (!v) printWin.close(); });
 const party = computed(() => ({
   label: dt('c.customer'), name: o.value.customer?.name || dt('c.walkIn'),
   lines: [o.value.customer?.address, o.value.customer?.phone, o.value.customer?.tax_id && `${dt('doc.taxId')}: ${o.value.customer.tax_id}`,

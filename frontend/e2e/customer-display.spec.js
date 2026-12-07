@@ -302,10 +302,24 @@ test('D51/D53: A4 receipt mode — POS "Print receipt" opens the A4 receipt in L
     await expect(dlg).toContainText('Grand total');
     await doc.getByRole('button', { name: 'Thai', exact: true }).click();
     await expect(dlg).toContainText('ใบเสร็จรับเงิน');
-    await doc.keyboard.press('Escape');
-    await doc.getByRole('button', { name: /More|ອື່ນໆ/ }).first().click().catch(() => {});
-    await expect(doc.getByText(/Print 80mm receipt|Print 58mm receipt/)).toHaveCount(0);
     expect(errors).toEqual([]);
+    // หน้าต่างนี้เปิดมาเพื่อพิมพ์: กดปิดแล้วหน้าต่างปิดเอง (เดิมค้างเป็นหน้าบิลเต็ม)
+    const closed = doc.waitForEvent('close');
+    await doc.locator('.v-overlay--active .v-card').last().getByRole('button', { name: 'Close', exact: true }).click();
+    await closed;
+    // พิมพ์เสร็จ (afterprint) แล้วปิดเองเหมือนกัน · หน้า POS ยังอยู่พร้อมขายต่อ
+    const popup2 = pos.waitForEvent('popup');
+    await pos.getByRole('button', { name: 'Print receipt' }).click();
+    const doc2 = await popup2;
+    await expect(doc2.locator('.v-dialog .print-area')).toContainText('ໃບຮັບເງິນ');
+    const closed2 = doc2.waitForEvent('close');
+    await doc2.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await closed2;
+    await expect(pos.getByRole('button', { name: 'Print receipt' })).toBeVisible();
+    // หน้าบิลที่เปิดเองตามปกติ: ไม่มีปุ่มใบเสร็จ 80mm ในโหมด A4 และปิดหน้าต่างพิมพ์แล้วหน้าบิลยังอยู่
+    await pos.goto(`/orders/${o.id}`);
+    await pos.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(pos.getByText(/Print 80mm receipt|Print 58mm receipt/)).toHaveCount(0);
     await ctx.close();
   } finally {
     await call(request, 'PUT', '/settings', { receipt_paper_mm: before.receipt_paper_mm, receipt_language: before.receipt_language });
@@ -323,4 +337,37 @@ test('success screen goes back to welcome after the configured seconds (default 
   await expect(cd.getByTestId('cd-success')).toBeVisible(); // ยังไม่ถึงเวลา
   await expect(cd.getByTestId('cd-idle')).toBeVisible({ timeout: 10_000 });
   await ctx.close();
+});
+
+test('print windows close themselves: 80mm receipt after printing, barcode labels after printing', async ({ browser, request }) => {
+  const before = await call(request, 'GET', '/settings');
+  await call(request, 'PUT', '/settings', { receipt_paper_mm: '80' });
+  try {
+    const { ctx, pos } = await open(browser);
+    await add(pos, D.c);
+    await pos.locator('.pay-btn').click();
+    const saved = pos.waitForResponse((r) => r.url().endsWith('/api/sales-orders') && r.request().method() === 'POST');
+    await pos.locator('.pay-btn').click();
+    await saved;
+    const popup = pos.waitForEvent('popup');
+    await pos.getByRole('button', { name: 'Print receipt' }).click();
+    const rc = await popup;
+    await expect(rc).toHaveURL(/\/receipt\//);
+    await expect(rc.locator('.rc')).toBeVisible();
+    const closed = rc.waitForEvent('close');
+    await rc.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await closed;
+    // ฉลากบาร์โค้ด: หน้าต่างพิมพ์ไม่มี <script> ในตัว (CSP) และปิดเองหลังพิมพ์
+    const lp = pos.waitForEvent('popup');
+    await pos.evaluate(async () => { const m = await import('/src/utils/barcode.js'); m.printLabels([{ name: 'E2E label', sku: 'TK-X', price: '1 ฿', code: '8850000000001', copies: 1 }]); });
+    const lw = await lp;
+    await expect(lw.locator('.lb')).toHaveCount(1);
+    expect(await lw.locator('script').count()).toBe(0);
+    const lclosed = lw.waitForEvent('close');
+    await lw.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await lclosed;
+    await ctx.close();
+  } finally {
+    await call(request, 'PUT', '/settings', { receipt_paper_mm: before.receipt_paper_mm });
+  }
 });
