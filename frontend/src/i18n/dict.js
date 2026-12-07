@@ -299,6 +299,9 @@ export default {
   // ----- ขาย -----
   'sale.newOrder': ['ບິນສັ່ງຈອງ / ມັດຈຳ / ຂາຍຕິດໜີ້', 'บิลสั่งจอง / มัดจำ / ขายติดหนี้', 'Pre-order / deposit / credit sale'],
   'sale.orderWhen': ['ໃຊ້ເມື່ອລູກຄ້າຍັງບໍ່ຮັບສິນຄ້າມື້ນີ້, ຈ່າຍມັດຈຳກ່ອນ ຫຼື ຂາຍຕິດໜີ້ · ຂາຍໜ້າຮ້ານທົ່ວໄປ ໃຊ້ໜ້າ ຂາຍສິນຄ້າ', 'ใช้เมื่อลูกค้ายังไม่รับสินค้าวันนี้, จ่ายมัดจำก่อน หรือขายติดหนี้ · ขายหน้าร้านทั่วไป ใช้หน้า ขายสินค้า', 'Use when the customer takes goods later, pays a deposit, or buys on credit · normal counter sales use New sale'],
+  'job.openDupAlert': ['ລົດຄັນນີ້ມີໃບງານຕິດຕັ້ງທີ່ຍັງບໍ່ແລ້ວ — ກວດກ່ອນວ່າບໍ່ແມ່ນງານດຽວກັນ:', 'รถคันนี้มีใบงานติดตั้งที่ยังไม่เสร็จ — ตรวจก่อนว่าไม่ใช่งานเดียวกัน:', 'This vehicle already has an unfinished installation job — check it is not the same work:'],
+  'job.openDupTitle': ['ສ້າງໃບງານໃໝ່ອີກບໍ?', 'สร้างใบงานใหม่อีกไหม?', 'Create another job?'],
+  'job.openDupText': ['ລົດຄັນນີ້ມີໃບງານ {n} ຍັງບໍ່ແລ້ວ. ຖ້າເປັນງານອື່ນ (ບິນໃໝ່) ກົດຢືນຢັນ.', 'รถคันนี้มีใบงาน {n} ยังไม่เสร็จ ถ้าเป็นงานอื่น (บิลใหม่) กดยืนยัน', 'This vehicle has unfinished job {n}. If this is different work (a new bill), confirm.'],
   'sale.copyQuotation': ['ຄັດລອກເປັນໃບໃໝ່', 'คัดลอกเป็นใบใหม่', 'Copy as new'],
   'sale.copiedFrom': ['ຄັດລອກຈາກ {n} · ລາຄາເປັນລາຄາປັດຈຸບັນ — ກວດແລ້ວບັນທຶກເປັນໃບໃໝ່', 'คัดลอกจาก {n} · ราคาเป็นราคาปัจจุบัน — ตรวจแล้วบันทึกเป็นใบใหม่', 'Copied from {n} · current prices — check, then save as a new quotation'],
   'sale.copyChanged': ['ລາຄາປ່ຽນຈາກໃບເດີມ {n} ລາຍການ', 'ราคาเปลี่ยนจากใบเดิม {n} รายการ', '{n} line(s) priced differently from the original'],

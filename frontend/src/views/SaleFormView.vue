@@ -165,6 +165,18 @@ async function loadCopy() {
   if (rows.length) step.value = 2;
 }
 
+// ----- ใบงานติดตั้ง: เตือนเมื่อรถคันนี้มีใบงานติดตั้งที่ยังไม่เสร็จ (ข้อสมมติ C60 — เตือน ไม่ห้าม: งานคนละบิลทำพร้อมกันได้) -----
+const openJobs = ref([]);
+watch(vehicleId, async (v) => {
+  openJobs.value = [];
+  if (props.mode !== 'job' || !v) return;
+  try {
+    const rows = (await api.get('/jobs', { job_type: 'install', vehicle_id: v, limit: 50 })).rows;
+    if (vehicleId.value === v) openJobs.value = rows.filter((j) => ['scheduled', 'in_progress'].includes(j.status));
+  } catch (e) { app.fail(e); }
+});
+const openJobNos = computed(() => openJobs.value.map((j) => j.number).join(', '));
+
 // ----- บันทึก -----
 const busy = ref(false);
 // กฎ D19: บิลสั่งจอง (มีสินค้า ยังไม่ส่ง) ต้องมีลูกค้าที่มีเบอร์ ไว้โทรแจ้งมารับของ
@@ -219,6 +231,7 @@ async function save(approve = false) {
       clearDraft();
       router.push({ name: 'quotations', query: { open: r.id } });
     } else if (props.mode === 'job') {
+      if (openJobs.value.length && !(await app.confirm(t('job.openDupTitle'), t('job.openDupText', { n: openJobNos.value })))) return;
       const r = await api.post('/jobs', { scheduled_at: fromLocalInput(scheduledAt.value), technician_ids: technicianIds.value, note: note.value || null, order: payload() });
       app.ok();
       clearDraft();
@@ -323,6 +336,11 @@ onBeforeRouteLeave(async () => {
       {{ $t('sale.copiedFrom', { n: copyInfo.number }) }}
       <template v-if="copyInfo.changed"> · {{ $t('sale.copyChanged', { n: copyInfo.changed }) }}</template>
       <div v-if="copyInfo.skipped.length" class="text-error">{{ $t('sale.copySkipped', { list: copyInfo.skipped.join(', ') }) }}</div>
+    </v-alert>
+
+    <v-alert v-if="openJobs.length" type="warning" variant="tonal" density="compact" class="mb-3" data-testid="open-jobs">
+      {{ $t('job.openDupAlert') }}
+      <router-link v-for="j in openJobs" :key="j.id" :to="`/jobs/${j.id}`" target="_blank" class="ml-2 font-weight-bold">{{ j.number }}</router-link>
     </v-alert>
 
     <!-- ขั้นตอน -->

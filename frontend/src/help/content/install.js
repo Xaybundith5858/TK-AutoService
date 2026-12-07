@@ -21,6 +21,7 @@ export default [
       { src: 'job-new-review', caption: T('ຂັ້ນ 3: ກວດກ່ອນສ້າງໃບງານ', 'ขั้น 3: ตรวจก่อนสร้างใบงาน', 'Step 3: review before creating the job'), marks: [T('ສະຫຼຸບລູກຄ້າ', 'สรุปลูกค้า', 'Customer summary'), T('ຍອດລວມ', 'ยอดรวม', 'Total')] },
       { src: 'job-detail', caption: T('ໜ້າໃບງານ: ບໍລິການ, ອາໄຫຼ່, ຮູບ, ປະກັນ', 'หน้าใบงาน: บริการ อะไหล่ รูป ประกัน', 'Job page: services, parts, photos, warranty') }],
     rules: [
+      T('ລົດຄັນດຽວມີຫຼາຍໃບງານຕິດຕັ້ງໄດ້ (ຄົນລະບິນ). ຖ້າລົດມີໃບງານທີ່ຍັງບໍ່ແລ້ວ ລະບົບເຕືອນພ້ອມເລກໃບ ແລະ ຖາມກ່ອນສ້າງໃບໃໝ່ — ກວດວ່າບໍ່ແມ່ນງານດຽວກັນ.', 'รถคันเดียวมีหลายใบงานติดตั้งได้ (คนละบิล) ถ้ารถมีใบงานที่ยังไม่เสร็จ ระบบเตือนพร้อมเลขใบและถามก่อนสร้างใบใหม่ ตรวจว่าไม่ใช่งานเดียวกัน', 'One vehicle can have several installation jobs (separate bills). If it already has an unfinished one, you see a warning with its number and are asked before a new one is created — check it is not the same work.'),
       T('ອາໄຫຼ່ຕັດສາງເມື່ອກົດ [[job.complete]] ບໍ່ແມ່ນຕອນສ້າງໃບງານ.', 'อะไหล่ตัดคลังเมื่อกด [[job.complete]] ไม่ใช่ตอนสร้างใบงาน', 'Parts are deducted when [[job.complete]] is pressed, not when the job is created.'),
       T('ຊ່າງເຫັນສະເພາະໃບງານທີ່ມອບໃຫ້ຕົນ ແລະ ບໍ່ເຫັນຕົ້ນທຶນ.', 'ช่างเห็นเฉพาะใบงานที่มอบให้ตน และไม่เห็นต้นทุน', 'Technicians only see jobs assigned to them and never see cost.'),
       T('ງານທີ່ເລີຍວັນນັດ ແລະ ຍັງບໍ່ຈົບ ຂຶ້ນສີ [[job.overdue]].', 'งานที่เลยวันนัดและยังไม่จบ ขึ้นสี [[job.overdue]]', 'Unfinished jobs past their date are flagged [[job.overdue]].'),
