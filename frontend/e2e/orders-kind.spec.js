@@ -1,4 +1,4 @@
-// E2E ประเภทบิลในหน้า "บิลขายทั้งหมด" (C58): ป้าย ขาย / สั่งจอง / งานซ่อม / งานติดตั้ง + ตัวกรองประเภท (อยู่ในลิงก์) + axe
+// E2E ประเภทบิลในหน้า "บิลทั้งหมด" (C58): ป้าย ขาย / สั่งจอง / งานซ่อม / งานติดตั้ง + ตัวกรองประเภท (อยู่ในลิงก์) + axe
 // สร้างข้อมูลเอง (ชื่อ "E2E …") บนฐานทดสอบ: บิลขายส่งของทันที 1 + บิลสั่งจอง 1 + งานซ่อมที่มีบิล 1
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -70,5 +70,6 @@ test('bill list shows the type of every bill and filters by type (kept in the li
 test('Lao: type labels in Lao', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tk_locale', 'lo'));
   await page.goto(`/orders?kind=preorder`);
+  await expect(page.getByRole('heading', { name: 'ບິນທັງໝົດ' })).toBeVisible(); // ชื่อเมนู/หน้าใหม่ (ไม่ใช่ "บิลขาย" เพราะมีทุกประเภท)
   await expect(row(page, D.pre.number).locator('.bill-kind')).toHaveText('ສັ່ງຈອງ');
 });

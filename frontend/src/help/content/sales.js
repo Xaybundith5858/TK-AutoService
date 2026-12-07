@@ -123,7 +123,7 @@ export default [
   },
   {
     id: 'orders', icon: 'mdi-receipt-text-outline', roles: [...SELLERS, 'accountant', 'auditor'], status: 'implemented',
-    title: T('ບິນຂາຍທັງໝົດ', 'บิลขายทั้งหมด', 'All sales bills'),
+    title: T('ບິນທັງໝົດ', 'บิลทั้งหมด', 'All bills'),
     summary: T('ລາຍການບິນທຸກປະເພດ ພ້ອມຕົວກອງ: ມື້ນີ້, ຂອງພ້ອມລໍຖ້າຮັບ, ເກີນກຳນົດຮັບ, ຍັງເປີດ, ຍັງຈ່າຍບໍ່ຄົບ.',
       'รายการบิลทุกประเภทพร้อมตัวกรอง: วันนี้ ของพร้อมรอรับ เลยกำหนดรับ ยังเปิด ยังจ่ายไม่ครบ',
       'Every bill with quick filters: today, ready for pickup, pickup overdue, open, unpaid.'),

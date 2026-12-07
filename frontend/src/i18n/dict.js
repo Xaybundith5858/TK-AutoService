@@ -106,7 +106,7 @@ export default {
   'nav.gFinance': ['ການເງິນ', 'การเงิน', 'Finance'],
   'nav.gSystem': ['ລະບົບ', 'ระบบ', 'System'],
   'nav.sell': ['ຂາຍສິນຄ້າ', 'ขายสินค้า', 'New sale'],
-  'nav.orders': ['ບິນຂາຍທັງໝົດ', 'บิลขายทั้งหมด', 'All sales bills'],
+  'nav.orders': ['ບິນທັງໝົດ', 'บิลทั้งหมด', 'All bills'],
   'nav.quotations': ['ໃບສະເໜີລາຄາ', 'ใบเสนอราคา', 'Quotations'],
   'nav.jobs': ['ໃບງານຕິດຕັ້ງ', 'ใบงานติดตั้ง', 'Installation jobs'],
   'nav.customers': ['ລູກຄ້າ', 'ลูกค้า', 'Customers'],
