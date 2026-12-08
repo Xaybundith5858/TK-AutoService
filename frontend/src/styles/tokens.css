@@ -254,7 +254,13 @@ small { font-size: 12px !important; }
   /* color-scheme มืด = พื้นนอกเนื้อหา/แถบเลื่อนสีเข้ม · Vuetify ล็อก html (fixed + scroll) ตอนเปิด dialog = เนื้อหาเลื่อนขวาจนตกขอบ */
   :root, html, body, .v-theme--dark { color-scheme: light !important; }
   html.v-overlay-scroll-blocked { position: static !important; overflow: visible !important; inset: auto !important; }
-  @page { size: A4; margin: 14mm; }
+  /* กล่องขอบหน้าว่าง (บน/ล่าง) = browser ไม่พิมพ์หัว/ท้ายกระดาษของตัวเอง (วันที่-เวลา, ชื่อหน้า "TK … Auto Service", ลิงก์, เลขหน้า)
+     แม้ในหน้าต่างพิมพ์ติ๊ก "หัวกระดาษและท้ายกระดาษ" ไว้ (Chrome/Edge 131+ ซ่อนของ browser เมื่อหน้ากำหนดกล่องขอบเดียวกันเอง) · ขอบ 14mm เท่าเดิม */
+  @page {
+    size: A4; margin: 14mm;
+    @top-left { content: ''; } @top-center { content: ''; } @top-right { content: ''; }
+    @bottom-left { content: ''; } @bottom-center { content: ''; } @bottom-right { content: ''; }
+  }
   /* เอกสารใน dialog (ใบสั่งขาย, ใบเสนอราคา, ใบรับเงิน, PO): dialog ตรึงกลางจอ + ตัดส่วนเกิน ทำให้พิมพ์ได้แค่หัว
      → ซ่อนหน้าหลัก แล้วปลด dialog ให้ไหลตามหน้ากระดาษตั้งแต่บนสุด (หลายหน้าได้) */
   body:has(.v-overlay--active .print-area) .v-application { display: none !important; }
