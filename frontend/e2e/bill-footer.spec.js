@@ -58,6 +58,10 @@ test('owner sets a 2-line footer in Settings › Shop; it prints on the A4 sales
   await page.locator('.v-overlay--active .v-list-item').filter({ hasText: 'Receipt with items' }).first().click();
   const foot = dlg(page).getByTestId('doc-footer');
   await expect(foot).toHaveText(`${LO}\n${LO2}`, { useInnerText: true }); // 2 บรรทัด
+  // บรรทัดสุดท้ายของเอกสาร: ใต้ลายเซ็น (เจ้าของเลือก 2026-12-08)
+  const [signs, f] = await Promise.all([dlg(page).locator('.print-area .signs').boundingBox(), foot.boundingBox()]);
+  expect(f.y).toBeGreaterThan(signs.y + signs.height);
+  expect(await foot.evaluate((el) => el.nextElementSibling)).toBeNull();
   await dlg(page).getByRole('button', { name: 'English', exact: true }).click();
   await expect(foot).toContainText(LO); // อังกฤษว่าง = ใช้ข้อความลาว
   await dlg(page).getByRole('button', { name: 'Close', exact: true }).click();
