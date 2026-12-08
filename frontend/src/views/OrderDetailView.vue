@@ -189,7 +189,9 @@ const party = computed(() => ({
 }));
 const itemCols = () => [
   { key: 'no', title: '#', align: 'c' }, { key: 'description', title: dt('c.item') }, { key: 'qty', title: dt('c.qty'), align: 'r' },
-  { key: 'price', title: dt('c.unitPrice'), align: 'r' }, { key: 'discount', title: dt('c.discount'), align: 'r' }, { key: 'total', title: dt('c.total'), align: 'r' },
+  { key: 'price', title: dt('c.unitPrice'), align: 'r' },
+  // คอลัมน์ส่วนลดเฉพาะเมื่อมีส่วนลดต่อรายการ (ส่วนลดท้ายบิลอยู่ในยอดรวมด้านล่างแล้ว)
+  ...(o.value.items.some((i) => Number(i.discount_thb)) ? [{ key: 'discount', title: dt('c.discount'), align: 'r' }] : []), { key: 'total', title: dt('c.total'), align: 'r' },
 ];
 /** ประกันเริ่มนับวันส่งมอบครั้งแรก (ยังไม่ส่ง = วันที่ขาย) */
 const warrantyStart = computed(() => (o.value?.deliveries || []).map((d) => d.delivery_date).sort()[0] || o.value?.order_date);

@@ -53,7 +53,7 @@ const doc = computed(() => {
     party: { label: dt('c.customer'), name: q.customer?.name || dt('c.walkIn'), lines: [q.customer?.address, q.customer?.phone, q.vehicle && [q.vehicle.brand, q.vehicle.model, q.vehicle.plate].filter(Boolean).join(' ')] },
     columns: [
       { key: 'no', title: '#', align: 'c' }, { key: 'description', title: dt('c.item') }, { key: 'qty', title: dt('c.qty'), align: 'r' },
-      { key: 'price', title: dt('c.unitPrice'), align: 'r' }, { key: 'discount', title: dt('c.discount'), align: 'r' }, { key: 'total', title: dt('c.total'), align: 'r' },
+      { key: 'price', title: dt('c.unitPrice'), align: 'r' }, ...(q.items.some((i) => Number(i.discount_thb)) ? [{ key: 'discount', title: dt('c.discount'), align: 'r' }] : []), { key: 'total', title: dt('c.total'), align: 'r' }, // ส่วนลดท้ายบิลอยู่ในยอดรวม
     ],
     rows: q.items.map((i, k) => ({ no: k + 1, description: i.description, qty: i.qty, price: thb(i.unit_price_thb), discount: i.discount_thb ? thb(i.discount_thb) : '', total: thb(i.line_total_thb) })),
     totals: [
