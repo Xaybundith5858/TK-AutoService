@@ -458,7 +458,7 @@ function exportExcelNow() {
           <TrendChart :labels="plTrend.labels" :fmt="m" :short="shortV" :aria-label="$t('rep.trend')"
             :bar="{ label: $t('rep.revenue'), color: 'var(--c-navy)', values: plTrend.col('revenue') }"
             :extra="[{ key: 'exp', label: $t('rep.expenses'), values: plTrend.col('expenses') }]"
-            :lines="[{ key: 'gp', label: $t('rep.grossProfit'), color: 'var(--c-navy)', values: plTrend.col('gross_profit') }, { key: 'np', label: $t('rep.netProfit'), color: 'var(--c-success)', values: plTrend.col('net_profit') }]" />
+            :lines="[{ key: 'gp', label: $t('rep.grossProfit'), color: 'var(--c-warning)', values: plTrend.col('gross_profit') }, { key: 'np', label: $t('rep.netProfit'), color: 'var(--c-success)', values: plTrend.col('net_profit') }]" />
         </div>
 
         <!-- 4) งบ (พิมพ์/Excel ใช้ส่วนนี้) + ค่าใช้จ่ายแยกประเภท -->

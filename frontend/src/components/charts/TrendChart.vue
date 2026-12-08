@@ -91,8 +91,8 @@ svg { display: block; overflow: visible; }
 .base { stroke: var(--c-border-strong); stroke-width: 1; }
 .axis { font-size: 12px; fill: var(--c-faint); font-variant-numeric: tabular-nums; }
 .hl { fill: var(--c-hover); }
-.bar { opacity: 0.32; }
-.line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.bar { opacity: 0.8; } /* เดิม 0.32 จางเกิน (เจ้าของ 2026-12-08) — เส้นกำไรใช้สีอื่นที่ไม่ใช่สีแท่ง จึงยังเห็นเส้นบนแท่ง */
+.line { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .dot { stroke: var(--c-surface); stroke-width: 2; }
 .tip {
   position: absolute; top: 0; transform: translateX(-50%); pointer-events: none; z-index: 2; min-width: 230px;
@@ -108,5 +108,5 @@ svg { display: block; overflow: visible; }
 .tip-r i.ln, .legend i.ln { height: 3px; border-radius: 2px; width: 14px; }
 .legend { display: flex; gap: var(--sp-4); flex-wrap: wrap; font-size: var(--fs-xs); color: var(--c-muted); margin-top: var(--sp-2); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
-.legend span:first-child i { opacity: 0.45; }
+.legend span:first-child i { opacity: 0.8; }
 </style>
