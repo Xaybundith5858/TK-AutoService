@@ -15,7 +15,7 @@ import { payCurrency } from '../utils/changePlan';
 import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
 import DocLangToggle from '../components/DocLangToggle.vue';
-import { useDocLang } from '../utils/docLang';
+import { useDocLang, footerText } from '../utils/docLang';
 import { usePrintWindow } from '../utils/printWindow';
 import DocShare from '../components/DocShare.vue';
 import DateField from '../components/DateField.vue';
@@ -263,7 +263,9 @@ function printDoc(kind, x) {
       signatures: [dt('doc.signCustomer'), dt('doc.signSeller')],
     };
   }
-  print.value = { show: true, doc: { ...doc, locale: docLang.value }, args: [kind, x] };
+  // ข้อความท้ายบิล (C61): เฉพาะเอกสารขาย/รับเงินที่ให้ลูกค้า — ไม่ใส่ใบส่งของ ใบคืนสินค้า ใบคืนเงิน
+  const withFooter = ['order', 'tax', 'sale'].includes(kind) || (kind === 'payment' && x.type !== 'refund');
+  print.value = { show: true, doc: { ...doc, locale: docLang.value, footer: withFooter ? footerText(app.settings, docLang.value) : '' }, args: [kind, x] };
 }
 const doPrint = () => window.print();
 </script>

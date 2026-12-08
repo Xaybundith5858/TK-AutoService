@@ -62,6 +62,9 @@ onMounted(() => { if (tabs.some((x) => x.key === 'rates')) loadRates(); });
 // ----- ร้าน -----
 const shop = ref({ ...app.settings, busy: false });
 // ค่าตั้งอุปกรณ์หน้าร้าน: ตัวเลือกมาจาก backend (config/hardware.js) · PD-1/2/4/5 ยังรอเจ้าของ · PD-3/6/7 ยืนยันแล้ว (D48–D50)
+// ข้อความท้ายบิลขาย (C61): ลาวหลัก ไทย/อังกฤษไม่บังคับ (ว่าง = ใช้ข้อความลาว)
+const FOOTER_KEYS = ['receipt_footer', 'receipt_footer_th', 'receipt_footer_en'];
+const showFooterTr = ref(!!(app.settings?.receipt_footer_th || app.settings?.receipt_footer_en));
 const hwKeys = computed(() => Object.keys(app.meta?.hardware || {}));
 const hwItems = (k) => (app.meta?.hardware?.[k]?.options || []).map((v) => ({ value: v, title: t(`hw.opt.${k}.${v}`) }));
 async function saveShop() {
@@ -69,7 +72,8 @@ async function saveShop() {
   try {
     const { shop_name, shop_address, shop_phone, shop_email, shop_tax_id, vat_enabled, vat_rate, credit_enabled } = shop.value;
     const hw = Object.fromEntries(hwKeys.value.map((k) => [k, shop.value[k]]));
-    await api.put('/settings', { shop_name, shop_address, shop_phone, shop_email: (shop_email || '').trim(), shop_tax_id, vat_enabled, vat_rate, credit_enabled: !!credit_enabled, ...hw });
+    const footer = Object.fromEntries(FOOTER_KEYS.map((k) => [k, shop.value[k] || '']));
+    await api.put('/settings', { shop_name, shop_address, shop_phone, shop_email: (shop_email || '').trim(), shop_tax_id, vat_enabled, vat_rate, credit_enabled: !!credit_enabled, ...hw, ...footer });
     await app.loadMeta(); app.ok();
   } catch (e) { app.fail(e); } finally { shop.value.busy = false; }
 }
@@ -219,6 +223,13 @@ const auditHeaders = computed(() => [
       <div class="section-title mt-6">{{ $t('set.salesRules') }}</div>
       <v-switch v-model="shop.credit_enabled" :label="$t('set.creditEnabled')" />
       <div class="text-caption muted mt-1">{{ $t('set.creditHint') }}</div>
+      <div class="section-title mt-6">{{ $t('set.footer') }}</div>
+      <v-textarea v-model="shop.receipt_footer" :label="$t('set.footerLo')" :hint="$t('set.footerHint')" persistent-hint rows="2" auto-grow counter="300" maxlength="300" data-testid="footer-lo" />
+      <v-btn v-if="!showFooterTr" variant="text" size="small" class="mt-1 px-1" prepend-icon="mdi-translate" @click="showFooterTr = true">{{ $t('set.footerTr') }}</v-btn>
+      <div v-else class="d-flex flex-column ga-3 mt-3">
+        <v-textarea v-model="shop.receipt_footer_th" :label="$t('set.footerTh')" rows="1" auto-grow counter="300" maxlength="300" :placeholder="shop.receipt_footer" persistent-placeholder data-testid="footer-th" />
+        <v-textarea v-model="shop.receipt_footer_en" :label="$t('set.footerEn')" rows="1" auto-grow counter="300" maxlength="300" :placeholder="shop.receipt_footer" persistent-placeholder data-testid="footer-en" />
+      </div>
       <div class="section-title mt-6">{{ $t('hw.title') }}</div>
       <div class="text-caption muted mb-3">{{ $t('hw.hint') }}</div>
       <div class="hw-grid">

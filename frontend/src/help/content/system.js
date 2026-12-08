@@ -22,6 +22,7 @@ export default [
       { k: 'set.dueStep', desc: T('ປັດຍອດທີ່ຕ້ອງຈ່າຍໃນສະກຸນນັ້ນ (ເຊັ່ນ ກີບ ປັດເປັນ 1,000).', 'ปัดยอดที่ต้องจ่ายในสกุลนั้น (เช่น กีบ ปัดเป็น 1,000)', 'Rounds the amount due in that currency (e.g. kip to 1,000).') },
       { k: 'set.changeStep', desc: T('ທອນໄດ້ນ້ອຍສຸດເທົ່າໃດ. ເສດທີ່ນ້ອຍກວ່າ ບໍ່ທອນ.', 'ทอนได้เล็กสุดเท่าไร เศษที่เล็กกว่าไม่ทอน', 'Smallest change given; anything smaller is not returned.') },
       { k: 'set.creditEnabled', desc: T('ປິດ (ຄ່າເລີ່ມຕົ້ນ) = ຂາຍເງິນສົດ ແລະ ສັ່ງຈອງມີມັດຈຳເທົ່ານັ້ນ.', 'ปิด (ค่าเริ่มต้น) = ขายเงินสดและสั่งจองมีมัดจำเท่านั้น', 'Off (default) = cash sales and pre-orders with deposit only.') },
+      { k: 'set.footer', desc: T('ພິມທ້າຍບິນຂາຍ ແລະ ໃບຮັບເງິນ (A4 ແລະ 80mm) ເຊັ່ນ ຂອບໃຈທີ່ໃຊ້ບໍລິການ. ໄທ/ອັງກິດ ປ່ອຍວ່າງ = ໃຊ້ພາສາລາວ. ລາວວ່າງ = ບໍ່ພິມ.', 'พิมพ์ท้ายบิลขายและใบเสร็จ (A4 และ 80mm) เช่น ขอบคุณที่ใช้บริการ ไทย/อังกฤษเว้นว่าง = ใช้ภาษาลาว ลาวว่าง = ไม่พิมพ์', 'Printed at the bottom of sales bills and receipts (A4 and 80mm), e.g. a thank-you note. Thai/English empty = Lao text; Lao empty = nothing printed.') },
       { k: 'set.depositRules', desc: T('ບໍ່ມີກົດ = ບໍ່ເກັບມັດຈຳ. ຫຼາຍກົດກົງ ໃຊ້ % ສູງສຸດ.', 'ไม่มีกฎ = ไม่เก็บมัดจำ หลายกฎตรงใช้ % สูงสุด', 'No rule = no deposit; several matching rules use the highest %.') },
     ],
     rules: [

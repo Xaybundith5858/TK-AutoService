@@ -2158,6 +2158,18 @@ test('ค่าตั้งอุปกรณ์หน้าร้าน: ค่
   await ok('owner', 'put', '/settings', { receipt_paper_mm: '80', receipt_language: 'ui', receipt_print_mode: 'button' });
 });
 
+test('ข้อความท้ายบิลขาย (C61): ยังไม่บันทึก = ขอบใจตั้งต้น 3 ภาษา, บันทึกหลายบรรทัดได้, ว่าง = ไม่พิมพ์, ยาวเกิน 300 ไม่รับ, เฉพาะผู้ตั้งค่า', async () => {
+  const meta = await ok('sales', 'get', '/meta');
+  assert.deepEqual(['receipt_footer', 'receipt_footer_th', 'receipt_footer_en'].map((k) => meta.settings[k]), ['ຂອບໃຈທີ່ໃຊ້ບໍລິການ', 'ขอบคุณที่ใช้บริการ', 'Thank you for your business']);
+  await fail('manager', 'put', '/settings', { receipt_footer: 'x' }, 403);
+  await fail('owner', 'put', '/settings', { receipt_footer: 'ກ'.repeat(301) }, 400, 'TOO_LONG');
+  let s = await ok('owner', 'put', '/settings', { receipt_footer: '  ຂອບໃຈ\r\nຮັບປະກັນ 7 ວັນ  ', receipt_footer_th: '', receipt_footer_en: null });
+  assert.deepEqual([s.receipt_footer, s.receipt_footer_th, s.receipt_footer_en], ['ຂອບໃຈ\nຮັບປະກັນ 7 ວັນ', '', '']); // ว่าง = ใช้ข้อความลาว (หน้าจอ)
+  s = await ok('owner', 'put', '/settings', { receipt_footer: '' });
+  assert.equal(s.receipt_footer, ''); // บันทึกว่าง = ไม่พิมพ์ ไม่กลับเป็นค่าตั้งต้น
+  await ok('owner', 'put', '/settings', { receipt_footer: 'ຂອບໃຈທີ່ໃຊ້ບໍລິການ', receipt_footer_th: 'ขอบคุณที่ใช้บริการ', receipt_footer_en: 'Thank you for your business' });
+});
+
 test('งานซ่อม R-1: ใบรับรถ (ไม่มีบิล), ตรวจช่อง, กระดานงาน/สถานะ, สิทธิ์ช่าง, ไม่กระทบเงิน/stock, แยกจากงานติดตั้ง', async () => {
   const q = (sql) => m.sequelize.query(sql, { type: m.sequelize.QueryTypes.SELECT });
   const counts = async () => (await q('SELECT (SELECT COUNT(*) FROM cash_transactions) c, (SELECT COUNT(*) FROM stock_movements) s, (SELECT COUNT(*) FROM sales_orders) o'))[0];

@@ -14,6 +14,7 @@ const props = defineProps({
   totals: { type: Array, default: () => [] }, // [[label, value, bold]]
   note: { type: String, default: '' },
   signatures: { type: Array, default: () => [] },
+  footer: { type: String, default: '' }, // ข้อความท้ายบิลขาย (C61) เช่น ຂອບໃຈທີ່ໃຊ້ບໍລິການ
   locale: { type: String, default: '' }, // ภาษาเอกสาร (กฎ D53) ว่าง = ภาษาหน้าจอ
 });
 const app = useApp();
@@ -65,6 +66,8 @@ const dt = (k) => (props.locale ? t(k, {}, { locale: props.locale }) : t(k));
       </table>
     </div>
 
+    <div v-if="footer" class="doc-footer" data-testid="doc-footer">{{ footer }}</div>
+
     <div v-if="signatures.length" class="signs">
       <div v-for="s in signatures" :key="s"><div class="line" />{{ s }}</div>
     </div>
@@ -72,6 +75,7 @@ const dt = (k) => (props.locale ? t(k, {}, { locale: props.locale }) : t(k));
 </template>
 
 <style scoped>
+.doc-footer { margin-top: 18px; text-align: center; white-space: pre-line; overflow-wrap: anywhere; }
 .doc { background: #fff; color: #111; padding: 32px; border: 1px solid var(--c-border); border-radius: var(--r-md); font-size: 13px; max-width: 820px; margin: 0 auto; }
 .head { display: flex; justify-content: space-between; gap: 24px; border-bottom: 3px solid var(--brand-red); padding-bottom: 12px; } /* เส้นแดงแบรนด์ (เครื่องพิมพ์ขาวดำออกเป็นเส้นเทาเข้ม) */
 .shop { font-size: 17px; font-weight: 700; }

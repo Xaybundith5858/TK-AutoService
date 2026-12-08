@@ -16,3 +16,10 @@ export function useDocLang() {
   const dt = (k, p = {}) => t(k, p, { locale: docLang.value });
   return { docLang, docPick, dt };
 }
+
+/** ข้อความท้ายบิลขาย (C61) ตามภาษาเอกสาร: ไทย/อังกฤษว่าง = ใช้ข้อความลาว · ลาวว่าง = ไม่พิมพ์ */
+export function footerText(settings, lang) {
+  const lo = settings?.receipt_footer || '';
+  if (!lo) return '';
+  return (lang === 'th' && settings.receipt_footer_th) || (lang === 'en' && settings.receipt_footer_en) || lo;
+}

@@ -61,6 +61,9 @@ async function givenOrShopRate(currency, given, date, t) {
 const { hwValues } = require('../config/hardware');
 // ค่าตั้งงานซ่อม (สตางค์): อัตราค่าแรงต่อชั่วโมงของร้าน (RQ-5) · วงเงินซ่อมเพิ่มที่ไม่ต้องถามลูกค้า (RQ-6) — ไม่มีค่า = 0
 const REPAIR_MONEY_KEYS = ['repair_hourly_rate_thb', 'repair_extra_auto_approve_thb'];
+// ข้อความท้ายบิลขาย (C61): ลาวหลัก ไทย/อังกฤษไม่บังคับ · ยังไม่เคยบันทึก = ข้อความตั้งต้น · บันทึกว่าง = ไม่พิมพ์
+const FOOTER_DEFAULTS = { receipt_footer: 'ຂອບໃຈທີ່ໃຊ້ບໍລິການ', receipt_footer_th: 'ขอบคุณที่ใช้บริการ', receipt_footer_en: 'Thank you for your business' };
+const FOOTER_KEYS = Object.keys(FOOTER_DEFAULTS);
 
 async function getSettings(t) {
   const rows = await Setting.findAll({ transaction: t });
@@ -69,6 +72,7 @@ async function getSettings(t) {
   return {
     ...s, vat_enabled: s.vat_enabled === 'true', vat_rate: Number(s.vat_rate || 0), credit_enabled: s.credit_enabled === 'true',
     ...hwValues(s), // ค่าตั้งอุปกรณ์หน้าร้าน (config/hardware.js)
+    ...Object.fromEntries(FOOTER_KEYS.map((k) => [k, s[k] ?? FOOTER_DEFAULTS[k]])),
     ...Object.fromEntries(REPAIR_MONEY_KEYS.map((k) => [k, Number.parseInt(s[k] || '0', 10) || 0])),
     // R-5 RQ-18/19: QC ก่อนปิดบิล all | systems | off (ไม่มีค่า = all) · ช่างในงาน QC งานตัวเองได้ไหม (ไม่มีค่า = ไม่ได้)
     qc_mode: ['all', 'systems', 'off'].includes(s.qc_mode) ? s.qc_mode : 'all', qc_self_check: s.qc_self_check === 'true',
@@ -176,4 +180,4 @@ function oneOf(v, list, name) {
 }
 const method = (v, name = 'method') => oneOf(v === 'qr' ? 'transfer' : v, METHODS, name);
 
-module.exports = { SALE_PRICE_KEYS, assertPriceEdit, REPAIR_MONEY_KEYS, resolveAccount, accountType, docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, assertFunds, paging, oneOf, method, METHODS, CURRENCIES, shopRateRow, rateSnapshot, currencySteps, rateCutoff };
+module.exports = { SALE_PRICE_KEYS, assertPriceEdit, REPAIR_MONEY_KEYS, FOOTER_KEYS, resolveAccount, accountType, docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, assertFunds, paging, oneOf, method, METHODS, CURRENCIES, shopRateRow, rateSnapshot, currencySteps, rateCutoff };
