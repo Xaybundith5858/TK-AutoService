@@ -15,6 +15,13 @@ import HelpButton from '../components/help/HelpButton.vue';
 const app = useApp();
 const router = useRouter();
 const route = useRoute();
+// key ของหน้า = ที่อยู่ไม่รวม ?tab= → สลับแท็บ (syncQuery เขียน ?tab= ผ่าน router) ไม่สร้างหน้าใหม่ทั้งหน้า
+// เดิมผูก fullPath: กดแท็บรายงาน/การเงิน/สาง = หน้าโหลดใหม่ทั้งหมด ค้าง 2–3 วินาที · ลิงก์ ?tab= ไปหน้าเดิม syncQuery ตามเอง
+const viewKey = computed(() => {
+  const { tab, ...rest } = route.query;
+  const q = new URLSearchParams(Object.entries(rest).flatMap(([k, v]) => (Array.isArray(v) ? v.map((x) => [k, x ?? '']) : [[k, v ?? '']]))).toString();
+  return q ? `${route.path}?${q}` : route.path;
+});
 const { mdAndUp } = useDisplay();
 const { locale, t } = useI18n();
 const drawer = ref(null);
@@ -187,7 +194,7 @@ async function changePassword() {
   </v-app-bar>
 
   <v-main>
-    <router-view :key="$route.fullPath" />
+    <router-view :key="viewKey" />
   </v-main>
 
   <v-dialog v-model="pw.show" max-width="400">

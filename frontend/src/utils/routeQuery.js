@@ -39,5 +39,8 @@ export function syncQuery(fields) {
   if (fields.tab) {
     const tabRef = Array.isArray(fields.tab) ? fields.tab[0] : fields.tab;
     watch(tabRef, (v) => { if (v && route.query.tab !== v) router.replace({ query: { ...route.query, tab: v } }); });
+    // หน้าไม่สร้างใหม่เมื่อ ?tab= เปลี่ยน (AppLayout viewKey) → ลิงก์ไปแท็บอื่นของหน้าเดิม (ค้นหา Ctrl+K, การ์ด) ต้องตามเอง
+    const allowed = Array.isArray(fields.tab) ? fields.tab[1] : null;
+    watch(() => route.query.tab, (v) => { if (v && v !== tabRef.value && (!Array.isArray(allowed) || allowed.includes(v))) tabRef.value = v; });
   }
 }

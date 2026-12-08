@@ -357,7 +357,9 @@ function exportExcelNow() {
     <v-btn-toggle v-if="!xs && groups.length > 1" v-model="repGroup" mandatory divided variant="outlined" density="comfortable" class="rep-groups no-print mb-3" :aria-label="$t('rep.groupsLabel')">
       <v-btn v-for="g in groups" :key="g.key" :value="g.key" :prepend-icon="g.icon">{{ $t(`rep.grp.${g.key}`) }}<span class="grp-n">{{ g.items.length }}</span></v-btn>
     </v-btn-toggle>
-    <v-tabs v-if="!xs" v-model="tab" class="mb-4 no-print" show-arrows>
+    <!-- :key = กลุ่ม → แถบแท็บสร้างใหม่พร้อมรายการของกลุ่มนั้น · เดิมแถบเดิมยังถือแท็บกลุ่มก่อนอยู่ชั่วขณะ แล้วบังคับเลือกกลับ
+         → แท็บสลับไปมา (voids ↔ jobParts) ดึงรายงาน 17 ครั้ง ค้าง 2–3 วินาทีต่อการกดกลุ่ม -->
+    <v-tabs v-if="!xs" :key="repGroup" v-model="tab" class="mb-4 no-print" show-arrows>
       <v-tab v-for="x in groupTabs" :key="x.key" :value="x.key">{{ tabName(x.key) }}</v-tab>
     </v-tabs>
 
