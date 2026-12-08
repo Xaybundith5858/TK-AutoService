@@ -108,4 +108,12 @@ const dt = (k) => (props.locale ? t(k, {}, { locale: props.locale }) : t(k));
   .note { max-width: 100%; }
   .signs { margin-top: 32px; gap: 16px; }
 }
+/* พิมพ์จริง (เครื่องเลเซอร์ขาวดำ Canon LBP6030, เจ้าของทดสอบ 2026-12-08): สีเทาออกเป็นเม็ดสกรีน ตัวลาวเส้นบางจาง
+   → ตัวหนังสือดำสนิท, ป้ายกำกับเทาเข้ม (ยังต่างจากค่าเล็กน้อย), ตัวเล็กขยายขึ้นนิด */
+@media print {
+  .doc { color: #000; font-size: 14px; } /* ฟอนต์ลาวเส้นบาง: ตัวใหญ่ขึ้นพิมพ์แล้วเข้มกว่า */
+  .muted { color: #262626 !important; }
+  .small, .meta td, .items th, .signs { font-size: 13px; }
+  .items th { color: #000; }
+}
 </style>

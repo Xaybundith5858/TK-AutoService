@@ -216,4 +216,13 @@ const returnTo = computed(() => [contact.value.phone && `${tt('rfqd.phone')} ${c
   .doc { padding: 14px; overflow-x: auto; }
   .doc > * { min-width: 680px; } /* ตัวอย่างบนมือถือ: คงรูป A4 แล้วเลื่อนข้าง ไม่บีบตาราง */
 }
+/* พิมพ์จริง (เครื่องเลเซอร์ขาวดำ Canon LBP6030, เจ้าของทดสอบ 2026-12-08): สีเทาออกเป็นเม็ดสกรีน ตัวลาวเส้นบางจาง
+   → ตัวหนังสือดำสนิท, ป้ายกำกับเทาเข้ม (ยังต่างจากค่าเล็กน้อย), ตัวเล็กขยายขึ้นนิด */
+@media print {
+  .doc { color: #000; }
+  .muted { color: #262626 !important; }
+  .small, .meta td { font-size: 12.5px; }
+  .items th { color: #000; }
+  .sub, .lbl, .meta td:first-child { color: #262626 !important; }
+}
 </style>
