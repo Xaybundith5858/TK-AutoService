@@ -62,6 +62,16 @@ const mine = computed(() => manage || (app.can('jobs.work') && j.value?.technici
 const open = computed(() => j.value && !['delivered', 'cancelled'].includes(j.value.repair_status));
 const late = computed(() => open.value && j.value.promised_at && j.value.repair_status !== 'ready' && new Date(j.value.promised_at).getTime() < Date.now());
 const stepIdx = computed(() => STEPS.indexOf(j.value?.repair_status));
+const stepIcon = (s) => laneOf(s)?.icon || 'mdi-flag-checkered';
+const shortDT = (v) => { const x = dateTime(v); return `${x.slice(0, 5)} ${x.slice(-5)}`; }; // dd/mm hh:mm
+/** เวลาใต้ขั้นใน timeline: ระบบเก็บเวลาเฉพาะ รับรถ / เริ่มซ่อม / ซ่อมเสร็จ / ส่งรถ (ขั้นรออนุมัติ/รออะไหล่ไม่มีเวลา) · ยังไม่ถึงขั้นรอรับ + มีนัด = แสดงเวลานัด */
+function stepTime(s) {
+  const x = j.value;
+  const at = { inspecting: x.createdAt, repairing: x.started_at, ready: x.ready_at, delivered: x.repair_status === 'delivered' ? x.completed_at : null }[s];
+  if (at) return { text: shortDT(at) };
+  if (s === 'ready' && x.promised_at && open.value) return { text: `${t('rp.promisedShort')} ${shortDT(x.promised_at)}`, late: late.value };
+  return { text: '' };
+}
 const nextLane = computed(() => LANES[LANES.findIndex((l) => l.key === j.value?.repair_status) + 1] || null);
 const sysNames = computed(() => (j.value?.system_ids || []).map((id) => locName(systems.value.find((s) => s.id === id), locale.value)).filter(Boolean));
 const FUEL = computed(() => [t('rp.fuel0'), '¼', '½', '¾', t('rp.fuel4')]);
@@ -418,13 +428,16 @@ async function removePhoto(p) {
         <v-btn v-if="canHandover" variant="flat" color="primary" prepend-icon="mdi-car-key" :loading="busy" @click="openHandover">{{ $t('rc.handover') }}</v-btn>
       </PageHeader>
 
-      <div class="stepper mb-4" role="list">
+      <!-- ขั้นตอนแบบ timeline (เจ้าของเลือกแบบ B 2026-12-08): วงกลมไอคอนเดียวกับกระดาน · ผ่านแล้ว = เขียว ✓ · ปัจจุบัน = วงแดง · เวลาเฉพาะขั้นที่ระบบเก็บไว้ -->
+      <div class="timeline mb-4" role="list" data-testid="repair-timeline">
         <button
-          v-for="(s, i) in STEPS" :key="s" type="button" role="listitem" class="step"
+          v-for="(s, i) in STEPS" :key="s" type="button" role="listitem" class="tl-step"
           :class="{ done: j.repair_status !== 'cancelled' && i < stepIdx, cur: s === j.repair_status }"
           :disabled="stepDisabled(s)" :aria-current="s === j.repair_status ? 'step' : undefined" @click="stepClick(s)"
         >
-          <v-icon v-if="j.repair_status !== 'cancelled' && i < stepIdx" icon="mdi-check" size="14" />{{ $t(`rp.st.${s}`) }}
+          <span class="tl-dot"><v-icon :icon="j.repair_status !== 'cancelled' && i < stepIdx ? 'mdi-check' : stepIcon(s)" size="18" /></span>
+          <span class="tl-lb">{{ $t(`rp.st.${s}`) }}</span>
+          <span class="tl-tm" :class="{ late: stepTime(s).late }">{{ stepTime(s).text }}</span>
         </button>
       </div>
 
@@ -818,13 +831,22 @@ async function removePhoto(p) {
 
 <style scoped>
 .chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.stepper { display: flex; border: 1px solid var(--c-border); border-radius: var(--r-md); overflow: hidden; background: var(--c-surface); }
-.step { flex: 1; min-width: 0; padding: 10px 6px; font-size: var(--fs-xs); color: var(--c-faint); background: transparent; border: 0; border-right: 1px solid var(--c-border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer; font-family: inherit; }
-.step:last-child { border-right: 0; }
-.step:not(:disabled):hover { background: var(--c-hover); color: var(--c-text); }
-.step:disabled { cursor: default; }
-.step.done { color: var(--c-success); }
-.step.cur { background: var(--c-primary-soft); color: var(--c-primary-text); font-weight: 700; }
+.timeline { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); padding: var(--sp-4) var(--sp-2) var(--sp-3); border: 1px solid var(--c-border); border-radius: var(--r-md); background: var(--c-surface); }
+.tl-step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 0 4px 4px; background: transparent; border: 0; border-radius: var(--r-sm); text-align: center; font-family: inherit; cursor: pointer; color: var(--c-faint); }
+.tl-step:disabled { cursor: default; }
+/* เส้นเชื่อมไปขั้นถัดไป: จากขอบวงกลมนี้ถึงขอบวงกลมถัดไป · ผ่านแล้ว = เขียว */
+.tl-step:not(:last-child)::after { content: ''; position: absolute; top: 17px; left: calc(50% + 22px); right: calc(-50% + 22px); height: 2px; background: var(--c-border-strong); }
+.tl-step.done:not(:last-child)::after { background: var(--c-success); }
+.tl-dot { width: 36px; height: 36px; flex-shrink: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--c-border-strong); background: var(--c-surface); color: var(--c-faint); transition: box-shadow .15s; }
+.tl-step:not(:disabled):hover .tl-dot { box-shadow: 0 0 0 4px var(--c-hover); color: var(--c-text); }
+.tl-step:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 2px; }
+.tl-step.done .tl-dot { background: var(--c-success); border-color: var(--c-success); color: var(--c-surface); }
+.tl-step.cur .tl-dot { border-color: var(--c-primary); color: var(--c-primary-text); box-shadow: 0 0 0 4px var(--c-primary-soft); }
+.tl-lb { font-size: var(--fs-xs); line-height: 1.35; color: var(--c-muted); overflow-wrap: anywhere; }
+.tl-step.done .tl-lb { color: var(--c-text); }
+.tl-step.cur .tl-lb { color: var(--c-primary-text); font-weight: 700; }
+.tl-tm { font-size: var(--fs-xs); color: var(--c-muted); min-height: 1.35em; font-variant-numeric: tabular-nums; }
+.tl-tm.late { color: var(--c-error); font-weight: 600; }
 .alert { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); font-size: var(--fs-sm); }
 .alert .txt { color: var(--c-text); }
 .grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
@@ -856,10 +878,9 @@ async function removePhoto(p) {
 /* มือถือ (ช่างใช้หน้านี้ในอู่): แถบขั้นตอน 3×2 อ่านได้ครบ ไม่ตัดคำ, ปุ่มเล็กสูงอย่างน้อย 40px (critique: เดิม 11px + ปุ่ม 28px) */
 @media (max-width: 700px) {
   .ph-cols { grid-template-columns: minmax(0, 1fr); }
-  .stepper { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .step { min-height: 44px; padding: 6px; white-space: normal; text-align: center; line-height: 1.35; border-bottom: 1px solid var(--c-border); }
-  .step:nth-child(3n) { border-right: 0; }
-  .step:nth-child(n + 4) { border-bottom: 0; }
+  /* มือถือ: timeline 3×2 แถวละ 3 ขั้น (เส้นไม่ลากข้ามแถว) */
+  .timeline { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: var(--sp-4); }
+  .tl-step:nth-child(3n)::after { display: none; }
   .page :deep(.v-btn--size-small:not(.v-btn--icon)) { height: 40px; }
   .page :deep(.v-btn--size-small.v-btn--icon) { width: 40px; height: 40px; }
 }

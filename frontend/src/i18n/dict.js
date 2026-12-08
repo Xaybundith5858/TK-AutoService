@@ -604,6 +604,7 @@ export default {
   'rp.symptom': ['ອາການທີ່ລູກຄ້າແຈ້ງ', 'อาการที่ลูกค้าแจ้ง', 'Problem reported by the customer'],
   'rp.belongings': ['ເຄື່ອງທີ່ຝາກໄວ້ໃນລົດ', 'ของที่ฝากไว้ในรถ', 'Items left in the car'],
   'rp.promisedAt': ['ນັດຮັບລົດ', 'นัดรับรถ', 'Promised pickup'],
+  'rp.promisedShort': ['ນັດ', 'นัด', 'Due'],
   'rp.photosIntake': ['ຮູບສະພາບລົດ ແລະ ຮອຍເດີມ', 'รูปสภาพรถและรอยเดิม', 'Car condition & existing damage'],
   'rp.addPhotos': ['ເລືອກຮູບ', 'เลือกรูป', 'Choose photos'],
   'rp.photoHint': ['ຖ່າຍຮອບຄັນ ແລະ ໜ້າປັດໄມ · ອັບໂຫຼດຫຼັງກົດບັນທຶກ', 'ถ่ายรอบคันและหน้าปัดไมล์ · อัปโหลดหลังกดบันทึก', 'Shoot all sides and the odometer · uploaded after saving'],
