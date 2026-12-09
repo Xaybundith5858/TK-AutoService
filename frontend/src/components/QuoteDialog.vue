@@ -69,6 +69,16 @@ const lineC = (l) => {
   const net = toC(l.unit_price) * BigInt(Number(l.qty) || 0) - toC(l.discount_amount);
   return net + (net > 0n ? roundDiv(net * toC(l.tax_rate), 10000n) : 0n);
 };
+// VAT % ทุกรายการที่มีราคา (ผู้ขายคิด VAT เท่ากันทั้งใบ) · 0 = ล้างช่อง
+const vatPct = ref(null);
+const vatBad = computed(() => vatPct.value === null || vatPct.value === '' || !/^\d{1,3}(\.\d{1,2})?$/.test(String(vatPct.value)) || Number(vatPct.value) > 100);
+function applyVatPct() {
+  if (vatBad.value) return;
+  const v = Number(vatPct.value);
+  const list = lines.value.filter(priced);
+  for (const l of list) l.tax_rate = v ? String(v) : null;
+  app.ok(t('spo.vatPctDone', { n: list.length }));
+}
 const lineTotal = (l) => (priced(l) ? fromC(lineC(l)) : null);
 const total = computed(() => fromC(lines.value.reduce((a, l) => (priced(l) ? a + lineC(l) : a), toC(f.value.shipping_amount))));
 const errors = computed(() => [
@@ -145,6 +155,11 @@ async function save() {
             <div class="num q-total">{{ priced(l) ? cur(lineTotal(l), f.currency) : $t('rfq.notOffered') }}</div>
           </div>
         </div>
+        <div class="q-vat">
+          <span class="small">{{ $t('spo.vatPct') }}</span>
+          <v-text-field v-model="vatPct" type="number" min="0" max="100" step="0.01" density="compact" hide-details suffix="%" style="max-width: 96px" :aria-label="$t('spo.vatPct')" data-testid="vat-all" @keydown.enter.prevent="applyVatPct" />
+          <v-btn size="small" variant="tonal" :disabled="vatBad || !lines.some(priced)" data-testid="vat-all-btn" @click="applyVatPct">{{ $t('spo.discPctBtn') }}</v-btn>
+        </div>
         <div class="q-sum"><span class="muted">{{ $t('rfq.total') }}</span> <span class="num font-weight-bold">{{ cur(total, f.currency) }}</span></div>
         <v-text-field v-model="f.note" class="mt-2" :label="$t('c.note')" maxlength="255" />
         <v-alert v-if="tried && errors.length" type="error" variant="tonal" density="compact" class="mt-2">{{ errors.join(' · ') }}</v-alert>
@@ -163,6 +178,7 @@ async function save() {
 .q-head { border-bottom-width: 2px; padding-top: 0; }
 .q-row.off .q-total { color: var(--c-muted); }
 .q-name { min-width: 0; }
+.q-vat { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-2); padding-top: var(--sp-3); }
 .q-sum { display: flex; justify-content: flex-end; gap: var(--sp-3); padding: var(--sp-3) 0; }
 @media (max-width: 900px) {
   .q-head { display: none; }

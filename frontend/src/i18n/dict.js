@@ -1994,6 +1994,8 @@ export default {
   'spo.needItems': ['ເພີ່ມສິນຄ້າຢ່າງໜ້ອຍ 1 ລາຍການ', 'เพิ่มสินค้าอย่างน้อย 1 รายการ', 'Add at least one item'],
   'spo.needPrice': ['ໃສ່ຈຳນວນ ແລະ ລາຄາໃຫ້ຄົບທຸກລາຍການ', 'ใส่จำนวนและราคาให้ครบทุกรายการ', 'Enter quantity and price for every line'],
   'spo.discPct': ['ສ່ວນຫຼຸດ % ທຸກລາຍການ', 'ส่วนลด % ทุกรายการ', 'Discount % on all lines'],
+  'spo.vatPct': ['VAT % ທຸກລາຍການ', 'VAT % ทุกรายการ', 'VAT % on all lines'],
+  'spo.vatPctDone': ['ໃສ່ VAT ໃຫ້ {n} ລາຍການແລ້ວ', 'ใส่ VAT ให้ {n} รายการแล้ว', 'VAT set on {n} lines'],
   'spo.discPctBtn': ['ໃຊ້', 'ใช้', 'Apply'],
   'spo.discPctDone': ['ໃສ່ສ່ວນຫຼຸດໃຫ້ {n} ລາຍການແລ້ວ', 'ใส่ส่วนลดให้ {n} รายการแล้ว', 'Discount set on {n} lines'],
   'spo.afterDisc': ['ຫຼັງຫັກສ່ວນຫຼຸດ', 'หลังหักส่วนลด', 'After discount'],

@@ -150,6 +150,15 @@ function applyDiscPct() {
   }
   app.ok(t('spo.discPctDone', { n: lines.value.length }));
 }
+// VAT % ทุกรายการ (เช่น supplier คิด VAT 7% ทั้งใบ) → ใส่อัตราเดียวกันทุกบรรทัด แก้รายบรรทัดทีหลังได้ · 0 = ล้างช่อง
+const vatPct = ref(null);
+const vatBad = computed(() => vatPct.value === null || vatPct.value === '' || !/^\d{1,3}(\.\d{1,2})?$/.test(String(vatPct.value)) || Number(vatPct.value) > 100);
+function applyVatPct() {
+  if (vatBad.value) return;
+  const v = Number(vatPct.value);
+  for (const l of lines.value) l.tax_rate = v ? String(v) : null;
+  app.ok(t('spo.vatPctDone', { n: lines.value.length }));
+}
 const discBad = (l) => calc(l).disc > calc(l).gross;
 // D44: ราคาว่าง = ยังไม่ได้ราคาจาก supplier (บันทึกได้ ส่งเป็นใบขอราคา · รับของไม่ได้จนใส่ราคา)
 const noPrice = (l) => l.unit_price === null || l.unit_price === undefined || l.unit_price === '';
@@ -423,6 +432,13 @@ const canSave = computed(() => !missing.value.length);
                   <span class="disc-all-f">
                     <v-text-field v-model="discPct" type="number" min="0" max="100" density="compact" hide-details suffix="%" style="max-width: 96px" :aria-label="$t('spo.discPct')" @keydown.enter.prevent="applyDiscPct" />
                     <v-btn size="small" variant="tonal" :disabled="discPct === null || discPct === '' || Number(discPct) < 0 || Number(discPct) > 100" @click="applyDiscPct">{{ $t('spo.discPctBtn') }}</v-btn>
+                  </span>
+                </div>
+                <div class="disc-all">
+                  <span>{{ $t('spo.vatPct') }}</span>
+                  <span class="disc-all-f">
+                    <v-text-field v-model="vatPct" type="number" min="0" max="100" step="0.01" density="compact" hide-details suffix="%" style="max-width: 96px" :aria-label="$t('spo.vatPct')" data-testid="vat-all" @keydown.enter.prevent="applyVatPct" />
+                    <v-btn size="small" variant="tonal" :disabled="vatBad" data-testid="vat-all-btn" @click="applyVatPct">{{ $t('spo.discPctBtn') }}</v-btn>
                   </span>
                 </div>
                 <div v-if="totals.disc"><span>{{ $t('spo.discount') }}</span><span class="num">− {{ money(totals.disc) }}</span></div>
