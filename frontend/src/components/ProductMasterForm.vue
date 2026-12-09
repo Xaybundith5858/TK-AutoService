@@ -495,7 +495,10 @@ const errCount = (s) => issues.value.filter((i) => i.s === s).length;
 
         <!-- F. ราคา + สต็อก -->
         <section data-section="f" class="sec">
-          <h3 class="sec-title"><span class="sec-key">F</span>{{ $t('pm.sF') }}<span v-if="f.variants.length > 1" class="muted sec-for"> · {{ vLabel(v, cur_) }}</span></h3>
+          <h3 class="sec-title"><span class="sec-key">F</span>{{ $t('pm.sF') }}<span v-if="f.variants.length > 1" class="muted sec-for"> · {{ vLabel(v, cur_) }}</span>
+            <v-spacer />
+            <v-btn v-if="app.can('sales.price_override')" variant="text" size="small" color="primary" prepend-icon="mdi-tag-multiple-outline" append-icon="mdi-open-in-new" href="/products/prices" target="_blank" data-testid="pm-price-grid">{{ $t('pm.priceGrid') }}</v-btn>
+          </h3>
           <v-row dense>
             <v-col cols="12" sm="4"><MoneyInput v-model="v.price_retail" satang :label="$t('level.retail')" suffix="THB" /></v-col>
             <v-col cols="12" sm="4"><MoneyInput v-model="v.price_wholesale" satang :label="$t('level.wholesale')" suffix="THB" /></v-col>
