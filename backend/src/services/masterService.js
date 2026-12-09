@@ -493,6 +493,11 @@ async function listProducts(query) {
   if (query.category_id) where.category_id = query.category_id;
   if (query.brand_id) where.brand_id = query.brand_id;
   if (query.active === '1') where.is_active = true;
+  if (query.no_price === '1') where.price_retail = 0; // ตั้งราคาขาย: ยังไม่มีราคาปลีก
+  if (query.receipt_id) { // ตั้งราคาขาย: สินค้าในใบรับนี้
+    const rid = money.int(query.receipt_id, 'receipt_id', 1);
+    (where[Op.and] ||= []).push({ id: { [Op.in]: m.sequelize.literal(`(SELECT product_id FROM goods_receipt_items WHERE receipt_id = ${rid})`) } });
+  }
   if (query.fit_make || query.fit_position) {
     (where[Op.and] ||= []).push(fitsVehicleWhere({ make: query.fit_make, model: query.fit_model, year: query.fit_year, position: query.fit_position }));
   }
@@ -559,6 +564,41 @@ async function updateProduct(id, data, actor) {
     await common.audit(actor, 'update', 'products', p.id, detail, t);
   });
   return getProduct(id);
+}
+
+/**
+ * ตั้งราคาขายหลายรายการในครั้งเดียว (กฎ C63): ปลีก/ส่ง/ตัวแทน เป็นสตางค์ · ช่องที่ไม่ส่ง = ไม่เปลี่ยน
+ * ทั้งชุดใน transaction เดียว · บันทึกการใช้งานต่อสินค้า (ก่อน/หลัง) · ต้องมี products.manage + sales.price_override (เช็กที่ route)
+ */
+const PRICE_KEYS = ['price_retail', 'price_wholesale', 'price_dealer'];
+async function updatePrices(data, actor) {
+  const items = Array.isArray(data?.items) ? data.items : [];
+  if (!items.length) throw bad('NO_ITEMS', 'items is required');
+  if (items.length > 500) throw bad('TOO_MANY_ITEMS', 'at most 500 products per save');
+  const rows = items.map((it, i) => {
+    const id = money.int(it?.id, `items[${i}].id`, 1);
+    const patch = {};
+    for (const k of PRICE_KEYS) if (it[k] !== undefined && it[k] !== null && it[k] !== '') patch[k] = money.int(it[k], `items[${i}].${k}`, 0);
+    return { id, patch };
+  });
+  if (new Set(rows.map((r) => r.id)).size !== rows.length) throw bad('DUPLICATE_ITEM', 'a product appears twice');
+  return tx(null, async (t) => {
+    const found = await m.Product.findAll({ where: { id: { [Op.in]: rows.map((r) => r.id) } }, transaction: t, lock: t.LOCK.UPDATE });
+    const byId = new Map(found.map((p) => [p.id, p]));
+    let updated = 0;
+    for (const r of rows) {
+      const p = byId.get(r.id);
+      if (!p) throw notFound('Product');
+      const changed = PRICE_KEYS.filter((k) => r.patch[k] !== undefined && r.patch[k] !== p[k]);
+      if (!changed.length) continue;
+      common.assertPriceEdit(actor, p, r.patch);
+      const before = pick(p.toJSON(), changed);
+      await p.update(pick(r.patch, changed), { transaction: t });
+      await common.audit(actor, 'update', 'products', p.id, { before, after: pick(r.patch, changed), source: 'price_grid' }, t);
+      updated += 1;
+    }
+    return { updated, unchanged: rows.length - updated };
+  });
 }
 
 /** ค่าที่ใช้แล้วสำหรับเลือกรถ: ยี่ห้อ → รุ่น จาก fitment ของสินค้า + รถลูกค้า */
@@ -656,5 +696,5 @@ module.exports = {
   login, publicUser, createUser, updateUser, changeOwnPassword, listUsers, staffOptions,
   updateSettings, setRate, listRates, currentRates, listCurrencies, updateCurrency,
   categories, units, repairSystems, depositRules, checkItems, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
-  listProducts, getProduct, createProduct, updateProduct, fitmentOptions, prepFitments, saveFitments, addProductImage, removeProductImage, getCustomer, customerHistory, vehicleValueOptions,
+  listProducts, getProduct, createProduct, updateProduct, updatePrices, fitmentOptions, prepFitments, saveFitments, addProductImage, removeProductImage, getCustomer, customerHistory, vehicleValueOptions,
 };

@@ -295,6 +295,7 @@ const moreActions = computed(() => !!po.value && (showMoney.value || canEdit.val
               <a v-if="r.attachment_url" :href="r.attachment_url" target="_blank" rel="noopener" class="small attach"><v-icon icon="mdi-paperclip" size="14" /> {{ r.attachment_name || $t('po.attach') }}</a>
               <v-btn v-if="app.can('purchase.receive', 'purchase.manage')" variant="text" size="small" prepend-icon="mdi-paperclip" :title="$t('po.attachHint')" @click="pickFile(r)">{{ r.attachment_url ? $t('po.attachReplace') : $t('po.attach') }}</v-btn>
               <v-btn v-if="app.can('purchase.receive', 'products.manage') && r.items?.length" variant="tonal" size="small" color="primary" prepend-icon="mdi-barcode" @click="labels.open(r)">{{ $t('lbl.btn') }}</v-btn>
+              <v-btn v-if="app.can('products.manage') && app.can('sales.price_override') && r.items?.length" variant="tonal" size="small" color="primary" prepend-icon="mdi-tag-multiple-outline" :to="{ name: 'prices', query: { receipt_id: r.id, receipt_no: r.number } }" data-testid="gr-prices">{{ $t('pg.fromReceipt') }}</v-btn>
               <v-btn v-if="canManage" variant="text" size="small" color="primary" prepend-icon="mdi-plus" @click="openLanded(r)">{{ $t('po.addLanded') }}</v-btn>
             </div>
             <v-table v-if="r.items?.length" v-stack>

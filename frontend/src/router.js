@@ -28,6 +28,7 @@ const routes = [
       page('customers', 'customers', () => import('./views/CustomersView.vue'), CUSTOMER_READ),
       page('customers/:id', 'customer', () => import('./views/CustomerDetailView.vue'), CUSTOMER_READ, true),
       page('products', 'products', () => import('./views/ProductsView.vue')),
+      page('products/prices', 'prices', () => import('./views/PriceGridView.vue'), ['sales.price_override']), // ตั้งราคาขายหลายรายการ (C63)
       page('stock', 'stock', () => import('./views/StockView.vue'), ['stock.view']),
       page('purchases', 'purchases', () => import('./views/PurchasesView.vue'), ['purchase.view']),
       page('purchases/:id', 'purchase', () => import('./views/PurchaseDetailView.vue'), ['purchase.view'], true),

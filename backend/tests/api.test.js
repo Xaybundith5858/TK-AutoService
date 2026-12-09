@@ -3824,3 +3824,46 @@ test('S/N ในงานซ่อม (C62): ใส่ได้หลังเ�
   assert.deepEqual((await ok('sales', 'get', '/serials?q=R-9')).rows, []);
   await ok('owner', 'put', '/settings', { qc_mode: 'all' });
 });
+
+test('ตั้งราคาขายหลายรายการ (C63): สตางค์, ช่องว่าง = ไม่เปลี่ยน, ทั้งชุดหรือไม่เลย, ต้องมีสิทธิ์ราคา, บันทึกการใช้งาน, กรองยังไม่มีราคา/ตามใบรับ', async () => {
+  const a = await ok('owner', 'post', '/products', { name: 'C63 shock A', price_retail: 0 });
+  const b = await ok('owner', 'post', '/products', { name: 'C63 shock B', price_retail: 120000, price_wholesale: 100000 });
+  const po = await ok('owner', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: a.id, qty: 2, unit_price: '530.37' }] });
+  await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 2 }] });
+  const grId = (await m.GoodsReceipt.findOne({ where: { po_id: po.id } })).id;
+
+  // กรอง: ยังไม่มีราคาปลีก / สินค้าในใบรับ
+  let list = await ok('owner', 'get', '/products?no_price=1&q=C63%20shock&limit=50');
+  assert.deepEqual(list.rows.map((r) => r.id), [a.id]);
+  list = await ok('owner', 'get', `/products?receipt_id=${grId}&limit=50`);
+  assert.deepEqual(list.rows.map((r) => r.id), [a.id]);
+  assert.equal(list.rows[0].cost_price, 53037, 'ต้นทุนล่าสุดจากใบรับ (สตางค์)');
+
+  // สิทธิ์: คลังมี products.manage แต่ไม่มีสิทธิ์ราคา · ฝ่ายขายไม่มีทั้งคู่
+  await fail('warehouse', 'post', '/products/prices', { items: [{ id: a.id, price_retail: 75000 }] }, 403);
+  await fail('sales', 'post', '/products/prices', { items: [{ id: a.id, price_retail: 75000 }] }, 403);
+  // ผิดตัวเดียว = ไม่บันทึกทั้งชุด
+  await fail('manager', 'post', '/products/prices', { items: [{ id: a.id, price_retail: 75000 }, { id: b.id, price_retail: 12.5 }] }, 400);
+  await fail('manager', 'post', '/products/prices', { items: [{ id: a.id, price_retail: 75000 }, { id: 99999999, price_retail: 1 }] }, 404);
+  await fail('manager', 'post', '/products/prices', { items: [{ id: a.id, price_retail: 1 }, { id: a.id, price_retail: 2 }] }, 400, 'DUPLICATE_ITEM');
+  await fail('manager', 'post', '/products/prices', { items: [] }, 400, 'NO_ITEMS');
+  assert.equal((await ok('owner', 'get', `/products/${a.id}`)).price_retail, 0);
+
+  // บันทึก: A ตั้ง 3 ราคา · B แก้แค่ตัวแทน (ปลีก/ส่งไม่ส่ง = เดิม) · ค่าเดิม = ไม่นับ
+  const res = await ok('manager', 'post', '/products/prices', { items: [
+    { id: a.id, price_retail: 75000, price_wholesale: 70000, price_dealer: '65000' },
+    { id: b.id, price_retail: null, price_wholesale: '', price_dealer: 90000 },
+  ] });
+  assert.deepEqual(res, { updated: 2, unchanged: 0 });
+  const pa = await ok('owner', 'get', `/products/${a.id}`);
+  assert.deepEqual([pa.price_retail, pa.price_wholesale, pa.price_dealer], [75000, 70000, 65000]);
+  const pb = await ok('owner', 'get', `/products/${b.id}`);
+  assert.deepEqual([pb.price_retail, pb.price_wholesale, pb.price_dealer], [120000, 100000, 90000]);
+  assert.deepEqual(await ok('owner', 'post', '/products/prices', { items: [{ id: a.id, price_retail: 75000 }] }), { updated: 0, unchanged: 1 });
+  const log = await m.AuditLog.findOne({ where: { entity: 'products', entity_id: b.id }, order: [['id', 'DESC']] });
+  const d = typeof log.detail === 'string' ? JSON.parse(log.detail) : log.detail;
+  assert.deepEqual(d, { before: { price_dealer: 0 }, after: { price_dealer: 90000 }, source: 'price_grid' });
+  // ไม่มีราคาแล้ว = ไม่อยู่ในตัวกรอง
+  list = await ok('owner', 'get', '/products?no_price=1&q=C63%20shock&limit=50');
+  assert.equal(list.rows.length, 0);
+});

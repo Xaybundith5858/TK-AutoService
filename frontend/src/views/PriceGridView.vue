@@ -1,0 +1,238 @@
+<script setup>
+// ຕັ້ງລາຄາຂາຍ (กฎ C63): ตั้งราคาปลีก/ส่ง/ตัวแทน หลายสินค้าในตารางเดียว — Enter ลงแถวถัดไป, บันทึกทีเดียว
+// ตัวช่วย: ราคาปลีก = ต้นทุนล่าสุด + % แล้วปัดขึ้น (เฉพาะผู้เห็นต้นทุน) · เงินเป็นสตางค์จำนวนเต็ม ไม่ใช้ float
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router';
+import { useI18n } from 'vue-i18n';
+import api from '../api';
+import { useApp } from '../stores/app';
+import { thb, num, locName } from '../utils/format';
+import PageHeader from '../components/PageHeader.vue';
+import MoneyInput from '../components/MoneyInput.vue';
+
+const app = useApp();
+const { t, locale } = useI18n();
+const route = useRoute();
+const router = useRouter();
+const showCost = app.can('cost.view');
+const KEYS = ['price_retail', 'price_wholesale', 'price_dealer'];
+
+const filter = ref(route.query.receipt_id ? 'receipt' : (route.query.filter || 'noprice')); // noprice | receipt | all
+const receiptId = ref(route.query.receipt_id ? Number(route.query.receipt_id) : null);
+const receiptNo = ref(route.query.receipt_no || '');
+const categoryId = ref(route.query.category_id ? Number(route.query.category_id) : null);
+const q = ref(route.query.q || '');
+const categories = ref([]);
+const rows = ref([]);
+const total = ref(0);
+const loading = ref(false);
+const saving = ref(false);
+const selected = ref([]);
+
+// ----- โหลด -----
+let seq = 0;
+async function load() {
+  const my = ++seq;
+  loading.value = true;
+  try {
+    const params = { limit: 500, active: '1', q: q.value || undefined, category_id: categoryId.value || undefined };
+    if (filter.value === 'noprice') params.no_price = '1';
+    if (filter.value === 'receipt' && receiptId.value) params.receipt_id = receiptId.value;
+    const res = await api.get('/products', params);
+    if (my !== seq) return;
+    rows.value = res.rows.map((p) => ({ p, orig: Object.fromEntries(KEYS.map((k) => [k, p[k] || 0])), v: Object.fromEntries(KEYS.map((k) => [k, p[k] || null])) }));
+    total.value = res.count;
+    selected.value = [];
+  } catch (e) { app.fail(e); } finally { if (my === seq) loading.value = false; }
+}
+async function reloadAsk() {
+  if (dirty.value.length && !(await app.confirm(t('pg.discardTitle'), t('pg.discardText', { n: dirty.value.length })))) return false;
+  await load();
+  return true;
+}
+function syncQuery() {
+  const query = { filter: filter.value === 'noprice' ? undefined : filter.value, category_id: categoryId.value || undefined, q: q.value || undefined,
+    ...(filter.value === 'receipt' && receiptId.value ? { receipt_id: receiptId.value, receipt_no: receiptNo.value || undefined } : {}) };
+  router.replace({ query });
+}
+let qTimer = null;
+let prevFilter = { filter: filter.value, categoryId: categoryId.value, q: q.value };
+let reverting = false; // ผู้ใช้ไม่ยอมทิ้งที่แก้ → คืนตัวกรองเดิม (ไม่โหลดใหม่)
+watch([filter, categoryId, q], async (now, before) => {
+  if (reverting) { reverting = false; return; }
+  clearTimeout(qTimer);
+  qTimer = setTimeout(async () => {
+    if (!(await reloadAsk())) { reverting = true; [filter.value, categoryId.value, q.value] = [prevFilter.filter, prevFilter.categoryId, prevFilter.q]; return; }
+    prevFilter = { filter: filter.value, categoryId: categoryId.value, q: q.value };
+    syncQuery();
+  }, now[2] !== before[2] ? 300 : 0);
+});
+
+onMounted(async () => {
+  load();
+  try { categories.value = (await api.get('/categories', { limit: 200 })).rows.filter((c) => c.is_active !== false); } catch (e) { app.fail(e); }
+  window.addEventListener('beforeunload', onUnload);
+});
+onBeforeUnmount(() => window.removeEventListener('beforeunload', onUnload));
+const onUnload = (e) => { if (dirty.value.length) { e.preventDefault(); e.returnValue = ''; } };
+onBeforeRouteLeave(async () => (dirty.value.length ? app.confirm(t('pg.discardTitle'), t('pg.discardText', { n: dirty.value.length })) : true));
+
+// ----- แก้ / ที่เปลี่ยน -----
+const changedKeys = (r) => KEYS.filter((k) => r.v[k] !== null && r.v[k] !== undefined && Number(r.v[k]) !== Number(r.orig[k]));
+const dirty = computed(() => rows.value.filter((r) => changedKeys(r).length));
+const margin = (r) => {
+  const price = Number(r.v.price_retail) || 0; const cost = Number(r.p.cost_price) || 0;
+  if (!price || !cost) return null;
+  return Math.round(((price - cost) * 1000) / price) / 10;
+};
+const name = (p) => (p.variant_name ? `${p.name} ${p.variant_name}` : p.name);
+
+// Enter = ช่องเดียวกันแถวถัดไป (เหมือนพิมพ์ใน Excel)
+const grid = ref(null);
+function onEnter(e, ri, col) {
+  e.preventDefault();
+  const next = grid.value?.querySelector(`[data-cell="${ri + 1}-${col}"] input`);
+  if (next) { next.focus(); next.select(); } // แถวสุดท้าย: อยู่ที่เดิม (บันทึกด้วยปุ่มเท่านั้น)
+}
+
+// ----- ตัวช่วย: ต้นทุน + % ปัดขึ้น -----
+const markup = ref(null);
+const step = ref(100); // บาท
+const STEPS = [1, 10, 50, 100, 500, 1000];
+const markupBad = computed(() => markup.value === null || markup.value === '' || !/^\d{1,4}(\.\d)?$/.test(String(markup.value)));
+function applyMarkup() {
+  if (markupBad.value) return;
+  const pct10 = Math.round(Number(markup.value) * 10); // % × 10 (ทศนิยม 1 ตำแหน่ง)
+  const unit = step.value * 100; // สตางค์
+  const target = selected.value.length ? rows.value.filter((r) => selected.value.includes(r.p.id)) : rows.value;
+  let set = 0; let noCost = 0;
+  for (const r of target) {
+    const cost = Number(r.p.cost_price) || 0;
+    if (!cost) { noCost += 1; continue; }
+    const raw = Math.ceil((cost * (1000 + pct10)) / 1000); // สตางค์ ปัดขึ้น
+    r.v.price_retail = Math.ceil(raw / unit) * unit;
+    set += 1;
+  }
+  if (noCost) app.warn(t('pg.markupNoCost', { n: set, m: noCost })); // ไม่มีต้นทุน = ไม่ตั้งให้ (พิมพ์เอง)
+  else if (set) app.ok(t('pg.markupDone', { n: set }));
+}
+
+// ----- บันทึก -----
+async function save() {
+  const items = dirty.value.map((r) => ({ id: r.p.id, ...Object.fromEntries(changedKeys(r).map((k) => [k, Number(r.v[k])])) }));
+  if (!items.length) return;
+  saving.value = true;
+  try {
+    const res = await api.post('/products/prices', { items });
+    for (const r of dirty.value) for (const k of KEYS) if (r.v[k] !== null && r.v[k] !== undefined) r.orig[k] = Number(r.v[k]);
+    app.ok(t('pg.saved', { n: res.updated }));
+    if (filter.value === 'noprice') await load(); // ตั้งราคาแล้วออกจากรายการ "ยังไม่มีราคา"
+  } catch (e) { app.fail(e); } finally { saving.value = false; }
+}
+function undoAll() { for (const r of rows.value) for (const k of KEYS) r.v[k] = r.orig[k] || null; }
+
+const allSel = computed({
+  get: () => rows.value.length > 0 && selected.value.length === rows.value.length,
+  set: (v) => { selected.value = v ? rows.value.map((r) => r.p.id) : []; },
+});
+const catItems = computed(() => categories.value.map((c) => ({ value: c.id, title: locName(c, locale.value) })));
+</script>
+
+<template>
+  <div class="page">
+    <PageHeader :title="$t('pg.title')" :subtitle="$t('pg.sub')" :back="{ name: 'products' }">
+      <v-btn v-if="dirty.length" variant="text" @click="undoAll">{{ $t('pg.undo') }}</v-btn>
+      <v-btn variant="flat" color="primary" prepend-icon="mdi-content-save" :loading="saving" :disabled="!dirty.length" data-testid="pg-save" @click="save">
+        {{ dirty.length ? $t('pg.saveN', { n: dirty.length }) : $t('pg.save') }}
+      </v-btn>
+    </PageHeader>
+
+    <div class="card card-pad mb-3 pg-filters">
+      <v-btn-toggle v-model="filter" mandatory density="comfortable" variant="outlined" divided color="primary" class="pg-toggle">
+        <v-btn value="noprice" data-testid="pg-f-noprice">{{ $t('pg.fNoPrice') }}</v-btn>
+        <v-btn v-if="receiptId" value="receipt" data-testid="pg-f-receipt">{{ $t('pg.fReceipt', { n: receiptNo || receiptId }) }}</v-btn>
+        <v-btn value="all" data-testid="pg-f-all">{{ $t('pg.fAll') }}</v-btn>
+      </v-btn-toggle>
+      <v-select v-model="categoryId" :items="catItems" :label="$t('prod.category')" clearable hide-details density="compact" class="pg-cat" />
+      <v-text-field v-model="q" :label="$t('c.search')" prepend-inner-icon="mdi-magnify" clearable hide-details density="compact" class="pg-q" />
+    </div>
+
+    <div v-if="showCost" class="card card-pad mb-3 pg-markup" data-testid="pg-markup">
+      <v-icon icon="mdi-percent-outline" class="muted" />
+      <span>{{ $t('pg.markupLabel') }}</span>
+      <v-text-field v-model="markup" type="number" min="0" step="1" suffix="%" hide-details density="compact" style="max-width: 110px" :aria-label="$t('pg.markupPct')" data-testid="pg-markup-pct" @keydown.enter.prevent="applyMarkup" />
+      <span>{{ $t('pg.roundUp') }}</span>
+      <v-select v-model="step" :items="STEPS.map((s) => ({ value: s, title: num(s) }))" hide-details density="compact" style="max-width: 110px" :aria-label="$t('pg.roundUp')" suffix="฿" data-testid="pg-step" />
+      <v-btn variant="tonal" color="primary" :disabled="markupBad || !rows.length" data-testid="pg-markup-btn" @click="applyMarkup">
+        {{ selected.length ? $t('pg.applySel', { n: selected.length }) : $t('pg.applyAll', { n: rows.length }) }}
+      </v-btn>
+      <span class="small muted">{{ $t('pg.markupHint') }}</span>
+    </div>
+
+    <div class="card">
+      <div v-if="loading" class="pa-6 text-center"><v-progress-circular indeterminate color="primary" /></div>
+      <div v-else-if="!rows.length" class="pa-8 text-center muted" data-testid="pg-empty">{{ filter === 'noprice' ? $t('pg.emptyNoPrice') : $t('c.empty') }}</div>
+      <template v-else>
+        <div class="pg-scroll">
+          <table ref="grid" class="pg-table">
+            <thead>
+              <tr>
+                <th v-if="showCost" class="c-sel"><v-checkbox-btn v-model="allSel" density="compact" :aria-label="$t('pg.selAll')" /></th>
+                <th>{{ $t('c.item') }}</th>
+                <th class="num">{{ $t('prod.stock') }}</th>
+                <th v-if="showCost" class="num">{{ $t('pg.lastCost') }}</th>
+                <th class="num">{{ $t('level.retail') }}</th>
+                <th class="num">{{ $t('level.wholesale') }}</th>
+                <th class="num">{{ $t('level.dealer') }}</th>
+                <th v-if="showCost" class="num">{{ $t('pg.margin') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(r, ri) in rows" :key="r.p.id" :class="{ chg: changedKeys(r).length }" data-testid="pg-row">
+                <td v-if="showCost" class="c-sel"><v-checkbox-btn v-model="selected" :value="r.p.id" density="compact" :aria-label="name(r.p)" /></td>
+                <td class="c-name">
+                  <div class="nm">{{ name(r.p) }}</div>
+                  <div class="small muted"><span class="num">{{ r.p.sku }}</span><template v-if="r.p.category"> · {{ locName(r.p.category, locale) }}</template></div>
+                </td>
+                <td class="num">{{ num(r.p.stock_qty) }}</td>
+                <td v-if="showCost" class="num muted">{{ r.p.cost_price ? thb(r.p.cost_price) : '–' }}</td>
+                <td v-for="(k, ci) in KEYS" :key="k" class="c-in" :data-cell="`${ri}-${ci}`" @keydown.enter="onEnter($event, ri, ci)">
+                  <MoneyInput v-model="r.v[k]" satang density="compact" hide-details :placeholder="ci === 0 ? '0' : ''" :aria-label="`${$t(`level.${['retail', 'wholesale', 'dealer'][ci]}`)} ${name(r.p)}`" :class="{ was: Number(r.v[k] ?? 0) !== Number(r.orig[k]) && r.v[k] !== null }" />
+                </td>
+                <td v-if="showCost" class="num" :class="margin(r) === null ? 'muted' : margin(r) < 0 ? 'text-error' : 'text-success'" data-testid="pg-margin">
+                  {{ margin(r) === null ? '–' : `${margin(r)}%` }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="pg-foot small muted">
+          <span><v-icon icon="mdi-keyboard-outline" size="16" /> {{ $t('pg.keys') }}</span>
+          <v-spacer />
+          <span v-if="total > rows.length">{{ $t('pg.more', { n: rows.length, t: total }) }}</span>
+          <span v-else>{{ $t('pg.count', { n: rows.length }) }}</span>
+        </div>
+      </template>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.pg-filters { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; }
+.pg-cat { max-width: 240px; min-width: 180px; }
+.pg-q { max-width: 320px; min-width: 200px; }
+.pg-markup { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; }
+.pg-scroll { overflow-x: auto; }
+.pg-table { width: 100%; border-collapse: collapse; min-width: 860px; }
+.pg-table th { font-size: 12.5px; font-weight: 600; color: var(--c-muted); text-align: left; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--c-border-strong); white-space: nowrap; }
+.pg-table th.num, .pg-table td.num { text-align: right; }
+.pg-table td { padding: 4px var(--sp-3); border-bottom: 1px solid var(--c-border); vertical-align: middle; }
+.pg-table tr.chg td { background: color-mix(in srgb, var(--c-warning) 12%, transparent); }
+.c-sel { width: 44px; }
+.c-name { min-width: 240px; max-width: 360px; }
+.c-name .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-in { width: 150px; min-width: 130px; }
+.c-in .was :deep(input) { font-weight: 600; }
+.pg-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--c-border); }
+@media (max-width: 700px) { .pg-toggle { width: 100%; } .pg-toggle .v-btn { flex: 1; } .pg-cat, .pg-q { max-width: none; flex: 1 1 100%; } }
+</style>

@@ -16,6 +16,7 @@ const app = useApp();
 const { t, locale } = useI18n();
 const canWrite = app.can('products.manage');
 const showCost = app.can('cost.view');
+const canPrice = canWrite && app.can('sales.price_override'); // หน้าตั้งราคาขายหลายรายการ (C63)
 const table = ref(null);
 const categories = ref([]);
 const brands = ref([]);
@@ -67,6 +68,7 @@ function onSaved() {
   <div class="page">
     <PageHeader :title="$t('nav.products')">
       <template v-if="canWrite">
+        <v-btn v-if="canPrice" variant="outlined" prepend-icon="mdi-tag-multiple-outline" :to="{ name: 'prices' }" data-testid="pg-open">{{ $t('pg.title') }}</v-btn>
         <v-btn variant="outlined" prepend-icon="mdi-microsoft-excel" @click="importOpen = true">{{ $t('imp.title') }}</v-btn>
         <v-btn v-if="view === 'sets'" variant="flat" color="primary" prepend-icon="mdi-plus" @click="setsRef?.add()">{{ $t('set.add') }}</v-btn>
         <v-btn v-else variant="flat" color="primary" prepend-icon="mdi-plus" @click="open(null)">{{ $t('prod.add') }}</v-btn>

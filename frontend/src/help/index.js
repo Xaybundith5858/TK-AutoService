@@ -25,6 +25,7 @@ export const ROUTE_ARTICLES = [
   { route: 'settings', query: { tab: 'users' }, id: 'users-roles' },
   { route: 'settings', query: { tab: 'audit' }, id: 'users-roles' },
   { route: 'dashboard', id: 'dashboard' },
+  { route: 'prices', id: 'products' },
   { route: 'sell', id: 'pos-sell' },
   { route: 'sell-order', id: 'preorder' },
   { route: 'orders', id: 'orders' },
