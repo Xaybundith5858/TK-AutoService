@@ -117,6 +117,35 @@ function applyMarkup() {
   else if (set) app.ok(t('pg.markupDone', { n: set }));
 }
 
+// ----- ตัวช่วย: ราคาส่ง/ตัวแทน = ปลีก − % (ค่าตั้งต้นจากตั้งค่า แก้ในหน้านี้ได้) ปัดใกล้สุดตามหลักเดียวกัน ไม่เกินราคาปลีก -----
+const offW = ref(app.settings?.price_wholesale_off_pct || null);
+const offD = ref(app.settings?.price_dealer_off_pct || null);
+const pctOk = (v) => v === null || v === '' || (/^\d{1,2}(\.\d)?$/.test(String(v)) && Number(v) <= 90);
+const tierBad = computed(() => !pctOk(offW.value) || !pctOk(offD.value) || (!Number(offW.value) && !Number(offD.value)));
+function tierPrice(retail, off) {
+  const off10 = Math.round(Number(off) * 10); // % × 10
+  const unit = step.value * 100; const den = 1000 * unit;
+  const v = Math.floor((retail * (1000 - off10) + den / 2) / den) * unit; // ปัดใกล้สุด (ครึ่งขึ้น) เป็นจำนวนเต็ม
+  return Math.min(v, retail);
+}
+function applyTiers() {
+  if (tierBad.value) return;
+  const target = selected.value.length ? rows.value.filter((r) => selected.value.includes(r.p.id)) : rows.value;
+  let set = 0; let noRetail = 0;
+  for (const r of target) {
+    const retail = Number(r.v.price_retail) || 0;
+    if (!retail) { noRetail += 1; continue; }
+    if (Number(offW.value)) r.v.price_wholesale = tierPrice(retail, offW.value);
+    if (Number(offD.value)) r.v.price_dealer = tierPrice(retail, offD.value);
+    set += 1;
+  }
+  if (noRetail) app.warn(t('pg.tierNoRetail', { n: set, m: noRetail }));
+  else if (set) app.ok(t('pg.tierDone', { n: set }));
+}
+// ราคาต่ำกว่าต้นทุน (เฉพาะผู้เห็นต้นทุน) → ช่องแดง
+const below = (r, k) => showCost && Number(r.p.cost_price) > 0 && Number(r.v[k]) > 0 && Number(r.v[k]) < Number(r.p.cost_price);
+const belowN = computed(() => rows.value.filter((r) => KEYS.some((k) => below(r, k))).length);
+
 // ----- บันทึก -----
 async function save() {
   const items = dirty.value.map((r) => ({ id: r.p.id, ...Object.fromEntries(changedKeys(r).map((k) => [k, Number(r.v[k])])) }));
@@ -169,6 +198,20 @@ const catItems = computed(() => categories.value.map((c) => ({ value: c.id, titl
       <span class="small muted">{{ $t('pg.markupHint') }}</span>
     </div>
 
+    <div class="card card-pad mb-3 pg-markup" data-testid="pg-tiers">
+      <v-icon icon="mdi-tag-arrow-down-outline" class="muted" />
+      <span>{{ $t('level.wholesale') }} = {{ $t('level.retail') }} −</span>
+      <v-text-field v-model="offW" type="number" min="0" max="90" step="1" suffix="%" hide-details density="compact" style="max-width: 100px" :aria-label="$t('pg.offW')" data-testid="pg-off-w" />
+      <span>{{ $t('level.dealer') }} = {{ $t('level.retail') }} −</span>
+      <v-text-field v-model="offD" type="number" min="0" max="90" step="1" suffix="%" hide-details density="compact" style="max-width: 100px" :aria-label="$t('pg.offD')" data-testid="pg-off-d" />
+      <v-btn variant="tonal" color="primary" :disabled="tierBad || !rows.length" data-testid="pg-tier-btn" @click="applyTiers">
+        {{ selected.length ? $t('pg.applySel', { n: selected.length }) : $t('pg.applyAll', { n: rows.length }) }}
+      </v-btn>
+      <span class="small muted">{{ $t('pg.tierHint', { s: num(step) }) }}</span>
+    </div>
+
+    <v-alert v-if="belowN" type="error" variant="tonal" density="compact" class="mb-3" data-testid="pg-below">{{ $t('pg.belowCost', { n: belowN }) }}</v-alert>
+
     <div class="card">
       <div v-if="loading" class="pa-6 text-center"><v-progress-circular indeterminate color="primary" /></div>
       <div v-else-if="!rows.length" class="pa-8 text-center muted" data-testid="pg-empty">{{ filter === 'noprice' ? $t('pg.emptyNoPrice') : $t('c.empty') }}</div>
@@ -197,7 +240,7 @@ const catItems = computed(() => categories.value.map((c) => ({ value: c.id, titl
                 <td class="num">{{ num(r.p.stock_qty) }}</td>
                 <td v-if="showCost" class="num muted">{{ r.p.cost_price ? thb(r.p.cost_price) : '–' }}</td>
                 <td v-for="(k, ci) in KEYS" :key="k" class="c-in" :data-cell="`${ri}-${ci}`" @keydown.enter="onEnter($event, ri, ci)">
-                  <MoneyInput v-model="r.v[k]" satang density="compact" hide-details :placeholder="ci === 0 ? '0' : ''" :aria-label="`${$t(`level.${['retail', 'wholesale', 'dealer'][ci]}`)} ${name(r.p)}`" :class="{ was: Number(r.v[k] ?? 0) !== Number(r.orig[k]) && r.v[k] !== null }" />
+                  <MoneyInput v-model="r.v[k]" satang density="compact" hide-details :placeholder="ci === 0 ? '0' : ''" :aria-label="`${$t(`level.${['retail', 'wholesale', 'dealer'][ci]}`)} ${name(r.p)}`" :class="{ was: Number(r.v[k] ?? 0) !== Number(r.orig[k]) && r.v[k] !== null, below: below(r, k) }" :title="below(r, k) ? $t('pg.belowOne') : undefined" />
                 </td>
                 <td v-if="showCost" class="num" :class="margin(r) === null ? 'muted' : margin(r) < 0 ? 'text-error' : 'text-success'" data-testid="pg-margin">
                   {{ margin(r) === null ? '–' : `${margin(r)}%` }}
@@ -233,6 +276,8 @@ const catItems = computed(() => categories.value.map((c) => ({ value: c.id, titl
 .c-name .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c-in { width: 150px; min-width: 130px; }
 .c-in .was :deep(input) { font-weight: 600; }
+.c-in .below :deep(.v-field) { box-shadow: inset 0 0 0 2px rgb(var(--v-theme-error)); }
+.c-in .below :deep(input) { color: rgb(var(--v-theme-error)); }
 .pg-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--c-border); }
 @media (max-width: 700px) { .pg-toggle { width: 100%; } .pg-toggle .v-btn { flex: 1; } .pg-cat, .pg-q { max-width: none; flex: 1 1 100%; } }
 </style>

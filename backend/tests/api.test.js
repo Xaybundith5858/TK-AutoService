@@ -3863,6 +3863,15 @@ test('ตั้งราคาขายหลายรายการ (C63): ส
   const log = await m.AuditLog.findOne({ where: { entity: 'products', entity_id: b.id }, order: [['id', 'DESC']] });
   const d = typeof log.detail === 'string' ? JSON.parse(log.detail) : log.detail;
   assert.deepEqual(d, { before: { price_dealer: 0 }, after: { price_dealer: 90000 }, source: 'price_grid' });
+  // % ราคาส่ง/ตัวแทนต่ำกว่าปลีก (ค่าตั้งต้นตัวช่วย): 0–90 ทศนิยม 1 · ว่าง = 0 · ผิด = ไม่บันทึก
+  let st = await ok('owner', 'put', '/settings', { price_wholesale_off_pct: '10', price_dealer_off_pct: 12.5 });
+  assert.deepEqual([st.price_wholesale_off_pct, st.price_dealer_off_pct], [10, 12.5]);
+  await fail('owner', 'put', '/settings', { price_dealer_off_pct: '95' }, 400, 'INVALID_NUMBER');
+  await fail('owner', 'put', '/settings', { price_dealer_off_pct: '-5' }, 400, 'INVALID_NUMBER');
+  await fail('owner', 'put', '/settings', { price_dealer_off_pct: '1.25' }, 400, 'INVALID_NUMBER');
+  await fail('manager', 'put', '/settings', { price_dealer_off_pct: '5' }, 403);
+  st = await ok('owner', 'put', '/settings', { price_wholesale_off_pct: '', price_dealer_off_pct: null });
+  assert.deepEqual([st.price_wholesale_off_pct, st.price_dealer_off_pct], [0, 0]);
   // ไม่มีราคาแล้ว = ไม่อยู่ในตัวกรอง
   list = await ok('owner', 'get', '/products?no_price=1&q=C63%20shock&limit=50');
   assert.equal(list.rows.length, 0);

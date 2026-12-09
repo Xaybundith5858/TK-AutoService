@@ -100,3 +100,44 @@ test('warehouse (no price permission): no button on products, page redirects, AP
   const res = await request.fetch('/api/products/prices', { method: 'POST', data: { items: [{ id: D.a.id, price_retail: 1 }] }, headers: { Authorization: `Bearer ${D.whToken}` } });
   expect(res.status()).toBe(403);
 });
+
+test('wholesale/dealer = retail − % from settings, rounded to ฿100, never above retail; below cost turns red; settings page saves the %', async ({ page, request }) => {
+  await api(request, 'PUT', '/settings', { price_wholesale_off_pct: '10', price_dealer_off_pct: '15' });
+  const p = await api(request, 'POST', '/products', { name: `E2E PG Tier ${stamp}`, unit: 'ຊິ້ນ', price_retail: 0 });
+  const po = await api(request, 'POST', '/purchase-orders', { supplier_id: D.po.supplier_id, items: [{ product_id: p.id, qty: 1, unit_price: '1000' }] });
+  await api(request, 'POST', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 1 }] });
+  await asUser(page, D.token);
+  await page.goto(`/products/prices?filter=all&q=${encodeURIComponent(`E2E PG Tier ${stamp}`)}`);
+  await expect(page.getByTestId('pg-row')).toHaveCount(1);
+  await expect(page.getByTestId('pg-off-w').locator('input')).toHaveValue('10');
+  await expect(page.getByTestId('pg-off-d').locator('input')).toHaveValue('15');
+
+  await cell(page, 'Tier', 0).fill('1450');
+  await page.getByTestId('pg-tier-btn').click();
+  await expect(cell(page, 'Tier', 1)).toHaveValue('1,300'); // 1,450 − 10% = 1,305 → ใกล้สุด ฿100 = 1,300
+  await expect(cell(page, 'Tier', 2)).toHaveValue('1,200'); // 1,450 − 15% = 1,232.50 → 1,200
+  await expect(page.getByTestId('pg-below')).toHaveCount(0);
+
+  await cell(page, 'Tier', 0).fill('1050'); // ปลีกต่ำ: ตัวแทน 892.50 → 900 < ทุน 1,000
+  await page.getByTestId('pg-tier-btn').click();
+  await expect(cell(page, 'Tier', 1)).toHaveValue('900');
+  await expect(cell(page, 'Tier', 2)).toHaveValue('900');
+  await expect(page.getByTestId('pg-below')).toContainText('1 products have a price below cost');
+  await expect(row(page, 'Tier').locator('td.c-in').nth(2).locator('.below')).toHaveCount(1);
+  await expect(row(page, 'Tier').locator('td.c-in').nth(0).locator('.below')).toHaveCount(0);
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/products/prices') && r.request().method() === 'POST');
+  await page.getByTestId('pg-save').click(); // เตือนอย่างเดียว ไม่บล็อก (เจ้าของตัดสินเอง)
+  expect((await saved).ok()).toBe(true);
+  const got = await api(request, 'GET', `/products/${p.id}`);
+  expect([got.price_retail, got.price_wholesale, got.price_dealer]).toEqual([105000, 90000, 90000]); // ส่ง 945 → 900, ตัวแทน 892.50 → 900;
+
+  await page.goto('/settings?tab=shop');
+  await page.getByTestId('set-off-w').locator('input').fill('8');
+  await page.getByTestId('set-off-d').locator('input').fill('12.5');
+  const put = page.waitForResponse((r) => r.url().endsWith('/api/settings') && r.request().method() === 'PUT');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const st = await (await put).json();
+  expect([st.price_wholesale_off_pct, st.price_dealer_off_pct]).toEqual([8, 12.5]);
+  await api(request, 'PUT', '/settings', { price_wholesale_off_pct: '', price_dealer_off_pct: '' });
+  expect(D.errors).toEqual([]);
+});

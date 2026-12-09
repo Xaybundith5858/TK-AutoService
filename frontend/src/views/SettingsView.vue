@@ -73,7 +73,8 @@ async function saveShop() {
     const { shop_name, shop_address, shop_phone, shop_email, shop_tax_id, vat_enabled, vat_rate, credit_enabled } = shop.value;
     const hw = Object.fromEntries(hwKeys.value.map((k) => [k, shop.value[k]]));
     const footer = Object.fromEntries(FOOTER_KEYS.map((k) => [k, shop.value[k] || '']));
-    await api.put('/settings', { shop_name, shop_address, shop_phone, shop_email: (shop_email || '').trim(), shop_tax_id, vat_enabled, vat_rate, credit_enabled: !!credit_enabled, ...hw, ...footer });
+    const tiers = { price_wholesale_off_pct: shop.value.price_wholesale_off_pct ?? '', price_dealer_off_pct: shop.value.price_dealer_off_pct ?? '' };
+    await api.put('/settings', { shop_name, shop_address, shop_phone, shop_email: (shop_email || '').trim(), shop_tax_id, vat_enabled, vat_rate, credit_enabled: !!credit_enabled, ...hw, ...footer, ...tiers });
     await app.loadMeta(); app.ok();
   } catch (e) { app.fail(e); } finally { shop.value.busy = false; }
 }
@@ -223,6 +224,11 @@ const auditHeaders = computed(() => [
       <div class="section-title mt-6">{{ $t('set.salesRules') }}</div>
       <v-switch v-model="shop.credit_enabled" :label="$t('set.creditEnabled')" />
       <div class="text-caption muted mt-1">{{ $t('set.creditHint') }}</div>
+      <div class="d-flex align-center ga-4 flex-wrap mt-4">
+        <v-text-field v-model="shop.price_wholesale_off_pct" type="number" min="0" max="90" step="0.5" suffix="%" :label="$t('set.offW')" style="max-width: 220px" data-testid="set-off-w" />
+        <v-text-field v-model="shop.price_dealer_off_pct" type="number" min="0" max="90" step="0.5" suffix="%" :label="$t('set.offD')" style="max-width: 220px" data-testid="set-off-d" />
+      </div>
+      <div class="text-caption muted mt-1">{{ $t('set.offHint') }} <router-link v-if="app.can('sales.price_override')" :to="{ name: 'prices' }">{{ $t('pg.title') }}</router-link></div>
       <div class="section-title mt-6">{{ $t('set.footer') }}</div>
       <v-textarea v-model="shop.receipt_footer" :label="$t('set.footerLo')" :hint="$t('set.footerHint')" persistent-hint rows="2" auto-grow counter="300" maxlength="300" data-testid="footer-lo" />
       <v-btn v-if="!showFooterTr" variant="text" size="small" class="mt-1 px-1" prepend-icon="mdi-translate" @click="showFooterTr = true">{{ $t('set.footerTr') }}</v-btn>

@@ -96,7 +96,7 @@ const staffOptions = (query) => m.User.findAll({
 // ---------- settings & rates ----------
 const { HW_SETTINGS, HW_KEYS } = require('../config/hardware');
 const { REPAIR_MONEY_KEYS, FOOTER_KEYS } = require('./commonService');
-const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_email', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', 'qc_mode', 'qc_self_check', ...REPAIR_MONEY_KEYS, ...FOOTER_KEYS];
+const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_email', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', 'qc_mode', 'qc_self_check', ...REPAIR_MONEY_KEYS, ...FOOTER_KEYS, ...common.PRICE_TIER_KEYS];
 async function updateSettings(data, actor) {
   for (const k of SETTING_KEYS) {
     if (data[k] === undefined) continue;
@@ -106,6 +106,11 @@ async function updateSettings(data, actor) {
     if (FOOTER_KEYS.includes(k)) {
       value = (data[k] === null ? '' : String(data[k])).replace(/\r\n/g, '\n').trim();
       if (value.length > 300) throw bad('TOO_LONG', `${k} must be at most 300 characters`, { field: k });
+    }
+    if (common.PRICE_TIER_KEYS.includes(k)) { // % ต่ำกว่าราคาปลีก 0–90 ทศนิยม 1 ตำแหน่ง · ว่าง = 0
+      const sv = data[k] === null || data[k] === '' ? '0' : String(data[k]).trim();
+      if (!/^\d{1,2}(\.\d)?$/.test(sv) || Number(sv) > 90) throw bad('INVALID_NUMBER', `${k} must be 0-90`, { field: k });
+      value = String(Number(sv));
     }
     if (k === 'qc_mode') value = common.oneOf(data[k], ['all', 'systems', 'off'], k);
     if (k === 'vat_enabled' || k === 'credit_enabled' || k === 'qc_self_check') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
