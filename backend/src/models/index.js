@@ -100,6 +100,7 @@ const Category = def('Category', 'categories', {
   name: str(100, false), name_th: str(100), name_en: str(100),
   spec_schema: { type: T.JSON, allowNull: false, defaultValue: [] }, // [{key,label,label_th,label_en,unit}]
   sku_prefix: { type: T.STRING(6), allowNull: true, unique: true }, // SKU = TK-{prefix}-000001 (เจ้าของ 2026-11-20) แก้ได้ที่ข้อมูลหลัก
+  track_serial: bool(false), // หมวดนี้บันทึกเลข serial ต่อชิ้นตอนขาย/ส่งมอบ (C62) เช่น กล้อง เครื่องเสียง
   is_active: bool(),
 });
 
@@ -448,6 +449,13 @@ const SalesReturn = def('SalesReturn', 'sales_returns', {
   total_thb: thb('total_thb'), refund_thb: thb('refund_thb'), note: str(255), user_id: fk(),
   rate_lak: { type: T.DECIMAL(18, 6), allowNull: true }, rate_usd: { type: T.DECIMAL(18, 6), allowNull: true }, // เรตตอนออกเอกสาร (รายงานเป็นกีบ/ดอลลาร์ กฎ E7)
 }, { indexes: [{ fields: ['return_date'] }] });
+// เลข serial ต่อชิ้น (C62): ผูกกับบรรทัดบิลที่ส่งของแล้ว (ขาย/สั่งจอง/งานซ่อม/ติดตั้ง) · ไม่บังคับตอนขาย (บิลขึ้นป้ายยังไม่ครบ)
+// sold = อยู่กับลูกค้า · returned = ลูกค้าคืนแล้ว (เลขเดิมขายใหม่ได้) · เลข sold ของสินค้าเดียวกันซ้ำกันไม่ได้
+const ItemSerial = def('ItemSerial', 'item_serials', {
+  order_item_id: fk(false), order_id: fk(false), product_id: fk(false), serial: str(80, false),
+  status: { type: T.ENUM('sold', 'returned'), allowNull: false, defaultValue: 'sold' },
+  return_id: fk(), returned_at: { type: T.DATE, allowNull: true }, user_id: fk(),
+}, { indexes: [{ fields: ['serial'] }, { fields: ['order_item_id'] }, { fields: ['product_id', 'serial'] }] });
 const SalesReturnItem = def('SalesReturnItem', 'sales_return_items', {
   return_id: fk(false), order_item_id: fk(false), product_id: fk(), service_id: fk(), qty: qty(),
   amount_thb: thb('amount_thb'), cost_thb: thb('cost_thb'), restock: bool(),
@@ -726,6 +734,9 @@ link(Installment, SalesOrder, 'order_id', 'order', 'installments');
 link(SalesReturn, SalesOrder, 'order_id', 'order', 'returns');
 link(SalesReturnItem, SalesReturn, 'return_id', 'return', 'items');
 link(SalesReturnItem, SalesOrderItem, 'order_item_id', 'order_item');
+link(ItemSerial, SalesOrderItem, 'order_item_id', 'order_item', 'serials');
+link(ItemSerial, SalesOrder, 'order_id', 'order', 'serials');
+link(ItemSerial, Product, 'product_id', 'product');
 link(JobOrder, SalesOrder, 'order_id', 'order', 'jobs');
 link(JobOrder, Customer, 'customer_id', 'customer');
 link(JobOrder, Vehicle, 'vehicle_id', 'vehicle', 'jobs');
@@ -846,7 +857,7 @@ module.exports = {
   Warehouse, StockLot, StockMovement, StockAdjustment, StockAdjustmentItem, StockTransfer, StockTransferItem,
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
   Rfq, RfqItem, RfqSupplier, SupplierQuote, SupplierQuoteItem, PoItemLink, GoodsReceiptIssue,
-  Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem,
+  Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem, ItemSerial,
   JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue,
   CheckItem, JobCheck, JobCheckResult, CHECK_STATUSES,
   FinanceCategory, FinanceEntry, CashTransaction, FinancialAccount, AccountTransfer,

@@ -57,7 +57,7 @@ const errs = (f) => (tried.value && missing(f) ? [' '] : []);
                   v-else-if="f.type === 'select'" v-model="form[f.key]" :label="f.label + (f.required ? ' *' : '')" :items="f.options"
                   item-title="title" item-value="value" :clearable="!f.required" :error-messages="errs(f)"
                 />
-                <v-switch v-else-if="f.type === 'switch'" v-model="form[f.key]" :label="f.label" />
+                <v-switch v-else-if="f.type === 'switch'" v-model="form[f.key]" :label="f.label" :hint="f.hint" :persistent-hint="!!f.hint" />
                 <DateField v-else-if="f.type === 'date'" v-model="form[f.key]" :label="f.label + (f.required ? ' *' : '')" />
                 <v-text-field
                   v-else v-model="form[f.key]" :label="f.label + (f.required ? ' *' : '')"

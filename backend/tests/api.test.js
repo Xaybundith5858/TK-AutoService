@@ -3708,3 +3708,59 @@ test('ประเภทบิลในรายการบิล (C58): ขา
   assert.equal(total, (await ok('owner', 'get', '/sales-orders?limit=1')).count);
   await fail('owner', 'get', '/sales-orders?kind=bogus', undefined, 400);
 });
+
+test('เลข serial ต่อชิ้น (C62): หมวดเปิด track_serial → ใส่ได้หลังส่งของ ≤ จำนวนส่ง−คืน, ซ้ำบิลอื่นไม่ได้, คืนของต้องเลือกเลข, เลขที่คืนขายใหม่ได้, ค้นหาได้', async () => {
+  const cat = await ok('owner', 'post', '/categories', { name: 'C62 ກ້ອງ', sku_prefix: 'C62SN', track_serial: true });
+  assert.equal(cat.track_serial, true);
+  const p = await ok('owner', 'post', '/products', { name: 'C62 dashcam', category_id: cat.id, price_retail: 100000, warranty_months: 12 });
+  const plain = await ok('owner', 'post', '/products', { name: 'C62 plain', price_retail: 100000 });
+  const po = await ok('owner', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p.id, qty: 5, unit_price: '100' }, { product_id: plain.id, qty: 1, unit_price: '100' }] });
+  await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: po.items.map((x) => ({ po_item_id: x.id, qty: x.qty })) });
+
+  // ขาย 2 ตัว ส่งเลย: ยังไม่ใส่เลข = บิลบอกขาด 2 (ไม่บังคับตอนขาย)
+  const sale = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 2 }, { item_type: 'product', product_id: plain.id, qty: 1 }], payments: cashThb(300000), deliver_now: true });
+  const line = sale.items.find((x) => x.product_id === p.id);
+  const pl = sale.items.find((x) => x.product_id === plain.id);
+  assert.deepEqual([line.track_serial, line.serial_need, line.serial_count, pl.track_serial, sale.serials_missing], [true, 2, 0, false, 2]);
+
+  await fail('sales', 'put', `/sales-order-items/${pl.id}/serials`, { serials: ['X1'] }, 409, 'SERIAL_NOT_TRACKED');
+  await fail('sales', 'put', `/sales-order-items/${line.id}/serials`, { serials: ['A1', 'B2', 'C3'] }, 400, 'TOO_MANY_SERIALS');
+  await fail('sales', 'put', `/sales-order-items/${line.id}/serials`, { serials: ['sn-1', 'SN-1'] }, 400, 'DUPLICATE_SERIAL');
+  await fail('sales', 'put', `/sales-order-items/${line.id}/serials`, { serials: ['x'.repeat(81)] }, 400, 'TOO_LONG');
+  await fail('technician', 'put', `/sales-order-items/${line.id}/serials`, { serials: ['SN-1'] }, 403);
+  let o = await ok('sales', 'put', `/sales-order-items/${line.id}/serials`, { serials: ['  SN-0001 ', 'SN-0002', ''] });
+  let l = o.items.find((x) => x.id === line.id);
+  assert.deepEqual(l.serials.map((s) => s.serial), ['SN-0001', 'SN-0002']);
+  assert.equal(o.serials_missing, 0);
+  // แก้พิมพ์ผิด: แทนรายการเดิม
+  o = await ok('sales', 'put', `/sales-order-items/${line.id}/serials`, { serials: ['SN-0001', 'SN-0003'] });
+  assert.deepEqual(o.items.find((x) => x.id === line.id).serials.map((s) => s.serial), ['SN-0001', 'SN-0003']);
+
+  // บิลอื่นใช้เลขเดียวกันไม่ได้ · สั่งจองยังไม่ส่ง = ใส่ไม่ได้
+  const sale2 = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 1 }], payments: cashThb(100000), deliver_now: true });
+  const line2 = sale2.items[0];
+  const e = await fail('sales', 'put', `/sales-order-items/${line2.id}/serials`, { serials: ['sn-0003'] }, 409, 'SERIAL_TAKEN');
+  assert.equal(e.error.details.number, sale.number);
+  const pre = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 1 }], deliver_now: false, payments: cashThb(50000) });
+  await fail('sales', 'put', `/sales-order-items/${pre.items[0].id}/serials`, { serials: ['SN-9'] }, 409, 'NOT_DELIVERED');
+
+  // คืน 1 ตัว: ต้องเลือกเลข · เลือกเลขที่ไม่อยู่ในบรรทัด = ผิด
+  const ret = (serials) => ({ items: [{ order_item_id: line.id, qty: 1, ...(serials ? { serials } : {}) }], refund_method: 'cash' });
+  await fail('sales', 'post', `/sales-orders/${sale.id}/return`, ret(), 400, 'SERIALS_REQUIRED');
+  await fail('sales', 'post', `/sales-orders/${sale.id}/return`, ret(['SN-NOPE']), 400, 'INVALID_SERIAL');
+  o = await ok('sales', 'post', `/sales-orders/${sale.id}/return`, ret(['sn-0003']));
+  l = o.items.find((x) => x.id === line.id);
+  assert.deepEqual(l.serials.map((s) => [s.serial, s.status]), [['SN-0001', 'sold'], ['SN-0003', 'returned']]);
+  assert.deepEqual([l.serial_need, l.serial_count, o.serials_missing], [1, 1, 0]);
+  // เลขที่คืนแล้วขายใหม่ได้
+  const o2 = await ok('sales', 'put', `/sales-order-items/${line2.id}/serials`, { serials: ['SN-0003'] });
+  assert.equal(o2.serials_missing, 0);
+
+  // ค้นหา: เลขบางส่วน · ล่าสุดก่อน · บอกบิล ลูกค้า ประกัน · ไม่ส่งเบอร์โทร
+  const s = (await ok('sales', 'get', '/serials?q=0003')).rows;
+  assert.deepEqual(s.map((r) => [r.serial, r.status, r.order.number]), [['SN-0003', 'sold', sale2.number], ['SN-0003', 'returned', sale.number]]);
+  assert.equal(s[0].order_item.warranty_months, 12);
+  assert.equal(s[0].order.customer?.phone, undefined);
+  assert.deepEqual((await ok('sales', 'get', '/serials?q=0')).rows, []); // สั้นกว่า 2 ตัว
+  await fail('technician', 'get', '/serials?q=SN', undefined, 403);
+});

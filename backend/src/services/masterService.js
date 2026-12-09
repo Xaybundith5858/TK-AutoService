@@ -249,7 +249,7 @@ const satangFields = (row, keys) => {
 };
 
 const categories = crud(m.Category, {
-  fields: ['name', 'name_th', 'name_en', 'spec_schema', 'sku_prefix', 'is_active'], order: [['id', 'ASC']],
+  fields: ['name', 'name_th', 'name_en', 'spec_schema', 'sku_prefix', 'track_serial', 'is_active'], order: [['id', 'ASC']],
   clean: (row) => {
     // prefix ของ SKU: ตัวใหญ่/ตัวเลข 2–6 ตัว ไม่ซ้ำหมวดอื่น (unique ในฐาน) · เปลี่ยนแล้วมีผลกับสินค้าใหม่เท่านั้น SKU เดิมคงเดิม
     if (row.sku_prefix !== undefined && row.sku_prefix !== null) {

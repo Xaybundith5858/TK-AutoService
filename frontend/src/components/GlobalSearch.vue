@@ -4,9 +4,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { thb } from '../utils/format';
+import { thb, date } from '../utils/format';
+import { useI18n } from 'vue-i18n';
 
 const app = useApp();
+const { t } = useI18n();
 const router = useRouter();
 const open = ref(false);
 const q = ref('');
@@ -20,6 +22,12 @@ const SOURCES = [
     map: (r) => ({ title: r.name, sub: [r.sku, r.brand].filter(Boolean).join(' · '), to: { name: 'products', query: { q: r.sku } } }) },
   { key: 'orders', icon: 'mdi-receipt-text-outline', tone: 'tone-navy', endpoint: '/sales-orders', can: () => app.can('sales.view'),
     map: (r) => ({ title: r.number, sub: r.customer?.name || '', right: thb(r.total_thb), to: { name: 'order', params: { id: r.id } } }) },
+  // เลข S/N (C62): เจอบิล ลูกค้า วันขาย · คืนแล้วบอกด้วย
+  { key: 'serials', icon: 'mdi-barcode', tone: 'tone-warning', endpoint: '/serials', can: () => app.can('sales.view'),
+    map: (r) => ({
+      title: r.serial, to: { name: 'order', params: { id: r.order_id } }, right: r.order?.number,
+      sub: [r.order_item?.description, r.order?.customer?.name, r.status === 'returned' ? t('sn.returned') : t('sn.soldOn', { d: date(r.createdAt) })].filter(Boolean).join(' · '),
+    }) },
   { key: 'customers', icon: 'mdi-account-outline', tone: 'tone-success', endpoint: '/customers', can: () => app.can('customers.manage', 'sales.view', 'jobs.view', 'finance.view'),
     map: (r) => ({ title: r.name, sub: [r.code, r.phone].filter(Boolean).join(' · '), to: { name: 'customer', params: { id: r.id } } }) },
   { key: 'jobs', icon: 'mdi-wrench-outline', tone: 'tone-violet', endpoint: '/jobs', can: () => app.can('jobs.view', 'jobs.work'),

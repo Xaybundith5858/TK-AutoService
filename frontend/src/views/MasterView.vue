@@ -33,7 +33,7 @@ const defs = computed(() => [
   {
     key: 'categories', perm: app.can('products.manage'), endpoint: '/categories', write: app.can('products.manage'),
     headers: [nameCol(), { key: 'sku_prefix', title: t('m.skuPrefix') }, { key: 'specs', title: t('m.specFields'), sortable: false }, activeCol()],
-    fields: [...names(), { key: 'sku_prefix', label: t('m.skuPrefix'), hint: t('m.skuPrefixHint'), required: true }, active(), { key: 'spec_schema', label: t('m.specFields'), cols: 12, default: [] }],
+    fields: [...names(), { key: 'sku_prefix', label: t('m.skuPrefix'), hint: t('m.skuPrefixHint'), required: true }, active(), { key: 'track_serial', label: t('sn.track'), hint: t('sn.trackHint'), type: 'switch', default: false, cols: 12 }, { key: 'spec_schema', label: t('m.specFields'), cols: 12, default: [] }],
     transform: (b) => ({ ...b, sku_prefix: (b.sku_prefix || '').trim().toUpperCase() }),
   },
   {
@@ -172,7 +172,7 @@ onMounted(async () => {
         <span v-if="item.is_diagnosis" class="chip-s ml-1">{{ $t('est.diag') }}</span>
       </template>
       <template #item.sku_prefix="{ item }"><span v-if="item.sku_prefix" class="num font-weight-medium">TK-{{ item.sku_prefix }}</span><span v-else class="text-warning text-caption">{{ $t('m.noPrefix') }}</span></template>
-      <template #item.specs="{ item }"><span class="muted text-caption">{{ (item.spec_schema || []).map((s) => s.label).join(', ') || '–' }}</span></template>
+      <template #item.specs="{ item }"><span class="muted text-caption">{{ (item.spec_schema || []).map((s) => s.label).join(', ') || '–' }}</span><v-chip v-if="item.track_serial" size="x-small" variant="tonal" class="ml-2" prepend-icon="mdi-barcode">{{ $t('sn.label') }}</v-chip></template>
       <template #item.price="{ item }"><span class="num">{{ item.pricing === 'hourly' ? (item.hourly_rate_thb ? `${thb(item.hourly_rate_thb)} / ${$t('est.h')}` : $t('m.shopRate')) : thb(item.price) }}</span></template>
       <template #item.pricing="{ item }">{{ item.pricing === 'hourly' ? $t('est.hourly') : $t('est.flat') }}</template>
       <template #item.warranty_days="{ item }"><span class="num">{{ item.warranty_days || '–' }}</span></template>

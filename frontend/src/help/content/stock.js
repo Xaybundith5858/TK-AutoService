@@ -161,9 +161,9 @@ export default [
   {
     id: 'master-data', icon: 'mdi-database-outline', roles: ['owner', 'manager', 'warehouse', 'accountant'], status: 'implemented',
     title: T('ຂໍ້ມູນຫຼັກ', 'ข้อมูลหลัก', 'Master data'),
-    summary: T('ຕັ້ງໝວດ (prefix SKU, ຊ່ອງສະເປັກ), ໜ່ວຍນັບ, ຍີ່ຫໍ້, ຜູ້ຜະລິດ, ບໍລິການ, ລະບົບງານສ້ອມ, ລາຍການກວດ/QC, ຜູ້ສະໜອງ, ສາງ ແລະ ໝວດລາຍຮັບ-ລາຍຈ່າຍ.',
-      'ตั้งหมวด (prefix SKU ช่องสเปก) หน่วยนับ ยี่ห้อ ผู้ผลิต บริการ ระบบงานซ่อม รายการตรวจ/QC ผู้ขาย คลัง และหมวดรายรับ-รายจ่าย',
-      'Set up categories (SKU prefix, spec fields), units, brands, manufacturers, services, repair systems, inspection/QC items, suppliers, warehouses and income/expense categories.'),
+    summary: T('ຕັ້ງໝວດ (prefix SKU, ຊ່ອງສະເປັກ, ເລກ S/N ຕໍ່ຊິ້ນ), ໜ່ວຍນັບ, ຍີ່ຫໍ້, ຜູ້ຜະລິດ, ບໍລິການ, ລະບົບງານສ້ອມ, ລາຍການກວດ/QC, ຜູ້ສະໜອງ, ສາງ ແລະ ໝວດລາຍຮັບ-ລາຍຈ່າຍ.',
+      'ตั้งหมวด (prefix SKU ช่องสเปก เลข S/N ต่อชิ้น) หน่วยนับ ยี่ห้อ ผู้ผลิต บริการ ระบบงานซ่อม รายการตรวจ/QC ผู้ขาย คลัง และหมวดรายรับ-รายจ่าย',
+      'Set up categories (SKU prefix, spec fields, S/N per item), units, brands, manufacturers, services, repair systems, inspection/QC items, suppliers, warehouses and income/expense categories.'),
     when: T('ກ່ອນເລີ່ມໃຊ້ງານ ແລະ ເມື່ອມີປະເພດໃໝ່.', 'ก่อนเริ่มใช้งาน และเมื่อมีประเภทใหม่', 'Before go-live and whenever a new type is needed.'),
     steps: [
       T('[[nav.gSystem]] › [[nav.master]]. ເລືອກໝວດຈາກເມນູດ້ານຊ້າຍ ແບ່ງ 4 ກຸ່ມ: [[nav.products]], [[m.grpRepair]], [[m.grpBuy]], [[nav.finance]] (ເຫັນສະເພາະທີ່ມີສິດ). ໂທລະສັບ: ກົດປຸ່ມໝວດດ້ານເທິງເພື່ອເລືອກ.', '[[nav.gSystem]] › [[nav.master]] เลือกหมวดจากเมนูด้านซ้าย แบ่ง 4 กลุ่ม: [[nav.products]] [[m.grpRepair]] [[m.grpBuy]] [[nav.finance]] (เห็นเฉพาะที่มีสิทธิ์) มือถือ: กดปุ่มหมวดด้านบนเพื่อเลือก', '[[nav.gSystem]] › [[nav.master]]. Pick a section from the left menu, grouped in 4: [[nav.products]], [[m.grpRepair]], [[m.grpBuy]], [[nav.finance]] (only those you may edit appear). On a phone tap the section button at the top.'),

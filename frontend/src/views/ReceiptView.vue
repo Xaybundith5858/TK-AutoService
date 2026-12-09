@@ -109,6 +109,7 @@ async function doPrint() {
       <div v-for="i in o.items" :key="i.id" class="item">
         <div class="name">{{ i.description }}</div>
         <div v-if="i.product?.sku" class="sku">{{ i.product.sku }}</div>
+        <div v-if="(i.serials || []).some((x) => x.status === 'sold')" class="sku" data-testid="rc-sn">S/N: {{ i.serials.filter((x) => x.status === 'sold').map((x) => x.serial).join(', ') }}</div>
         <div class="kv"><span>{{ qtyText(i) }} × {{ thb(i.unit_price_thb) }}</span><span>{{ thb(i.line_total_thb) }}</span></div>
         <div v-if="Number(i.discount_thb)" class="kv sub"><span>{{ rt('c.discount') }}</span><span>-{{ thb(i.discount_thb) }}</span></div>
       </div>

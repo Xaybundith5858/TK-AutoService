@@ -30,4 +30,5 @@ module.exports = [
   require('./026_rfq_quotes'),
   require('./027_purchase_suggest'),
   require('./028_receipt_issues'),
+  require('./029_item_serials'),
 ];

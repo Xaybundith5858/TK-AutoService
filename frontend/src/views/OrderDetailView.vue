@@ -1,6 +1,6 @@
 <script setup>
 import D from '../utils/decimal';
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, nextTick } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
@@ -125,15 +125,40 @@ function openReturn() {
   ret.value = {
     show: true, refund_method: 'cash', refund_currency: null, refund_account_id: null, note: '',
     lines: o.value.items.filter((i) => i.delivered_qty - i.returned_qty > 0)
-      .map((i) => ({ id: i.id, description: i.description, isProduct: i.item_type === 'product', max: i.delivered_qty - i.returned_qty, qty: 0, restock: true, unit: Math.round(i.net_total_thb / i.qty) })),
+      .map((i) => ({
+        id: i.id, description: i.description, isProduct: i.item_type === 'product', max: i.delivered_qty - i.returned_qty, qty: 0, restock: true, unit: Math.round(i.net_total_thb / i.qty),
+        sold: soldSerials(i), picked: [],
+      })),
   };
 }
+// คืนของที่มีเลข S/N: ต้องเลือกเลขที่กลับมาอย่างน้อยเท่าส่วนที่เกินจำนวนที่ยังอยู่กับลูกค้า (server ตอบ SERIALS_REQUIRED)
+const snNeed = (l) => (l.sold.length ? Math.max(l.sold.length - (l.max - (l.qty || 0)), 0) : 0);
+const snBad = (l) => l.qty > 0 && l.sold.length > 0 && (l.picked.length < snNeed(l) || l.picked.length > l.qty);
 const retTotal = computed(() => ret.value.lines.reduce((a, l) => a + (l.qty || 0) * l.unit, 0));
 const retRefund = computed(() => Math.max(retTotal.value - (o.value?.balance_thb || 0), 0));
 const doReturn = () => run(() => api.post(`/sales-orders/${props.id}/return`, {
-  items: ret.value.lines.filter((l) => l.qty > 0).map((l) => ({ order_item_id: l.id, qty: l.qty, restock: l.restock })),
+  items: ret.value.lines.filter((l) => l.qty > 0).map((l) => ({ order_item_id: l.id, qty: l.qty, restock: l.restock, ...(l.picked.length ? { serials: l.picked } : {}) })),
   refund_method: ret.value.refund_method, refund_currency: ret.value.refund_currency || undefined, refund_account_id: ret.value.refund_account_id || undefined, note: ret.value.note || null,
 }), () => { ret.value.show = false; });
+
+// ----- เลข S/N ต่อชิ้น (C62): หมวดที่เปิด track_serial · ใส่หลังส่งของ ไม่บังคับตอนขาย -----
+const soldSerials = (i) => (i.serials || []).filter((s) => s.status === 'sold');
+const snLeft = (i) => Math.max((i.serial_need || 0) - (i.serial_count || 0), 0);
+const canSerial = computed(() => app.can('sales.manage') && active.value);
+const sn = ref({ show: false, item: null, list: [] });
+const snBox = ref([]);
+function openSerials(i) {
+  const have = soldSerials(i).map((s) => s.serial);
+  sn.value = { show: true, item: i, list: Array.from({ length: Math.max(i.serial_need, have.length) }, (_, k) => have[k] || '') };
+  nextTick(() => { const k = sn.value.list.findIndex((v) => !v); snBox.value[k < 0 ? 0 : k]?.focus(); });
+}
+const saveSerials = () => run(() => api.put(`/sales-order-items/${sn.value.item.id}/serials`, { serials: sn.value.list }), () => { sn.value.show = false; });
+// เครื่องยิงบาร์โค้ดส่ง Enter ท้ายเลข → ไปช่องถัดไป · ช่องสุดท้าย = บันทึก
+function snEnter(k) {
+  if (k < sn.value.list.length - 1) snBox.value[k + 1]?.focus();
+  else saveSerials();
+}
+const snText = (i) => soldSerials(i).map((s) => s.serial).join(', ');
 
 // ----- ยกเลิก -----
 // ยกเลิก: รับเงินแล้วเลือก ริบมัดจำ (ค่าเริ่มต้น กฎ D17 — ลูกค้ายกเลิกเอง ร้านไม่คืน) หรือ คืนเงิน
@@ -197,7 +222,8 @@ const itemCols = () => [
 const warrantyStart = computed(() => (o.value?.deliveries || []).map((d) => d.delivery_date).sort()[0] || o.value?.order_date);
 const wText = (i) => warrantyText(i, t, warrantyStart.value); // หน้าจอ
 const wDoc = (i) => warrantyText(i, dt, warrantyStart.value); // เอกสาร (ภาษาเอกสาร)
-const itemRows = () => o.value.items.map((i, k) => ({ no: k + 1, description: [i.description, wDoc(i)].filter(Boolean).join('\n'), qty: i.qty, price: thb(i.unit_price_thb), discount: i.discount_thb ? thb(i.discount_thb) : '', total: thb(i.line_total_thb) }));
+const snDoc = (i) => (snText(i) ? `S/N: ${snText(i)}` : ''); // เลข S/N ใต้ชื่อสินค้าในเอกสาร (ใช้เคลมประกัน)
+const itemRows = () => o.value.items.map((i, k) => ({ no: k + 1, description: [i.description, snDoc(i), wDoc(i)].filter(Boolean).join('\n'), qty: i.qty, price: thb(i.unit_price_thb), discount: i.discount_thb ? thb(i.discount_thb) : '', total: thb(i.line_total_thb) }));
 const totalRows = () => [
   ...(o.value.discount_thb ? [[dt('c.subtotal'), thb(o.value.subtotal_thb)], [dt('c.discount'), `-${thb(o.value.discount_thb)}`]] : []),
   [dt('c.grandTotal'), `฿${thb(o.value.total_thb)}`, true],
@@ -221,7 +247,7 @@ function printDoc(kind, x) {
     doc = {
       ...base, title: dt('doc.deliveryNote'), number: x.number, meta: [[dt('c.date'), date(x.delivery_date)], [dt('doc.refOrder'), o.value.number]],
       columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'description', title: dt('c.item') }, { key: 'qty', title: dt('c.qty'), align: 'r' }],
-      rows: x.items.map((i, k) => ({ no: k + 1, description: byId[i.order_item_id]?.description, qty: i.qty })), totals: [],
+      rows: x.items.map((i, k) => ({ no: k + 1, description: [byId[i.order_item_id]?.description, byId[i.order_item_id] && snDoc(byId[i.order_item_id])].filter(Boolean).join('\n'), qty: i.qty })), totals: [],
       signatures: [dt('doc.signReceiver'), dt('doc.signSender')],
     };
   } else if (kind === 'sale') {
@@ -310,6 +336,7 @@ const doPrint = () => window.print();
         <div class="d-flex flex-column ga-4">
           <div class="card">
             <div class="card-head"><v-icon icon="mdi-format-list-bulleted" size="18" class="muted" />{{ $t('c.items_title') }}<span class="muted small ml-1">({{ o.items.length }})</span></div>
+            <v-alert v-if="active && o.serials_missing" type="warning" variant="tonal" density="compact" class="mx-4 mb-2" icon="mdi-barcode" data-testid="sn-missing">{{ $t('sn.missingBill', { n: o.serials_missing }) }}</v-alert>
             <v-table class="items-tbl">
               <thead>
                 <tr>
@@ -321,6 +348,13 @@ const doPrint = () => window.print();
               <tbody>
                 <tr v-for="i in o.items" :key="i.id">
                   <td><div class="font-weight-medium">{{ i.description }}</div><div class="small muted">{{ i.product?.sku || $t('c.service') }}</div><div v-if="wText(i)" class="small warranty"><v-icon icon="mdi-shield-check-outline" size="14" /> {{ wText(i) }}</div>
+                    <div v-if="i.track_serial && (i.serial_need || i.serials?.length)" class="sn-row small" data-testid="sn-row">
+                      <v-icon icon="mdi-barcode" size="14" class="muted" />
+                      <span v-if="snText(i)" class="num">{{ $t('sn.label') }}: {{ snText(i) }}</span>
+                      <span v-for="s in (i.serials || []).filter((x) => x.status === 'returned')" :key="s.id" class="num muted sn-ret">{{ s.serial }} ({{ $t('sn.returned') }})</span>
+                      <span v-if="snLeft(i)" class="sn-miss">{{ $t('sn.missing', { n: snLeft(i) }) }}</span>
+                      <v-btn v-if="canSerial && i.serial_need" size="x-small" variant="tonal" :color="snLeft(i) ? 'warning' : undefined" class="sn-btn" @click="openSerials(i)">{{ snText(i) ? $t('sn.edit') : $t('sn.add') }}</v-btn>
+                    </div>
                     <div v-for="k in poLinksOf(i)" :key="k.po_id + '-' + k.qty" class="small text-info po-link"><v-icon icon="mdi-truck-delivery-outline" size="14" /> {{ $t('sug.poLinks') }}:
                       <router-link v-if="canSeePo" :to="`/purchases/${k.po_id}`" class="num">{{ k.number }}</router-link><span v-else class="num">{{ k.number }}</span>
                       · {{ k.qty }} {{ i.product?.unit || '' }} · {{ $t('sug.poReceived', { r: k.received_stock, o: k.ordered_stock }) }}</div>
@@ -480,6 +514,25 @@ const doPrint = () => window.print();
       </v-card>
     </v-dialog>
 
+    <!-- เลข S/N ต่อชิ้น (C62) -->
+    <v-dialog v-model="sn.show" max-width="480">
+      <v-card v-if="sn.item">
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('sn.title') }}</v-card-title>
+        <v-card-subtitle class="px-5">{{ sn.item.description }} · {{ sn.item.product?.sku }}</v-card-subtitle>
+        <v-card-text class="px-5">
+          <div class="small muted mb-3">{{ $t('sn.hint') }}</div>
+          <v-text-field
+            v-for="(v, k) in sn.list" :key="k" :ref="(el) => { snBox[k] = el; }" v-model="sn.list[k]" :label="$t('sn.piece', { n: k + 1 })"
+            prepend-inner-icon="mdi-barcode-scan" maxlength="80" class="num" :data-testid="`sn-input-${k}`" data-enter-own @keydown.enter.prevent="snEnter(k)"
+          />
+        </v-card-text>
+        <v-card-actions class="px-5 pb-4">
+          <v-spacer /><v-btn variant="text" @click="sn.show = false">{{ $t('c.cancel') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" @click="saveSerials">{{ $t('c.save') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
     <!-- คืนสินค้า -->
     <v-dialog v-model="ret.show" max-width="640">
       <v-card v-if="o">
@@ -489,6 +542,12 @@ const doPrint = () => window.print();
             <div><div>{{ l.description }}</div><div class="small muted">{{ $t('sale.canReturn', { n: l.max }) }} · ฿{{ thb(l.unit) }}</div></div>
             <v-checkbox v-if="l.isProduct" v-model="l.restock" :label="$t('sale.restock')" />
             <MoneyInput v-model="l.qty" style="max-width: 100px" :aria-label="$t('c.qty')" />
+          </div>
+          <div v-for="l in ret.lines.filter((x) => x.qty > 0 && x.sold.length)" :key="`sn${l.id}`" class="sn-pick" data-testid="sn-pick">
+            <div class="small font-weight-medium" :class="{ 'text-error': snBad(l) }">{{ l.description }} — {{ $t('sn.returnPick', { n: snNeed(l) || l.qty }) }}</div>
+            <v-chip-group v-model="l.picked" multiple column>
+              <v-chip v-for="s in l.sold" :key="s.id" :value="s.id" filter variant="outlined" size="small" class="num">{{ s.serial }}</v-chip>
+            </v-chip-group>
           </div>
           <div class="sum-row mt-3"><span class="muted">{{ $t('doc.returnTotal') }}</span><span class="num">{{ thb(retTotal) }}</span></div>
           <template v-if="retRefund > 0">
@@ -504,7 +563,7 @@ const doPrint = () => window.print();
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="ret.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!ret.lines.some((l) => l.qty > 0) || ret.lines.some((l) => l.qty > l.max)" @click="doReturn">{{ $t('sale.return') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!ret.lines.some((l) => l.qty > 0) || ret.lines.some((l) => l.qty > l.max || snBad(l))" @click="doReturn">{{ $t('sale.return') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -628,6 +687,11 @@ const doPrint = () => window.print();
 }
 .small { font-size: var(--fs-xs); }
 .warranty { color: var(--c-success, inherit); display: flex; align-items: center; gap: 4px; }
+.sn-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 2px; overflow-wrap: anywhere; }
+.sn-miss { color: var(--c-warning); font-weight: 600; }
+.sn-ret { text-decoration: line-through; }
+@media (max-width: 700px) { .sn-btn { min-height: 40px; } } /* ปุ่มมือถือ ≥ 40px */
+.sn-pick { margin-top: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-border); border-radius: var(--r-sm); }
 .sum-row { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-1) 0; }
 .sum-row.total { font-size: var(--fs-md); font-weight: 700; border-top: 1px solid var(--c-border); margin-top: var(--sp-1); padding-top: var(--sp-2); }
 .sum-row.balance { font-weight: 700; border-top: 1px solid var(--c-border); margin-top: var(--sp-1); padding-top: var(--sp-2); }

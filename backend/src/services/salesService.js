@@ -2,7 +2,7 @@
 const {
   sequelize, Op, tx, Product, Service, Customer, Vehicle, User, Warehouse,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem,
-  Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem, JobOrder, DepositForfeit, OrderContact,
+  Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem, JobOrder, DepositForfeit, OrderContact, ItemSerial, Category,
 } = require('../models');
 const { bad, conflict, notFound, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
@@ -586,6 +586,7 @@ function returnItems(orderId, data, user) {
         }, t);
       }
       await item.update({ returned_qty: item.returned_qty + qty }, { transaction: t });
+      await returnSerials(item, it.serials, qty, doc, i, t);
       await SalesReturnItem.create({
         return_id: doc.id, order_item_id: item.id, product_id: item.product_id, service_id: item.service_id, qty, amount_thb, cost_thb, restock,
       }, { transaction: t });
@@ -683,7 +684,10 @@ async function getOrder(id) {
       { model: Customer, as: 'customer' }, { model: Vehicle, as: 'vehicle' },
       { model: User, as: 'salesperson', attributes: ['id', 'full_name'] },
       { model: Warehouse, as: 'warehouse', attributes: ['id', 'name'] },
-      { model: SalesOrderItem, as: 'items', include: [{ model: Product, as: 'product', attributes: ['id', 'sku', 'unit'] }] },
+      { model: SalesOrderItem, as: 'items', include: [
+        { model: Product, as: 'product', attributes: ['id', 'sku', 'unit'], include: [{ model: Category, as: 'category', attributes: ['id', 'track_serial'] }] },
+        { model: ItemSerial, as: 'serials', attributes: ['id', 'serial', 'status', 'returned_at'], separate: true, order: [['id', 'ASC']] },
+      ] },
       { model: Delivery, as: 'deliveries', include: [{ model: DeliveryItem, as: 'items' }] },
       { model: Payment, as: 'payments', include: [{ model: PaymentLine, as: 'lines' }, { model: User, as: 'user', attributes: ['id', 'full_name'] }] },
       { model: Installment, as: 'installments' },
@@ -697,7 +701,105 @@ async function getOrder(id) {
   if (!o) throw notFound('Sales order');
   const json = o.toJSON();
   json.balance_thb = balanceOf(o);
+  // เลข serial (C62): หมวดที่เปิด track_serial → บอกว่าต้องใส่กี่เลข (= ส่งแล้ว − คืนแล้ว) ใส่แล้วกี่เลข
+  for (const it of json.items) {
+    it.track_serial = !!it.product?.category?.track_serial;
+    it.serial_need = it.track_serial ? Math.max(it.delivered_qty - it.returned_qty, 0) : 0;
+    it.serial_count = (it.serials || []).filter((s) => s.status === 'sold').length;
+  }
+  json.serials_missing = json.items.reduce((a, it) => a + Math.max(it.serial_need - it.serial_count, 0), 0);
   return json;
+}
+
+// ---------- เลข serial ต่อชิ้น (ข้อสมมติ C62) ----------
+const SERIAL_MAX = 80;
+/** ทำความสะอาดรายการเลข: ตัดช่องว่างหัวท้าย/ซ้อน · ว่างทิ้ง · ยาวเกิน 80 หรือซ้ำในรายการ = ผิด (ตัวพิมพ์เล็ก/ใหญ่ถือว่าเหมือนกัน) */
+function cleanSerials(list, field = 'serials') {
+  if (!Array.isArray(list)) throw bad('INVALID_VALUE', `${field} must be a list`, { field });
+  const out = [];
+  const seen = new Set();
+  for (const raw of list) {
+    const s = String(raw ?? '').trim().replace(/\s+/g, ' ');
+    if (!s) continue;
+    if (s.length > SERIAL_MAX) throw bad('TOO_LONG', `Serial "${s.slice(0, 20)}…" is longer than ${SERIAL_MAX}`, { field, max: SERIAL_MAX });
+    const k = s.toUpperCase();
+    if (seen.has(k)) throw bad('DUPLICATE_SERIAL', `Serial ${s} is listed twice`, { field, serial: s });
+    seen.add(k);
+    out.push(s);
+  }
+  return out;
+}
+
+/**
+ * บันทึกเลข serial ของบรรทัดบิล (แทนรายการเดิมทั้งหมด — แก้พิมพ์ผิดได้) · ใส่ได้ไม่เกินจำนวนที่ส่งแล้ว − คืนแล้ว
+ * เลขที่อยู่กับลูกค้าคนอื่น (sold) ของสินค้าเดียวกันใช้ไม่ได้ (SERIAL_TAKEN บอกเลขบิล) · เลขที่ลูกค้าคืนแล้วขายใหม่ได้
+ * เช่น ขายกล้อง 2 ตัว ส่งแล้ว 2 → ใส่ได้ 2 เลข · ยังไม่ส่ง → ใส่ไม่ได้ (NOT_DELIVERED)
+ */
+function setSerials(orderItemId, data, user) {
+  return tx(null, async (t) => {
+    const item = await SalesOrderItem.findByPk(orderItemId, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!item) throw notFound('Order item');
+    const order = await SalesOrder.findByPk(item.order_id, { transaction: t });
+    if (order.status === 'cancelled') throw conflict('ORDER_CLOSED', 'Order is cancelled');
+    const product = item.product_id ? await Product.findByPk(item.product_id, { include: [{ model: Category, as: 'category' }], transaction: t }) : null;
+    if (!product?.category?.track_serial) throw conflict('SERIAL_NOT_TRACKED', 'This product category does not record serial numbers');
+    const serials = cleanSerials(data.serials);
+    const max = item.delivered_qty - item.returned_qty;
+    if (serials.length && max <= 0) throw conflict('NOT_DELIVERED', 'Serial numbers can be added after the item is delivered');
+    if (serials.length > max) throw bad('TOO_MANY_SERIALS', `Only ${max} item(s) delivered — got ${serials.length} serials`, { max });
+    if (serials.length) {
+      const taken = await ItemSerial.findOne({
+        where: { product_id: item.product_id, status: 'sold', serial: { [Op.in]: serials }, order_item_id: { [Op.ne]: item.id } },
+        include: [{ model: SalesOrder, as: 'order', attributes: ['id', 'number'] }], transaction: t,
+      });
+      if (taken) throw conflict('SERIAL_TAKEN', `Serial ${taken.serial} is already on bill ${taken.order?.number}`, { serial: taken.serial, order_id: taken.order_id, number: taken.order?.number });
+    }
+    const current = await ItemSerial.findAll({ where: { order_item_id: item.id, status: 'sold' }, transaction: t });
+    const want = new Set(serials.map((s) => s.toUpperCase()));
+    const have = new Set(current.map((s) => s.serial.toUpperCase()));
+    const removed = current.filter((s) => !want.has(s.serial.toUpperCase()));
+    const added = serials.filter((s) => !have.has(s.toUpperCase()));
+    if (removed.length) await ItemSerial.destroy({ where: { id: removed.map((s) => s.id) }, transaction: t });
+    for (const serial of added) {
+      await ItemSerial.create({ order_item_id: item.id, order_id: order.id, product_id: item.product_id, serial, user_id: user.id }, { transaction: t });
+    }
+    if (removed.length || added.length) {
+      await common.audit(user, 'update', 'item_serials', item.id, { number: order.number, product: product.sku, added, removed: removed.map((s) => s.serial) }, t);
+    }
+    return order.id;
+  });
+}
+
+/** ลูกค้าคืนของหมวด serial: เลือกเลขที่คืน (it.serials = id หรือเลข) · ต้องเลือกพอให้เลขที่เหลือ ≤ จำนวนที่ยังอยู่กับลูกค้า (SERIALS_REQUIRED) */
+async function returnSerials(item, picked, qty, doc, i, t) {
+  const sold = await ItemSerial.findAll({ where: { order_item_id: item.id, status: 'sold' }, transaction: t, lock: t.LOCK.UPDATE });
+  if (!sold.length) return;
+  const keys = (Array.isArray(picked) ? picked : []).map((x) => String(x).trim().toUpperCase()).filter(Boolean);
+  const chosen = sold.filter((s) => keys.includes(String(s.id)) || keys.includes(s.serial.toUpperCase()));
+  if (chosen.length < keys.length) throw bad('INVALID_SERIAL', `items[${i}].serials has a serial that is not on this line`, { field: `items[${i}].serials` });
+  if (chosen.length > qty) throw bad('TOO_MANY_SERIALS', `items[${i}]: returning ${qty} but ${chosen.length} serials picked`, { max: qty });
+  const need = sold.length - (item.delivered_qty - item.returned_qty); // returned_qty อัปเดตแล้ว
+  if (chosen.length < need) throw bad('SERIALS_REQUIRED', `items[${i}]: pick which ${need} serial(s) come back`, { field: `items[${i}].serials`, need, order_item_id: item.id });
+  if (chosen.length) {
+    await ItemSerial.update({ status: 'returned', return_id: doc.id, returned_at: new Date() }, { where: { id: chosen.map((s) => s.id) }, transaction: t });
+  }
+}
+
+/** ค้นเลข serial (Ctrl+K / หน้ารับประกัน): เลขบางส่วนก็เจอ · ล่าสุดก่อน · บอกบิล ลูกค้า วันส่งของ ประกัน */
+async function searchSerials(query) {
+  const q = String(query.q || '').trim();
+  if (q.length < 2) return { rows: [] };
+  const limit = Math.min(parseInt(query.limit, 10) || 20, 100);
+  const rows = await ItemSerial.findAll({
+    where: { serial: { [Op.like]: `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` } },
+    include: [
+      { model: SalesOrder, as: 'order', attributes: ['id', 'number', 'status'], include: [{ model: Customer, as: 'customer', attributes: ['id', 'name'] }] },
+      { model: SalesOrderItem, as: 'order_item', attributes: ['id', 'description', 'warranty_months', 'warranty_km', 'warranty_terms'] },
+      { model: Product, as: 'product', attributes: ['id', 'sku'] },
+    ],
+    order: [['id', 'DESC']], limit,
+  });
+  return { rows: rows.map((r) => r.toJSON()) };
 }
 
 // ประเภทบิล (อ่านอย่างเดียว ไม่มีช่องใน DB — ข้อสมมติ C58): งานซ่อม / งานติดตั้ง มาจาก job_orders.order_id ·
@@ -776,5 +878,5 @@ module.exports = {
   recalcOrder, payInner, refundInner, once, clientRef,
   createQuotation, getQuotation, listQuotations, cancelQuotation, convertQuotation,
   createOrder, deliver, deliverInner, lockOrder, openJobOrder, appendJobItems, pay, voidPayment, returnItems, cancelOrder, addContact, setPickupDeadline, markReceiptPrinted,
-  getOrder, listOrders, getPayment, customerExposure, balanceOf, CHANNELS, TERMS,
+  getOrder, listOrders, getPayment, customerExposure, balanceOf, CHANNELS, TERMS, setSerials, searchSerials,
 };
