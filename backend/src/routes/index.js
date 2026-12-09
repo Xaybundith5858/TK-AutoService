@@ -185,6 +185,7 @@ r.post('/jobs/:id/estimate-approvals', need('jobs.manage'), upload, h(oc.approve
 r.put('/jobs/:id/technician-shares', need('jobs.approve'), h(oc.setTechnicianShares));
 r.post('/jobs/:id/deposit-waiver', need('jobs.approve'), h(oc.waiveDeposit));
 // R-3: เบิกอะไหล่ = ช่างที่ได้รับงาน/คลัง/ผู้จัดการ (RQ-10) · ปิดบิล = ผู้จัดการใบงาน · ส่งรถ+รับเงิน = ผู้จัดการใบงานหรือฝ่ายขาย
+r.put('/jobs/:id/serials', need('jobs.approve', 'jobs.work', 'stock.manage'), h(oc.setLineSerials));
 r.post('/jobs/:id/part-issues', need('jobs.approve', 'jobs.work', 'stock.manage'), h(oc.issueParts));
 r.post('/jobs/:id/repair-close', need('jobs.manage'), h(oc.closeRepair));
 r.post('/jobs/:id/handover', need('jobs.manage', 'sales.manage'), h(oc.handover));

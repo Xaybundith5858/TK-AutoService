@@ -2,7 +2,7 @@
 const {
   sequelize, Op, tx, Product, Service, Customer, Vehicle, User, Warehouse,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem,
-  Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem, JobOrder, DepositForfeit, OrderContact, ItemSerial, Category,
+  Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem, JobOrder, DepositForfeit, OrderContact, ItemSerial, Category, JobEstimateLine,
 } = require('../models');
 const { bad, conflict, notFound, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
@@ -702,9 +702,14 @@ async function getOrder(id) {
   const json = o.toJSON();
   json.balance_thb = balanceOf(o);
   // เลข serial (C62): หมวดที่เปิด track_serial → บอกว่าต้องใส่กี่เลข (= ส่งแล้ว − คืนแล้ว) ใส่แล้วกี่เลข
+  // บิลงานซ่อมก่อนส่งรถ: นับตามจำนวนที่ช่างเบิกแล้ว (issued_qty) — ใส่เลขได้ตั้งแต่ติดตั้ง
+  const pending = json.items.filter((it) => it.product?.category?.track_serial && !it.delivered_qty).map((it) => it.id);
+  const issued = new Map(pending.length
+    ? (await JobEstimateLine.findAll({ where: { order_item_id: { [Op.in]: pending } }, attributes: ['order_item_id', 'issued_qty'] })).map((l) => [l.order_item_id, l.issued_qty])
+    : []);
   for (const it of json.items) {
     it.track_serial = !!it.product?.category?.track_serial;
-    it.serial_need = it.track_serial ? Math.max(it.delivered_qty - it.returned_qty, 0) : 0;
+    it.serial_need = it.track_serial ? Math.max(it.delivered_qty ? it.delivered_qty - it.returned_qty : (issued.get(it.id) || 0), 0) : 0;
     it.serial_count = (it.serials || []).filter((s) => s.status === 'sold').length;
   }
   json.serials_missing = json.items.reduce((a, it) => a + Math.max(it.serial_need - it.serial_count, 0), 0);
@@ -735,8 +740,15 @@ function cleanSerials(list, field = 'serials') {
  * เลขที่อยู่กับลูกค้าคนอื่น (sold) ของสินค้าเดียวกันใช้ไม่ได้ (SERIAL_TAKEN บอกเลขบิล) · เลขที่ลูกค้าคืนแล้วขายใหม่ได้
  * เช่น ขายกล้อง 2 ตัว ส่งแล้ว 2 → ใส่ได้ 2 เลข · ยังไม่ส่ง → ใส่ไม่ได้ (NOT_DELIVERED)
  */
-function setSerials(orderItemId, data, user) {
-  return tx(null, async (t) => {
+/** จำนวนชิ้นที่ใส่เลขได้: ส่งแล้ว − คืนแล้ว · บิลงานซ่อมที่ยังไม่ส่งรถ = จำนวนที่เบิกจากคลังแล้ว (ของอยู่บนรถลูกค้าแล้ว) */
+async function serialMax(item, t) {
+  if (item.delivered_qty > 0) return item.delivered_qty - item.returned_qty;
+  const line = await JobEstimateLine.findOne({ where: { order_item_id: item.id }, attributes: ['issued_qty'], transaction: t });
+  return line ? line.issued_qty : 0;
+}
+
+function setSerials(orderItemId, data, user, outer = null) {
+  return tx(outer, async (t) => {
     const item = await SalesOrderItem.findByPk(orderItemId, { transaction: t, lock: t.LOCK.UPDATE });
     if (!item) throw notFound('Order item');
     const order = await SalesOrder.findByPk(item.order_id, { transaction: t });
@@ -744,7 +756,7 @@ function setSerials(orderItemId, data, user) {
     const product = item.product_id ? await Product.findByPk(item.product_id, { include: [{ model: Category, as: 'category' }], transaction: t }) : null;
     if (!product?.category?.track_serial) throw conflict('SERIAL_NOT_TRACKED', 'This product category does not record serial numbers');
     const serials = cleanSerials(data.serials);
-    const max = item.delivered_qty - item.returned_qty;
+    const max = await serialMax(item, t);
     if (serials.length && max <= 0) throw conflict('NOT_DELIVERED', 'Serial numbers can be added after the item is delivered');
     if (serials.length > max) throw bad('TOO_MANY_SERIALS', `Only ${max} item(s) delivered — got ${serials.length} serials`, { max });
     if (serials.length) {

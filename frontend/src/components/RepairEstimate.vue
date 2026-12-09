@@ -1,7 +1,7 @@
 <script setup>
 // ใบประเมินราคางานซ่อม (R-2): บรรทัดค่าแรง/อะไหล่/อะไหล่ลูกค้า → ส่ง WhatsApp → บันทึกคำตอบลูกค้า → รายการที่อนุมัติเข้าบิล
 // ช่างเห็นรายการแต่ไม่เห็นราคา (server ตัดช่องราคาออก) · ราคาจริงคิดที่ server หน้าจอคำนวณเพื่อแสดงตัวอย่าง
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
@@ -68,6 +68,39 @@ function saveIssue() {
   run(() => api.post(`/jobs/${props.job.id}/part-issues`, { estimate_line_id: x.line.id, qty: x.dir * n, warehouse_id: x.dir > 0 ? x.warehouse_id || undefined : undefined }),
     t(x.dir > 0 ? 'rc.issuedOk' : 'rc.returnedOk', { d: x.line.description, n })).then((ok) => { if (ok) iss.value.show = false; });
 }
+
+// ----- เลข S/N ต่อชิ้น (C62): อะไหล่หมวดที่เปิด track_serial · ใส่ได้หลังเบิก ไม่เกินจำนวนที่เบิก (ปิดบิลแล้ว = จำนวนที่ใช้) -----
+const tracks = (l) => issuable(l) && !!l.product?.category?.track_serial && !!l.order_item_id;
+const itemOf = (l) => (props.job.order?.items || []).find((x) => x.id === l.order_item_id);
+const snSold = (l) => (itemOf(l)?.serials || []).filter((s) => s.status === 'sold');
+const snNeed = (l) => (props.job.closed_at ? (l.used_qty ?? l.issued_qty ?? 0) : (l.issued_qty || 0));
+const snLeft = (l) => Math.max(snNeed(l) - snSold(l).length, 0);
+const snText = (l) => snSold(l).map((s) => s.serial).join(', ');
+// ส่งรถแล้ว server ไม่รับที่หน้างาน (JOB_CLOSED) → แก้ที่หน้าบิล
+const canSerial = computed(() => canIssue.value && !['delivered', 'cancelled'].includes(props.job.repair_status));
+const sn = ref({ show: false });
+const snBox = ref([]);
+function openSerials(l) {
+  const have = snSold(l).map((s) => s.serial);
+  sn.value = { show: true, line: l, list: Array.from({ length: Math.max(snNeed(l), have.length) }, (_, k) => have[k] || '') };
+  nextTick(() => { const k = sn.value.list.findIndex((v) => !v); snBox.value[k < 0 ? 0 : k]?.focus(); });
+}
+function saveSerials() {
+  run(() => api.put(`/jobs/${props.job.id}/serials`, { estimate_line_id: sn.value.line.id, serials: sn.value.list })).then((ok) => { if (ok) sn.value.show = false; });
+}
+// เครื่องยิงบาร์โค้ดส่ง Enter ท้ายเลข → ไปช่องถัดไป · ช่องสุดท้าย = บันทึก
+function snEnter(k) {
+  if (k < sn.value.list.length - 1) snBox.value[k + 1]?.focus();
+  else saveSerials();
+}
+// คืนอะไหล่จนเหลือน้อยกว่าจำนวนเลข → ต้องลบเลขของชิ้นที่คืนก่อน (server ตอบ SERIALS_OVER)
+const issSnBlock = computed(() => {
+  const x = iss.value;
+  if (!x.show || x.dir > 0 || !tracks(x.line)) return null;
+  const n = snSold(x.line).length;
+  const m = (x.line.issued_qty || 0) - (Number(x.qty) || 0);
+  return n > m ? { n, m: Math.max(m, 0) } : null;
+});
 
 // ประวัติเบิก/คืน: server เก็บแถวละล็อต — รวมแถวของการกดครั้งเดียวกัน (บรรทัด+ทิศ+ผู้ทำ+เวลาเดียวกัน) ให้อ่านเป็นรายการเดียว
 const issueHistory = computed(() => {
@@ -291,6 +324,13 @@ function saveAnswer() {
                 <v-btn v-if="(l.issued_qty || 0) < l.qty" size="small" variant="tonal" color="primary" prepend-icon="mdi-tray-arrow-up" class="ml-1" @click="openIssue(l, 1)">{{ $t('rc.issue') }}</v-btn>
                 <v-btn v-if="l.issued_qty > 0" size="small" variant="text" prepend-icon="mdi-tray-arrow-down" @click="openIssue(l, -1)">{{ $t('rc.return') }}</v-btn>
               </template>            </div>
+            <div v-if="tracks(l) && (snNeed(l) || snSold(l).length)" class="sn-row small" data-testid="sn-row">
+              <v-icon icon="mdi-barcode" size="14" class="muted" />
+              <span v-if="snText(l)" class="num">{{ $t('sn.label') }}: {{ snText(l) }}</span>
+              <span v-if="snLeft(l)" class="sn-miss">{{ $t('sn.missing', { n: snLeft(l) }) }}</span>
+              <v-btn v-if="canSerial && snNeed(l)" size="x-small" variant="tonal" :color="snLeft(l) ? 'warning' : undefined" class="sn-btn" @click="openSerials(l)">{{ snText(l) ? $t('sn.edit') : $t('sn.add') }}</v-btn>
+              <router-link v-else-if="job.repair_status === 'delivered' && job.order_id && showPrice" :to="`/orders/${job.order_id}`" class="muted">{{ $t('sn.billAfter') }}</router-link>
+            </div>
           </div>
           <span class="chip" :class="`tone-${STATUS_TONE[l.status]}`">{{ $t(`est.status.${l.status}`) }}</span>
           <span v-if="showPrice" class="amt">
@@ -443,12 +483,36 @@ function saveAnswer() {
           <v-text-field
             v-model="iss.qty" :label="`${$t('c.qty')} *`" inputmode="numeric" autofocus
             :hint="iss.dir > 0 ? $t('rc.maxIssue', { n: iss.max, a: iss.line.qty }) : $t('rc.maxReturn', { n: iss.max })" persistent-hint
-            :error-messages="iss.qty !== '' && !issQtyOk ? [' '] : []" @keydown.enter="issQtyOk && !busy && saveIssue()"
+            :error-messages="iss.qty !== '' && !issQtyOk ? [' '] : []" @keydown.enter="issQtyOk && !busy && !issSnBlock && saveIssue()"
           />
+          <div v-if="issSnBlock" class="alert-soft mt-3" data-testid="sn-return-first">
+            <v-icon icon="mdi-barcode" size="16" />
+            <span class="flex-grow-1">{{ $t('sn.returnFirst', issSnBlock) }}</span>
+            <v-btn size="small" variant="tonal" color="warning" @click="iss.show = false; openSerials(iss.line)">{{ $t('sn.edit') }}</v-btn>
+          </div>
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="iss.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn variant="flat" color="primary" :disabled="!issQtyOk" :loading="busy" @click="saveIssue">{{ iss.dir > 0 ? $t('rc.issue') : $t('rc.return') }}</v-btn>
+          <v-btn variant="flat" color="primary" :disabled="!issQtyOk || !!issSnBlock" :loading="busy" @click="saveIssue">{{ iss.dir > 0 ? $t('rc.issue') : $t('rc.return') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- เลข S/N ต่อชิ้น (C62) -->
+    <v-dialog v-model="sn.show" max-width="480">
+      <v-card v-if="sn.show">
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('sn.title') }}</v-card-title>
+        <v-card-subtitle class="px-5">{{ sn.line.description }} · {{ sn.line.product?.sku }}</v-card-subtitle>
+        <v-card-text class="px-5">
+          <div class="small muted mb-3">{{ $t('sn.hint') }}</div>
+          <v-text-field
+            v-for="(v, k) in sn.list" :key="k" :ref="(el) => { snBox[k] = el; }" v-model="sn.list[k]" :label="$t('sn.piece', { n: k + 1 })"
+            prepend-inner-icon="mdi-barcode-scan" maxlength="80" class="num" :data-testid="`sn-input-${k}`" data-enter-own @keydown.enter.prevent="snEnter(k)"
+          />
+        </v-card-text>
+        <v-card-actions class="px-5 pb-4">
+          <v-spacer /><v-btn variant="text" @click="sn.show = false">{{ $t('c.cancel') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" @click="saveSerials">{{ $t('c.save') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -547,6 +611,9 @@ function saveAnswer() {
 .claim-box { border: 1px solid var(--c-border); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
 .claim.diag { background: var(--c-info-soft); color: var(--c-info); }
 .wrap { white-space: normal; overflow-wrap: anywhere; }
+.sn-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; overflow-wrap: anywhere; }
+.sn-miss { color: var(--c-warning); font-weight: 600; }
+@media (max-width: 700px) { .sn-btn { min-height: 40px; } } /* ปุ่มมือถือ ≥ 40px */
 @media (max-width: 600px) {
   .line { grid-template-columns: auto minmax(0, 1fr) auto; }
   .line .chip { grid-column: 2; justify-self: start; }

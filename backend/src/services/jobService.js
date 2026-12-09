@@ -1,7 +1,7 @@
 // ใบงานบริการ: นัดหมาย → มอบหมายช่าง → เริ่มงาน → จบงาน (ตัด stock อะไหล่ + เริ่มรับประกัน)
 const {
   Op, tx, JobOrder, JobTechnician, JobPhoto, Warranty, SalesOrder, SalesOrderItem, Service, Customer, Vehicle, User, Product, RepairSystem,
-  JobEstimateLine, JobApproval, JobPartIssue, Warehouse, StockLot,
+  JobEstimateLine, JobApproval, JobPartIssue, Warehouse, StockLot, ItemSerial, Category,
 } = require('../models');
 const estimate = require('./repairEstimateService');
 const repairClose = require('./repairCloseService');
@@ -346,10 +346,10 @@ const jobInclude = (full) => [
   { model: Vehicle, as: 'vehicle' },
   { model: JobTechnician, as: 'technicians', include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] },
   { model: SalesOrder, as: 'order', attributes: ['id', 'number', 'status', 'total_thb', 'paid_thb', 'returned_thb', 'payment_term'],
-    ...(full ? { include: [{ model: SalesOrderItem, as: 'items', attributes: ['id', 'item_type', 'product_id', 'service_id', 'description', 'qty', 'unit_price_thb', 'line_total_thb', 'delivered_qty', 'warranty_months', 'warranty_km'],
-      include: [{ model: Product, as: 'product', attributes: ['id', 'sku', 'unit'] }] }] } : {}) },
+    ...(full ? { include: [{ model: SalesOrderItem, as: 'items', attributes: ['id', 'item_type', 'product_id', 'service_id', 'description', 'qty', 'unit_price_thb', 'line_total_thb', 'delivered_qty', 'returned_qty', 'warranty_months', 'warranty_km'],
+      include: [{ model: Product, as: 'product', attributes: ['id', 'sku', 'unit'] }, { model: ItemSerial, as: 'serials', attributes: ['id', 'serial', 'status'], separate: true, order: [['id', 'ASC']] }] }] } : {}) },
   ...(full ? [{ model: JobPhoto, as: 'photos' }, { model: Warranty, as: 'warranties' },
-    { model: JobEstimateLine, as: 'estimate_lines', include: [{ model: Product, as: 'product', attributes: ['id', 'sku', 'unit'] }, { model: Service, as: 'service', attributes: ['id', 'code', 'pricing'] }] },
+    { model: JobEstimateLine, as: 'estimate_lines', include: [{ model: Product, as: 'product', attributes: ['id', 'sku', 'unit'], include: [{ model: Category, as: 'category', attributes: ['id', 'track_serial'] }] }, { model: Service, as: 'service', attributes: ['id', 'code', 'pricing'] }] },
     { model: JobApproval, as: 'approvals', include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] },
     { model: User, as: 'waived_by', attributes: ['id', 'full_name'] },
     { model: User, as: 'returned_user', attributes: ['id', 'full_name'] },

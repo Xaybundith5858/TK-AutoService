@@ -2,7 +2,7 @@
 // docs/REPAIR_R3_DESIGN.md · กฎ RQ-8…RQ-15, C33–C37 (BUSINESS_RULES หมวด J)
 const Decimal = require('decimal.js');
 const {
-  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobPartIssue, StockLot, StockMovement, SalesOrderItem, Warranty, JobCheck,
+  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobPartIssue, StockLot, StockMovement, SalesOrderItem, Warranty, JobCheck, ItemSerial,
 } = require('../models');
 const { bad, conflict, notFound, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
@@ -95,6 +95,29 @@ async function returnInner(job, line, qty, user, t, { log = true, note = null } 
   return cost;
 }
 
+/** เลข S/N ที่ใส่ไว้ของบรรทัด (C62) — คืน/ใช้น้อยกว่าจำนวนเลข ต้องลบเลขที่ไม่ได้ใช้ก่อน (ไม่รู้ว่าชิ้นไหนกลับคลัง) */
+async function assertSerialsFit(line, keep, t) {
+  if (!line.order_item_id) return;
+  const n = await ItemSerial.count({ where: { order_item_id: line.order_item_id, status: 'sold' }, transaction: t });
+  if (n > keep) throw conflict('SERIALS_OVER', `${n} S/N recorded but only ${keep} part(s) stay on the car — remove the S/N of the parts coming back first`, { count: n, max: keep, line: line.id });
+}
+
+/**
+ * ใส่/แก้เลข S/N ของอะไหล่ที่เบิกแล้ว จากหน้างานซ่อม (C62) — ช่างที่ได้รับงาน / คลัง / ผู้จัดการ (เหมือนสิทธิ์เบิก)
+ * ใส่ได้ไม่เกินจำนวนที่เบิก เช่น เบิกกล้อง 2 ตัว → ใส่ได้ 2 เลข · ยังไม่เบิก → NOT_DELIVERED · ใช้ตรวจเลขซ้ำแบบเดียวกับหน้าบิล
+ */
+function setLineSerials(jobId, data, user) {
+  return tx(null, async (t) => {
+    const job = await lockRepair(jobId, t);
+    await assertCanIssue(job, user, t);
+    const line = await JobEstimateLine.findOne({ where: { id: money.int(data.estimate_line_id, 'estimate_line_id', 1), job_id: job.id }, transaction: t, lock: t.LOCK.UPDATE });
+    if (!line) throw notFound('Estimate line');
+    if (line.line_type !== 'part' || !line.order_item_id) throw conflict('SERIAL_NOT_TRACKED', 'Only shop parts on the bill take S/N');
+    await sales.setSerials(line.order_item_id, { serials: data.serials }, user, t);
+    return job.id;
+  });
+}
+
 async function partLine(job, lineId, t) {
   const line = await JobEstimateLine.findOne({ where: { id: lineId, job_id: job.id }, transaction: t, lock: t.LOCK.UPDATE });
   if (!line) throw notFound('Estimate line');
@@ -123,6 +146,7 @@ function issueParts(jobId, data, user) {
       cost += await issueInner(job, line, qty, data.warehouse_id, user, t);
     } else {
       if (-qty > line.issued_qty) throw conflict('OVER_RETURN', `Only ${line.issued_qty} taken`, { max: line.issued_qty });
+      await assertSerialsFit(line, line.issued_qty + qty, t);
       cost -= await returnInner(job, line, -qty, user, t);
     }
     await line.update({ issued_qty: line.issued_qty + qty, issued_cost_thb: cost }, { transaction: t });
@@ -199,6 +223,7 @@ function close(jobId, data, user) {
       } else if (l.line_type === 'part') {
         const used = x.used_qty == null || x.used_qty === '' ? l.issued_qty : money.int(x.used_qty, `lines[${i}].used_qty`, 0, l.qty);
         let cost = l.issued_cost_thb;
+        await assertSerialsFit(l, used, t);
         if (used > l.issued_qty) cost += await issueInner(job, l, used - l.issued_qty, data.warehouse_id, user, t);
         else if (used < l.issued_qty) cost -= await returnInner(job, l, l.issued_qty - used, user, t, { note: 'close' });
         await l.update({ used_qty: used, issued_qty: used, issued_cost_thb: cost }, { transaction: t });
@@ -328,6 +353,13 @@ function handover(jobId, data, user) {
 /** ยกเลิกงาน: คืนอะไหล่ที่เบิกทั้งหมดเข้าล็อตเดิม (C36) — เรียกใน transaction ของการยกเลิก */
 async function returnAllParts(job, user, t) {
   const lines = await JobEstimateLine.findAll({ where: { job_id: job.id, issued_qty: { [Op.gt]: 0 } }, transaction: t, lock: t.LOCK.UPDATE });
+  // ยกเลิก = อะไหล่ทุกชิ้นกลับคลัง → เลข S/N ที่ใส่ไว้ไม่อยู่กับลูกค้าแล้ว ลบทิ้ง (เลขนั้นขายใหม่ได้)
+  const items = lines.map((l) => l.order_item_id).filter(Boolean);
+  const gone = items.length ? await ItemSerial.findAll({ where: { order_item_id: { [Op.in]: items }, status: 'sold' }, transaction: t }) : [];
+  if (gone.length) {
+    await ItemSerial.destroy({ where: { id: gone.map((s) => s.id) }, transaction: t });
+    await common.audit(user, 'update', 'item_serials', job.id, { job: job.number, removed: gone.map((s) => s.serial), note: 'cancel' }, t);
+  }
   for (const l of lines) {
     await returnInner(job, l, l.issued_qty, user, t, { note: 'cancel' });
     await l.update({ issued_qty: 0, issued_cost_thb: 0 }, { transaction: t });
@@ -358,4 +390,4 @@ async function vehicleWarranties(job) {
   }));
 }
 
-module.exports = { issueParts, close, handover, returnAllParts, warrantyActive, vehicleWarranties };
+module.exports = { setLineSerials, issueParts, close, handover, returnAllParts, warrantyActive, vehicleWarranties };

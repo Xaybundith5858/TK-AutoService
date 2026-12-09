@@ -143,6 +143,7 @@ module.exports = {
   },
   waiveDeposit: async (req) => hideJob(req, await jobs.get(await estimate.waiveDeposit(id(req), req.body, req.user), req.user)),
   // R-3: เบิก/คืนอะไหล่ · ปิดงาน/ออกบิล · ส่งรถ/รับเงิน
+  setLineSerials: async (req) => hideJob(req, await jobs.get(await repairClose.setLineSerials(id(req), req.body, req.user), req.user)),
   issueParts: async (req) => hideJob(req, await jobs.get(await repairClose.issueParts(id(req), req.body, req.user), req.user)),
   closeRepair: async (req) => hideJob(req, await jobs.get(await repairClose.close(id(req), req.body, req.user), req.user)),
   returnCar: async (req) => hideJob(req, await jobs.get(await jobs.returnCar(id(req), req.body, req.user), req.user)),

@@ -3764,3 +3764,63 @@ test('เลข serial ต่อชิ้น (C62): หมวดเปิด tra
   assert.deepEqual((await ok('sales', 'get', '/serials?q=0')).rows, []); // สั้นกว่า 2 ตัว
   await fail('technician', 'get', '/serials?q=SN', undefined, 403);
 });
+
+test('S/N ในงานซ่อม (C62): ใส่ได้หลังเบิก ≤ จำนวนเบิก (ช่างในงาน/คลัง/ผู้จัดการ), คืน/ใช้น้อยกว่าเลข = ลบเลขก่อน, ปิดบิล+ส่งรถเลขตามไป, ยกเลิกงานลบเลข', async () => {
+  await ok('owner', 'put', '/settings', { qc_mode: 'off' });
+  const cat = await ok('owner', 'post', '/categories', { name: 'C62R ກ້ອງ', sku_prefix: 'C62RS', track_serial: true });
+  const p = await ok('owner', 'post', '/products', { name: 'C62R dashcam', category_id: cat.id, price_retail: 100000 });
+  const po = await ok('owner', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p.id, qty: 4, unit_price: '100' }] });
+  await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 4 }] });
+  const tech = await m.User.findOne({ where: { username: 'technician' } });
+  const newJob = async (qty) => {
+    const job = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: await freshCar(), odometer_in: 1000, symptom: 'C62R', technician_ids: [tech.id] });
+    let r = await ok('manager', 'post', `/jobs/${job.id}/estimate-lines`, { line_type: 'part', product_id: p.id, qty });
+    r = await ok('manager', 'post', `/jobs/${job.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: r.estimate_lines.map((x) => x.id) });
+    await ok('technician', 'post', `/jobs/${job.id}/repair-status`, { status: 'repairing' });
+    return { job, r, line: r.estimate_lines[0] };
+  };
+  const { job, r, line } = await newJob(2);
+  const sn = (role, serials, j = job, l = line) => call(role, 'put', `/jobs/${j.id}/serials`, { estimate_line_id: l.id, serials });
+  const put = (role, serials) => ok(role, 'put', `/jobs/${job.id}/serials`, { estimate_line_id: line.id, serials });
+  const err = (role, serials, status, code) => fail(role, 'put', `/jobs/${job.id}/serials`, { estimate_line_id: line.id, serials }, status, code);
+
+  // ยังไม่เบิก = ใส่ไม่ได้ · หน้างานรู้ว่าหมวดนี้ต้องใส่เลข
+  let j = await ok('technician', 'get', `/jobs/${job.id}`);
+  assert.equal(j.estimate_lines[0].product.category.track_serial, true);
+  await err('technician', ['R-1'], 409, 'NOT_DELIVERED');
+  await ok('technician', 'post', `/jobs/${job.id}/part-issues`, { estimate_line_id: line.id, qty: 1 });
+  await err('technician', ['R-1', 'R-2'], 400, 'TOO_MANY_SERIALS');
+  await err('sales', ['R-1'], 403); // ฝ่ายขายเบิกไม่ได้ = ใส่เลขที่หน้างานไม่ได้
+  await err('technician2', ['R-1'], 403, 'NOT_ASSIGNED');
+  j = await put('technician', ['R-1']);
+  assert.deepEqual(j.order.items.find((x) => x.id === line.order_item_id).serials.map((s) => s.serial), ['R-1']);
+  assert.equal(j.order.items[0].unit_price_thb, undefined, 'ช่างยังไม่เห็นราคา');
+  await ok('technician', 'post', `/jobs/${job.id}/part-issues`, { estimate_line_id: line.id, qty: 1 });
+  await put('warehouse', ['R-1', 'R-2']);
+  let o = await ok('owner', 'get', `/sales-orders/${r.order_id}`);
+  assert.deepEqual([o.items[0].serial_need, o.items[0].serial_count, o.serials_missing], [2, 2, 0]);
+  // หน้าบิลก็ใส่ได้ (นับตามที่เบิก) · เลขซ้ำกับบิลอื่นไม่ได้เหมือนกัน
+  await fail('sales', 'put', `/sales-order-items/${line.order_item_id}/serials`, { serials: ['R-1', 'R-2', 'R-3'] }, 400, 'TOO_MANY_SERIALS');
+
+  // คืน 1 ชิ้นขณะมี 2 เลข → ต้องลบเลขก่อน · ปิดบิลใช้ 1 ก็เช่นกัน
+  await fail('technician', 'post', `/jobs/${job.id}/part-issues`, { estimate_line_id: line.id, qty: -1 }, 409, 'SERIALS_OVER');
+  await fail('manager', 'post', `/jobs/${job.id}/repair-close`, { lines: [{ id: line.id, used_qty: 1 }] }, 409, 'SERIALS_OVER');
+  await put('technician', ['R-1']);
+  await ok('technician', 'post', `/jobs/${job.id}/part-issues`, { estimate_line_id: line.id, qty: -1 });
+  await ok('manager', 'post', `/jobs/${job.id}/repair-close`, {});
+  o = await ok('owner', 'get', `/sales-orders/${r.order_id}`);
+  await ok('sales', 'post', `/sales-orders/${r.order_id}/pay`, { lines: cashThb(o.balance_thb) });
+  await ok('sales', 'post', `/jobs/${job.id}/handover`, {});
+  o = await ok('owner', 'get', `/sales-orders/${r.order_id}`);
+  assert.deepEqual([o.items[0].delivered_qty, o.items[0].serials.map((s) => s.serial), o.serials_missing], [1, ['R-1'], 0]);
+  await fail('technician', 'put', `/jobs/${job.id}/serials`, { estimate_line_id: line.id, serials: [] }, 409, 'JOB_CLOSED'); // ส่งรถแล้ว แก้ที่หน้าบิล
+
+  // ยกเลิกงาน: อะไหล่กลับคลัง → เลขหาย ใช้กับบิลอื่นได้
+  const b = await newJob(1);
+  await ok('technician', 'post', `/jobs/${b.job.id}/part-issues`, { estimate_line_id: b.line.id, qty: 1 });
+  assert.equal((await sn('technician', ['R-1'], b.job, b.line)).status, 409, 'R-1 อยู่กับงานแรกแล้ว');
+  await ok('technician', 'put', `/jobs/${b.job.id}/serials`, { estimate_line_id: b.line.id, serials: ['R-9'] });
+  await ok('manager', 'post', `/jobs/${b.job.id}/cancel`, {});
+  assert.deepEqual((await ok('sales', 'get', '/serials?q=R-9')).rows, []);
+  await ok('owner', 'put', '/settings', { qc_mode: 'all' });
+});
