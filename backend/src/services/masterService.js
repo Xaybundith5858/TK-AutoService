@@ -121,6 +121,15 @@ async function updateSettings(data, actor) {
     }
     await m.Setting.upsert({ key: k, value });
   }
+  // สวิตช์ฟังก์ชัน (C64): { features: { rfq: true, ... } } รับเฉพาะชื่อที่รู้จัก ค่า true/false
+  if (data.features !== undefined) {
+    if (!data.features || typeof data.features !== 'object' || Array.isArray(data.features)) throw bad('INVALID_VALUE', 'features must be an object', { field: 'features' });
+    for (const [k, v] of Object.entries(data.features)) {
+      if (!common.FEATURES.includes(k)) throw bad('INVALID_OPTION', `unknown feature ${k}`, { field: 'features' });
+      if (typeof v !== 'boolean') throw bad('INVALID_VALUE', `features.${k} must be true/false`, { field: 'features' });
+    }
+    for (const [k, v] of Object.entries(data.features)) await m.Setting.upsert({ key: `feature_${k}`, value: v ? 'true' : 'false' });
+  }
   // ค่าตั้งอุปกรณ์หน้าร้าน: รับเฉพาะตัวเลือกที่กำหนดใน config/hardware.js
   for (const k of HW_KEYS) {
     if (data[k] === undefined) continue;
@@ -128,7 +137,7 @@ async function updateSettings(data, actor) {
     if (!HW_SETTINGS[k].options.includes(value)) throw bad('INVALID_OPTION', `${k} must be one of ${HW_SETTINGS[k].options.join(', ')}`, { field: k });
     await m.Setting.upsert({ key: k, value });
   }
-  await common.audit(actor, 'update', 'settings', null, pick(data, [...SETTING_KEYS, ...HW_KEYS]));
+  await common.audit(actor, 'update', 'settings', null, pick(data, [...SETTING_KEYS, ...HW_KEYS, 'features']));
   return common.getSettings();
 }
 

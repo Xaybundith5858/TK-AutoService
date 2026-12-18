@@ -14,6 +14,8 @@ export const useApp = defineStore('app', {
   }),
   getters: {
     settings: (s) => s.meta?.settings || {},
+    /** สวิตช์ฟังก์ชัน (C64) ตั้งค่า › ฟังก์ชัน · ไม่มีค่า = ปิด */
+    feat: (s) => (k) => !!s.meta?.settings?.features?.[k],
     rates: (s) => s.meta?.rates || {},
     /** สกุลที่เปิดรับ [{ code, decimals, due_step, change_step, ... }] (THB อยู่แรก) */
     currencies: (s) => (s.meta?.currencies || [{ code: 'THB', decimals: 2, due_step: '0.01', change_step: '1.00', is_active: true }]).filter((c) => c.is_active),

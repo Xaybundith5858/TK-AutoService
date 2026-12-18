@@ -317,7 +317,8 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
     </section>
 
     <!-- ใบตรวจรถ (ฟรี) -->
-    <section class="card card-pad">
+    <!-- ใบตรวจรถฟรี: สวิตช์ inspection (C64) ปิด = ซ่อน เว้นงานที่มีใบตรวจอยู่แล้ว -->
+    <section v-if="app.feat('inspection') || insDraft || insDone" class="card card-pad">
       <div class="d-flex align-center ga-2 mb-2 flex-wrap">
         <div class="section-title mb-0"><v-icon icon="mdi-clipboard-check-outline" size="18" class="muted" /> {{ $t('ck.insTitle') }}</div>
         <span v-if="insDraft" class="chip tone-primary">{{ $t('ck.draft') }}</span>

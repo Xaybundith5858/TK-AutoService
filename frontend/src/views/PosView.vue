@@ -593,7 +593,7 @@ onMounted(() => {
           <template #append-inner><kbd class="kbd">F2</kbd></template>
         </v-text-field>
         <VehicleFilter v-model="vehicle" :quick="custCars" />
-        <v-btn variant="outlined" icon="mdi-monitor-account" class="cd-btn" :title="`${$t('cd.open')} — ${$t('cd.openHint')}`" :aria-label="$t('cd.open')" @click="openCustomerDisplay" />
+        <v-btn v-if="app.feat('customer_display')" variant="outlined" icon="mdi-monitor-account" class="cd-btn" :title="`${$t('cd.open')} — ${$t('cd.openHint')}`" :aria-label="$t('cd.open')" @click="openCustomerDisplay" />
         <v-btn variant="outlined" prepend-icon="mdi-calendar-clock" :to="{ name: 'sell-order' }" class="more" :title="$t(app.settings.credit_enabled ? 'sale.orderWhen' : 'sale.preorderWhen')">{{ $t(app.settings.credit_enabled ? 'pos.fullForm' : 'pos.preorder') }}</v-btn>
       </div>
 

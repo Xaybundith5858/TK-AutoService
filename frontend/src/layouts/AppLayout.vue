@@ -70,7 +70,7 @@ const groups = [
   { title: 'nav.gFinance', items: [
     { to: '/finance', icon: 'mdi-wallet-outline', label: 'nav.finance', perms: ['finance.view'] },
     { to: '/reports', icon: 'mdi-chart-box-outline', label: 'nav.reports', perms: ['reports.sales', 'stock.view'] },
-    { to: '/accountant-pack', icon: 'mdi-folder-zip-outline', label: 'nav.accountantPack', perms: ['reports.finance'] },
+    { to: '/accountant-pack', icon: 'mdi-folder-zip-outline', label: 'nav.accountantPack', perms: ['reports.finance'], feature: 'accountant_pack' },
   ] },
   { title: 'nav.gSystem', items: [
     { to: '/master', icon: 'mdi-database-outline', label: 'nav.master', perms: ['products.manage', 'suppliers.manage', 'stock.manage', 'finance.manage', 'purchase.view'] },
@@ -87,7 +87,7 @@ const isOn = (to, p) => {
   return hit(to) && !allTo.some((x) => x.length > to.length && hit(x));
 };
 const visible = computed(() => groups
-  .map((g) => ({ ...g, items: g.items.filter((i) => !i.perms || app.can(...i.perms)) }))
+  .map((g) => ({ ...g, items: g.items.filter((i) => (!i.perms || app.can(...i.perms)) && (!i.feature || app.feat(i.feature))) }))
   .filter((g) => g.items.length));
 
 const initials = computed(() => (app.user?.full_name || app.user?.username || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase());

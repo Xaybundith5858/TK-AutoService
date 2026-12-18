@@ -9,7 +9,7 @@ import { useApp } from '../stores/app';
 import { cur, date } from '../utils/format';
 import MoneyInput from './MoneyInput.vue';
 
-const props = defineProps({ suppliers: { type: Array, default: () => [] } });
+const props = defineProps({ suppliers: { type: Array, default: () => [] }, canRfq: { type: Boolean, default: true } });
 const emit = defineEmits(['create-po', 'create-rfq']);
 const app = useApp();
 const { t } = useI18n();
@@ -193,7 +193,7 @@ const REASON = { customer: ['tone-info', 'mdi-account-clock-outline'], out: ['to
     <div v-if="canManage && chosen.length" class="actbar card">
       <div class="small"><b>{{ $t('sug.picked', { n: chosen.length }) }}</b><span v-if="noSupplier" class="muted"> · {{ $t('sug.noSupplierN', { n: noSupplier }) }}</span></div>
       <v-spacer />
-      <v-btn variant="outlined" prepend-icon="mdi-file-question-outline" min-height="40" @click="createRfq">{{ $t('rfq.new') }}</v-btn>
+      <v-btn v-if="canRfq" variant="outlined" prepend-icon="mdi-file-question-outline" min-height="40" @click="createRfq">{{ $t('rfq.new') }}</v-btn>
       <v-btn v-if="groups.length === 1" variant="flat" color="primary" prepend-icon="mdi-cart-arrow-right" min-height="40" @click="createPo(groups[0])">{{ $t('sug.createPo', { s: groups[0].name }) }}</v-btn>
       <v-menu v-else-if="groups.length > 1">
         <template #activator="{ props: mp }">

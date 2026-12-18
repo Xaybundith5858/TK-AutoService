@@ -52,7 +52,9 @@ const all = [
   { key: 'dailyClose', url: '/reports/daily-close', perm: app.can('finance.view') },
   { key: 'voids', url: '/reports/voids', perm: app.can('reports.finance'), range: true },
 ];
-const tabs = all.filter((x) => x.perm);
+// สวิตช์ฟังก์ชัน (C64): ปิด "รายงานทั้งหมด" = เหลือรายงานที่ใช้ทุกวัน · ค่าคอม = สวิตช์ commission
+const CORE = ['sales', 'profit', 'top', 'voids', 'repairs', 'stock', 'low', 'dailyClose'];
+const tabs = all.filter((x) => x.perm && (app.feat('all_reports') || CORE.includes(x.key)) && (x.key !== 'commission' || app.feat('commission')));
 const { xs } = useDisplay();
 const tab = ref(tabs[0]?.key);
 // 20 แท็บในแถวเลื่อนหาไม่เจอ → แบ่ง 4 กลุ่ม เลือกกลุ่มก่อน แล้วแท็บในกลุ่มอยู่แถวเดียว (ลิงก์ ?tab= เดิมยังใช้ได้: กลุ่มตามแท็บ)

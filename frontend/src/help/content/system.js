@@ -14,6 +14,7 @@ export default [
       T('ຕັ້ງ [[set.dueStep]] ແລະ [[set.changeStep]] ຂອງແຕ່ລະສະກຸນ. ເບິ່ງ [[set.rateHistory]].', 'ตั้ง [[set.dueStep]] และ [[set.changeStep]] ของแต่ละสกุล ดู [[set.rateHistory]]', 'Set [[set.dueStep]] and [[set.changeStep]] per currency. See [[set.rateHistory]].'),
       T('ແຖບ [[set.shop]] (ເຈົ້າຂອງ): [[set.shopInfo]], [[set.vatEnabled]], [[set.creditEnabled]], [[hw.title]].', 'แท็บ [[set.shop]] (เจ้าของ): [[set.shopInfo]] [[set.vatEnabled]] [[set.creditEnabled]] [[hw.title]]', '[[set.shop]] tab (owner): [[set.shopInfo]], [[set.vatEnabled]], [[set.creditEnabled]], [[hw.title]].'),
       T('ແຖບ [[set.repair]] (ເຈົ້າຂອງ): [[set.hourlyRate]], [[set.qcModeLabel]], [[set.qcSelf]], [[set.depositRules]].', 'แท็บ [[set.repair]] (เจ้าของ): [[set.hourlyRate]] [[set.qcModeLabel]] [[set.qcSelf]] [[set.depositRules]]', '[[set.repair]] tab (owner): [[set.hourlyRate]], [[set.qcModeLabel]], [[set.qcSelf]], [[set.depositRules]].'),
+      T('ແຖບ [[set.features]] (ເຈົ້າຂອງ): ເປີດ/ປິດ ຟັງຊັນທີ່ຮ້ານຍັງບໍ່ໃຊ້ (ໃບຂໍລາຄາ, ພາບລວມສັ່ງຊື້, ລາຍງານທັງໝົດ, ຊຸດຂໍ້ມູນບັນຊີ, ຄ່າຄອມ, ໃບກວດລົດ, ຈໍລູກຄ້າ) ແລ້ວກົດ ບັນທຶກ.', 'แท็บ [[set.features]] (เจ้าของ): เปิด/ปิดฟังก์ชันที่ร้านยังไม่ใช้ (ใบขอราคา ภาพรวมสั่งซื้อ รายงานทั้งหมด ชุดข้อมูลบัญชี ค่าคอม ใบตรวจรถ จอลูกค้า) แล้วกดบันทึก', '[[set.features]] tab (owner): turn on/off features the shop does not use yet (price requests, purchasing overview, all reports, accountant pack, commission, inspection, customer display), then Save.'),
     ],
     shots: [{ src: 'settings-rates', caption: T('ເລດແລກປ່ຽນ (ເລດຕົວຢ່າງ)', 'อัตราแลกเปลี่ยน (เรตตัวอย่าง)', 'Exchange rates (sample rates)') },
       { src: 'settings-shop', caption: T('ຂໍ້ມູນຮ້ານ ແລະ VAT', 'ข้อมูลร้านและ VAT', 'Shop & VAT') },
@@ -27,6 +28,7 @@ export default [
     ],
     rules: [
       T('ເລດໃໝ່ໃຊ້ກັບລາຍການໃໝ່ທັນທີ. ບິນເກົ່າເກັບເລດຂອງມັນໄວ້ ບໍ່ປ່ຽນ. ປະຫວັດເລດລຶບບໍ່ໄດ້.', 'เรตใหม่ใช้กับรายการใหม่ทันที บิลเก่าเก็บเรตของมันไว้ไม่เปลี่ยน ประวัติเรตลบไม่ได้', 'A new rate applies to new entries immediately; old bills keep their own rate. Rate history cannot be deleted.'),
+      T('ປິດຟັງຊັນ = ເຊື່ອງເມນູ ແລະ ປຸ່ມເທົ່ານັ້ນ ຂໍ້ມູນເດີມບໍ່ຫາຍ ເປີດຄືນໄດ້ທຸກເວລາ. ບັນຊີເງິນບໍ່ມີສະວິດ (ເປີດຕະຫຼອດ).', 'ปิดฟังก์ชัน = ซ่อนเมนูและปุ่มเท่านั้น ข้อมูลเดิมไม่หาย เปิดคืนได้ทุกเมื่อ บัญชีเงินไม่มีสวิตช์ (เปิดตลอด)', 'Turning a feature off only hides menus and buttons; data stays and it can be turned back on any time. Money accounts have no switch (always on).'),
       T('ຍັງບໍ່ມີເລດ LAK/USD → ຮັບເງິນສະກຸນນັ້ນບໍ່ໄດ້.', 'ยังไม่มีเรต LAK/USD → รับเงินสกุลนั้นไม่ได้', 'No LAK/USD rate yet → that currency cannot be accepted.'),
       T('ຜູ້ຈັດການ ແລະ ນັກບັນຊີ ຕັ້ງເລດໄດ້; ແຖບອື່ນເປັນຂອງເຈົ້າຂອງ.', 'ผู้จัดการและนักบัญชีตั้งเรตได้ แท็บอื่นเป็นของเจ้าของ', 'Managers and accountants may set rates; the other tabs are owner-only.'),
     ],

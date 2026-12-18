@@ -569,7 +569,7 @@ async function removePhoto(p) {
               <dt>{{ $t('job.technicians') }}</dt>
               <dd>
                 {{ j.technicians.map((x) => x.user?.full_name).join(', ') || $t('rp.noTech') }}
-                <div v-if="shareText && (canShare || app.can('reports.finance'))" class="small muted">{{ $t('rc.shares') }}: {{ shareText }}<a v-if="canShare" href="#" class="ml-2" @click.prevent="openShares">{{ $t('c.edit') }}</a></div>
+                <div v-if="app.feat('commission') && shareText && (canShare || app.can('reports.finance'))" class="small muted">{{ $t('rc.shares') }}: {{ shareText }}<a v-if="canShare" href="#" class="ml-2" @click.prevent="openShares">{{ $t('c.edit') }}</a></div>
               </dd>
               <template v-if="j.started_at"><dt>{{ $t('job.startedAt') }}</dt><dd>{{ dateTime(j.started_at) }}</dd></template>
               <template v-if="j.closed_at"><dt>{{ $t('rc.closedInfo') }}</dt><dd>{{ dateTime(j.closed_at) }}</dd></template>

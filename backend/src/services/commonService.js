@@ -66,6 +66,9 @@ const FOOTER_DEFAULTS = { receipt_footer: 'ຂອບໃຈທີ່ໃຊ້ບ�
 const FOOTER_KEYS = Object.keys(FOOTER_DEFAULTS);
 // ตัวช่วยตั้งราคา (C63): ราคาส่ง/ตัวแทน = ปลีก − % (ค่าตั้งต้นในหน้าตั้งราคา ไม่คิดอัตโนมัติ) · ไม่มีค่า = 0
 const PRICE_TIER_KEYS = ['price_wholesale_off_pct', 'price_dealer_off_pct'];
+// สวิตช์ฟังก์ชัน (กฎ C64): ซ่อนเมนู/แท็บ/ปุ่มที่ร้านยังไม่ใช้ เปิดคืนได้ทุกเมื่อ ข้อมูลเดิมไม่หาย
+// ไม่มีค่า = ปิด (เริ่มใช้งานแบบเบา) · เป็นการซ่อนหน้าจอเท่านั้น สิทธิ์และ API ไม่เปลี่ยน
+const FEATURES = ['rfq', 'purchase_insights', 'all_reports', 'accountant_pack', 'commission', 'inspection', 'customer_display'];
 
 async function getSettings(t) {
   const rows = await Setting.findAll({ transaction: t });
@@ -76,6 +79,7 @@ async function getSettings(t) {
     ...hwValues(s), // ค่าตั้งอุปกรณ์หน้าร้าน (config/hardware.js)
     ...Object.fromEntries(FOOTER_KEYS.map((k) => [k, s[k] ?? FOOTER_DEFAULTS[k]])),
     ...Object.fromEntries(PRICE_TIER_KEYS.map((k) => [k, Number(s[k] || 0) || 0])),
+    features: Object.fromEntries(FEATURES.map((k) => [k, s[`feature_${k}`] === 'true'])),
     ...Object.fromEntries(REPAIR_MONEY_KEYS.map((k) => [k, Number.parseInt(s[k] || '0', 10) || 0])),
     // R-5 RQ-18/19: QC ก่อนปิดบิล all | systems | off (ไม่มีค่า = all) · ช่างในงาน QC งานตัวเองได้ไหม (ไม่มีค่า = ไม่ได้)
     qc_mode: ['all', 'systems', 'off'].includes(s.qc_mode) ? s.qc_mode : 'all', qc_self_check: s.qc_self_check === 'true',
@@ -183,4 +187,4 @@ function oneOf(v, list, name) {
 }
 const method = (v, name = 'method') => oneOf(v === 'qr' ? 'transfer' : v, METHODS, name);
 
-module.exports = { PRICE_TIER_KEYS, SALE_PRICE_KEYS, assertPriceEdit, REPAIR_MONEY_KEYS, FOOTER_KEYS, resolveAccount, accountType, docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, assertFunds, paging, oneOf, method, METHODS, CURRENCIES, shopRateRow, rateSnapshot, currencySteps, rateCutoff };
+module.exports = { FEATURES, PRICE_TIER_KEYS, SALE_PRICE_KEYS, assertPriceEdit, REPAIR_MONEY_KEYS, FOOTER_KEYS, resolveAccount, accountType, docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, assertFunds, paging, oneOf, method, METHODS, CURRENCIES, shopRateRow, rateSnapshot, currencySteps, rateCutoff };

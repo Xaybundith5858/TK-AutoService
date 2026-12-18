@@ -3876,3 +3876,20 @@ test('ตั้งราคาขายหลายรายการ (C63): ส
   list = await ok('owner', 'get', '/products?no_price=1&q=C63%20shock&limit=50');
   assert.equal(list.rows.length, 0);
 });
+
+test('สวิตช์ฟังก์ชัน (C64): ค่าเริ่ม = ปิด, เปิด/ปิดได้, ชื่อผิด/ค่าผิดไม่บันทึกเลย, ทุกบทบาทอ่านได้', async () => {
+  const FEATS = ['rfq', 'purchase_insights', 'all_reports', 'accountant_pack', 'commission', 'inspection', 'customer_display'];
+  await m.Setting.destroy({ where: { key: FEATS.map((k) => `feature_${k}`) } });
+  let st = await ok('owner', 'get', '/settings');
+  assert.deepEqual(st.features, Object.fromEntries(FEATS.map((k) => [k, false])));
+  st = await ok('owner', 'put', '/settings', { features: { rfq: true, commission: true } });
+  assert.equal(st.features.rfq, true); assert.equal(st.features.commission, true); assert.equal(st.features.inspection, false);
+  // ชื่อที่ไม่รู้จัก/ค่าไม่ใช่ true-false → ปฏิเสธทั้งชุด (rfq ไม่ถูกปิด)
+  await fail('owner', 'put', '/settings', { features: { rfq: false, nope: true } }, 400, 'INVALID_OPTION');
+  await fail('owner', 'put', '/settings', { features: { rfq: 'false' } }, 400, 'INVALID_VALUE');
+  await fail('owner', 'put', '/settings', { features: [true] }, 400, 'INVALID_VALUE');
+  await fail('manager', 'put', '/settings', { features: { rfq: false } }, 403);
+  assert.equal((await ok('technician', 'get', '/settings')).features.rfq, true);
+  st = await ok('owner', 'put', '/settings', { features: { rfq: false, commission: false } });
+  assert.equal(st.features.rfq, false);
+});

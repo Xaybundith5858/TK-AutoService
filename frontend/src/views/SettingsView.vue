@@ -15,7 +15,7 @@ import MoneyInput from '../components/MoneyInput.vue';
 const app = useApp();
 const { t, te, locale } = useI18n();
 const tabs = [
-  { key: 'rates', perm: app.can('rates.manage') }, { key: 'shop', perm: app.can('settings.manage') }, { key: 'repair', perm: app.can('settings.manage') },
+  { key: 'rates', perm: app.can('rates.manage') }, { key: 'shop', perm: app.can('settings.manage') }, { key: 'repair', perm: app.can('settings.manage') }, { key: 'features', perm: app.can('settings.manage') },
   { key: 'users', perm: app.can('users.manage') }, { key: 'audit', perm: app.can('users.manage') },
 ].filter((x) => x.perm);
 const tab = ref(tabs[0]?.key);
@@ -79,6 +79,18 @@ async function saveShop() {
   } catch (e) { app.fail(e); } finally { shop.value.busy = false; }
 }
 
+// ----- สวิตช์ฟังก์ชัน (C64): ปิด = ซ่อนเมนู/ปุ่ม ข้อมูลเดิมไม่หาย -----
+const FEATS = ['rfq', 'purchase_insights', 'all_reports', 'accountant_pack', 'commission', 'inspection', 'customer_display'];
+const feats = ref({ ...Object.fromEntries(FEATS.map((k) => [k, app.feat(k)])), busy: false });
+const featsDirty = computed(() => FEATS.some((k) => feats.value[k] !== app.feat(k)));
+async function saveFeatures() {
+  feats.value.busy = true;
+  try {
+    await api.put('/settings', { features: Object.fromEntries(FEATS.map((k) => [k, !!feats.value[k]])) });
+    await app.loadMeta(); app.ok();
+  } catch (e) { app.fail(e); } finally { feats.value.busy = false; }
+}
+
 // ----- งานซ่อม (R-2): อัตราค่าแรงต่อชั่วโมง (RQ-5), วงเงินซ่อมเพิ่ม (RQ-6, 0 = ถามทุกครั้ง), กฎมัดจำ (R4, ไม่มีกฎ = ไม่เก็บ) -----
 const repair = ref({ repair_hourly_rate_thb: app.settings?.repair_hourly_rate_thb || 0, repair_extra_auto_approve_thb: app.settings?.repair_extra_auto_approve_thb || 0, busy: false });
 async function saveRepair() {
@@ -117,14 +129,14 @@ const depFields = computed(() => [
 const roleOptions = computed(() => (app.meta?.roles || []).map((r) => ({ value: r, title: t(`role.${r}`) })));
 const userHeaders = computed(() => [
   { key: 'username', title: t('auth.username') }, { key: 'full_name', title: t('c.name') }, { key: 'role', title: t('set.role') },
-  { key: 'phone', title: t('c.phone') }, { key: 'commission_bp', title: t('set.commission'), align: 'end' }, { key: 'is_active', title: t('c.status') },
+  { key: 'phone', title: t('c.phone') }, ...(app.feat('commission') ? [{ key: 'commission_bp', title: t('set.commission'), align: 'end' }] : []), { key: 'is_active', title: t('c.status') },
 ]);
 const userFields = computed(() => [
   { key: 'username', label: t('auth.username'), required: true, hint: t('set.usernameHint') }, { key: 'full_name', label: t('c.name'), required: true },
   { key: 'role', label: t('set.role'), type: 'select', required: true, options: roleOptions.value }, { key: 'phone', label: t('c.phone') },
   { key: 'password', label: t('auth.password'), type: 'password', hint: t('set.passwordHint') },
   // ค่าตอบแทนช่าง (R6): % คอมจากค่าแรง (ส่งเป็น basis point: 10% = 1,000) · เงินเดือนเป็นข้อมูลอ้างอิง
-  { key: 'commission_bp', label: t('set.commission'), type: 'money', suffix: '%', default: 0, hint: t('set.commissionHint') },
+  ...(app.feat('commission') ? [{ key: 'commission_bp', label: t('set.commission'), type: 'money', suffix: '%', default: 0, hint: t('set.commissionHint') }] : []),
   { key: 'salary_thb', label: t('set.salary'), type: 'money', hint: t('set.salaryHint') },
   { key: 'is_active', label: t('c.active'), type: 'switch', default: true },
 ]);
@@ -278,6 +290,18 @@ const auditHeaders = computed(() => [
       </CrudTable>
     </template>
 
+    <div v-else-if="tab === 'features'" class="card card-pad narrow" data-testid="set-features">
+      <div class="section-title">{{ $t('set.features') }}</div>
+      <div class="small muted mb-3">{{ $t('ft.intro') }}</div>
+      <div v-for="k in FEATS" :key="k" class="ft-row">
+        <v-switch v-model="feats[k]" color="primary" inset hide-details density="compact" :aria-label="$t(`ft.${k}`)" :data-testid="`ft-${k}`" />
+        <div><div class="font-weight-medium">{{ $t(`ft.${k}`) }}</div><div class="small muted">{{ $t(`ft.${k}Hint`) }}</div></div>
+      </div>
+      <div class="small muted mt-3"><v-icon icon="mdi-information-outline" size="16" /> {{ $t('ft.moneyNote') }}</div>
+      <div class="small mt-1"><router-link to="/settings?tab=repair">{{ $t('ft.qcNote') }}</router-link></div>
+      <div class="d-flex justify-end mt-4"><v-btn variant="flat" color="primary" :disabled="!featsDirty" :loading="feats.busy" data-testid="ft-save" @click="saveFeatures">{{ $t('c.save') }}</v-btn></div>
+    </div>
+
     <CrudTable v-else-if="tab === 'users'" endpoint="/users" :headers="userHeaders" :fields="userFields" can-write :add-text="$t('set.addUser')" :transform="cleanUser">
       <template #item.role="{ item }">{{ $t(`role.${item.role}`) }}</template>
       <template #item.commission_bp="{ item }"><span class="num">{{ item.commission_bp ? `${(item.commission_bp / 100).toFixed(2).replace(/\.?0+$/, '')}%` : '–' }}</span></template>
@@ -298,4 +322,6 @@ const auditHeaders = computed(() => [
 .rate-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: var(--sp-4); }
 .now { font-size: var(--fs-lg); font-weight: 600; margin-top: var(--sp-2); }
 .detail { display: inline-block; max-width: 560px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.ft-row { display: flex; align-items: center; gap: var(--sp-3, 12px); padding: var(--sp-2, 8px) 0; border-bottom: 1px solid var(--c-border); }
+.ft-row:last-of-type { border-bottom: 0; }
 </style>
