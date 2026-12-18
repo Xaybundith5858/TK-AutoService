@@ -359,5 +359,8 @@ defineExpose({ openTransfer, openAcc });
 .qr-box { display: grid; place-items: center; min-height: 220px; padding: var(--sp-3); border: 1px dashed var(--c-border); border-radius: var(--r-sm); }
 .qr-img { width: 240px; height: 240px; object-fit: contain; background: #fff; border-radius: var(--r-sm); padding: 6px; }
 .st-sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-3); }
+/* ป้ายกับตัวเลขชิดซ้ายในกล่องเดียวกัน (.num ปกติชิดขวา → ป้ายกับตัวเลขไม่ตรงกัน) */
+.st-sum > div { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-border); border-radius: var(--r-md); min-width: 0; }
+.st-sum .num { text-align: left; font-size: var(--fs-md, 15px); margin-top: 2px; }
 @media (max-width: 600px) { .st-sum { grid-template-columns: repeat(2, 1fr); } }
 </style>
