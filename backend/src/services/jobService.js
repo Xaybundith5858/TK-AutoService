@@ -342,7 +342,7 @@ async function updateWarranty(id, data, user) {
 }
 
 const jobInclude = (full) => [
-  { model: Customer, as: 'customer', attributes: ['id', 'code', 'name', 'phone'] },
+  { model: Customer, as: 'customer', attributes: ['id', 'code', 'name', 'phone', 'price_level'] },
   { model: Vehicle, as: 'vehicle' },
   { model: JobTechnician, as: 'technicians', include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] },
   { model: SalesOrder, as: 'order', attributes: ['id', 'number', 'status', 'total_thb', 'paid_thb', 'returned_thb', 'payment_term'],

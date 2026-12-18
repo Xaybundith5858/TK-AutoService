@@ -156,7 +156,9 @@ function pickService(id) {
   f.value.warranty_km = f.value.is_diagnosis ? 0 : s.warranty_km || 0;
   if (f.value.pricing === 'hourly' && !f.value.qty) f.value.qty = '1';
 }
-function pickProduct(p) { f.value.product = p; f.value.description = ''; f.value.unit_price_thb = null; }
+// ราคาตั้งของลูกค้าคนนี้ (ระดับราคา, ไม่มี = ปลีก) — เหมือน server: ระดับนั้นไม่มีราคาใช้ปลีก · ไม่มีราคาเลย = ว่าง + เตือน
+const listPrice = (p) => { const v = p?.['price_' + (props.job.customer?.price_level || 'retail')]; return v > 0 ? v : (p?.price_retail > 0 ? p.price_retail : null); };
+function pickProduct(p) { f.value.product = p; f.value.description = ''; f.value.unit_price_thb = listPrice(p); }
 function setType(v) {
   if (!v) return;
   const { id, claim, warranty_id } = f.value;
@@ -447,7 +449,7 @@ function saveAnswer() {
             />
             <MoneyInput
               v-if="f.line_type !== 'customer_part' && !f.claim" v-model="f.unit_price_thb" satang suffix="THB" :label="hourly ? $t('est.rate') : $t('est.unitPrice')"
-              :hint="f.line_type === 'part' ? $t('est.priceAuto') : hourly && !(f.unit_price_thb > 0) && !(meta.hourly_rate_thb > 0) ? $t('est.rateNotSet') : ''" persistent-hint
+              :hint="f.line_type === 'part' ? (!f.product ? '' : listPrice(f.product) == null ? $t('est.noListPrice') : $t('est.priceAuto')) : hourly && !(f.unit_price_thb > 0) && !(meta.hourly_rate_thb > 0) ? $t('est.rateNotSet') : ''" persistent-hint
             />
             <MoneyInput v-if="f.line_type !== 'customer_part' && !f.claim" v-model="f.discount_thb" satang suffix="THB" :label="$t('c.discount')" />
             <template v-if="f.line_type === 'labor' && !f.claim && !f.is_diagnosis">
