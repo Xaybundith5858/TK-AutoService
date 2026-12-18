@@ -62,6 +62,8 @@ const mine = computed(() => manage || (app.can('jobs.work') && j.value?.technici
 const open = computed(() => j.value && !['delivered', 'cancelled'].includes(j.value.repair_status));
 const late = computed(() => open.value && j.value.promised_at && j.value.repair_status !== 'ready' && new Date(j.value.promised_at).getTime() < Date.now());
 const stepIdx = computed(() => STEPS.indexOf(j.value?.repair_status));
+// ผ่านแล้ว = ขั้นก่อนหน้า · ส่งรถแล้ว (ขั้นสุดท้าย รับเงินครบ) = จบงาน นับเป็นผ่านด้วย ไม่ใช่ 'กำลังทำ'
+const stepDone = (s, i) => j.value.repair_status !== 'cancelled' && (i < stepIdx.value || (s === 'delivered' && j.value.repair_status === 'delivered'));
 const stepIcon = (s) => laneOf(s)?.icon || 'mdi-flag-checkered';
 const shortDT = (v) => { const x = dateTime(v); return `${x.slice(0, 5)} ${x.slice(-5)}`; }; // dd/mm hh:mm
 /** เวลาใต้ขั้นใน timeline: ระบบเก็บเวลาเฉพาะ รับรถ / เริ่มซ่อม / ซ่อมเสร็จ / ส่งรถ (ขั้นรออนุมัติ/รออะไหล่ไม่มีเวลา) · ยังไม่ถึงขั้นรอรับ + มีนัด = แสดงเวลานัด */
@@ -432,10 +434,10 @@ async function removePhoto(p) {
       <div class="timeline mb-4" role="list" data-testid="repair-timeline">
         <button
           v-for="(s, i) in STEPS" :key="s" type="button" role="listitem" class="tl-step"
-          :class="{ done: j.repair_status !== 'cancelled' && i < stepIdx, cur: s === j.repair_status }"
+          :class="{ done: stepDone(s, i), cur: s === j.repair_status && !stepDone(s, i) }"
           :disabled="stepDisabled(s)" :aria-current="s === j.repair_status ? 'step' : undefined" @click="stepClick(s)"
         >
-          <span class="tl-dot"><v-icon :icon="j.repair_status !== 'cancelled' && i < stepIdx ? 'mdi-check' : stepIcon(s)" size="18" /></span>
+          <span class="tl-dot"><v-icon :icon="stepDone(s, i) ? 'mdi-check' : stepIcon(s)" size="18" /></span>
           <span class="tl-lb">{{ $t(`rp.st.${s}`) }}</span>
           <span class="tl-tm" :class="{ late: stepTime(s).late }">{{ stepTime(s).text }}</span>
         </button>

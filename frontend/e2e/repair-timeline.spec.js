@@ -66,3 +66,20 @@ test('phone: 3 stages per row (2 rows), no line running across rows', async ({ p
   const w = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   expect(w).toBe(true); // ไม่ล้นจอ
 });
+
+test('handed over (last stage): all 6 stages show ✓ done, none left as the current red ring', async ({ page }) => {
+  // จำลองสถานะส่งรถแล้วจากคำตอบ GET งาน (หน้าจอเท่านั้น — ขั้นส่งรถจริงตรวจใน repair-workflows)
+  await page.route(new RegExp(`/api/jobs/${D.job.id}$`), async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const res = await route.fetch(); const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, repair_status: 'delivered', delivered_at: new Date().toISOString() } });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/repairs/${D.job.id}`);
+  const s = steps(page);
+  await expect(s).toHaveCount(6);
+  for (let i = 0; i < 6; i++) await expect(s.nth(i)).toHaveClass(/done/);
+  await expect(s.nth(5).locator('.tl-dot .mdi-check')).toHaveCount(1);
+  await expect(page.getByTestId('repair-timeline').locator('.tl-step.cur')).toHaveCount(0);
+  await expect(s.nth(5)).toHaveAttribute('aria-current', 'step');
+});
