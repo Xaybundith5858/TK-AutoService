@@ -302,7 +302,7 @@ small { font-size: 12px !important; }
 .v-btn.v-btn--disabled .v-btn__overlay { opacity: 0 !important; }
 
 /* แจ้งเตือน: กลางบน ตัวใหญ่ อ่านง่าย */
-.tk-snack .v-snackbar__wrapper { margin-top: 72px; border-radius: var(--r-md) !important; }
+.tk-snack .v-snackbar__wrapper { margin-top: 8px; border-radius: var(--r-md) !important; }
 .tk-snack .v-snackbar__content { font-size: var(--fs-md); font-weight: 600; padding: 14px 16px; line-height: 1.5; }
 
 /* สวิตช์: ปิดต้องเห็นราง (เดิมรางสีเดียวกับพื้น มองไม่เห็น) · ปุ่มกลมสีขาวทั้งเปิด/ปิด */
