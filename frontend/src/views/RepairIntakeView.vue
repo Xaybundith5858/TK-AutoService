@@ -248,7 +248,7 @@ async function save() {
       </aside>
     </div>
 
-    <CustomerQuickAdd v-model="quickCust" :seed="custQ" :hint="$t('rp.phoneHint')" @created="onCustCreated" />
+    <CustomerQuickAdd v-model="quickCust" with-car :seed="custQ" :hint="$t('rp.phoneHint')" @created="onCustCreated" />
     <VehicleDialog v-model="carDlg" :customer-id="customer?.id || null" @saved="onCarSaved" />
   </div>
 </template>

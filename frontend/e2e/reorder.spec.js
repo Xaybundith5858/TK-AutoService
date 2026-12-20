@@ -21,7 +21,7 @@ test.beforeAll(async ({ request }) => {
   if (!PASSWORD) throw new Error('TEST_PASSWORD not found (backend/.env.test or E2E_PASSWORD)');
   D.token = (await (await request.post('/api/auth/login', { data: { username: 'owner', password: PASSWORD } })).json()).token;
   D.sup = await api(request, 'POST', '/suppliers', { name: `E2E Reorder Sup ${stamp}`, currency: 'THB' });
-  D.cust = await api(request, 'POST', '/customers', { name: `E2E Reorder Cust ${stamp}`, phone: '020-7777' });
+  D.cust = await api(request, 'POST', '/customers', { name: `E2E Reorder Cust ${stamp}`, phone: '020 7777 7777' });
   D.oil = await api(request, 'POST', '/products', { name: `E2E Oil ${stamp}`, unit: 'ຊິ້ນ', price_retail: 10000, min_stock: 2, target_stock: 6, default_supplier_id: D.sup.id });
   D.bar = await api(request, 'POST', '/products', { name: `E2E Bar ${stamp}`, unit: 'ຊິ້ນ', price_retail: 90000, default_supplier_id: D.sup.id });
   D.order = await api(request, 'POST', '/sales-orders', { customer_id: D.cust.id, items: [{ item_type: 'product', product_id: D.bar.id, qty: 3 }] });

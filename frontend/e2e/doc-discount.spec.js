@@ -21,12 +21,19 @@ test.beforeAll(async ({ request }) => {
   if (!health.test) throw new Error(`E2E runs only on the test DB — backend is using ${health.db}`);
   if (!PASSWORD) throw new Error('TEST_PASSWORD not found');
   D.token = (await (await request.post('/api/auth/login', { data: { username: 'owner', password: PASSWORD } })).json()).token;
+  // หัวตารางเป็นภาษาหน้าจอ (อังกฤษ) — ค่าตั้งภาษาเอกสารอาจถูก spec อื่นตั้งเป็นลาวไว้ · คืนค่าเดิมตอนจบ
+  D.lang = (await api(request, 'GET', '/settings')).receipt_language;
+  await api(request, 'PUT', '/settings', { receipt_language: 'ui' });
   const svc = await api(request, 'POST', '/services', { name: `E2E DD Fit ${stamp}`, price: 450000 });
   const line = (disc = 0) => [{ item_type: 'service', service_id: svc.id, qty: 1, discount_thb: disc }];
   D.billOnly = await api(request, 'POST', '/sales-orders', { items: line(), discount_thb: 50000, payments: cash('4000.00') });
   D.lineDisc = await api(request, 'POST', '/sales-orders', { items: line(20000), payments: cash('4300.00') });
   D.qBillOnly = await api(request, 'POST', '/quotations', { items: line(), discount_thb: 50000 });
   D.qLineDisc = await api(request, 'POST', '/quotations', { items: line(20000) });
+});
+
+test.afterAll(async ({ request }) => {
+  if (D.token) await api(request, 'PUT', '/settings', { receipt_language: D.lang ?? 'ui' }).catch(() => {});
 });
 
 test.beforeEach(async ({ page }) => {

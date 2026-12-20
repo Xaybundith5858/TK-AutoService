@@ -51,6 +51,7 @@ async function save() {
   try {
     const body = { ...form.value };
     delete body.customer; delete body.id;
+    for (const k of ['brand', 'model', 'vin']) if (typeof body[k] === 'string') body[k] = body[k].trim().toUpperCase(); // กฎ C66
     const saved = props.vehicle?.id ? await api.put(`/vehicles/${props.vehicle.id}`, body) : await api.post('/vehicles', body);
     app.ok();
     emit('saved', saved);
@@ -72,11 +73,11 @@ async function save() {
             />
           </v-col>
           <v-col cols="12" sm="6"><v-text-field v-model="form.plate" :label="$t('veh.plate') + ' *'" :error-messages="err.plate" /></v-col>
-          <v-col cols="12" sm="6"><v-combobox v-model="form.brand" :items="opts.brands" :label="$t('veh.brand')" :return-object="false" hide-no-data /></v-col>
-          <v-col cols="12" sm="6"><v-combobox v-model="form.model" :items="models" :label="$t('veh.model')" :return-object="false" hide-no-data /></v-col>
+          <v-col cols="12" sm="6"><v-combobox v-model="form.brand" :items="opts.brands" :label="$t('veh.brand')" :return-object="false" hide-no-data class="upper" /></v-col>
+          <v-col cols="12" sm="6"><v-combobox v-model="form.model" :items="models" :label="$t('veh.model')" :return-object="false" hide-no-data class="upper" /></v-col>
           <v-col cols="6" sm="3"><v-text-field v-model.number="form.year" :label="$t('veh.year')" type="number" /></v-col>
           <v-col cols="6" sm="3"><v-combobox v-model="form.color" :items="opts.colors" :label="$t('veh.color')" :return-object="false" hide-no-data /></v-col>
-          <v-col cols="12"><v-text-field v-model="form.vin" label="VIN" /></v-col>
+          <v-col cols="12"><v-text-field v-model="form.vin" label="VIN" class="upper" /></v-col>
           <v-col cols="12"><v-textarea v-model="form.note" :label="$t('c.note')" rows="2" /></v-col>
         </v-row>
       </v-card-text>

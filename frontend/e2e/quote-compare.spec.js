@@ -23,7 +23,7 @@ test.beforeAll(async ({ request }) => {
   const supA = await api(request, 'POST', '/suppliers', { name: `E2E Buy Co ${stamp}`, currency: 'THB' });
   D.supB = await api(request, 'POST', '/suppliers', { name: `E2E Quote Co ${stamp}`, currency: 'THB' });
   D.prod = await api(request, 'POST', '/products', { name: `E2E Snorkel ${stamp}`, unit: 'ຊິ້ນ', price_retail: 90000 });
-  const cust = await api(request, 'POST', '/customers', { name: `E2E Cust ${stamp}`, phone: `020${String(Date.now()).slice(-7)}` });
+  const cust = await api(request, 'POST', '/customers', { name: `E2E Cust ${stamp}`, phone: `020${String(Date.now()).slice(-8)}` });
   D.order = await api(request, 'POST', '/sales-orders', { customer_id: cust.id, items: [{ item_type: 'product', product_id: D.prod.id, qty: 2 }] });
   // ใบขอราคา → ใบเสนอ A 100 → เลือก → PO (ผูกบิลให้เอง) → รับของ
   const rfq = await api(request, 'POST', '/rfqs', { supplier_ids: [supA.id], items: [{ product_id: D.prod.id, qty: 3 }] });

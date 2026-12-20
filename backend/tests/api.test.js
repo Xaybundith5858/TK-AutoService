@@ -89,11 +89,11 @@ test('ข้อมูลหลัก: supplier, สินค้า, ลูกค
   await fail('sales', 'post', '/products', { name: 'no perm' }, 403);
 
   // ระดับราคา/วงเงิน: ฝ่ายขายตั้งไม่ได้ (security SEC-01/05) · ผู้จัดการตั้งได้
-  await fail('sales', 'post', '/customers', { name: 'Garage One', type: 'garage', price_level: 'dealer', phone: '020-555' }, 403, 'PRICE_LEVEL_DENIED');
-  await fail('sales', 'post', '/customers', { name: 'Garage One', type: 'garage', phone: '020-555', credit_limit: 5000000 }, 403, 'CREDIT_TERMS_DENIED');
-  S.cust = await ok('manager', 'post', '/customers', { name: 'Garage One', type: 'garage', price_level: 'dealer', phone: '020-555', credit_limit: 5000000, credit_days: 30 });
+  await fail('sales', 'post', '/customers', { name: 'Garage One', type: 'garage', price_level: 'dealer', phone: '020 5555 0555' }, 403, 'PRICE_LEVEL_DENIED');
+  await fail('sales', 'post', '/customers', { name: 'Garage One', type: 'garage', phone: '020 5555 0555', credit_limit: 5000000 }, 403, 'CREDIT_TERMS_DENIED');
+  S.cust = await ok('manager', 'post', '/customers', { name: 'Garage One', type: 'garage', price_level: 'dealer', phone: '020 5555 0555', credit_limit: 5000000, credit_days: 30 });
   assert.match(S.cust.code, /^CUS-/);
-  S.retail = await ok('sales', 'post', '/customers', { name: 'Retail walk-in', type: 'general', price_level: 'retail', phone: '020-777' });
+  S.retail = await ok('sales', 'post', '/customers', { name: 'Retail walk-in', type: 'general', price_level: 'retail', phone: '020 7777 0777' });
   S.vehicle = await ok('sales', 'post', '/vehicles', { customer_id: S.cust.id, brand: 'Toyota', model: 'Hilux', year: 2022, plate: 'ກກ 1234', vin: 'VIN123' });
 
   // ยังไม่ตั้งเรต → รับเงินสกุลนั้นไม่ได้ (กฎ E3) แต่บาทรับได้เสมอ
@@ -1159,7 +1159,32 @@ test('หน่วยนับจัดการได้ + เพิ่มอ�
   assert.ok(hv.jobs.every((j) => j.vehicle_id === S.vehicle.id) && hv.orders.every((o) => o.vehicle_id === S.vehicle.id));
   await fail('technician', 'get', `/customers/${S.cust.id}/history`, null, 403);
   const vv = await ok('sales', 'get', '/vehicles/value-options');
-  assert.ok(vv.brands.includes('Toyota') && vv.models.Toyota.includes('Hilux'));
+  assert.ok(vv.brands.includes('TOYOTA') && vv.models.TOYOTA.includes('HILUX'));
+});
+
+test('C65 เบอร์ลาว 020+8 / 030+7 · C66 ยี่ห้อ/รุ่น/VIN ตัวพิมพ์ใหญ่ · ค้นหาไม่สนตัวเล็ก/ใหญ่', async () => {
+  for (const phone of ['020-555', '1', '030 1234 5678', '020 1234 567', '040 1234 5678']) {
+    await fail('sales', 'post', '/customers', { name: 'Bad phone', phone }, 400, 'INVALID_PHONE');
+  }
+  const a = await ok('sales', 'post', '/customers', { name: 'Phone 020', phone: '+856 20 5588 7789' });
+  assert.equal(a.phone, '02055887789');
+  const b = await ok('sales', 'post', '/customers', { name: 'Phone 030', phone: '305551234' });
+  assert.equal(b.phone, '0305551234');
+  const n = await ok('sales', 'post', '/customers', { name: 'No phone C65', phone: '' });
+  assert.equal(n.phone, null);
+  await fail('sales', 'put', `/customers/${a.id}`, { name: 'Phone 020', phone: '2055' }, 400, 'INVALID_PHONE');
+  assert.equal((await ok('sales', 'put', `/customers/${a.id}`, { name: 'Phone 020', phone: '030 555 1235' })).phone, '0305551235');
+  assert.ok((await ok('sales', 'get', '/customers', { q: '5551235' })).rows.some((c) => c.id === a.id), 'ค้นด้วยตัวเลขบางส่วน');
+
+  const v = await ok('sales', 'post', '/vehicles', { customer_id: a.id, plate: 'ກຂ 6655', brand: ' toyota ', model: 'hilux revo', vin: 'mr0abc123' });
+  assert.deepEqual([v.brand, v.model, v.vin], ['TOYOTA', 'HILUX REVO', 'MR0ABC123']);
+  const up = await ok('sales', 'put', `/vehicles/${v.id}`, { brand: 'Isuzu', model: 'd-max' });
+  assert.deepEqual([up.brand, up.model], ['ISUZU', 'D-MAX']);
+  for (const q of ['d-max', 'D-MAX', 'IsUzU', 'mr0abc']) {
+    assert.ok((await ok('sales', 'get', '/vehicles', { q })).rows.some((x) => x.id === v.id), `ค้น "${q}" เจอ`);
+  }
+  const vv = await ok('sales', 'get', '/vehicles/value-options');
+  assert.equal(vv.brands.filter((x) => x.toUpperCase() === 'ISUZU').length, 1, 'ยี่ห้อไม่ซ้ำตามตัวเล็ก/ใหญ่');
 });
 
 test('dashboard summary: KPI = รายงานเดิม, รับเงิน = payment_lines, ช่วงเทียบ, สิทธิ์ตามบทบาท', async () => {
@@ -2178,7 +2203,7 @@ test('งานซ่อม R-1: ใบรับรถ (ไม่มีบิล
   const systems = (await ok('sales', 'get', '/repair-systems?active=1')).rows;
   assert.ok(systems.length >= 7, 'ระบบตั้งต้นตาม R1');
   const engine = systems.find((x) => x.name_en === 'Engine');
-  const other = await ok('sales', 'post', '/customers', { name: 'Repair other', phone: '020-888' });
+  const other = await ok('sales', 'post', '/customers', { name: 'Repair other', phone: '020 8888 0888' });
   const otherCar = await ok('sales', 'post', '/vehicles', { customer_id: other.id, brand: 'Ford', model: 'Ranger', plate: 'ນວ 5521' });
   const tech = await m.User.findOne({ where: { username: 'technician' } });
   const base = { customer_id: S.cust.id, vehicle_id: S.vehicle.id, odometer_in: 85000, symptom: 'ເບຣກມີສຽງ', fuel_level: 2, system_ids: [engine.id] };

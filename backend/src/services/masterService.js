@@ -1,4 +1,5 @@
 // ข้อมูลหลัก: ผู้ใช้, ตั้งค่า, เรต, หมวด, ยี่ห้อ, สินค้า, บริการ, supplier, ลูกค้า, รถ, คลัง
+const { normalizeLaoPhone } = require('../utils/laoPhone');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const env = require('../config/env');
@@ -345,6 +346,11 @@ const customerCrud = crud(m.Customer, {
   clean: (row) => {
     if (row.type) common.oneOf(row.type, ['general', 'regular', 'dealer', 'garage', 'wholesale'], 'type');
     if (row.price_level) common.oneOf(row.price_level, ['retail', 'wholesale', 'dealer'], 'price_level');
+    if (row.phone !== undefined) {
+      const phone = normalizeLaoPhone(row.phone);
+      if (phone === undefined) throw bad('INVALID_PHONE', 'Phone must be 20 + 8 digits or 30 + 7 digits (Laos)', { field: 'phone' });
+      row.phone = phone;
+    }
     return satangFields(row, ['credit_limit', 'credit_days']);
   },
 });
@@ -381,6 +387,8 @@ const vehicles = crud(m.Vehicle, {
     if (isCreate && !row.customer_id) throw bad('REQUIRED', 'customer_id is required', { field: 'customer_id' });
     if (isCreate && !row.plate && !row.vin) throw bad('REQUIRED', 'plate or vin is required', { field: 'plate' });
     if (row.year != null) row.year = money.int(row.year, 'year', 1900);
+    // ยี่ห้อ/รุ่น/VIN เก็บตัวพิมพ์ใหญ่เสมอ (กฎ C66) · ค้นหาไม่สนตัวเล็ก/ใหญ่ (collation utf8mb4_unicode_ci)
+    for (const k of ['brand', 'model', 'vin']) if (typeof row[k] === 'string') row[k] = row[k].trim().toUpperCase() || null;
     return row;
   },
 });
@@ -689,13 +697,15 @@ async function customerHistory(id, query = {}) {
 /** ค่าที่เคยใช้ของรถ (ยี่ห้อ, รุ่น, สี) ให้เลือกแทนพิมพ์ใหม่ */
 async function vehicleValueOptions() {
   const rows = await m.Vehicle.findAll({ attributes: ['brand', 'model', 'color'], raw: true });
+  // ยี่ห้อ/รุ่น: ตัวพิมพ์ใหญ่ (C66) — ข้อมูลเก่าที่พิมพ์เล็กรวมกับตัวใหญ่ ไม่ขึ้นซ้ำ · สีคงตามที่พิมพ์
+  const norm = (k, v) => { const x = String(v || '').trim(); return k === 'color' ? x : x.toUpperCase(); };
   const top = (k) => {
     const n = new Map();
-    for (const r of rows) { const v = String(r[k] || '').trim(); if (v) n.set(v, (n.get(v) || 0) + 1); }
+    for (const r of rows) { const v = norm(k, r[k]); if (v) n.set(v, (n.get(v) || 0) + 1); }
     return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v]) => v);
   };
   const models = {};
-  for (const r of rows) if (r.brand && r.model) (models[r.brand.trim()] ||= new Set()).add(r.model.trim());
+  for (const r of rows) if (r.brand && r.model) (models[norm('brand', r.brand)] ||= new Set()).add(norm('model', r.model));
   return { brands: top('brand'), models: Object.fromEntries(Object.entries(models).map(([b, s]) => [b, [...s].sort()])), colors: top('color') };
 }
 

@@ -378,7 +378,7 @@ onBeforeRouteLeave(async () => {
           :no-data-text="$t('sale.noVehicle')" prepend-inner-icon="mdi-car-outline"
         />
       </div>
-      <CustomerQuickAdd v-model="quickCust" :seed="custQ" :phone-required="needPhone" @created="onCustCreated" />
+      <CustomerQuickAdd v-model="quickCust" with-car :seed="custQ" :phone-required="needPhone" @created="onCustCreated" />
       <div v-if="needPhone && !customer" class="small text-warning">{{ $t('sale.needCustomer') }}</div>
       <div v-if="custNoPhone" class="d-flex ga-2 align-start">
         <v-text-field v-model="phoneFix.v" :label="$t('sale.addPhone') + ' *'" inputmode="tel" autocomplete="off" :hint="$t('sale.needPhone')" persistent-hint @keydown.enter.prevent="savePhone" />

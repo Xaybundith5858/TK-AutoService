@@ -3,7 +3,7 @@
 export function customerFields(t, app) {
   const opt = (prefix, list) => list.map((v) => ({ value: v, title: t(`${prefix}.${v}`) }));
   return [
-    { key: 'name', label: t('c.name'), required: true }, { key: 'phone', label: t('c.phone') },
+    { key: 'name', label: t('c.name'), required: true }, { key: 'phone', label: t('c.phone'), type: 'phone' },
     { key: 'type', label: t('c.type'), type: 'select', required: true, default: 'general', options: opt('custType', ['general', 'regular', 'dealer', 'garage', 'wholesale']) },
     ...(app.can('sales.price_override') ? [{ key: 'price_level', label: t('cust.priceLevel'), type: 'select', required: true, default: 'retail', options: opt('level', ['retail', 'wholesale', 'dealer']) }] : []),
     ...(app.settings.credit_enabled && app.can('sales.approve_credit') ? [{ key: 'credit_limit', label: t('cust.creditLimit'), type: 'money', default: 0 }, { key: 'credit_days', label: t('cust.creditDays'), type: 'int', default: 0 }] : []),

@@ -396,6 +396,9 @@ a.lnk:hover { text-decoration: underline; }
 }
 
 /* หน้าต่างพิมพ์จากหน้าขาย (?print=receipt): เอกสารอย่างเดียว ไม่มีเมนู/แถบบน พื้นเรียบแทนฉากมืด */
+/* ยี่ห้อ/รุ่นรถ/VIN แสดงตัวพิมพ์ใหญ่ขณะพิมพ์ (กฎ C66) — ค่าที่บันทึกแปลงเป็นตัวใหญ่ทั้งหน้าจอและ backend */
+.upper input { text-transform: uppercase; }
+
 html.print-only .v-navigation-drawer, html.print-only .v-app-bar { display: none !important; }
 html.print-only .v-main { padding: 0 !important; }
 html.print-only .v-overlay__scrim { background: var(--c-bg) !important; opacity: 1 !important; }
