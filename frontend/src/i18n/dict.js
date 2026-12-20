@@ -680,7 +680,6 @@ export default {
   'veh.askTitle': ['ເພີ່ມລົດໃຫ້ລູກຄ້ານີ້ເລີຍບໍ?', 'เพิ่มรถให้ลูกค้านี้เลยไหม?', 'Add a vehicle for this customer now?'],
   'veh.askText': ['ບັນທຶກລູກຄ້າ {n} ແລ້ວ · ບໍ່ມີລົດ ຫຼື ຍັງບໍ່ຮູ້ ກົດ "ບໍ່ເທື່ອນີ້" ເພີ່ມພາຍຫຼັງໄດ້ທີ່ໜ້າລູກຄ້າ', 'บันทึกลูกค้า {n} แล้ว · ไม่มีรถหรือยังไม่รู้ กด "ไม่ใช่ตอนนี้" เพิ่มภายหลังได้ที่หน้าลูกค้า', 'Customer {n} saved · no vehicle or not known yet? Choose "Not now" and add it later on the customer page'],
   'veh.askLater': ['ບໍ່ເທື່ອນີ້', 'ไม่ใช่ตอนนี้', 'Not now'],
-  'phone.hint': ['ພິມ 20 + 8 ຕົວເລກ ຫຼື 30 + 7 ຕົວເລກ', 'พิมพ์ 20 + 8 ตัวเลข หรือ 30 + 7 ตัวเลข', 'Type 20 + 8 digits or 30 + 7 digits'],
   'phone.invalid': ['ເບີໂທບໍ່ຖືກ: 20 + 8 ຕົວເລກ ຫຼື 30 + 7 ຕົວເລກ', 'เบอร์โทรไม่ถูก: 20 + 8 ตัวเลข หรือ 30 + 7 ตัวเลข', 'Invalid phone: 20 + 8 digits or 30 + 7 digits'],
   'phone.required': ['ກະລຸນາໃສ່ເບີໂທ', 'กรุณาใส่เบอร์โทร', 'Please enter a phone number'],
   'err.INVALID_PHONE': ['ເບີໂທບໍ່ຖືກ: 20 + 8 ຕົວເລກ ຫຼື 30 + 7 ຕົວເລກ', 'เบอร์โทรไม่ถูก: 20 + 8 ตัวเลข หรือ 30 + 7 ตัวเลข', 'Invalid phone: 20 + 8 digits or 30 + 7 digits'],

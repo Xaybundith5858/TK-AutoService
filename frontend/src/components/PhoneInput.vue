@@ -44,7 +44,7 @@ const error = computed(() => {
 <template>
   <v-text-field
     :model-value="text" :label="label + (required ? ' *' : '')" prefix="+856" inputmode="tel" autocomplete="off"
-    :placeholder="'20 5588 7789'" :hint="hint || $t('phone.hint')" persistent-hint
+    :placeholder="'20 5588 7789'" :hint="hint" :persistent-hint="!!hint"
     :error-messages="error ? [error] : []" data-testid="phone-input"
     @update:model-value="onInput" @blur="left = true"
   />
