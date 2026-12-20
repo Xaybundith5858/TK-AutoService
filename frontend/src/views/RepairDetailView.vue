@@ -718,8 +718,9 @@ async function removePhoto(p) {
           <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" :locale="docLang" /></v-card-text>
           <v-card-actions class="px-5 pb-4 no-print">
             <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
+            <v-spacer />
             <DocShare :doc="printDoc" :phone="j.customer?.phone || ''" />
-            <v-spacer /><v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
+            <v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
             <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
           </v-card-actions>
         </v-card>

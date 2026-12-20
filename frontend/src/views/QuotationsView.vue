@@ -16,6 +16,7 @@ import DocLangToggle from '../components/DocLangToggle.vue';
 import { useDocLang } from '../utils/docLang';
 import DocShare from '../components/DocShare.vue';
 
+const canConvert = computed(() => view.value.q?.status === 'open' && app.can('sales.manage'));
 const app = useApp();
 const router = useRouter();
 const route = useRoute();
@@ -95,22 +96,22 @@ const doPrint = () => window.print();
     <v-dialog v-model="view.show" max-width="900" :fullscreen="smAndDown" scrollable :persistent="false" class="dlg-view">
       <v-card v-if="view.q" class="q-view">
         <v-card-text class="pa-4"><PrintDoc v-bind="doc" :locale="docLang" /></v-card-text>
-        <v-card-actions class="px-5 pb-4 no-print">
+        <v-card-actions class="px-5 pb-4 no-print q-actions">
           <StatusChip :status="view.q.status" />
           <v-btn v-if="view.q.sales_order_id" variant="text" color="primary" :to="`/orders/${view.q.sales_order_id}`">{{ $t('sale.viewOrder') }}</v-btn>
-          <v-spacer />
           <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
+          <v-spacer />
           <DocShare :doc="doc" :phone="view.q.customer?.phone || ''" />
           <v-btn variant="text" @click="view.show = false">{{ $t('c.close') }}</v-btn>
-          <v-btn variant="outlined" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
-          <v-btn v-if="app.can('sales.manage')" variant="outlined" prepend-icon="mdi-content-copy" :to="`/quotations/new?copy=${view.q.id}`" data-testid="copy-quote">{{ $t('sale.copyQuotation') }}</v-btn>
-          <v-menu v-if="view.q.status === 'open' && app.can('sales.manage')" location="top end">
-            <template #activator="{ props: mp }"><v-btn v-bind="mp" icon="mdi-dots-vertical" variant="text" :aria-label="$t('c.more')" /></template>
+          <v-btn :variant="canConvert ? 'outlined' : 'flat'" :color="canConvert ? undefined : 'primary'" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
+          <v-menu v-if="app.can('sales.manage')" location="top end">
+            <template #activator="{ props: mp }"><v-btn v-bind="mp" icon="mdi-dots-vertical" variant="text" :aria-label="$t('c.more')" data-testid="quote-more" /></template>
             <v-list density="compact">
-              <v-list-item base-color="error" prepend-icon="mdi-close-circle-outline" :disabled="busy" :title="$t('sale.cancelQuotation')" @click="cancel" />
+              <v-list-item prepend-icon="mdi-content-copy" :to="`/quotations/new?copy=${view.q.id}`" :title="$t('sale.copyQuotation')" data-testid="copy-quote" />
+              <v-list-item v-if="view.q.status === 'open'" base-color="error" prepend-icon="mdi-close-circle-outline" :disabled="busy" :title="$t('sale.cancelQuotation')" @click="cancel" />
             </v-list>
           </v-menu>
-          <v-btn variant="flat" v-if="view.q.status === 'open' && app.can('sales.manage')" color="primary" :loading="busy" @click="convert">{{ $t('sale.convert') }}</v-btn>
+          <v-btn v-if="canConvert" variant="flat" color="primary" :loading="busy" @click="convert">{{ $t('sale.convert') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

@@ -56,6 +56,7 @@ test('RFQ document is addressed to the supplier, leaves prices blank, switches l
   await expect(doc).not.toContainText('เงื่อนไขการชำระเงิน');
   await expect(doc).toContainText('ราคานี้ใช้ได้ถึง');
 
-  const [dl] = await Promise.all([page.waitForEvent('download'), dlg.getByRole('button', { name: /PDF/ }).click()]);
+  await dlg.getByTestId('doc-share').click(); // PDF อยู่ในเมนู ສົ່ງ / ບັນທຶກ
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('doc-share-pdf').click()]);
   expect(dl.suggestedFilename()).toMatch(new RegExp(`^${D.rfq.number}-.*\\.pdf$`));
 });

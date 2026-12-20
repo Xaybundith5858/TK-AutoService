@@ -650,8 +650,9 @@ const doPrint = () => window.print();
         <v-card-text class="pa-4"><PrintDoc v-if="print.doc" v-bind="print.doc" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
           <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
+          <v-spacer />
           <DocShare :doc="print.doc" :phone="o.customer?.phone || ''" />
-          <v-spacer /><v-btn variant="text" @click="print.show = false">{{ $t('c.close') }}</v-btn>
+          <v-btn variant="text" @click="print.show = false">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>
       </v-card>

@@ -50,6 +50,7 @@ test.beforeEach(async ({ page }) => {
 
 test('copy a converted quotation as a new one: same customer/items/qty/note, current price, inactive item skipped, saved as a new number', async ({ page, request }) => {
   await page.goto(`/quotations?open=${D.src.id}`);
+  await page.getByTestId('quote-more').click();
   await page.getByTestId('copy-quote').click();
   await expect(page).toHaveURL(new RegExp(`/quotations/new\\?copy=${D.src.id}`));
   const info = page.getByTestId('copy-info');

@@ -20,7 +20,7 @@ const phone = computed(() => waPhone(props.phone));
 const touch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
 
 function target() {
-  const el = root.value?.$el?.closest?.('.v-card')?.querySelector('.print-area') || root.value?.closest?.('.v-card')?.querySelector('.print-area');
+  const el = root.value?.closest?.('.v-card')?.querySelector('.print-area');
   if (!el) throw new Error(t('share.noDoc'));
   return el;
 }
@@ -53,12 +53,20 @@ const sendWa = () => run('wa', async () => {
 </script>
 
 <template>
-  <span ref="root" class="d-inline-flex align-center ga-1 flex-wrap">
-    <v-btn variant="text" prepend-icon="mdi-file-pdf-box" :loading="busy === 'pdf'" :disabled="!!busy || !doc" @click="savePdf">{{ $t('share.pdf') }}</v-btn>
-    <v-btn variant="text" prepend-icon="mdi-image-outline" :loading="busy === 'png'" :disabled="!!busy || !doc" @click="savePng">{{ $t('share.png') }}</v-btn>
-    <v-btn
-      v-if="phone" variant="outlined" prepend-icon="mdi-whatsapp" :loading="busy === 'wa'" :disabled="!!busy || !doc"
-      :title="$t('share.waTitle')" @click="sendWa"
-    >{{ $t('share.wa') }}</v-btn>
+  <!-- ปุ่มเดียว "ສົ່ງ / ບັນທຶກ" ▾ → WhatsApp (มีเบอร์) / PDF / รูป — ท้ายหน้าต่างพิมพ์ไม่รก ปุ่มหลักคือ "ພິມ" (2026-12-20) -->
+  <span ref="root" class="d-inline-flex">
+  <v-menu location="top end">
+    <template #activator="{ props: mp }">
+      <v-btn
+        v-bind="mp" variant="text" prepend-icon="mdi-share-variant-outline" append-icon="mdi-menu-down"
+        :loading="!!busy" :disabled="!!busy || !doc" data-testid="doc-share"
+      >{{ $t('share.menu') }}</v-btn>
+    </template>
+    <v-list density="compact">
+      <v-list-item v-if="phone" prepend-icon="mdi-whatsapp" :title="$t('share.wa')" :subtitle="$t('share.waTitle')" data-testid="doc-share-wa" @click="sendWa" />
+      <v-list-item prepend-icon="mdi-file-pdf-box" :title="$t('share.pdf')" data-testid="doc-share-pdf" @click="savePdf" />
+      <v-list-item prepend-icon="mdi-image-outline" :title="$t('share.png')" data-testid="doc-share-png" @click="savePng" />
+    </v-list>
+  </v-menu>
   </span>
 </template>

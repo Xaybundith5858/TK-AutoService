@@ -2216,6 +2216,7 @@ export default {
   'est.record': ['ບັນທຶກຄຳຕອບລູກຄ້າ', 'บันทึกคำตอบลูกค้า', 'Record customer answer'],
   'est.whatsapp': ['ສົ່ງທາງ WhatsApp', 'ส่งทาง WhatsApp', 'Send on WhatsApp'],
   'est.printQuote': ['ໃບສະເໜີລາຄາ / PDF', 'ใบเสนอราคา / PDF', 'Quotation / PDF'],
+  'share.menu': ['ສົ່ງ / ບັນທຶກ', 'ส่ง / บันทึก', 'Send / save'],
   'share.pdf': ['ບັນທຶກ PDF', 'บันทึก PDF', 'Save PDF'],
   'share.png': ['ບັນທຶກຮູບ', 'บันทึกรูป', 'Save image'],
   'share.wa': ['ສົ່ງ WhatsApp', 'ส่ง WhatsApp', 'Send on WhatsApp'],
