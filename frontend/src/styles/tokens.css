@@ -394,3 +394,8 @@ a.lnk:hover { text-decoration: underline; }
   .tbl-stack > .v-table__wrapper > table > tbody > tr > td.st-bare { display: inline-flex; vertical-align: middle; padding-inline-end: 0 !important; }
   .tbl-stack > .v-table__wrapper > table > tbody > tr > td.st-span { display: block; text-align: left; }
 }
+
+/* หน้าต่างพิมพ์จากหน้าขาย (?print=receipt): เอกสารอย่างเดียว ไม่มีเมนู/แถบบน พื้นเรียบแทนฉากมืด */
+html.print-only .v-navigation-drawer, html.print-only .v-app-bar { display: none !important; }
+html.print-only .v-main { padding: 0 !important; }
+html.print-only .v-overlay__scrim { background: var(--c-bg) !important; opacity: 1 !important; }

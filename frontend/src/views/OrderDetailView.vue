@@ -1,6 +1,6 @@
 <script setup>
 import D from '../utils/decimal';
-import { ref, computed, watch, onMounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
@@ -37,13 +37,20 @@ async function load() {
   try { o.value = await api.get(`/sales-orders/${props.id}`); } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
 }
 const printWin = usePrintWindow();
+const printOnly = ref(false);
+onBeforeUnmount(() => document.documentElement.classList.remove('print-only'));
 onMounted(async () => {
   await load();
   // มาจากหน้า POS: เปิดใบเสร็จของการรับเงินล่าสุดให้พิมพ์ทันที · หน้าต่างนี้มีไว้พิมพ์ → พิมพ์เสร็จหรือกดปิดแล้วปิดตัวเอง
   if (route.query.print === 'receipt' && o.value) {
     printWin.enable();
     const p = [...(o.value.payments || [])].reverse().find((x) => x.status === 'posted' && x.type === 'payment');
-    if (p) printDoc('sale', p);
+    if (p) {
+      // หน้าต่างนี้มีไว้พิมพ์: แสดงเฉพาะเอกสาร ไม่มีเมนู/แถบบน/หน้าบิลด้านหลัง
+      printOnly.value = true;
+      document.documentElement.classList.add('print-only');
+      printDoc('sale', p);
+    }
     // ล้าง ?print ออกจาก URL โดยไม่ navigate (router.replace จะสร้างหน้าใหม่และปิดหน้าพิมพ์)
     window.history.replaceState(window.history.state, '', route.path);
   }
@@ -303,7 +310,7 @@ const doPrint = () => window.print();
     <v-progress-linear v-if="loading && !o" indeterminate color="primary" />
     <v-alert v-if="error" type="error" variant="tonal">{{ error }} <v-btn size="small" variant="text" @click="load">{{ $t('c.retry') }}</v-btn></v-alert>
 
-    <template v-if="o">
+    <template v-if="o && !printOnly">
       <PageHeader :title="o.number" back="/orders">
         <template #subtitle>
           <StatusChip :status="o.status" /> <span>{{ date(o.order_date) }}</span> <span>· {{ $t(`channel.${o.channel}`) }}</span> <span>· {{ $t(`term.${o.payment_term}`) }}</span>
