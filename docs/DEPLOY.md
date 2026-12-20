@@ -225,7 +225,8 @@ pm2 restart tk-autoservice && curl -s https://<ชื่อ>/api/health
 - บรรทัดไหน error ให้หยุด ดูสาเหตุ `pm2 logs tk-autoservice --lines 50` · `missing_tables` ไม่เป็น 0 = ลืม `db:migrate`
 - ไม่แก้โค้ดบน server · server เป็นข้อมูลจริง อ่านได้ ห้ามเขียนทดสอบ
 
-### รอเจ้าของ (PD-C)
-- PD-C1 ชื่อเว็บ: `<ip>.sslip.io` ฟรี (แนะนำเริ่มแบบนี้) หรือโดเมนร้าน
-- PD-C2 repo บน GitHub public หรือ private (private = deploy key)
-- PD-C3 IP + การเข้า SSH ของเครื่องที่เช่า
+### คำตอบเจ้าของ (PD-C, 2026-12-20)
+- PD-C1 ชื่อเว็บ: **โดเมนร้าน ใส่ภายหลัง** → เริ่มด้วย `<ip-ขีด>.sslip.io` ได้ก่อน ได้โดเมนแล้วแก้ชื่อใน Caddyfile + `CORS_ORIGIN` แล้ว `systemctl reload caddy` + `pm2 restart tk-autoservice`
+- PD-C2 repo: **public แล้ว** → server ใช้ `git clone https://github.com/Xaybundith5858/TK-AutoService.git` ไม่ต้องมี deploy key · ตรวจแล้ว 2026-12-20: ไม่มี `.env` / `.sql` / รหัสผ่านจริงในไฟล์หรือประวัติ git · ห้าม commit `.env`, `backups/`, `uploads/`, ไฟล์ข้อมูลลูกค้า
+- PD-C3 IP + SSH: **ยังไม่ได้เช่า** (กำลังคุยราคา) — ได้แล้วเริ่มขั้นตอนบน server ข้อ 1
+
