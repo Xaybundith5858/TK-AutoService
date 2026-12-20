@@ -190,12 +190,14 @@ New-NetFirewallRule -DisplayName "TK Auto Service 4100" -Direction Inbound -Prot
 | `CORS_ORIGIN` | `https://<ชื่อเว็บ>` | ต้องมี `https://` ไม่มี `/` ท้าย |
 | `TZ` | `Asia/Vientiane` | เวลาเอกสาร/ชื่อไฟล์สำรอง |
 | `BACKUP_KEEP` | `30` | เก็บกี่ชุดบน server |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | `owner` / รหัสชั่วคราว | ใช้ครั้งเดียวตอน `db:init` สร้างผู้ใช้ owner (≥ 8 ตัว มีตัวอักษร+ตัวเลข) · เข้าแล้วเปลี่ยนรหัสทันที |
 
-### ก่อนขึ้น (เครื่องพัฒนา)
-1. ทดสอบเสร็จ + ตั้งข้อมูลฐานจริงครบ (ราคาขาย, เรต LAK/USD, ยอดยกมาทุกบัญชี, ผู้ใช้พนักงาน)
-2. `cd backend && npm run backup:daily` → ได้ `backups/tk_autoservice-<เวลา>.sql` + โฟลเดอร์ `backups/uploads-tk_autoservice-<เวลา>` (รูปสินค้า/งาน/QR)
-3. หลังขั้น 2 **ห้ามบันทึกบนฐานจริงเครื่องพัฒนาอีก** (ไม่ตามขึ้น server)
-4. ไฟล์ทั้งสองมีข้อมูลร้านจริง ส่งด้วย `scp` เท่านั้น ห้ามส่งทางแชต/อีเมล
+### ข้อมูลเริ่มต้น: ฐานว่างบน server (เจ้าของเลือก 2026-12-20)
+- server เริ่มจาก `npm run db:init` (ข้อมูลตั้งต้น: หมวด, หน่วย, บริการ 8, สกุลเงิน 3, บัญชีเงิน 6, คลังหลัก, ระบบงานซ่อม, รายการใบตรวจรถ, owner) แล้วเจ้าของใส่ข้อมูลจริงบน server เอง
+- **ไม่ย้ายฐานจริงจากเครื่องพัฒนา** และไม่ลบ — ฐาน `tk_autoservice` บนเครื่องพัฒนาเก็บไว้ดูย้อนหลัง (Profender 36 + PO-2026-00001 ที่ยังไม่รับของ)
+- สินค้า Profender 36 รายการ: นำเข้าไฟล์ supplier `ລາຄາຂາຍໂຊັກ-Profender.xlsx` บน server แล้วสร้าง PO ใหม่ตอนสั่ง/รับของจริง
+- ลำดับตั้งข้อมูลบน server: ข้อมูลร้าน + บัญชีธนาคาร/รูป QR + เรต LAK/USD → ยอดยกมาบัญชีเงิน (ตรงเงินจริงวันเริ่ม) → สินค้า/PO/รับของ (ค่าขนส่ง) → ราคาขาย + ราคาบริการ → ผู้ใช้พนักงาน
+- ถ้าวันหน้าต้องย้ายฐานที่มีข้อมูล: `backup:daily` ที่เครื่องต้นทาง → `scp` ไฟล์ .sql + โฟลเดอร์ uploads → `npm run db:restore -- --file=… --uploads=… --yes-real` → `npm run db:migrate` (ไฟล์มีข้อมูลร้านจริง ห้ามส่งทางแชต/อีเมล)
 
 ### ขั้นตอนบน server (Ubuntu 24.04, 1 core / 2 GB พอ)
 | # | ทำอะไร | คำสั่ง |
@@ -206,7 +208,7 @@ New-NetFirewallRule -DisplayName "TK Auto Service 4100" -Direction Inbound -Prot
 | 4 | โค้ด | `git clone` ไปที่ `/opt/tk-autoservice` (repo private ต้องมี deploy key อ่านอย่างเดียว) หรือ `git archive` แบบระบบน้ำดื่ม |
 | 5 | `.env` | สร้างบน server จาก `backend/.env.example` + ค่าตารางด้านบน · `JWT_SECRET=$(openssl rand -hex 32)` · `chmod 600 backend/.env` · ห้ามคัดลอก `.env` จากเครื่องพัฒนา |
 | 6 | ติดตั้ง | `cd backend && npm ci --omit=dev` · `cd ../frontend && npm ci && npm run build` |
-| 7 | ข้อมูล | `scp` ไฟล์ขั้น "ก่อนขึ้น 2" ไป `/opt/tk-autoservice/transfer/` → `cd backend && npm run db:restore -- --file=../transfer/<ไฟล์>.sql --uploads=../transfer/<uploads…> --yes-real` (ใช้ `tk_app` จาก `.env`, pm2 ต้องยังไม่เปิด) → `npm run db:migrate` |
+| 7 | ฐานเริ่มต้น | `cd /opt/tk-autoservice/backend && npm run db:init` (ฐานว่าง → ตาราง + ข้อมูลตั้งต้น + owner จาก `ADMIN_*` + บันทึก migration ครบ) · ลบ `ADMIN_PASSWORD` ออกจาก `.env` หลังเข้าระบบและเปลี่ยนรหัสแล้ว |
 | 8 | เปิดแอป | `pm2 start src/server.js --name tk-autoservice --cwd /opt/tk-autoservice/backend; pm2 save; pm2 startup` |
 | 9 | HTTPS | `/etc/caddy/Caddyfile`: `<ip-ขีด>.sslip.io { encode gzip; reverse_proxy 127.0.0.1:4100 }` (มีโดเมนใช้ชื่อโดเมน) → `systemctl reload caddy` |
 | 10 | สำรองทุกวัน | crontab `0 22 * * * cd /opt/tk-autoservice/backend && /usr/bin/npm run backup:daily >> /var/log/tk-backup.log 2>&1` · ลองรันหนึ่งครั้ง · **คัดลอกออกนอก server ทุกสัปดาห์** `scp -r root@<IP>:/opt/tk-autoservice/backups ./tk-backups` (server หาย = สำรองบน server หายด้วย) |
@@ -229,4 +231,5 @@ pm2 restart tk-autoservice && curl -s https://<ชื่อ>/api/health
 - PD-C1 ชื่อเว็บ: **โดเมนร้าน ใส่ภายหลัง** → เริ่มด้วย `<ip-ขีด>.sslip.io` ได้ก่อน ได้โดเมนแล้วแก้ชื่อใน Caddyfile + `CORS_ORIGIN` แล้ว `systemctl reload caddy` + `pm2 restart tk-autoservice`
 - PD-C2 repo: **public แล้ว** → server ใช้ `git clone https://github.com/Xaybundith5858/TK-AutoService.git` ไม่ต้องมี deploy key · ตรวจแล้ว 2026-12-20: ไม่มี `.env` / `.sql` / รหัสผ่านจริงในไฟล์หรือประวัติ git · ห้าม commit `.env`, `backups/`, `uploads/`, ไฟล์ข้อมูลลูกค้า
 - PD-C3 IP + SSH: **ยังไม่ได้เช่า** (กำลังคุยราคา) — ได้แล้วเริ่มขั้นตอนบน server ข้อ 1
+- PD-C4 ข้อมูลเริ่มต้น: **ฐานว่างบน server** แล้วใส่ข้อมูลจริงบน server (ไม่ย้าย/ไม่ลบฐานเครื่องพัฒนา)
 
