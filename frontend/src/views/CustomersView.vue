@@ -4,14 +4,12 @@ import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
 import { thb } from '../utils/format';
-import api from '../api';
 import { formatLaoPhone } from '../utils/laoPhone';
-import CarFields from '../components/CarFields.vue';
 import PageHeader from '../components/PageHeader.vue';
 import CrudTable from '../components/CrudTable.vue';
 import ListTable from '../components/ListTable.vue';
 import VehicleDialog from '../components/VehicleDialog.vue';
-import { customerFields } from '../utils/customerFields';
+import { customerFields, askAddCar } from '../utils/customerFields';
 import { syncQuery } from '../utils/routeQuery';
 
 const app = useApp();
@@ -35,13 +33,14 @@ const vHeaders = computed(() => [
 const vDlg = ref(false);
 const crud = ref(null);
 const vTable = ref(null);
-// รถ (ไม่บังคับ) ตอนเพิ่มลูกค้า: แยกออกจากข้อมูลลูกค้าก่อนส่ง แล้วสร้างรถหลังลูกค้าบันทึกแล้ว
-let pendingCar = null;
-const custBody = (form, row) => { pendingCar = row ? null : form.car; const b = { ...form }; delete b.car; return b; };
+// เพิ่มลูกค้าใหม่เสร็จ → ถาม "ເພີ່ມລົດໃຫ້ລູກຄ້ານີ້ບໍ?" → ເພີ່ມລົດ = เปิดหน้าต่างเพิ่มรถเต็ม (ผูกลูกค้าคนนี้) · ບໍ່ເທື່ອນີ້ = ปิด (กฎ C67)
+let creating = false;
+const custBody = (form, row) => { creating = !row; return form; };
+const newCar = ref({ show: false, customerId: null });
 async function onCustSaved(c) {
-  const car = pendingCar; pendingCar = null;
-  if (!car?.plate?.trim()) return;
-  try { await api.post('/vehicles', { customer_id: c.id, plate: car.plate.trim(), brand: car.brand || null, model: car.model || null }); } catch (e) { app.fail(e); }
+  if (!creating) return;
+  creating = false;
+  if (await askAddCar(app, t, c.name)) newCar.value = { show: true, customerId: c.id };
 }
 const openCustomer = (id, vehicleId) => router.push({ path: `/customers/${id}`, query: vehicleId ? { vehicle: vehicleId } : {} });
 </script>
@@ -55,7 +54,6 @@ const openCustomer = (id, vehicleId) => router.push({ path: `/customers/${id}`, 
     </v-tabs>
 
     <CrudTable v-if="tab === 'customers'" ref="crud" :open="(r) => openCustomer(r.id)" endpoint="/customers" :headers="headers" :fields="fields" :can-write="canWrite" :add-text="$t('cust.add')" :entity="$t('c.customer')" :transform="custBody" @saved="onCustSaved">
-      <template #extra="{ form, row }"><CarFields v-if="!row" v-model="form.car" /></template>
       <template #item.phone="{ item }">{{ formatLaoPhone(item.phone) }}</template>
       <template #item.name="{ item }"><router-link :to="`/customers/${item.id}`" class="link font-weight-medium" @click.stop>{{ item.name }}</router-link></template>
       <template #item.type="{ item }">{{ $t(`custType.${item.type}`) }}</template>
@@ -76,6 +74,7 @@ const openCustomer = (id, vehicleId) => router.push({ path: `/customers/${id}`, 
     </ListTable>
 
     <VehicleDialog v-model="vDlg" @saved="vTable?.reload()" />
+    <VehicleDialog v-model="newCar.show" :customer-id="newCar.customerId" />
   </div>
 </template>
 

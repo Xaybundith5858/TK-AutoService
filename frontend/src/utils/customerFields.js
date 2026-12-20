@@ -1,5 +1,10 @@
 // ช่องฟอร์มลูกค้า ใช้ร่วมกันระหว่างรายการลูกค้า (เพิ่ม) และหน้าลูกค้า (แก้ไข)
 // ระดับราคา/วงเงินเครดิต: backend ตรวจสิทธิ์ (SEC-01/05) · หน้าจอแสดงช่องเฉพาะคนที่แก้ได้
+/** หลังเพิ่มลูกค้าใหม่: ถามว่าจะเพิ่มรถเลยไหม (กฎ C67) → true = เปิดหน้าต่างเพิ่มรถ */
+export function askAddCar(app, t, name) {
+  return app.confirm(t('veh.askTitle'), t('veh.askText', { n: name || '' }), false, { ok: t('veh.add'), cancel: t('veh.askLater') });
+}
+
 export function customerFields(t, app) {
   const opt = (prefix, list) => list.map((v) => ({ value: v, title: t(`${prefix}.${v}`) }));
   return [

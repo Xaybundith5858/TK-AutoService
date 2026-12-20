@@ -34,7 +34,8 @@ function searchCustomers(q) {
   }, 250);
 }
 const custTitle = (c) => (c ? `${c.name}${c.phone ? ` · ${c.phone}` : ''}` : '');
-function onCustCreated(c) { customers.value = [c, ...customers.value]; customer.value = c; }
+// ลูกค้าใหม่ในใบรับรถ: งานซ่อมต้องมีรถ → เปิดหน้าต่างเพิ่มรถให้เลย (C67)
+function onCustCreated(c) { customers.value = [c, ...customers.value]; customer.value = c; carDlg.value = true; }
 const vehicles = ref([]);
 const vehicleId = ref(null);
 const carDlg = ref(false);
@@ -248,7 +249,7 @@ async function save() {
       </aside>
     </div>
 
-    <CustomerQuickAdd v-model="quickCust" with-car :seed="custQ" :hint="$t('rp.phoneHint')" @created="onCustCreated" />
+    <CustomerQuickAdd v-model="quickCust" :seed="custQ" :hint="$t('rp.phoneHint')" @created="onCustCreated" />
     <VehicleDialog v-model="carDlg" :customer-id="customer?.id || null" @saved="onCarSaved" />
   </div>
 </template>

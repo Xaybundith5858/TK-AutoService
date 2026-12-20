@@ -9,6 +9,8 @@ import { thb, today, date, locName, fromLocalInput, newRef } from '../utils/form
 import PageHeader from '../components/PageHeader.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import CustomerQuickAdd from '../components/CustomerQuickAdd.vue';
+import VehicleDialog from '../components/VehicleDialog.vue';
+import { askAddCar } from '../utils/customerFields';
 import PaymentLines from '../components/PaymentLines.vue';
 import { payCurrency } from '../utils/changePlan';
 import DateField from '../components/DateField.vue';
@@ -27,7 +29,13 @@ const customer = ref(null);
 const custQ = ref(''); // คำที่พิมพ์ค้นลูกค้าล่าสุด (ใช้เติมในฟอร์มลูกค้าใหม่)
 const quickCust = ref(false);
 const canAddCust = app.can('customers.manage');
-function onCustCreated(c) { customers.value = [c, ...customers.value]; customer.value = c; }
+// ลูกค้าใหม่ → ถามว่าจะเพิ่มรถเลยไหม (C67) → เพิ่มแล้วเลือกรถนั้นให้
+async function onCustCreated(c) {
+  customers.value = [c, ...customers.value]; customer.value = c;
+  if (await askAddCar(app, t, c.name)) carDlg.value = true;
+}
+const carDlg = ref(false);
+function onCarSaved(v) { vehicles.value = [...vehicles.value.filter((x) => x.id !== v.id), v]; vehicleId.value = v.id; }
 const vehicles = ref([]);
 const vehicleId = ref(null);
 let pendingVehicle = null; // รถจากร่างบิล รอเลือกหลังโหลดรถของลูกค้า
@@ -378,7 +386,8 @@ onBeforeRouteLeave(async () => {
           :no-data-text="$t('sale.noVehicle')" prepend-inner-icon="mdi-car-outline"
         />
       </div>
-      <CustomerQuickAdd v-model="quickCust" with-car :seed="custQ" :phone-required="needPhone" @created="onCustCreated" />
+      <CustomerQuickAdd v-model="quickCust" :seed="custQ" :phone-required="needPhone" @created="onCustCreated" />
+      <VehicleDialog v-model="carDlg" :customer-id="customer?.id || null" @saved="onCarSaved" />
       <div v-if="needPhone && !customer" class="small text-warning">{{ $t('sale.needCustomer') }}</div>
       <div v-if="custNoPhone" class="d-flex ga-2 align-start">
         <v-text-field v-model="phoneFix.v" :label="$t('sale.addPhone') + ' *'" inputmode="tel" autocomplete="off" :hint="$t('sale.needPhone')" persistent-hint @keydown.enter.prevent="savePhone" />

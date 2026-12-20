@@ -5,14 +5,13 @@
 import { ref, watch } from 'vue';
 import api from '../api';
 import PhoneInput from './PhoneInput.vue';
-import CarFields from './CarFields.vue';
 import { isLaoPhone, normalizeLaoPhone } from '../utils/laoPhone';
 import { useApp } from '../stores/app';
 
-const props = defineProps({ modelValue: { type: Boolean, default: false }, seed: { type: String, default: '' }, phoneRequired: { type: Boolean, default: false }, hint: { type: String, default: '' }, withCar: { type: Boolean, default: false } });
+const props = defineProps({ modelValue: { type: Boolean, default: false }, seed: { type: String, default: '' }, phoneRequired: { type: Boolean, default: false }, hint: { type: String, default: '' } });
 const emit = defineEmits(['update:modelValue', 'created']);
 const app = useApp();
-const f = ref({ name: '', phone: '', car: null });
+const f = ref({ name: '', phone: '' });
 const busy = ref(false);
 const tried = ref(false);
 
@@ -20,7 +19,7 @@ watch(() => props.modelValue, (open) => {
   if (!open) return;
   const s = (props.seed || '').trim();
   const isPhone = /^[+\d][\d\s-]{5,}$/.test(s);
-  f.value = { name: isPhone ? '' : s, phone: isPhone ? (normalizeLaoPhone(s) || s.replace(/\D/g, '')) : '', car: null };
+  f.value = { name: isPhone ? '' : s, phone: isPhone ? (normalizeLaoPhone(s) || s.replace(/\D/g, '')) : '' };
   tried.value = false;
 });
 
@@ -31,11 +30,6 @@ async function save() {
   let c = null;
   try {
     c = await api.post('/customers', { name: f.value.name.trim(), phone: f.value.phone || null, type: 'general', price_level: 'retail', is_active: true });
-    // รถ (ไม่บังคับ): กรอกทะเบียน = สร้างรถให้ลูกค้าคนนี้ · ไม่สำเร็จ = ลูกค้ายังบันทึกแล้ว เพิ่มรถภายหลังได้
-    const car = f.value.car;
-    if (props.withCar && car?.plate?.trim()) {
-      await api.post('/vehicles', { customer_id: c.id, plate: car.plate.trim(), brand: car.brand || null, model: car.model || null });
-    }
     app.ok();
   } catch (e) { app.fail(e); } finally { busy.value = false; }
   if (c) { emit('created', c); emit('update:modelValue', false); }
@@ -43,13 +37,12 @@ async function save() {
 </script>
 
 <template>
-  <v-dialog :model-value="modelValue" max-width="560" @update:model-value="emit('update:modelValue', $event)">
+  <v-dialog :model-value="modelValue" max-width="460" @update:model-value="emit('update:modelValue', $event)">
     <v-card>
       <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('cust.quickAdd') }}</v-card-title>
       <v-card-text class="px-5 d-flex flex-column ga-3">
         <v-text-field v-model="f.name" :label="$t('c.name') + ' *'" :error-messages="tried && !f.name.trim() ? [' '] : []" autocomplete="off" />
         <PhoneInput v-model="f.phone" :label="$t('c.phone')" :required="phoneRequired" :tried="tried" :hint="hint" />
-        <CarFields v-if="withCar" v-model="f.car" />
       </v-card-text>
       <v-card-actions class="px-5 pb-4">
         <v-spacer />
