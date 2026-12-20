@@ -11,13 +11,15 @@ const app = express();
 app.disable('x-powered-by');
 // query string แบบแบน (ไม่แปลง a[b]=1 เป็น object) — กัน object/operator เข้า where ของ Sequelize (security SEC-11)
 app.set('query parser', 'simple');
-// CSP สำหรับหน้าจอที่ backend เสิร์ฟเอง (ใช้งานจริงในร้าน): ไม่บังคับ https (ร้านใช้ http ใน LAN) · รูปตัวอย่างก่อนอัปโหลดเป็น blob:
+// อยู่หลัง reverse proxy (Caddy บน cloud): ใช้ IP จาก X-Forwarded-For ของ proxy ที่ไว้ใจ · ตัวเลข = จำนวนชั้น proxy, อื่น ๆ เช่น loopback ส่งต่อตามนั้น
+if (env.TRUST_PROXY) app.set('trust proxy', /^\d+$/.test(env.TRUST_PROXY) ? Number(env.TRUST_PROXY) : env.TRUST_PROXY);
+// CSP สำหรับหน้าจอที่ backend เสิร์ฟเอง: ในร้าน (LAN http) ไม่บังคับ https · cloud ตั้ง HTTPS_ONLY=1 → HSTS + upgrade-insecure · รูปตัวอย่างก่อนอัปโหลดเป็น blob:
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
-  hsts: false,
+  hsts: env.HTTPS_ONLY ? { maxAge: 180 * 24 * 3600 } : false,
   contentSecurityPolicy: {
     useDefaults: true,
-    directives: { 'img-src': ["'self'", 'data:', 'blob:'], 'upgrade-insecure-requests': null },
+    directives: { 'img-src': ["'self'", 'data:', 'blob:'], 'upgrade-insecure-requests': env.HTTPS_ONLY ? [] : null },
   },
 }));
 app.use(cors({ origin: [/^http:\/\/localhost:\d+$/, /^http:\/\/127\.0\.0\.1:\d+$/, ...(process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : [])] }));
