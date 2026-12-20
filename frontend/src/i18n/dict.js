@@ -929,6 +929,8 @@ export default {
   'po.unpricedNote': ['{n} ລາຍການຍັງບໍ່ມີລາຄາ — ບັນທຶກໄດ້ ແລະ ສົ່ງໃຫ້ຜູ້ຂາຍເປັນໃບຂໍລາຄາ · ໄດ້ລາຄາແລ້ວ ກົດ "ໃສ່ລາຄາ" ໃນໜ້າໃບສັ່ງຊື້ ຈຶ່ງຮັບເຄື່ອງໄດ້', '{n} รายการยังไม่มีราคา — บันทึกได้ และส่งให้ผู้ขายเป็นใบขอราคา · ได้ราคาแล้วกด "ใส่ราคา" ในหน้าใบสั่งซื้อ จึงรับของได้', '{n} item(s) have no price yet — you can save and send this as a request for quotation · once the supplier quotes, press "Enter prices" on the PO before receiving'],
   'po.editTitle': ['ແກ້ໄຂໃບສັ່ງຊື້ {n}', 'แก้ไขใบสั่งซื้อ {n}', 'Edit purchase order {n}'],
   'po.editHint': ['ໃສ່ລາຄາ ສ່ວນຫຼຸດ VAT ຕາມໃບສະເໜີລາຄາຂອງຜູ້ຂາຍ · ແກ້ໄດ້ຈົນກວ່າຈະຮັບເຄື່ອງ ຫຼື ຈ່າຍເງິນ', 'ใส่ราคา ส่วนลด VAT ตามใบเสนอราคาของผู้ขาย · แก้ได้จนกว่าจะรับของหรือจ่ายเงิน', 'Enter prices, discounts and VAT from the supplier quotation · editable until goods are received or paid'],
+  'po.editPrices': ['ແກ້ໄຂລາຄາ', 'แก้ไขราคา', 'Edit prices'],
+  'po.editPricesHint': ['ແກ້ລາຄາ ສ່ວນຫຼຸດ VAT ຕາມລາຄາໃໝ່ຂອງຜູ້ຂາຍ — ແກ້ໄດ້ຈົນກວ່າຈະຮັບເຄື່ອງ ຫຼື ຈ່າຍເງິນ', 'แก้ราคา ส่วนลด VAT ตามราคาใหม่ของผู้ขาย — แก้ได้จนกว่าจะรับของหรือจ่ายเงิน', 'Change prices, discounts and VAT to the new supplier prices — possible until goods are received or paid'],
   'po.enterPrices': ['ໃສ່ລາຄາ', 'ใส่ราคา', 'Enter prices'],
   'po.edit': ['ແກ້ໄຂໃບສັ່ງຊື້', 'แก้ไขใบสั่งซื้อ', 'Edit purchase order'],
   'po.unpricedChip': ['ຍັງບໍ່ມີລາຄາ {n}', 'ยังไม่มีราคา {n}', '{n} unpriced'],

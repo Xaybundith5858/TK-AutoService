@@ -225,7 +225,6 @@ const moreActions = computed(() => !!po.value && (showMoney.value || canEdit.val
           <template #activator="{ props: mp }"><v-btn v-bind="mp" variant="outlined" prepend-icon="mdi-dots-vertical">{{ $t('c.more') }}</v-btn></template>
           <v-list density="comfortable">
             <v-list-item v-if="showMoney" prepend-icon="mdi-printer-outline" :title="$t('c.print')" @click="print = true" />
-            <v-list-item v-if="canEdit && !unpriced.length" prepend-icon="mdi-pencil-outline" :title="$t('po.edit')" @click="openEdit" />
             <v-list-item v-if="canManage && !sel.length" prepend-icon="mdi-repeat" :title="$t('ph.reorder')" @click="reorderPO" />
             <v-list-item v-if="canReturn" prepend-icon="mdi-keyboard-return" :title="$t('po.returnToSupplier')" @click="openReturn" />
             <v-list-item v-if="canClose" prepend-icon="mdi-package-variant-closed-check" :title="$t('po.closeRemaining')" @click="openClose" />
@@ -235,7 +234,8 @@ const moreActions = computed(() => !!po.value && (showMoney.value || canEdit.val
         </v-menu>
         <v-btn v-if="app.can('purchase.pay') && po.status !== 'cancelled' && unpaid > 0" :variant="open && app.can('purchase.receive') ? 'outlined' : 'flat'" :color="open && app.can('purchase.receive') ? undefined : 'primary'" prepend-icon="mdi-cash" @click="openPay">{{ $t('po.pay') }}</v-btn>
         <v-btn v-if="app.can('purchase.pay') && refundDue > 0" variant="flat" color="primary" prepend-icon="mdi-cash-refund" @click="openRefund">{{ $t('po.refund') }}</v-btn>
-        <v-btn v-if="canEdit && unpriced.length" variant="flat" color="primary" prepend-icon="mdi-tag-edit-outline" @click="openEdit">{{ $t('po.enterPrices') }}</v-btn>
+        <!-- ปุ่มแก้ราคาเห็นตลอดจนกว่าจะรับของ/จ่ายเงิน (เดิมซ่อนในเมนู ⋮) · ยังไม่มีราคา = ปุ่มหลัก -->
+        <v-btn v-if="canEdit" :variant="unpriced.length ? 'flat' : 'outlined'" :color="unpriced.length ? 'primary' : undefined" prepend-icon="mdi-tag-edit-outline" :title="$t('po.editPricesHint')" data-testid="po-edit-prices" @click="openEdit">{{ unpriced.length ? $t('po.enterPrices') : $t('po.editPrices') }}</v-btn>
         <v-btn v-if="app.can('purchase.receive') && open" :variant="unpriced.length ? 'outlined' : 'flat'" :color="unpriced.length ? undefined : 'primary'" :disabled="unpriced.length > 0" prepend-icon="mdi-package-down" @click="openReceive">{{ $t('po.receive') }}</v-btn>
       </PageHeader>
 
