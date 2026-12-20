@@ -202,11 +202,11 @@ New-NetFirewallRule -DisplayName "TK Auto Service 4100" -Direction Inbound -Prot
 |---|---|---|
 | 1 | เวลา + firewall | `timedatectl set-timezone Asia/Vientiane` · `ufw allow OpenSSH; ufw allow 80/tcp; ufw allow 443/tcp; ufw --force enable` (**allow SSH ก่อน enable**) + security group ของ cloud เปิด 22/80/443 เท่านั้น |
 | 2 | ลงโปรแกรม | MySQL 8 (`bind-address = 127.0.0.1`), Node.js LTS 20+, `apt-get install -y caddy`, `npm i -g pm2` |
-| 3 | ฐาน + user | `CREATE DATABASE tk_autoservice CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;` · user `tk_app`@`localhost` สิทธิ์เฉพาะฐานนี้ (ตาม `setup-shop.ps1 -CreateDbUser`) + `GRANT PROCESS ON *.*` ให้ `mysqldump` สำรองได้ · root ใช้คืนข้อมูลเท่านั้น |
+| 3 | ฐาน + user | `sudo mysql` แล้ว `CREATE DATABASE tk_autoservice CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER 'tk_app'@'localhost' IDENTIFIED BY '<สุ่ม>'; GRANT ALL ON tk_autoservice.* TO 'tk_app'@'localhost'; GRANT PROCESS ON *.* TO 'tk_app'@'localhost';` · สิทธิ์เฉพาะฐานนี้ (คืนข้อมูล = DROP/CREATE ฐานนี้ได้) · PROCESS ให้ `mysqldump` และตัวเช็กการเชื่อมต่อตอนคืนข้อมูล · root ของ MySQL บน Ubuntu ล็อกอินผ่าน `sudo mysql` เท่านั้น (ไม่ใช้กับโปรแกรม) |
 | 4 | โค้ด | `git clone` ไปที่ `/opt/tk-autoservice` (repo private ต้องมี deploy key อ่านอย่างเดียว) หรือ `git archive` แบบระบบน้ำดื่ม |
 | 5 | `.env` | สร้างบน server จาก `backend/.env.example` + ค่าตารางด้านบน · `JWT_SECRET=$(openssl rand -hex 32)` · `chmod 600 backend/.env` · ห้ามคัดลอก `.env` จากเครื่องพัฒนา |
 | 6 | ติดตั้ง | `cd backend && npm ci --omit=dev` · `cd ../frontend && npm ci && npm run build` |
-| 7 | ข้อมูล | `scp` ไฟล์ขั้น "ก่อนขึ้น 2" ไป `/opt/tk-autoservice/transfer/` → `cd backend && DB_USER=root DB_PASSWORD='<root>' npm run db:restore -- --file=../transfer/<ไฟล์>.sql --uploads=../transfer/<uploads…> --yes-real` → `npm run db:migrate` |
+| 7 | ข้อมูล | `scp` ไฟล์ขั้น "ก่อนขึ้น 2" ไป `/opt/tk-autoservice/transfer/` → `cd backend && npm run db:restore -- --file=../transfer/<ไฟล์>.sql --uploads=../transfer/<uploads…> --yes-real` (ใช้ `tk_app` จาก `.env`, pm2 ต้องยังไม่เปิด) → `npm run db:migrate` |
 | 8 | เปิดแอป | `pm2 start src/server.js --name tk-autoservice --cwd /opt/tk-autoservice/backend; pm2 save; pm2 startup` |
 | 9 | HTTPS | `/etc/caddy/Caddyfile`: `<ip-ขีด>.sslip.io { encode gzip; reverse_proxy 127.0.0.1:4100 }` (มีโดเมนใช้ชื่อโดเมน) → `systemctl reload caddy` |
 | 10 | สำรองทุกวัน | crontab `0 22 * * * cd /opt/tk-autoservice/backend && /usr/bin/npm run backup:daily >> /var/log/tk-backup.log 2>&1` · ลองรันหนึ่งครั้ง · **คัดลอกออกนอก server ทุกสัปดาห์** `scp -r root@<IP>:/opt/tk-autoservice/backups ./tk-backups` (server หาย = สำรองบน server หายด้วย) |
