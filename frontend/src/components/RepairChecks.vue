@@ -569,7 +569,7 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
         <v-card-actions class="px-5 pb-4 no-print">
           <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
           <v-spacer />
-          <DocShare :doc="printDoc" :phone="j.customer?.phone || ''" />
+          <DocShare :doc="printDoc" :phone="j.customer?.phone || ''" :to="j.customer?.name || ''" />
           <v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>

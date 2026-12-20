@@ -57,6 +57,7 @@ test('RFQ document is addressed to the supplier, leaves prices blank, switches l
   await expect(doc).toContainText('ราคานี้ใช้ได้ถึง');
 
   await dlg.getByTestId('doc-share').click(); // PDF อยู่ในเมนู ສົ່ງ / ບັນທຶກ
+  await expect(page.getByTestId('doc-share-wa')).toContainText(`open the chat with E2E Doc Supplier ${stamp}`); // แชทผู้ขาย ไม่ใช่ลูกค้า
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('doc-share-pdf').click()]);
   expect(dl.suggestedFilename()).toMatch(new RegExp(`^${D.rfq.number}-.*\\.pdf$`));
 });

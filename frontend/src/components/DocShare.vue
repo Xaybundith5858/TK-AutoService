@@ -10,6 +10,7 @@ import { docToCanvas, canvasToPng, canvasToPdf, downloadBlob, fileBase, waPhone 
 const props = defineProps({
   doc: { type: Object, default: null }, // props ของ PrintDoc (title, number, …)
   phone: { type: String, default: '' }, // เบอร์ลูกค้า/ผู้ขาย (ว่าง = ไม่มีปุ่ม WhatsApp)
+  to: { type: String, default: '' }, // ชื่อผู้รับ (ลูกค้า หรือผู้ขายในใบสั่งซื้อ/ใบขอราคา) แสดงในเมนู WhatsApp
   text: { type: String, default: '' }, // ข้อความในแชท (ว่าง = ชื่อร้าน + ชื่อเอกสาร + เลขที่)
 });
 const app = useApp();
@@ -63,7 +64,7 @@ const sendWa = () => run('wa', async () => {
       >{{ $t('share.menu') }}</v-btn>
     </template>
     <v-list density="compact">
-      <v-list-item v-if="phone" prepend-icon="mdi-whatsapp" :title="$t('share.wa')" :subtitle="$t('share.waTitle')" data-testid="doc-share-wa" @click="sendWa" />
+      <v-list-item v-if="phone" prepend-icon="mdi-whatsapp" :title="$t('share.wa')" :subtitle="to ? $t('share.waTo', { n: to }) : $t('share.waTitle')" data-testid="doc-share-wa" @click="sendWa" />
       <v-list-item prepend-icon="mdi-file-pdf-box" :title="$t('share.pdf')" data-testid="doc-share-pdf" @click="savePdf" />
       <v-list-item prepend-icon="mdi-image-outline" :title="$t('share.png')" data-testid="doc-share-png" @click="savePng" />
     </v-list>

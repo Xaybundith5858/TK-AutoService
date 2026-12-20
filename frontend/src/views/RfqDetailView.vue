@@ -290,7 +290,7 @@ const moreActions = computed(() => !!rfq.value && (rfq.value.suppliers.length ||
         </v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
           <v-spacer />
-          <DocShare v-if="doc" :doc="doc" :phone="printFor?.phone || ''" />
+          <DocShare v-if="doc" :doc="doc" :phone="printFor?.phone || ''" :to="printFor?.name || ''" />
           <v-btn variant="text" @click="printFor = null">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>

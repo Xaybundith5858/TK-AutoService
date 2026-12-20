@@ -572,7 +572,7 @@ function saveAnswer() {
         <v-card-actions class="px-5 pb-4 no-print">
           <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
           <v-spacer />
-          <DocShare :doc="printDoc" :phone="job.customer?.phone || ''" :text="quoteText" />
+          <DocShare :doc="printDoc" :phone="job.customer?.phone || ''" :to="job.customer?.name || ''" :text="quoteText" />
           <v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>

@@ -503,7 +503,7 @@ const moreActions = computed(() => !!po.value && (showMoney.value || canEdit.val
         <v-card-actions class="px-5 pb-4 no-print">
           <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
           <v-spacer />
-          <DocShare :doc="doc" :phone="po.supplier?.phone || ''" />
+          <DocShare :doc="doc" :phone="po.supplier?.phone || ''" :to="po.supplier?.name || ''" />
           <v-btn variant="text" @click="print = false">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>

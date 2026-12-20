@@ -651,7 +651,7 @@ const doPrint = () => window.print();
         <v-card-actions class="px-5 pb-4 no-print">
           <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
           <v-spacer />
-          <DocShare :doc="print.doc" :phone="o.customer?.phone || ''" />
+          <DocShare :doc="print.doc" :phone="o.customer?.phone || ''" :to="o.customer?.name || ''" />
           <v-btn variant="text" @click="print.show = false">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>

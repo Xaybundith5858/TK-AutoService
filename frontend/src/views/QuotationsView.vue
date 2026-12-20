@@ -101,7 +101,7 @@ const doPrint = () => window.print();
           <v-btn v-if="view.q.sales_order_id" variant="text" color="primary" :to="`/orders/${view.q.sales_order_id}`">{{ $t('sale.viewOrder') }}</v-btn>
           <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
           <v-spacer />
-          <DocShare :doc="doc" :phone="view.q.customer?.phone || ''" />
+          <DocShare :doc="doc" :phone="view.q.customer?.phone || ''" :to="view.q.customer?.name || ''" />
           <v-btn variant="text" @click="view.show = false">{{ $t('c.close') }}</v-btn>
           <v-btn :variant="canConvert ? 'outlined' : 'flat'" :color="canConvert ? undefined : 'primary'" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
           <v-menu v-if="app.can('sales.manage')" location="top end">
