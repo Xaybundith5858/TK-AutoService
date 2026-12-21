@@ -317,8 +317,8 @@ function saveAnswer() {
         <div v-for="l in rows" :key="l.id" class="line" :class="{ declined: l.status === 'declined' }">
           <span class="ic-tile" :class="l.line_type === 'customer_part' ? 'tone-violet' : l.line_type === 'part' ? 'tone-info' : 'tone-primary'"><v-icon :icon="TYPE_ICON[l.line_type]" /></span>
           <div class="min0">
-            <div class="font-weight-medium ell">{{ l.description }}</div>
-            <div class="small muted ell">
+            <div class="font-weight-medium wrap">{{ l.description }}</div>
+            <div class="small muted ell meta">
               <span v-if="l.warranty_id" class="claim" :title="claimOf(l) ? warrantyLabel(claimOf(l)) : ''">{{ $t('rc.claimTag') }}<template v-if="claimOf(l)?.job"> {{ claimOf(l).job.number }}</template></span>
               <span v-if="l.is_diagnosis" class="claim diag">{{ $t('est.diag') }}</span>
               {{ $t(`est.type.${l.line_type}`) }}<template v-if="l.product?.sku"> · {{ l.product.sku }}</template>
@@ -344,7 +344,7 @@ function saveAnswer() {
               <span v-if="snText(l)" class="num">{{ $t('sn.label') }}: {{ snText(l) }}</span>
               <span v-if="snLeft(l)" class="sn-miss">{{ $t('sn.missing', { n: snLeft(l) }) }}</span>
               <v-btn v-if="canSerial && snNeed(l)" size="x-small" variant="tonal" :color="snLeft(l) ? 'warning' : undefined" class="sn-btn" @click="openSerials(l)">{{ snText(l) ? $t('sn.edit') : $t('sn.add') }}</v-btn>
-              <router-link v-else-if="job.repair_status === 'delivered' && job.order_id && showPrice" :to="`/orders/${job.order_id}`" class="muted">{{ $t('sn.billAfter') }}</router-link>
+              <router-link v-else-if="job.repair_status === 'delivered' && job.order_id && showPrice" :to="`/orders/${job.order_id}`" class="muted tap-link">{{ $t('sn.billAfter') }}</router-link>
             </div>
           </div>
           <span class="chip" :class="`tone-${STATUS_TONE[l.status]}`">{{ $t(`est.status.${l.status}`) }}</span>
@@ -446,7 +446,7 @@ function saveAnswer() {
               <div class="span2">
                 <ProductPicker v-if="!f.product" @pick="pickProduct" />
                 <div v-else class="picked">
-                  <div class="min0"><div class="font-weight-medium ell">{{ f.product.name }}</div><div class="small muted">{{ f.product.sku }}<template v-if="f.product.stock_qty != null"> · {{ $t('est.inStock', { n: f.product.stock_qty }) }}</template></div></div>
+                  <div class="min0"><div class="font-weight-medium wrap">{{ f.product.name }}</div><div class="small muted">{{ f.product.sku }}<template v-if="f.product.stock_qty != null"> · {{ $t('est.inStock', { n: f.product.stock_qty }) }}</template></div></div>
                   <v-btn v-if="!f.id" icon="mdi-close" size="small" variant="text" :aria-label="$t('c.delete')" @click="f.product = null" />
                 </div>
               </div>
@@ -488,7 +488,7 @@ function saveAnswer() {
         <v-card-text class="px-5">
           <div class="picked mb-4">
             <div class="min0">
-              <div class="font-weight-medium ell">{{ iss.line.description }}</div>
+              <div class="font-weight-medium wrap">{{ iss.line.description }}</div>
               <div class="small muted">{{ iss.line.product?.sku }} · {{ $t('rc.issued', { a: iss.line.issued_qty || 0, b: iss.line.qty }) }}<template v-if="onHand(iss.line) != null"> · {{ $t('rc.onHand', { n: num(onHand(iss.line)) }) }}</template></div>
             </div>
           </div>
@@ -517,7 +517,7 @@ function saveAnswer() {
     <v-dialog v-model="sn.show" max-width="480">
       <v-card v-if="sn.show">
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('sn.title') }}</v-card-title>
-        <v-card-subtitle class="px-5">{{ sn.line.description }} · {{ sn.line.product?.sku }}</v-card-subtitle>
+        <v-card-subtitle class="px-5 wrap">{{ sn.line.description }} · {{ sn.line.product?.sku }}</v-card-subtitle>
         <v-card-text class="px-5">
           <div class="small muted mb-3">{{ $t('sn.hint') }}</div>
           <v-text-field
@@ -543,7 +543,7 @@ function saveAnswer() {
             <v-btn size="small" variant="text" @click="setAll(false)">{{ $t('est.declineAll') }}</v-btn>
           </div>
           <div v-for="l in pending" :key="l.id" class="ans">
-            <div class="min0"><div class="font-weight-medium ell">{{ l.description }}</div><div class="small muted">{{ $t(`est.type.${l.line_type}`) }} · {{ qtyText(l) }}</div></div>
+            <div class="min0"><div class="font-weight-medium wrap">{{ l.description }}</div><div class="small muted">{{ $t(`est.type.${l.line_type}`) }} · {{ qtyText(l) }}</div></div>
             <span class="amt">{{ l.line_type === 'customer_part' ? '–' : `฿${thb(l.line_total_thb)}` }}</span>
             <v-btn-toggle v-model="a.decision[l.id]" mandatory divided variant="outlined" density="compact">
               <v-btn :value="true" color="success" size="small">{{ $t('est.status.approved') }}</v-btn>
@@ -631,12 +631,17 @@ function saveAnswer() {
 .sn-miss { color: var(--c-warning); font-weight: 600; }
 @media (max-width: 700px) { .sn-btn { min-height: 40px; } } /* ปุ่มมือถือ ≥ 40px */
 @media (max-width: 600px) {
-  .line { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .line .chip { grid-column: 2; justify-self: start; }
-  .line .amt { grid-column: 3; grid-row: 1; }
-  .line .acts { grid-column: 3; }
+  /* มือถือ: ชื่อ+รายละเอียดเต็มความกว้าง (เดิมถูกบีบเหลือ ~150px ตัดชื่อ) · สถานะ | ยอด แถวล่าง · ปุ่มแก้/ลบ ใต้สุด */
+  .line { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: var(--sp-2); align-items: start; }
+  .line .min0 { grid-column: 2 / -1; }
+  .line .meta { white-space: normal; overflow-wrap: anywhere; }
+  .line .chip { grid-column: 2; grid-row: 2; justify-self: start; align-self: center; }
+  .line .amt { grid-column: 3; grid-row: 2; align-self: center; min-width: 0; }
+  .line .acts { grid-column: 2 / -1; grid-row: 3; }
+  .line .acts:empty { display: none; }
   .ans { grid-template-columns: minmax(0, 1fr) auto; }
   .ans .v-btn-group { grid-column: span 2; }
   .form { grid-template-columns: minmax(0, 1fr); } .span2 { grid-column: auto; }
 }
+@media (max-width: 700px) { .tap-link { display: inline-flex; align-items: center; min-height: 40px; } } /* ลิงก์บิลกดง่ายบนมือถือ */
 </style>

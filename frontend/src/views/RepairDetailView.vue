@@ -401,7 +401,7 @@ async function removePhoto(p) {
 <template>
   <div class="page">
     <div v-if="loading" class="muted">…</div>
-    <div v-else-if="error" class="card card-pad text-error">{{ error }}</div>
+    <div v-else-if="error" class="card card-pad"><div class="text-error">{{ error }}</div><v-btn to="/repairs" variant="outlined" prepend-icon="mdi-arrow-left" min-height="40" class="mt-3" data-testid="job-err-back">{{ $t('c.back') }}</v-btn></div>
     <template v-else-if="j">
       <PageHeader :title="`${j.number} · ${plateOf(j.vehicle)}`" back="/repairs">
         <template #subtitle>
@@ -514,7 +514,7 @@ async function removePhoto(p) {
           <section v-if="showPrice && j.closed_at && j.order" class="card card-pad">
             <div class="d-flex align-center mb-2">
               <div class="section-title mb-0">{{ $t('rc.finalTotal') }}</div><v-spacer />
-              <router-link :to="`/orders/${j.order.id}`" class="small">{{ $t('dep.bill', { n: j.order.number }) }}</router-link>
+              <router-link :to="`/orders/${j.order.id}`" class="small tap-link">{{ $t('dep.bill', { n: j.order.number }) }}</router-link>
             </div>
             <div class="sum-row"><span class="muted">{{ $t('dep.approvedTotal') }}</span><span class="tn">฿{{ thb(dep?.approved_thb) }}</span></div>
             <div class="sum-row"><span class="muted">{{ $t('rc.finalTotal') }}</span><span class="tn">฿{{ thb(j.order.total_thb - (j.order.returned_thb || 0)) }}</span></div>
@@ -544,7 +544,7 @@ async function removePhoto(p) {
           <section v-if="showPrice && dep && (j.approvals || []).length && !j.closed_at" class="card card-pad">
             <div class="d-flex align-center mb-2">
               <div class="section-title mb-0">{{ $t('dep.title') }}</div><v-spacer />
-              <router-link v-if="j.order" :to="`/orders/${j.order.id}`" class="small">{{ $t('dep.bill', { n: j.order.number }) }}</router-link>
+              <router-link v-if="j.order" :to="`/orders/${j.order.id}`" class="small tap-link">{{ $t('dep.bill', { n: j.order.number }) }}</router-link>
             </div>
             <div class="sum-row"><span class="muted">{{ $t('dep.approvedTotal') }}</span><span class="tn">฿{{ thb(dep.approved_thb) }}</span></div>
             <template v-if="dep.required_thb > 0">
@@ -895,4 +895,5 @@ async function removePhoto(p) {
   .rd-dlg .v-btn:not(.v-btn--icon) { min-height: 40px; }
   .rd-dlg .v-btn--icon.v-btn--size-small { width: 40px; height: 40px; }
 }
+@media (max-width: 700px) { .tap-link { display: inline-flex; align-items: center; min-height: 40px; } } /* ลิงก์บิลกดง่ายบนมือถือ */
 </style>
