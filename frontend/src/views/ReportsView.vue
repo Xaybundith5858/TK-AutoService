@@ -1076,7 +1076,7 @@ function exportExcelNow() {
               <tr>
                 <th>{{ $t('acc.tab') }}</th><th>{{ $t('c.currency') }}</th><th class="num">{{ $t('acc.opening') }}</th><th class="num">{{ $t('acc.in') }}</th>
                 <th class="num">{{ $t('acc.out') }}</th><th class="num">{{ $t('acc.closing') }}</th>
-                <th class="num">{{ $t('rep.counted') }}</th><th class="num">{{ $t('rep.countDiff') }}</th><th>{{ $t('rep.detail') }}</th>
+                <th class="num">{{ $t('rep.counted') }}</th><th class="num">{{ $t('rep.countDiff') }}</th><th class="dc-detail-h">{{ $t('rep.detail') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -1382,6 +1382,10 @@ function exportExcelNow() {
 </template>
 
 <style scoped>
+/* ปิดยอดประจำวัน: ช่องรายละเอียดกว้างพอ (เดิม 103px → แถวสูง 411px บนมือถือ) */
+.dc-detail-h { min-width: 320px; }
+/* ลิงก์เลขเอกสารในตาราง บนมือถือสูง ≥ 40px (เดิม 24px) */
+@media (max-width: 700px) { td > a.link { display: inline-flex; align-items: center; min-height: 40px; } }
 /* กลุ่มรายงาน: แถวเดียวเสมอ จอแคบเลื่อนข้างในแถว (ไม่ขึ้นบรรทัดใหม่) */
 .rep-groups { display: flex; max-width: 100%; overflow-x: auto; height: auto !important; scrollbar-width: thin; }
 .rep-groups .v-btn { flex: 0 0 auto; min-height: 40px; }

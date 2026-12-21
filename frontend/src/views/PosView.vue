@@ -961,6 +961,9 @@ onMounted(() => {
   .search :deep(.kbd) { display: none; }
   .bar > :deep(.v-btn), .bar > :deep(.vf-btn) { flex: 1 1 0; min-width: 0; }
   .bar > .cd-btn { flex: 0 0 auto; }
+  /* ข้อความปุ่มยาว (EN "Pre-order / deposit") ตัดคำในปุ่ม ไม่ดันหน้ากว้างเกินจอ (เดิม 382px) */
+  .bar > :deep(.v-btn) .v-btn__content { white-space: normal; line-height: 1.15; min-width: 0; }
+  .bar > :deep(.v-btn) { height: auto !important; min-height: 40px; }
 }
 
 .chips { display: flex; flex-wrap: nowrap; gap: var(--sp-2); padding: var(--sp-3) 0; min-width: 0; overflow: hidden; } /* แถวเดียวเสมอ ที่ล้นอยู่ในเมนู ເພີ່ມເຕີມ */
@@ -1107,7 +1110,10 @@ aside.cart { display: flex; flex-direction: column; }
 .problem { font-size: var(--fs-xs); color: var(--c-warning); padding: 2px 0; }
 .pay-btn { margin-top: var(--sp-2); height: 56px !important; font-size: var(--fs-md); font-weight: 600; }
 .pay-btn :deep(.v-btn__content), .mobile-bar :deep(.v-btn__content) { width: 100%; }
-.pay-row { display: flex; width: 100%; justify-content: space-between; align-items: baseline; gap: var(--sp-3); }
+.pay-row { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: var(--sp-3); }
+/* ข้อความปุ่มยาว (EN "Confirm payment · complete") ขึ้น 2 บรรทัด ยอดเงินไม่ถูกตัด */
+.pay-row > span:first-child { flex: 1 1 auto; min-width: 0; white-space: normal; text-align: left; line-height: 1.2; }
+.pay-row > .num { flex: none; }
 .hint { font-size: 12px; text-align: center; margin-top: var(--sp-1); }
 .kbd.on-dark { color: var(--c-on-primary); border-color: currentColor; opacity: 0.85; }
 .link { color: var(--c-primary-text); }

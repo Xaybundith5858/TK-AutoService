@@ -607,7 +607,7 @@ onBeforeRouteLeave(async () => {
 .s2 { display: flex; flex-direction: column; gap: var(--sp-4); }
 .s1 { display: flex; flex-direction: column; gap: var(--sp-3); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
-@media (max-width: 700px) { .grid2 { grid-template-columns: minmax(0, 1fr); } .step { padding: var(--sp-2); } .step .lbl { white-space: normal; font-size: 13px; line-height: 1.25; } }
+@media (max-width: 700px) { .grid2 { grid-template-columns: minmax(0, 1fr); } .step { padding: var(--sp-2); } .step .lbl { white-space: normal; font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; } }
 .step-nav { position: sticky; bottom: 0; z-index: 4; display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-4); padding: var(--sp-3) 0; background: var(--c-bg); border-top: 1px solid var(--c-border); }
 .step-nav .v-btn { min-height: 44px; }
 .rv-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }

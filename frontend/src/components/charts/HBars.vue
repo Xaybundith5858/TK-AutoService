@@ -45,7 +45,7 @@ const col = (r) => `var(--c-${(Number(r.value) < 0 ? 'error' : r.tone || props.t
 /* กล่องแคบ (มือถือ): บรรทัดรองลงบรรทัดใหม่ ชื่อได้ที่เต็ม (เดิมชื่อผู้ขายเหลือ "Import…") */
 @container (max-width: 420px) {
   .hb-top { flex-wrap: wrap; row-gap: 0; }
-  .hb-label { flex: 1 1 0; }
+  .hb-label { flex: 1 1 0; white-space: normal; overflow-wrap: anywhere; } /* ชื่อสินค้าเต็ม (เดิม "AVIRAX AX066(YA061) 20x9…") */
   .hb-sub { order: 3; flex: 1 1 100%; padding-left: 26px; }
   .hb-top:not(:has(.hb-rank)) .hb-sub { padding-left: 0; }
 }

@@ -139,7 +139,7 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
       <template #item.method="{ item }">{{ $t(`method.${item.method}`) }}</template>
       <template #item.amount_thb="{ item }">
         <span class="num font-weight-medium" :class="{ 'muted text-decoration-line-through': item.status === 'void' }">{{ thb(item.amount_thb) }}</span>
-        <div v-if="item.currency !== 'THB'" class="text-caption muted num">{{ cur(item.amount, item.currency) }} · {{ rateLabel(item.currency, item.exchange_rate) }}</div>
+        <div v-if="item.currency !== 'THB'" class="text-caption muted num">{{ cur(item.amount, item.currency) }}<span class="fx-rate"><span class="fx-sep"> · </span>{{ rateLabel(item.currency, item.exchange_rate) }}</span></div>
       </template>
       <!-- ยอดเทียบกีบ (ใช้ยื่นภาษี/บัญชีรัฐ กฎ E13): รายการกีบใช้ยอดจริง สกุลอื่นใช้เรต ณ วันที่เอกสาร -->
       <template #item.lak_eq="{ item }">
@@ -255,4 +255,6 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
 
 <style scoped>
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-3); align-items: start; }
+/* การ์ดมือถือ: เรตขึ้นบรรทัดใหม่ ไม่เบียดเลขเอกสารจนตัดเป็น "EX-2026-" / "00006" */
+@media (max-width: 600px) { .fx-rate { display: block; } .fx-sep { display: none; } }
 </style>

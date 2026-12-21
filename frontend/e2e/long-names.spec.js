@@ -106,3 +106,13 @@ test('mobile: purchasing tabs never scroll sideways with long names (history car
   }
   await expect(page.locator('.m-card .m-title', { hasText: D.right.name }).first()).toBeVisible();
 });
+
+test('mobile POS in all 3 languages fits 375px (English pre-order button used to push the page to 382px)', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const loc of ['lo', 'th', 'en']) {
+    await page.addInitScript(([tk, l]) => { localStorage.setItem('tk_token', tk); localStorage.setItem('tk_locale', l); }, [D.token, loc]);
+    await page.goto('/sell');
+    await page.waitForLoadState('networkidle');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), loc).toBeLessThanOrEqual(375);
+  }
+});

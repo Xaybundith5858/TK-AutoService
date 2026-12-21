@@ -67,6 +67,7 @@ const color = (t) => `var(--c-${t === 'primary' ? 'primary' : t})`;
   .kpi { padding: var(--sp-3); }
   .kpi-spark { display: none; }
   .kpi-num { font-size: 17px; white-space: normal; overflow-wrap: anywhere; }
+  .kpi-sub2.clamp1 { white-space: normal; overflow-wrap: anywhere; } /* ยอดในบรรทัดรองเห็นครบ (เดิม "ເງິນສົດ 1,534,957.50 TH…") */
   .kpi-mid { min-height: 0; }
 }
 </style>

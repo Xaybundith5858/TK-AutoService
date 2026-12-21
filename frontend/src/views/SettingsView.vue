@@ -183,8 +183,8 @@ const auditHeaders = computed(() => [
           <tbody>
             <tr v-for="r in curRows" :key="r.code">
               <td class="font-weight-medium">{{ r.code }} <span v-if="r.is_base" class="text-caption muted">· {{ $t('set.base') }}</span></td>
-              <td style="max-width: 170px"><MoneyInput v-model="r.due_step" :decimals="r.decimals" :suffix="r.code" density="compact" hide-details :aria-label="`${$t('set.dueStep')} ${r.code}`" /></td>
-              <td style="max-width: 170px"><MoneyInput v-model="r.change_step" :decimals="r.decimals" :suffix="r.code" density="compact" hide-details :aria-label="`${$t('set.changeStep')} ${r.code}`" /></td>
+              <td class="cur-in" style="max-width: 170px"><MoneyInput v-model="r.due_step" :decimals="r.decimals" :suffix="r.code" density="compact" hide-details :aria-label="`${$t('set.dueStep')} ${r.code}`" /></td>
+              <td class="cur-in" style="max-width: 170px"><MoneyInput v-model="r.change_step" :decimals="r.decimals" :suffix="r.code" density="compact" hide-details :aria-label="`${$t('set.changeStep')} ${r.code}`" /></td>
               <td><v-switch v-model="r.is_active" :disabled="r.is_base" :aria-label="`${$t('set.accept')} ${r.code}`" color="primary" density="compact" hide-details inset /></td>
             </tr>
           </tbody>
@@ -240,7 +240,7 @@ const auditHeaders = computed(() => [
         <v-text-field v-model="shop.price_wholesale_off_pct" type="number" min="0" max="90" step="0.5" suffix="%" :label="$t('set.offW')" style="max-width: 220px" data-testid="set-off-w" />
         <v-text-field v-model="shop.price_dealer_off_pct" type="number" min="0" max="90" step="0.5" suffix="%" :label="$t('set.offD')" style="max-width: 220px" data-testid="set-off-d" />
       </div>
-      <div class="text-caption muted mt-1">{{ $t('set.offHint') }} <router-link v-if="app.can('sales.price_override')" :to="{ name: 'prices' }">{{ $t('pg.title') }}</router-link></div>
+      <div class="text-caption muted mt-1">{{ $t('set.offHint') }} <router-link v-if="app.can('sales.price_override')" :to="{ name: 'prices' }" class="tap-link">{{ $t('pg.title') }}</router-link></div>
       <div class="section-title mt-6">{{ $t('set.footer') }}</div>
       <v-textarea v-model="shop.receipt_footer" :label="$t('set.footerLo')" :hint="$t('set.footerHint')" persistent-hint rows="2" auto-grow counter="300" maxlength="300" data-testid="footer-lo" />
       <v-btn v-if="!showFooterTr" variant="text" size="small" class="mt-1 px-1" prepend-icon="mdi-translate" @click="showFooterTr = true">{{ $t('set.footerTr') }}</v-btn>
@@ -254,7 +254,7 @@ const auditHeaders = computed(() => [
         <div v-for="k in hwKeys" :key="k">
           <v-select v-model="shop[k]" :items="hwItems(k)" :label="$t(`hw.k.${k}`)" :hint="app.meta.hardware[k].pending ? $t('hw.pending', { id: app.meta.hardware[k].pending }) : $t('hw.confirmed', { id: app.meta.hardware[k].confirmed })" persistent-hint />
           <!-- รูป QR ตั้งต่อบัญชีธนาคารที่ การเงิน › บัญชีเงิน — ลิงก์ไปตรงนั้น (ไม่ซ่อนฟีเจอร์) -->
-          <router-link v-if="k === 'display_show_account' && app.can('finance.manage')" to="/finance?tab=accounts" class="small d-inline-flex align-center mt-1 ml-4" data-testid="qr-link"><v-icon icon="mdi-qrcode" size="16" class="mr-1" />{{ $t('hw.qrLink') }}</router-link>
+          <router-link v-if="k === 'display_show_account' && app.can('finance.manage')" to="/finance?tab=accounts" class="small tap-link d-inline-flex align-center mt-1 ml-4" data-testid="qr-link"><v-icon icon="mdi-qrcode" size="16" class="mr-1" />{{ $t('hw.qrLink') }}</router-link>
         </div>
       </div>
       <div class="d-flex justify-end mt-4"><v-btn variant="flat" color="primary" :loading="shop.busy" @click="saveShop">{{ $t('c.save') }}</v-btn></div>
@@ -276,7 +276,7 @@ const auditHeaders = computed(() => [
           <v-switch v-model="qcSet.qc_self_check" color="primary" :label="$t('set.qcSelf')" :hint="$t('set.qcSelfHint')" persistent-hint inset />
         </div>
         <div class="d-flex align-center mt-4 ga-2 flex-wrap">
-          <router-link to="/master?tab=checkQc" class="small">{{ $t('set.qcItemsLink') }}</router-link>
+          <router-link to="/master?tab=checkQc" class="small tap-link">{{ $t('set.qcItemsLink') }}</router-link>
           <v-spacer />
           <v-btn variant="flat" color="primary" :loading="qcSet.busy" @click="saveQc">{{ $t('c.save') }}</v-btn>
         </div>
@@ -298,7 +298,7 @@ const auditHeaders = computed(() => [
         <div><div class="font-weight-medium">{{ $t(`ft.${k}`) }}</div><div class="small muted">{{ $t(`ft.${k}Hint`) }}</div></div>
       </div>
       <div class="small muted mt-3"><v-icon icon="mdi-information-outline" size="16" /> {{ $t('ft.moneyNote') }}</div>
-      <div class="small mt-1"><router-link to="/settings?tab=repair">{{ $t('ft.qcNote') }}</router-link></div>
+      <div class="small mt-1"><router-link to="/settings?tab=repair" class="tap-link">{{ $t('ft.qcNote') }}</router-link></div>
       <div class="d-flex justify-end mt-4"><v-btn variant="flat" color="primary" :disabled="!featsDirty" :loading="feats.busy" data-testid="ft-save" @click="saveFeatures">{{ $t('c.save') }}</v-btn></div>
     </div>
 
@@ -322,6 +322,10 @@ const auditHeaders = computed(() => [
 .rate-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: var(--sp-4); }
 .now { font-size: var(--fs-lg); font-weight: 600; margin-top: var(--sp-2); }
 .detail { display: inline-block; max-width: 560px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+/* มือถือ: รายละเอียดบันทึกการใช้งานตัดคำ (เดิมบรรทัดยาวดันทั้งหน้ากว้าง 470px) */
+/* ตารางสกุลเงิน: ช่องปัดกว้างพอเห็นตัวเลข (เดิมบีบเหลือ ~55px เห็นแค่ "THB") ตารางเลื่อนข้างในกล่อง */
+.cur-in { min-width: 130px; }
+@media (max-width: 600px) { .detail { display: inline; white-space: normal; overflow-wrap: anywhere; } }
 .ft-row { display: flex; align-items: center; gap: var(--sp-3, 12px); padding: var(--sp-2, 8px) 0; border-bottom: 1px solid var(--c-border); }
 .ft-row:last-of-type { border-bottom: 0; }
 </style>
