@@ -101,14 +101,48 @@ test('pre-order: needs a customer (D19); with customer it saves as a pre-order, 
   await pickCustomer(page);
   await stepBtn(page, /Review & save/).click();
   await expect(page.locator('.rv')).toContainText(D.cust.name);
+  // ไม่มีมัดจำ = ถามก่อน (D55): กลับไปก่อน → ยังอยู่หน้าเดิม · ยืนยัน → บันทึก
+  await page.getByRole('button', { name: 'Save pre-order' }).click();
+  await expect(page.getByText('No deposit taken')).toBeVisible();
+  await page.getByRole('button', { name: 'Back to add deposit' }).click();
+  await expect(page).toHaveURL(/\/sell\/order/);
   const res = page.waitForResponse((r) => r.url().endsWith('/api/sales-orders') && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Save pre-order' }).click();
+  await page.getByRole('button', { name: 'Save without deposit' }).click();
   const order = await (await res).json();
   await page.waitForURL(new RegExp(`/orders/${order.id}$`));
   const saved = await api(request, 'GET', `/sales-orders/${order.id}`);
   expect(saved.customer_id).toBe(D.cust.id);
   expect(saved.items.length).toBe(1);
   expect(saved.status).not.toBe('delivered');
+  expect(saved.paid_thb).toBe(0);
+});
+
+test('pre-order deposit (D55): 30% fills a cash line and saves 450; bill page takes 50% more, not the full amount', async ({ page, request }) => {
+  await page.goto('/sell/order');
+  await pickCustomer(page);
+  await next(page).click();
+  await addItem(page);
+  await next(page).click();
+  await expect(page.getByText('Pick a % to fill the deposit')).toBeVisible();
+  await page.getByTestId('dep-30').click();
+  await expect(page.getByText('= ฿450.00')).toBeVisible();
+  await expect(page.locator('.amt input').first()).toHaveValue('450.00');
+  const res = page.waitForResponse((r) => r.url().endsWith('/api/sales-orders') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Save pre-order' }).click(); // มีมัดจำ = ไม่ถาม
+  const order = await (await res).json();
+  await page.waitForURL(new RegExp(`/orders/${order.id}$`));
+  expect((await api(request, 'GET', `/sales-orders/${order.id}`)).paid_thb).toBe(45000);
+
+  await page.getByRole('button', { name: 'Take payment' }).click();
+  await expect(page.getByTestId('pay-dep-100')).toHaveClass(/v-chip--variant-flat/); // เริ่มที่ยอดค้างทั้งหมด
+  await expect(page.getByText('Part payment is fine')).toBeVisible();
+  await page.getByTestId('pay-dep-50').click();
+  await expect(page.locator('.v-overlay--active .amt input').first()).toHaveValue('750.00');
+  await page.locator('.v-overlay--active').getByRole('button', { name: 'Confirm payment' }).click();
+  await expect.poll(async () => (await api(request, 'GET', `/sales-orders/${order.id}`)).paid_thb).toBe(120000);
+  const after = await api(request, 'GET', `/sales-orders/${order.id}`);
+  expect(after.status).toBe('open'); // ยังค้าง 300 → ยังส่งของไม่ได้
 });
 
 test('install job: steps then "Create job" opens the job', async ({ page }) => {

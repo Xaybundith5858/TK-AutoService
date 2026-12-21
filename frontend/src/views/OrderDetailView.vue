@@ -111,7 +111,17 @@ async function doDeliver(approve = false) {
 // ----- รับชำระ -----
 const pay = ref({ show: false, lines: [] });
 // 1 ครั้งที่เปิดหน้าต่าง = 1 client_ref กดซ้ำ/เน็ตหลุดแล้วส่งใหม่ server ไม่บันทึกซ้ำ (กฎ E9)
-const openPay = () => { pay.value = { show: true, ref: newRef(), lines: [{ method: 'cash', currency: 'THB', amount: D.fromCents(o.value.balance_thb) }] }; };
+const openPay = () => { pay.value = { show: true, ref: newRef(), pct: o.value.status === 'open' ? 100 : null, lines: [{ method: 'cash', currency: 'THB', amount: D.fromCents(o.value.balance_thb) }] }; };
+// บิลสั่งจอง: เลือกรับมัดจำเป็น % ของยอดบิล (ไม่เกินยอดค้าง) หรือพิมพ์ยอดเอง — ไม่ต้องรับเต็ม (D55)
+const DEPOSIT_PCTS = [20, 30, 50, 100];
+const depositFor = (p) => Math.min(o.value.balance_thb, p >= 100 ? o.value.balance_thb : Math.ceil((o.value.total_thb * p) / 100 / 100) * 100);
+function pickPayPct(p) {
+  pay.value.pct = p;
+  const amount = D.fromCents(depositFor(p));
+  const ls = pay.value.lines;
+  if (!ls.length) pay.value.lines = [{ method: 'cash', currency: 'THB', amount }];
+  else if (ls.length === 1 && ls[0].currency === 'THB') pay.value.lines = [{ ...ls[0], amount }];
+}
 const doPay = () => run(() => api.post(`/sales-orders/${props.id}/pay`, { lines: pay.value.lines.filter((l) => l.amount), change_currency: payCurrency(pay.value.lines), client_ref: pay.value.ref }), () => { pay.value.show = false; });
 // คืนเงินเป็นสกุลที่ลูกค้าจ่ายมา (ค่าเริ่มต้น) หรือเลือกสกุลอื่น (กฎ E10)
 // สกุลที่จะคืนจริง (ว่าง = สกุลล่าสุดที่ลูกค้าจ่าย เหมือน server) และยอดโดยประมาณตามเรตวันนี้
@@ -513,7 +523,16 @@ const doPrint = () => window.print();
     <v-dialog v-model="pay.show" max-width="640">
       <v-card v-if="o">
         <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ o.status === 'open' ? $t('pay.deposit') : $t('pay.title') }}</v-card-title>
-        <v-card-text class="px-5"><PaymentLines v-model="pay.lines" :due="o.balance_thb" /></v-card-text>
+        <v-card-text class="px-5">
+          <template v-if="o.status === 'open'">
+            <div class="d-flex align-center flex-wrap ga-2 mb-1">
+              <span class="small muted">{{ $t('pay.depositPct') }}</span>
+              <v-chip v-for="p in DEPOSIT_PCTS" :key="p" :variant="pay.pct === p ? 'flat' : 'outlined'" :color="pay.pct === p ? 'primary' : undefined" :data-testid="`pay-dep-${p}`" @click="pickPayPct(p)">{{ p }}%</v-chip>
+            </div>
+            <div class="small muted mb-3">{{ $t('pay.depositAny') }}</div>
+          </template>
+          <PaymentLines v-model="pay.lines" :due="o.balance_thb" />
+        </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="pay.show = false">{{ $t('c.cancel') }}</v-btn>
           <v-btn variant="flat" color="primary" :loading="busy" :disabled="!pay.lines.some((l) => l.amount) || hasUnconfirmed(pay.lines)" @click="doPay">{{ $t('pay.confirm') }}</v-btn>

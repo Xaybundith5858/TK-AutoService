@@ -13,6 +13,7 @@ import VehicleDialog from '../components/VehicleDialog.vue';
 import { askAddCar } from '../utils/customerFields';
 import PaymentLines from '../components/PaymentLines.vue';
 import { payCurrency } from '../utils/changePlan';
+import D from '../utils/decimal';
 import DateField from '../components/DateField.vue';
 
 const props = defineProps({ mode: { type: String, default: 'order' } });
@@ -246,6 +247,9 @@ async function save(approve = false) {
       router.push({ name: 'job', params: { id: r.id } });
     } else {
       const pays = payments.value.filter((l) => l.amount);
+      // บิลสั่งจองไม่รับมัดจำได้ แต่ถามก่อน (D55)
+      if (!deliverNow.value && !pays.length && canPay && total.value > 0
+        && !(await app.confirm(t('pay.noDepositTitle'), t('pay.noDepositText', { a: thb(total.value) }), false, { ok: t('pay.noDepositOk'), cancel: t('pay.noDepositBack') }))) return;
       const r = await api.post('/sales-orders', payload({ deliver_now: deliverNow.value, payments: pays, approve_credit: approve, change_currency: payCurrency(pays), client_ref: clientRef }));
       app.ok();
       clearDraft();
@@ -267,8 +271,18 @@ const credit = computed(() => !!app.settings.credit_enabled);
 const title = computed(() => t({ order: credit.value ? 'sale.newOrder' : 'sale.newPreorder', quotation: 'sale.newQuotation', job: 'sale.newJob' }[props.mode]));
 // มัดจำตอนสั่งจอง: ปุ่มลัด % ของยอดบิล (ปัดขึ้นเป็นบาทเต็ม) — ใช้เป็นยอดที่ต้องรับในช่องรับเงิน
 const DEPOSIT_PCTS = [20, 30, 50, 100];
-const depositPct = ref(30);
-const depositDue = computed(() => (depositPct.value >= 100 ? total.value : Math.min(total.value, Math.ceil((total.value * depositPct.value) / 100 / 100) * 100)));
+// มัดจำไม่บังคับ (D55): ยังไม่เลือก % = ยังไม่มีมัดจำ · กด % = ใส่เงินสดตามยอดนั้นให้ (เปลี่ยนเป็นโอน/สกุลอื่นได้)
+const depositPct = ref(null);
+const depositOf = (pct) => (pct >= 100 ? total.value : Math.min(total.value, Math.ceil((total.value * pct) / 100 / 100) * 100));
+const depositDue = computed(() => (depositPct.value ? depositOf(depositPct.value) : 0));
+function pickDeposit(p) {
+  depositPct.value = p;
+  const amount = D.fromCents(depositOf(p));
+  const lines = payments.value;
+  if (!lines.length) payments.value = [{ method: 'cash', currency: 'THB', amount }];
+  else if (lines.length === 1 && lines[0].currency === 'THB') payments.value = [{ ...lines[0], amount }];
+}
+watch(total, () => { if (depositPct.value && payments.value.length === 1 && payments.value[0].currency === 'THB') pickDeposit(depositPct.value); });
 const backTo = computed(() => ({ order: '/orders', quotation: '/quotations', job: '/jobs' }[props.mode]));
 const custTitle = (c) => (c ? `${c.name}${c.phone ? ` · ${c.phone}` : ''}` : '');
 const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' ');
@@ -552,11 +566,12 @@ onBeforeRouteLeave(async () => {
             <template v-if="!deliverNow && total > 0">
               <div class="dep-row mb-1">
                 <span class="small muted">{{ $t('pay.depositPct') }}</span>
-                <v-chip v-for="p in DEPOSIT_PCTS" :key="p" :variant="depositPct === p ? 'flat' : 'outlined'" :color="depositPct === p ? 'primary' : undefined" @click="depositPct = p">{{ p }}%</v-chip>
+                <v-chip v-for="p in DEPOSIT_PCTS" :key="p" :variant="depositPct === p ? 'flat' : 'outlined'" :color="depositPct === p ? 'primary' : undefined" :data-testid="`dep-${p}`" @click="pickDeposit(p)">{{ p }}%</v-chip>
               </div>
-              <div class="small muted mb-3">= ฿{{ thb(depositDue) }} · {{ $t('pay.remainOnPickup') }} ฿{{ thb(total - depositDue) }}</div>
+              <div v-if="depositPct" class="small muted mb-3">= ฿{{ thb(depositDue) }} · {{ $t('pay.remainOnPickup') }} ฿{{ thb(total - depositDue) }}</div>
+              <div v-else class="small muted mb-3">{{ $t('pay.depositPick') }}</div>
             </template>
-            <PaymentLines v-model="payments" :due="deliverNow ? total : depositDue" :change-above="total" />
+            <PaymentLines v-model="payments" :due="deliverNow || !depositPct ? total : depositDue" :change-above="total" />
           </template>
         </div>
 
