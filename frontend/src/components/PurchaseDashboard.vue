@@ -108,7 +108,7 @@ const payBars = computed(() => (d.value?.money?.top_payables || []).map((r) => (
           </div>
           <div v-if="!d.issues.length" class="empty muted"><v-icon icon="mdi-check-circle-outline" color="success" />{{ $t('pd.noIssuesYet') }}</div>
           <router-link v-for="x in d.issues" :key="x.id" :to="`/purchases/${x.po_id}`" class="li">
-            <div class="min0"><div class="font-weight-medium clamp1">{{ x.name }}</div>
+            <div class="min0"><div class="font-weight-medium wrap-name">{{ x.name }}</div>
               <div class="small muted clamp1">{{ x.receipt_no }} · {{ date(x.receipt_date) }} · {{ x.supplier_name }} · {{ x.note }}</div></div>
             <span class="small text-warning nowrap">{{ $t('po.issueLine', { d: x.damaged_qty, r: x.rejected_qty }) }}</span>
           </router-link>
@@ -130,6 +130,7 @@ const payBars = computed(() => (d.value?.money?.top_payables || []).map((r) => (
 .kpi-num { font-size: 22px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kpi-num.warn { color: var(--c-warning); }
 .kpi-sub { font-size: 12px; color: var(--c-muted); min-width: 0; }
+.wrap-name { overflow-wrap: anywhere; }
 .clamp1 { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row2 { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--sp-4); }
 .row2.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -144,6 +145,6 @@ const payBars = computed(() => (d.value?.money?.top_payables || []).map((r) => (
 .late { flex-shrink: 0; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; color: var(--c-warning); background: var(--c-warning-soft); }
 .nowrap { white-space: nowrap; flex-shrink: 0; }
 .empty { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-4) 0; }
-.sec-head .link { color: var(--c-primary-text); }
+.sec-head .link { color: var(--c-primary-text); display: inline-flex; align-items: center; min-height: 40px; padding-inline: 4px; }
 .small { font-size: var(--fs-xs); }
 </style>

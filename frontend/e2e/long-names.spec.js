@@ -95,3 +95,14 @@ for (const [label, size] of [['desktop', { width: 1366, height: 800 }], ['mobile
     }
   });
 }
+
+test('mobile: purchasing tabs never scroll sideways with long names (history card title = item)', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.addInitScript((tk) => { localStorage.setItem('tk_token', tk); localStorage.setItem('tk_locale', 'en'); }, D.token);
+  for (const tab of ['orders', 'overview', 'suggest', 'history']) {
+    await page.goto(`/purchases?tab=${tab}`);
+    await page.waitForLoadState('networkidle');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), tab).toBeLessThanOrEqual(375);
+  }
+  await expect(page.locator('.m-card .m-title', { hasText: D.right.name }).first()).toBeVisible();
+});

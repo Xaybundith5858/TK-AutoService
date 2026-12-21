@@ -75,7 +75,7 @@ const filtered = computed(() => !!(supplierId.value || product.value || from.val
       <div class="trend-spark"><Spark :values="trend.spark" /><div v-if="trend.others" class="text-caption muted">{{ $t('ph.otherCur', { n: trend.others }) }}</div></div>
     </div>
 
-    <ListTable endpoint="/purchase-history" :headers="headers" :params="params" :empty-text="$t('ph.empty')" clickable @row="(r) => router.push(`/purchases/${r.po_id}`)">
+    <ListTable endpoint="/purchase-history" :headers="headers" :mobile="{ title: 'item', sub: ['po_number', 'order_date'] }" :params="params" :empty-text="$t('ph.empty')" clickable @row="(r) => router.push(`/purchases/${r.po_id}`)">
       <template #filters>
         <v-autocomplete v-model="supplierId" :items="suppliers" item-title="name" item-value="id" clearable :label="$t('po.supplier')" style="min-width: 200px; max-width: 240px" />
         <div style="min-width: 240px; max-width: 320px; flex: 1">

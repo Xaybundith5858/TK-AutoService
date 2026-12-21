@@ -484,6 +484,8 @@ const canSave = computed(() => !missing.value.length);
 .min-w-0 { min-width: 0; }
 .empty { border: 1px dashed var(--c-border); border-radius: var(--r-sm); padding: var(--sp-4); color: var(--c-muted); font-size: var(--fs-sm, 13px); text-align: center; margin-top: var(--sp-2); }
 .pick-bar { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; padding: var(--sp-3) 0 var(--sp-2); }
+/* ช่องค้นกว้างอย่างน้อย 220px — จอแคบให้สวิตช์ลงบรรทัดใหม่ (เดิมช่องค้นถูกบีบเหลือ ~100px บนมือถือ) */
+.pick-bar > .v-text-field { flex: 1 1 220px; }
 .pick-list { max-height: 300px; overflow: auto; border: 1px solid var(--c-border); border-radius: var(--r-sm); }
 .pick-list .empty { border: 0; margin: 0; }
 .pick { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--c-border); cursor: pointer; outline: none; }

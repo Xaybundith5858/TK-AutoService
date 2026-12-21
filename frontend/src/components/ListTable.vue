@@ -312,7 +312,8 @@ function onCardKey(e, row) { if (moveRow(e)) return; if ((e.key === 'Enter' || e
 .m-meta { display: flex; flex-wrap: wrap; gap: 2px var(--sp-4); margin: 4px 0 0; font-size: var(--fs-sm); }
 .m-meta > div { display: flex; gap: 6px; min-width: 0; }
 .m-meta dt { color: var(--c-muted); white-space: nowrap; }
-.m-meta dd { margin: 0; white-space: nowrap; font-weight: 500; }
+/* ค่ายาว (ชื่อสินค้า) ตัดคำได้ — เดิม nowrap ดันหน้ากว้างเกินจอ (ประวัติการซื้อ 675px) */
+.m-meta dd { margin: 0; font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
 .m-act { position: relative; z-index: 1; flex: 0 0 auto; display: flex; align-items: center; }
 /* การ์ดที่ไม่ได้ตั้ง clickable แต่ชื่อเป็นลิงก์ (เช่น ลูกค้า): ขยายลิงก์คลุมทั้งการ์ด แตะตรงไหนก็เปิด — ปุ่มใน .m-act อยู่ข้างบน */
 .m-card .m-title :deep(a.link)::after { content: ''; position: absolute; inset: 0; }
