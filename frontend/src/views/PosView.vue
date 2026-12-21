@@ -649,7 +649,7 @@ onMounted(() => {
               <span class="badge">{{ $t('pos.setBadge', { n: s.items.reduce((a, i) => a + i.qty, 0) }) }}</span>
             </div>
             <div class="name">{{ s.name }}</div>
-            <div class="meta">{{ s.items.map((i) => `${i.qty > 1 ? `${i.qty}× ` : ''}${i.product.name}`).join(' + ') }}</div>
+            <div class="meta set-items">{{ s.items.map((i) => `${i.qty > 1 ? `${i.qty}× ` : ''}${i.product.name}`).join(' + ') }}</div>
             <div class="foot">
               <span class="price">฿{{ baht(setPrice(s)) }}</span>
               <span class="stock" :class="{ out: s.available < 1 }">{{ s.available < 1 ? $t('pos.out') : $t('pos.setsLeft', { n: s.available }) }}</span>
@@ -1007,6 +1007,8 @@ onMounted(() => {
 /* ชื่อสินค้าเต็มเสมอ ไม่ตัด … — รุ่นย่อยต่างกันแค่ท้ายชื่อ (ซ้าย/ขวา, หน้า/หลัง, ปี) ถ้าตัดจะหยิบผิด */
 .name { font-weight: 600; font-size: var(--fs-sm); line-height: 1.45; min-height: 2.9em; overflow-wrap: anywhere; }
 .meta { font-size: 12px; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* ของในชุด: เห็นเต็ม (ซ้าย/ขวา ต่างกันท้ายชื่อ) */
+.meta.set-items { white-space: normal; overflow-wrap: anywhere; }
 .foot { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-top: auto; padding-top: var(--sp-1); }
 .price { font-size: var(--fs-md); font-weight: 800; font-variant-numeric: tabular-nums; color: var(--c-text); }
 .stock { font-size: 12px; color: var(--c-muted); white-space: nowrap; }

@@ -232,7 +232,7 @@ const COLS = [
 .wg-table tr.chg td { background: color-mix(in srgb, var(--c-warning) 12%, transparent); }
 .c-sel { width: 44px; }
 .c-name { min-width: 220px; max-width: 320px; }
-.c-name .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-name .nm { font-weight: 500; overflow-wrap: anywhere; }
 .c-in { width: 130px; min-width: 110px; }
 .c-in.c-terms { width: auto; min-width: 220px; }
 .c-in .was :deep(input) { font-weight: 600; }

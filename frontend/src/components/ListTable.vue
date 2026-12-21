@@ -121,10 +121,12 @@ const role = computed(() => {
   const badge = m.badge ?? body.find((h) => BADGE.includes(h.key))?.key ?? null;
   const ends = body.filter((h) => h.align === 'end' && h.key !== title && h.key !== badge);
   const end = m.end ?? (ends.find((h) => /total|amount|balance|price_retail|line_total|qty$/.test(h.key)) || ends[0])?.key ?? null;
-  const rest = body.filter((h) => ![title, badge, end].includes(h.key));
+  // wide: ช่องที่ต้องเห็นเต็ม (เช่น รายการในชุดสินค้า) แสดงเป็นบล็อกเต็มแถว ตัดคำได้ ไม่ตัด …
+  const wide = (m.wide || []).filter((k) => keys.includes(k));
+  const rest = body.filter((h) => ![title, badge, end, ...wide].includes(h.key));
   const sub = m.sub ?? rest.filter((h) => h.align !== 'end').slice(0, 2).map((h) => h.key);
   const meta = rest.filter((h) => !sub.includes(h.key)).map((h) => h.key);
-  return { media, title, badge, end, sub, meta, actions, label: Object.fromEntries(hs.map((h) => [h.key, h.title])) };
+  return { media, title, badge, end, sub, meta, wide, actions, label: Object.fromEntries(hs.map((h) => [h.key, h.title])) };
 });
 // บรรทัดรองบนการ์ดมือถือ: ข้ามช่องที่ว่างและไม่มี slot (ไม่ต้องโชว์ "· –")
 const slots = useSlots();
@@ -199,6 +201,7 @@ function onCardKey(e, row) { if (moveRow(e)) return; if ((e.key === 'Enter' || e
                 </span>
                 <span v-if="role.badge" class="m-badge"><slot :name="`item.${role.badge}`" :item="row" :value="row[role.badge]">{{ plain(row, role.badge) }}</slot></span>
               </div>
+              <div v-for="k in role.wide" :key="`w${k}`" class="m-wide"><slot :name="`item.${k}`" :item="row" :value="row[k]">{{ plain(row, k) }}</slot></div>
               <dl v-if="role.meta.length" class="m-meta">
                 <div v-for="k in role.meta" :key="k">
                   <dt>{{ role.label[k] }}</dt>
@@ -305,6 +308,7 @@ function onCardKey(e, row) { if (moveRow(e)) return; if ((e.key === 'Enter' || e
 .m-subtxt :deep(*) { display: inline; }
 .m-subtxt .sep { margin: 0 6px; }
 .m-badge { flex: 0 0 auto; }
+.m-wide { margin-top: 4px; font-size: var(--fs-sm); color: var(--c-text); overflow-wrap: anywhere; line-height: 1.4; }
 .m-meta { display: flex; flex-wrap: wrap; gap: 2px var(--sp-4); margin: 4px 0 0; font-size: var(--fs-sm); }
 .m-meta > div { display: flex; gap: 6px; min-width: 0; }
 .m-meta dt { color: var(--c-muted); white-space: nowrap; }

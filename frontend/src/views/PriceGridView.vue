@@ -278,7 +278,7 @@ const catItems = computed(() => categories.value.map((c) => ({ value: c.id, titl
 .pg-table tr.chg td { background: color-mix(in srgb, var(--c-warning) 12%, transparent); }
 .c-sel { width: 44px; }
 .c-name { min-width: 240px; max-width: 360px; }
-.c-name .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-name .nm { font-weight: 500; overflow-wrap: anywhere; }
 .c-in { width: 150px; min-width: 130px; }
 .c-in .was :deep(input) { font-weight: 600; }
 .c-in .below :deep(.v-field) { box-shadow: inset 0 0 0 2px rgb(var(--v-theme-error)); }

@@ -18,6 +18,7 @@ async function stocked(request, name) {
   const p = await api(request, 'POST', '/products', { name, unit: 'ຊິ້ນ', price_retail: 2300000 });
   const po = await api(request, 'POST', '/purchase-orders', { supplier_id: D.sup.id, items: [{ product_id: p.id, qty: 2, unit_price: '100' }] });
   await api(request, 'POST', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 2 }] });
+  p.po = po.id;
   return p;
 }
 test.beforeAll(async ({ request }) => {
@@ -60,3 +61,37 @@ test('product search dropdown shows the whole name', async ({ page }) => {
   await expect(item).toHaveText(D.left.name);
   expect(await cut(item)).toBe(false);
 });
+
+test('mobile: set contents show whole names (POS set card + sets list)', async ({ page, request }) => {
+  const set = await api(request, 'POST', '/product-sets', { name: `E2E Set ${stamp}`, items: [{ product_id: D.left.id, qty: 1 }, { product_id: D.right.id, qty: 1 }] });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.addInitScript((tk) => { localStorage.setItem('tk_token', tk); localStorage.setItem('tk_locale', 'en'); }, D.token);
+  await page.goto('/sell');
+  await page.getByRole('textbox', { name: /Scan barcode/ }).fill(`E2E Set ${stamp}`);
+  const meta = page.locator('.grid .tile', { hasText: set.name }).locator('.set-items');
+  await expect(meta).toContainText(D.right.name);
+  expect(await cut(meta)).toBe(false);
+  await page.goto('/products');
+  await page.locator('main .v-tab').nth(1).click();
+  const wide = page.locator('.m-card', { hasText: set.name }).locator('.m-wide');
+  await expect(wide).toContainText(D.left.name);
+  expect(await cut(wide)).toBe(false);
+});
+
+for (const [label, size] of [['desktop', { width: 1366, height: 800 }], ['mobile', { width: 375, height: 812 }]]) {
+  test(`${label}: barcode label window, set prices and set warranty show whole names`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.addInitScript((tk) => { localStorage.setItem('tk_token', tk); localStorage.setItem('tk_locale', 'en'); }, D.token);
+    await page.goto(`/purchases/${D.right.po}`);
+    await page.locator('main .v-btn', { hasText: /label/i }).first().click();
+    const lbl = page.locator('.rl-name .text-truncate-2', { hasText: D.right.name });
+    await expect(lbl).toHaveText(D.right.name);
+    expect(await cut(lbl)).toBe(false);
+    for (const url of [`/products/prices?filter=all&q=${stamp}`, `/products/warranty?q=${stamp}`]) {
+      await page.goto(url);
+      const nm = page.locator('td.c-name .nm', { hasText: D.left.name });
+      await expect(nm).toHaveText(D.left.name);
+      expect(await cut(nm)).toBe(false);
+    }
+  });
+}

@@ -113,14 +113,15 @@ async function doPrint() {
 .rl-row.off .rl-name, .rl-row.off .rl-code { opacity: .55; }
 .rl-name { min-width: 0; }
 .rl-c { display: flex; align-items: center; }
-.text-truncate-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.45; }
+/* ชื่อเต็ม ไม่ตัด … — ซ้าย/ขวา ต่างกันท้ายชื่อ ต้องรู้ว่าตั้งจำนวนป้ายให้ตัวไหน */
+.text-truncate-2 { line-height: 1.45; overflow-wrap: anywhere; }
 .rl-code { min-width: 0; overflow-wrap: anywhere; }
 .mono { font-family: ui-monospace, monospace; font-size: var(--fs-sm, 13px); }
 .r { text-align: right; justify-self: end; }
 .rl-copies { width: 80px; }
 .rl-copies :deep(input) { text-align: right; }
 @media (max-width: 760px) {
-  .rl-row { grid-template-columns: 32px minmax(0, 1fr) 84px; grid-template-areas: 'c n q' 'c b p'; row-gap: var(--sp-1); }
+  .rl-row { grid-template-columns: 32px minmax(0, 1fr) 84px; grid-template-areas: 'c n n' 'c b q' 'c p q'; row-gap: var(--sp-1); }
   .rl-c { grid-area: c; } .rl-name { grid-area: n; } .rl-code { grid-area: b; } .rl-p { grid-area: p; } .rl-q { grid-area: q; }
   .rl-head .rl-code, .rl-head .rl-p { display: none; }
   .rl-copies { width: 72px; }
