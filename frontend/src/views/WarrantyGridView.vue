@@ -209,6 +209,11 @@ const COLS = [
         </div>
       </template>
     </div>
+    <!-- มือถือ: แถบบันทึกติดล่างจอเมื่อมีที่แก้ (ปุ่มบนหัวหน้าอยู่ไกล + ป้ายแจ้งเตือนบังได้) -->
+    <div v-if="dirty.length" class="m-savebar" data-testid="wg-savebar">
+      <v-btn variant="text" @click="undoAll">{{ $t('pg.undo') }}</v-btn>
+      <v-btn variant="flat" color="primary" prepend-icon="mdi-content-save" :loading="saving" class="flex-grow-1" data-testid="wg-save-m" @click="save">{{ $t('pg.saveN', { n: dirty.length }) }}</v-btn>
+    </div>
   </div>
 </template>
 
@@ -244,6 +249,8 @@ const COLS = [
   .wg-table thead th:not(.c-sel):not(.c-hname) { display: none; }
   .wg-table tbody tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: var(--sp-2); row-gap: 6px; padding: var(--sp-3); border-bottom: 1px solid var(--c-border); }
   .wg-table tbody td { display: block; padding: 0; border: 0; }
+  .wg-table tbody tr.chg { background: color-mix(in srgb, var(--c-warning) 12%, transparent); }
+  .wg-table tbody tr.chg td { background: transparent; }
   .wg-table tbody td.c-sel { grid-column: 1 / 2; width: auto; }
   .wg-table tbody td.c-name { grid-column: 2 / 6; min-width: 0; max-width: none; }
   .wg-table tbody td.c-name .nm { white-space: normal; }
@@ -253,5 +260,10 @@ const COLS = [
   .wg-table tbody td.c-in1 { grid-column: 4 / 7; }
   .wg-table tbody td.c-in2 { grid-column: 1 / 7; }
   .wg-table tbody td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--c-muted); text-align: inherit; }
+}
+.m-savebar { display: none; }
+@media (max-width: 600px) {
+  .m-savebar { display: flex; gap: var(--sp-2); align-items: center; position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; padding: var(--sp-2) var(--sp-3) calc(var(--sp-2) + env(safe-area-inset-bottom)); background: var(--c-surface); border-top: 1px solid var(--c-border-strong); box-shadow: 0 -4px 16px rgb(0 0 0 / 0.25); }
+  .page:has(.m-savebar) { padding-bottom: 80px; }
 }
 </style>

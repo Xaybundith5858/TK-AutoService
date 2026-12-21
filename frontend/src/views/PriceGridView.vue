@@ -257,6 +257,11 @@ const catItems = computed(() => categories.value.map((c) => ({ value: c.id, titl
         </div>
       </template>
     </div>
+    <!-- มือถือ: แถบบันทึกติดล่างจอเมื่อมีที่แก้ (ปุ่มบนหัวหน้าอยู่ไกล + ป้ายแจ้งเตือนบังได้) -->
+    <div v-if="dirty.length" class="m-savebar" data-testid="pg-savebar">
+      <v-btn variant="text" @click="undoAll">{{ $t('pg.undo') }}</v-btn>
+      <v-btn variant="flat" color="primary" prepend-icon="mdi-content-save" :loading="saving" class="flex-grow-1" data-testid="pg-save-m" @click="save">{{ $t('pg.saveN', { n: dirty.length }) }}</v-btn>
+    </div>
   </div>
 </template>
 
@@ -288,6 +293,8 @@ const catItems = computed(() => categories.value.map((c) => ({ value: c.id, titl
   .pg-table thead th:not(.c-sel):not(.c-hname) { display: none; }
   .pg-table tbody tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: var(--sp-2); row-gap: 6px; padding: var(--sp-3); border-bottom: 1px solid var(--c-border); }
   .pg-table tbody td { display: block; padding: 0; border: 0; }
+  .pg-table tbody tr.chg { background: color-mix(in srgb, var(--c-warning) 12%, transparent); }
+  .pg-table tbody tr.chg td { background: transparent; }
   .pg-table tbody td.c-sel { grid-column: 1 / 2; width: auto; }
   .pg-table tbody td.c-name { grid-column: 1 / 6; min-width: 0; max-width: none; }
   .pg-table tbody td.c-sel + td.c-name { grid-column: 2 / 6; }
@@ -305,4 +312,9 @@ const catItems = computed(() => categories.value.map((c) => ({ value: c.id, titl
   .pg-table tbody td.c-sel :deep(.v-selection-control) { min-height: 40px; }
 }
 @media (max-width: 700px) { .pg-toggle { width: 100%; height: auto !important; } .pg-toggle .v-btn { flex: 1 1 0; min-width: 0; height: auto !important; min-height: 40px; padding-inline: 6px; } .pg-toggle :deep(.v-btn__content) { white-space: normal; line-height: 1.25; } .pg-cat, .pg-q { max-width: none; flex: 1 1 100%; } }
+.m-savebar { display: none; }
+@media (max-width: 600px) {
+  .m-savebar { display: flex; gap: var(--sp-2); align-items: center; position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; padding: var(--sp-2) var(--sp-3) calc(var(--sp-2) + env(safe-area-inset-bottom)); background: var(--c-surface); border-top: 1px solid var(--c-border-strong); box-shadow: 0 -4px 16px rgb(0 0 0 / 0.25); }
+  .page:has(.m-savebar) { padding-bottom: 80px; }
+}
 </style>
