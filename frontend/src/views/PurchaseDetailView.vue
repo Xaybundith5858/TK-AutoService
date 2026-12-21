@@ -296,6 +296,7 @@ const moreActions = computed(() => !!po.value && (showMoney.value || canEdit.val
               <!-- ใช้บ่อยหลังรับของ: ตั้งราคาขาย, พิมพ์ฉลาก · นาน ๆ ครั้ง (ค่าใช้จ่ายนำเข้า, แนบไฟล์) อยู่ใน ⋮ -->
               <v-btn v-if="app.can('purchase.receive', 'products.manage') && r.items?.length" variant="outlined" size="small" prepend-icon="mdi-barcode" @click="labels.open(r)">{{ $t('lbl.btn') }}</v-btn>
               <v-btn v-if="app.can('products.manage') && app.can('sales.price_override') && r.items?.length" variant="tonal" size="small" color="primary" prepend-icon="mdi-tag-multiple-outline" :to="{ name: 'prices', query: { receipt_id: r.id, receipt_no: r.number } }" data-testid="gr-prices">{{ $t('pg.fromReceipt') }}</v-btn>
+              <v-btn v-if="app.can('products.manage') && r.items?.length" variant="tonal" size="small" color="primary" prepend-icon="mdi-shield-check-outline" :to="{ name: 'warranty-grid', query: { receipt_id: r.id, receipt_no: r.number } }" data-testid="gr-warranty">{{ $t('wg.fromReceipt') }}</v-btn>
               <v-menu v-if="canManage || app.can('purchase.receive', 'purchase.manage')" location="bottom end">
                 <template #activator="{ props: mp }">
                   <v-btn v-bind="mp" icon="mdi-dots-vertical" variant="text" size="small" :aria-label="$t('c.moreOptions')" :title="$t('c.moreOptions')" data-testid="gr-more" />

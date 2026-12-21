@@ -29,6 +29,7 @@ const routes = [
       page('customers/:id', 'customer', () => import('./views/CustomerDetailView.vue'), CUSTOMER_READ, true),
       page('products', 'products', () => import('./views/ProductsView.vue')),
       page('products/prices', 'prices', () => import('./views/PriceGridView.vue'), ['sales.price_override']), // ตั้งราคาขายหลายรายการ (C63)
+      page('products/warranty', 'warranty-grid', () => import('./views/WarrantyGridView.vue'), ['products.manage']), // ตั้งประกันหลายรายการ (C69)
       page('stock', 'stock', () => import('./views/StockView.vue'), ['stock.view']),
       page('purchases', 'purchases', () => import('./views/PurchasesView.vue'), ['purchase.view']),
       page('purchases/:id', 'purchase', () => import('./views/PurchaseDetailView.vue'), ['purchase.view'], true),

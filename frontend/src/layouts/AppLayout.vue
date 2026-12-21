@@ -64,6 +64,7 @@ const groups = [
   { title: 'nav.gStock', items: [
     { to: '/products', icon: 'mdi-tag-outline', label: 'nav.products' },
     { to: '/products/prices', icon: 'mdi-tag-multiple-outline', label: 'nav.prices', perms: ['sales.price_override'] },
+    { to: '/products/warranty', icon: 'mdi-shield-check-outline', label: 'nav.warranty', perms: ['products.manage'] },
     { to: '/stock', icon: 'mdi-warehouse', label: 'nav.stock', perms: ['stock.view'] },
     { to: '/purchases', icon: 'mdi-truck-delivery-outline', label: 'nav.purchases', perms: ['purchase.view'] },
   ] },

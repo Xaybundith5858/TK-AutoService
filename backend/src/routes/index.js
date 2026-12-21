@@ -91,6 +91,7 @@ r.post('/products/:id/images', need('products.manage'), upload, h(mc.addProductI
 r.delete('/products/:id/images/:imageId', need('products.manage'), h(mc.removeProductImage));
 r.post('/products/import', need('products.manage'), h(mc.importProducts));
 r.post('/products/prices', needAll('products.manage', 'sales.price_override'), h(mc.updatePrices)); // ตั้งราคาขายหลายรายการ (C63)
+r.post('/products/warranty', need('products.manage'), h(mc.updateWarranty)); // ตั้งประกันหลายรายการ (C69)
 r.get('/product-sets', h(mc.listSets));
 r.get('/product-sets/:id', h(mc.getSet));
 r.post('/product-sets', need('products.manage'), h(mc.createSet));

@@ -518,6 +518,7 @@ async function listProducts(query) {
   if (query.brand_id) where.brand_id = query.brand_id;
   if (query.active === '1') where.is_active = true;
   if (query.no_price === '1') where.price_retail = 0; // ตั้งราคาขาย: ยังไม่มีราคาปลีก
+  if (query.no_warranty === '1') Object.assign(where, { warranty_months: 0, warranty_km: 0 }); // ตั้งประกัน (C69): ยังไม่มีประกัน
   if (query.receipt_id) { // ตั้งราคาขาย: สินค้าในใบรับนี้
     const rid = money.int(query.receipt_id, 'receipt_id', 1);
     (where[Op.and] ||= []).push({ id: { [Op.in]: m.sequelize.literal(`(SELECT product_id FROM goods_receipt_items WHERE receipt_id = ${rid})`) } });
@@ -625,6 +626,47 @@ async function updatePrices(data, actor) {
   });
 }
 
+/**
+ * ตั้งประกันสินค้าหลายรายการ (กฎ C69): เดือน / กม. / เงื่อนไข · ช่องที่ไม่ส่ง = ไม่เปลี่ยน · เงื่อนไข '' = ล้าง
+ * transaction เดียว ผิดตัวเดียวไม่บันทึกเลย · บันทึกการใช้งานต่อสินค้า source warranty_grid · สิทธิ์ products.manage (เท่าแก้สินค้าทีละตัว)
+ * ประกันใหม่ใช้กับบิลใหม่ บิลเก่าเก็บค่าที่คัดลอกไว้แล้ว (C17)
+ */
+const WARRANTY_KEYS = ['warranty_months', 'warranty_km', 'warranty_terms'];
+async function updateWarranty(data, actor) {
+  const items = Array.isArray(data?.items) ? data.items : [];
+  if (!items.length) throw bad('NO_ITEMS', 'items is required');
+  if (items.length > 500) throw bad('TOO_MANY_ITEMS', 'at most 500 products per save');
+  const rows = items.map((it, i) => {
+    const id = money.int(it?.id, `items[${i}].id`, 1);
+    const patch = {};
+    if (it.warranty_months !== undefined && it.warranty_months !== null && it.warranty_months !== '') patch.warranty_months = money.int(it.warranty_months, `items[${i}].warranty_months`, 0, 600);
+    if (it.warranty_km !== undefined && it.warranty_km !== null && it.warranty_km !== '') patch.warranty_km = money.int(it.warranty_km, `items[${i}].warranty_km`, 0, 10000000);
+    if (it.warranty_terms !== undefined && it.warranty_terms !== null) {
+      const s = String(it.warranty_terms).trim();
+      if (s.length > 255) throw bad('TOO_LONG', 'warranty_terms is at most 255 characters', { field: `items[${i}].warranty_terms` });
+      patch.warranty_terms = s || null;
+    }
+    return { id, patch };
+  });
+  if (new Set(rows.map((r) => r.id)).size !== rows.length) throw bad('DUPLICATE_ITEM', 'a product appears twice');
+  return tx(null, async (t) => {
+    const found = await m.Product.findAll({ where: { id: { [Op.in]: rows.map((r) => r.id) } }, transaction: t, lock: t.LOCK.UPDATE });
+    const byId = new Map(found.map((p) => [p.id, p]));
+    let updated = 0;
+    for (const r of rows) {
+      const p = byId.get(r.id);
+      if (!p) throw notFound('Product');
+      const changed = WARRANTY_KEYS.filter((k) => r.patch[k] !== undefined && r.patch[k] !== (p[k] ?? (k === 'warranty_terms' ? null : 0)));
+      if (!changed.length) continue;
+      const before = pick(p.toJSON(), changed);
+      await p.update(pick(r.patch, changed), { transaction: t });
+      await common.audit(actor, 'update', 'products', p.id, { before, after: pick(r.patch, changed), source: 'warranty_grid' }, t);
+      updated += 1;
+    }
+    return { updated, unchanged: rows.length - updated };
+  });
+}
+
 /** ค่าที่ใช้แล้วสำหรับเลือกรถ: ยี่ห้อ → รุ่น จาก fitment ของสินค้า + รถลูกค้า */
 async function fitmentOptions() {
   const [fits, cars] = await Promise.all([
@@ -722,5 +764,5 @@ module.exports = {
   login, publicUser, createUser, updateUser, changeOwnPassword, listUsers, staffOptions,
   updateSettings, setRate, listRates, currentRates, listCurrencies, updateCurrency,
   categories, units, repairSystems, depositRules, checkItems, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
-  listProducts, getProduct, createProduct, updateProduct, updatePrices, fitmentOptions, prepFitments, saveFitments, addProductImage, removeProductImage, getCustomer, customerHistory, vehicleValueOptions,
+  listProducts, getProduct, createProduct, updateProduct, updatePrices, updateWarranty, fitmentOptions, prepFitments, saveFitments, addProductImage, removeProductImage, getCustomer, customerHistory, vehicleValueOptions,
 };

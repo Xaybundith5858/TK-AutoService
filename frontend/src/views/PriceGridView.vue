@@ -304,5 +304,5 @@ const catItems = computed(() => categories.value.map((c) => ({ value: c.id, titl
   .pg-table tbody td.c-name .nm { white-space: normal; }
   .pg-table tbody td.c-sel :deep(.v-selection-control) { min-height: 40px; }
 }
-@media (max-width: 700px) { .pg-toggle { width: 100%; } .pg-toggle .v-btn { flex: 1; } .pg-cat, .pg-q { max-width: none; flex: 1 1 100%; } }
+@media (max-width: 700px) { .pg-toggle { width: 100%; height: auto !important; } .pg-toggle .v-btn { flex: 1 1 0; min-width: 0; height: auto !important; min-height: 40px; padding-inline: 6px; } .pg-toggle :deep(.v-btn__content) { white-space: normal; line-height: 1.25; } .pg-cat, .pg-q { max-width: none; flex: 1 1 100%; } }
 </style>

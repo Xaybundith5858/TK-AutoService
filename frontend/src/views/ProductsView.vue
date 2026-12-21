@@ -69,6 +69,7 @@ function onSaved() {
     <PageHeader :title="$t('nav.products')">
       <template v-if="canWrite">
         <v-btn v-if="canPrice" variant="outlined" prepend-icon="mdi-tag-multiple-outline" :to="{ name: 'prices' }" data-testid="pg-open">{{ $t('pg.title') }}</v-btn>
+        <v-btn variant="outlined" prepend-icon="mdi-shield-check-outline" :to="{ name: 'warranty-grid' }" data-testid="wg-open">{{ $t('wg.title') }}</v-btn>
         <v-btn variant="outlined" prepend-icon="mdi-microsoft-excel" @click="importOpen = true">{{ $t('imp.title') }}</v-btn>
         <v-btn v-if="view === 'sets'" variant="flat" color="primary" prepend-icon="mdi-plus" @click="setsRef?.add()">{{ $t('set.add') }}</v-btn>
         <v-btn v-else variant="flat" color="primary" prepend-icon="mdi-plus" @click="open(null)">{{ $t('prod.add') }}</v-btn>

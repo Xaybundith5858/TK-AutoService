@@ -3903,6 +3903,40 @@ test('ตั้งราคาขายหลายรายการ (C63): ส
   assert.equal(list.rows.length, 0);
 });
 
+test('ตั้งประกันหลายรายการ (C69): เดือน/กม./เงื่อนไข, ช่องว่าง = ไม่เปลี่ยน, ทั้งชุดหรือไม่เลย, สิทธิ์ products.manage, บันทึกการใช้งาน, กรองยังไม่มีประกัน', async () => {
+  const a = await ok('owner', 'post', '/products', { name: 'C69 tyre A' });
+  const b = await ok('owner', 'post', '/products', { name: 'C69 tyre B', warranty_months: 6, warranty_terms: 'old terms' });
+  let list = await ok('owner', 'get', '/products?no_warranty=1&q=C69%20tyre&limit=50');
+  assert.deepEqual(list.rows.map((r) => r.id), [a.id]);
+
+  // สิทธิ์: ฝ่ายขายไม่มี products.manage · คลังมี (เท่าแก้สินค้าทีละตัว)
+  await fail('sales', 'post', '/products/warranty', { items: [{ id: a.id, warranty_months: 12 }] }, 403);
+  // ผิดตัวเดียว = ไม่บันทึกทั้งชุด
+  await fail('warehouse', 'post', '/products/warranty', { items: [{ id: a.id, warranty_months: 12 }, { id: b.id, warranty_months: 1.5 }] }, 400);
+  await fail('warehouse', 'post', '/products/warranty', { items: [{ id: a.id, warranty_months: 12 }, { id: b.id, warranty_months: 601 }] }, 400);
+  await fail('warehouse', 'post', '/products/warranty', { items: [{ id: a.id, warranty_terms: 'x'.repeat(256) }] }, 400, 'TOO_LONG');
+  await fail('warehouse', 'post', '/products/warranty', { items: [{ id: a.id, warranty_km: 1 }, { id: a.id, warranty_km: 2 }] }, 400, 'DUPLICATE_ITEM');
+  await fail('warehouse', 'post', '/products/warranty', { items: [{ id: a.id, warranty_km: 1 }, { id: 99999999, warranty_km: 1 }] }, 404);
+  assert.equal((await ok('owner', 'get', `/products/${a.id}`)).warranty_months, 0);
+
+  // บันทึก: A ตั้งครบ · B แก้กม. + ล้างเงื่อนไข (เดือนไม่ส่ง = เดิม) · ค่าเดิม = ไม่นับ
+  const res = await ok('warehouse', 'post', '/products/warranty', { items: [
+    { id: a.id, warranty_months: '12', warranty_km: 20000, warranty_terms: '  ບໍ່ຮັບປະກັນຢາງແຕກ  ' },
+    { id: b.id, warranty_months: '', warranty_km: 5000, warranty_terms: '' },
+  ] });
+  assert.deepEqual(res, { updated: 2, unchanged: 0 });
+  const pa = await ok('owner', 'get', `/products/${a.id}`);
+  assert.deepEqual([pa.warranty_months, pa.warranty_km, pa.warranty_terms], [12, 20000, 'ບໍ່ຮັບປະກັນຢາງແຕກ']);
+  const pb = await ok('owner', 'get', `/products/${b.id}`);
+  assert.deepEqual([pb.warranty_months, pb.warranty_km, pb.warranty_terms], [6, 5000, null]);
+  assert.deepEqual(await ok('warehouse', 'post', '/products/warranty', { items: [{ id: a.id, warranty_months: 12 }] }), { updated: 0, unchanged: 1 });
+  const log = await m.AuditLog.findOne({ where: { entity: 'products', entity_id: b.id }, order: [['id', 'DESC']] });
+  const d = typeof log.detail === 'string' ? JSON.parse(log.detail) : log.detail;
+  assert.deepEqual(d, { before: { warranty_km: 0, warranty_terms: 'old terms' }, after: { warranty_km: 5000, warranty_terms: null }, source: 'warranty_grid' });
+  list = await ok('owner', 'get', '/products?no_warranty=1&q=C69%20tyre&limit=50');
+  assert.deepEqual(list.rows, []);
+});
+
 test('สวิตช์ฟังก์ชัน (C64): ค่าเริ่ม = ปิด, เปิด/ปิดได้, ชื่อผิด/ค่าผิดไม่บันทึกเลย, ทุกบทบาทอ่านได้', async () => {
   const FEATS = ['rfq', 'purchase_insights', 'all_reports', 'accountant_pack', 'commission', 'inspection', 'customer_display'];
   await m.Setting.destroy({ where: { key: FEATS.map((k) => `feature_${k}`) } });
