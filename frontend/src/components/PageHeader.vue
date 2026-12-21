@@ -35,6 +35,10 @@ h1 { font-size: 24px; font-weight: 700; line-height: 1.3; margin: 0; }
 @media (max-width: 600px) {
   .actions:has(> .v-btn:nth-child(2)) { width: 100%; }
   .actions:has(> .v-btn:nth-child(2)) > :deep(.v-btn.bg-primary) { order: -1; flex: 1 1 100%; min-height: 44px; }
-  .actions:has(> .v-btn:nth-child(2)) > :deep(.v-btn:not(.bg-primary)) { flex: 1 1 0; min-width: 0; }
+  .actions:has(> .v-btn:nth-child(2)) { align-items: stretch; }
+  /* ปุ่มรองหลายปุ่มแบ่งแถว: ข้อความยาว (อังกฤษ) ขึ้นบรรทัดใหม่ในปุ่ม ไม่ล้นทับกัน */
+  .actions:has(> .v-btn:nth-child(2)) > :deep(.v-btn:not(.bg-primary)) { flex: 1 1 0; min-width: 0; height: auto !important; min-height: 40px; padding-inline: 8px; }
+  .actions:has(> .v-btn:nth-child(2)) > :deep(.v-btn:not(.bg-primary) .v-btn__content) { white-space: normal; line-height: 1.2; text-align: center; }
+  .actions:has(> .v-btn:nth-child(2)) > :deep(.v-btn:not(.bg-primary) .v-btn__prepend) { margin-inline-end: 4px; }
 }
 </style>
