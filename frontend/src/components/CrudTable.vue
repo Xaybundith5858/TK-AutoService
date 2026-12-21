@@ -12,6 +12,7 @@ const props = defineProps({
   fields: { type: Array, required: true },
   canWrite: { type: Boolean, default: false },
   addText: { type: String, default: '' },
+  mobile: { type: Object, default: null }, // ส่งต่อให้ ListTable (การ์ดมือถือ)
   entity: { type: String, default: '' }, // ชื่อสิ่งที่แก้ (หัวฟอร์ม: ເພີ່ມ · ໝວດສິນຄ້າ) — ไม่ตั้ง = หัวเดิม
   params: { type: Object, default: () => ({}) },
   defaults: { type: Object, default: () => ({}) },
@@ -42,7 +43,7 @@ defineExpose({ reload: () => table.value.reload(), add, edit });
 </script>
 
 <template>
-  <ListTable ref="table" :endpoint="endpoint" :headers="headers" :params="params" :clickable="canWrite || !!open" @row="onRow">
+  <ListTable ref="table" :endpoint="endpoint" :headers="headers" :params="params" :mobile="mobile" :clickable="canWrite || !!open" @row="onRow">
     <template #filters>
       <slot name="filters" />
     </template>

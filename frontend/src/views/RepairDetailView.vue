@@ -895,5 +895,4 @@ async function removePhoto(p) {
   .rd-dlg .v-btn:not(.v-btn--icon) { min-height: 40px; }
   .rd-dlg .v-btn--icon.v-btn--size-small { width: 40px; height: 40px; }
 }
-@media (max-width: 700px) { .tap-link { display: inline-flex; align-items: center; min-height: 40px; } } /* ลิงก์บิลกดง่ายบนมือถือ */
 </style>

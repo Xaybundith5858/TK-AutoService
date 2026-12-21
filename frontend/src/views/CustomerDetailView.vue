@@ -158,7 +158,7 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
             <template v-if="r.kind === 'order'">
               <div class="entry-head">
                 <v-icon icon="mdi-receipt-text-outline" size="18" class="muted" />
-                <router-link v-if="app.can('sales.view')" :to="`/orders/${r.o.id}`" class="font-weight-medium link">{{ r.o.number }}</router-link>
+                <router-link v-if="app.can('sales.view')" :to="`/orders/${r.o.id}`" class="font-weight-medium link tap-link">{{ r.o.number }}</router-link>
                 <span v-else class="font-weight-medium">{{ r.o.number }}</span>
                 <span class="muted text-caption">{{ date(r.o.order_date) }}</span>
                 <span v-if="r.o.vehicle" class="text-caption">{{ veh(r.o.vehicle) }}</span>
@@ -172,7 +172,7 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
               </ul>
               <div v-for="j in r.jobs" :key="j.id" class="job-line">
                 <v-icon icon="mdi-car-wrench" size="16" class="muted" />
-                <router-link :to="`/jobs/${j.id}`" class="link">{{ j.number }}</router-link>
+                <router-link :to="`/jobs/${j.id}`" class="link tap-link">{{ j.number }}</router-link>
                 <span class="muted text-caption">{{ dateTime(j.completed_at || j.scheduled_at) }}</span>
                 <span v-if="techs(j)" class="text-caption">{{ $t('job.technicians') }}: {{ techs(j) }}</span>
                 <span v-for="w in j.warranties" :key="w.id" class="text-caption warranty"><v-icon icon="mdi-shield-check-outline" size="14" /> {{ $t('cust.warrantyUntil', { d: [w.end_date ? date(w.end_date) : '', w.end_km != null ? `${num(w.end_km)} km` : ''].filter(Boolean).join(' · ') }) }}</span>
@@ -182,7 +182,7 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
             <template v-else>
               <div class="entry-head">
                 <v-icon icon="mdi-car-wrench" size="18" class="muted" />
-                <router-link :to="`/jobs/${r.j.id}`" class="font-weight-medium link">{{ r.j.number }}</router-link>
+                <router-link :to="`/jobs/${r.j.id}`" class="font-weight-medium link tap-link">{{ r.j.number }}</router-link>
                 <span class="muted text-caption">{{ dateTime(r.at) }}</span>
                 <span v-if="r.j.vehicle" class="text-caption">{{ veh(r.j.vehicle) }}</span>
                 <v-spacer /><StatusChip :status="r.j.status" />

@@ -123,5 +123,6 @@ function onSaved() {
 .small { font-size: var(--fs-xs); }
 .thumb { width: 40px; height: 40px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--c-border); display: block; }
 .thumb.ph { display: grid; place-items: center; color: var(--c-muted); background: var(--c-bg); }
-.fit-line { display: flex; align-items: center; gap: 4px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fit-line { display: flex; align-items: flex-start; gap: 4px; max-width: 360px; overflow-wrap: anywhere; } /* รถที่ใส่ได้เห็นเต็ม (ไม่เกิน 2 คัน ที่เหลือเป็นจำนวน) */
+.fit-line .v-icon { margin-top: 2px; flex: none; }
 </style>

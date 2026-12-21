@@ -446,7 +446,7 @@ const doPrint = () => window.print();
               <template v-if="o.note"><dt>{{ $t('c.note') }}</dt><dd>{{ o.note }}</dd></template>
             </dl>
             <div v-for="j in o.jobs" :key="j.id" class="doc-row mt-2">
-              <v-icon icon="mdi-wrench-outline" size="18" class="muted" /><router-link :to="`/jobs/${j.id}`">{{ j.number }}</router-link><StatusChip :status="j.status" />
+              <v-icon icon="mdi-wrench-outline" size="18" class="muted" /><router-link :to="`/jobs/${j.id}`" class="tap-link">{{ j.number }}</router-link><StatusChip :status="j.status" />
             </div>
           </div>
 
@@ -733,5 +733,7 @@ const doPrint = () => window.print();
 .doc-row { display: flex; align-items: center; gap: var(--sp-2); padding: 2px 0; }
 .dlg-line { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border); }
 .dlg-line > div:first-child { flex: 1; }
+/* หน้าต่างคืนสินค้าบนมือถือ: ชื่อเต็มแถว แล้ว [รับเข้า stock] … [จำนวน] แถวล่าง (เดิมชื่อถูกบีบ 3 บรรทัด) */
+@media (max-width: 600px) { .dlg-line:has(.v-checkbox) { flex-wrap: wrap; } .dlg-line:has(.v-checkbox) > div:first-child { flex-basis: 100%; } .dlg-line:has(.v-checkbox) > :last-child { margin-left: auto; } }
 .voided td { color: var(--c-muted); text-decoration: line-through; }
 </style>

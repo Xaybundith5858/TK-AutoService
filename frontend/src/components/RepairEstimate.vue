@@ -643,5 +643,4 @@ function saveAnswer() {
   .ans .v-btn-group { grid-column: span 2; }
   .form { grid-template-columns: minmax(0, 1fr); } .span2 { grid-column: auto; }
 }
-@media (max-width: 700px) { .tap-link { display: inline-flex; align-items: center; min-height: 40px; } } /* ลิงก์บิลกดง่ายบนมือถือ */
 </style>

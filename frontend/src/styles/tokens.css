@@ -241,6 +241,9 @@ small { font-size: 12px !important; }
 .dl dd { margin: 0; }
 
 /* พิมพ์เอกสาร: แสดงเฉพาะ .print-area */
+/* ลิงก์เลขเอกสาร (บิล, ใบงาน) ในข้อความ: บนมือถือสูง ≥ 40px กดง่าย — ใส่ class tap-link */
+@media (max-width: 700px) { .tap-link { display: inline-flex; align-items: center; min-height: 40px; } }
+
 @media print {
   html, body, .v-application, .v-main { background: #fff !important; color: #111 !important; }
   body * { visibility: hidden !important; }
