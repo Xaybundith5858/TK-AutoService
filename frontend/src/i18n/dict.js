@@ -838,6 +838,7 @@ export default {
   'stock.low': ['ໃກ້ໝົດ', 'ใกล้หมด', 'Low'],
   'stock.out': ['ໝົດ', 'หมด', 'Out of stock'],
   'stock.lowOnly': ['ສະເພາະໝົດ / ໃກ້ໝົດ', 'เฉพาะหมด / ใกล้หมด', 'Out of stock / low only'],
+  'stock.reorder': ['ສັ່ງຊື້ (ແນະນຳຈຳນວນ)', 'สั่งซื้อ (แนะนำจำนวน)', 'Reorder (suggested qty)'],
   'stock.value': ['ມູນຄ່າ (THB)', 'มูลค่า (THB)', 'Value (THB)'],
   'move.receipt': ['ຮັບເຂົ້າ', 'รับเข้า', 'Receipt'],
   'move.sale': ['ຂາຍ', 'ขาย', 'Sale'],

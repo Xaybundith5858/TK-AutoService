@@ -18,6 +18,8 @@ const tab = ref('balances');
 const warehouses = ref([]);
 const warehouseId = ref(null);
 const lowOnly = ref(false);
+// ปุ่มไปแท็บ "ແນະນຳສັ່ງຊື້" (จำนวนหักของจอง/ของกำลังมาแล้ว) — เฉพาะเมื่อเปิดสวิตช์ purchase_insights และดูใบสั่งซื้อได้
+const canReorder = app.feat('purchase_insights') && app.can('purchase.view');
 const moveType = ref(null);
 const moveProduct = ref(null); // OD-1: ดูการเคลื่อนไหวของสินค้าตัวเดียว (API กรอง product_id อยู่แล้ว)
 const balTable = ref(null);
@@ -119,6 +121,7 @@ async function openAdjustment(row) {
       <template #filters>
         <v-select v-if="warehouses.length > 1" v-model="warehouseId" :items="warehouses" item-title="name" item-value="id" clearable :label="$t('stock.warehouse')" style="max-width: 220px" />
         <v-checkbox v-model="lowOnly" :label="$t('stock.lowOnly')" />
+        <v-btn v-if="lowOnly && canReorder" variant="outlined" color="primary" prepend-icon="mdi-cart-arrow-down" :to="{ name: 'purchases', query: { tab: 'suggest' } }" data-testid="stock-reorder">{{ $t('stock.reorder') }}</v-btn>
       </template>
       <template #item.name="{ item }"><span class="font-weight-medium">{{ item.name }}</span><span v-if="!item.is_stocked" class="muted small"> · {{ $t('prod.onDemand') }}</span><div v-if="item.lot_codes" class="muted small">{{ $t('po.lotCode') }}: {{ item.lot_codes }}</div></template>
       <template #item.qty="{ item }">
