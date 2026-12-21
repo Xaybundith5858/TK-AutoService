@@ -51,7 +51,16 @@ const routes = [
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 
-const router = createRouter({ history: createWebHistory(), routes });
+// เปลี่ยนหน้า = เริ่มบนสุด (เดิมค้างตำแหน่งเลื่อนของหน้าก่อน เช่น กด ຕັ້ງລາຄາຂາຍ ท้ายใบรับ แล้วไปโผล่กลางรายการ)
+// ย้อนกลับ = ตำแหน่งเดิม · หน้าเดิมเปลี่ยนแค่ ?tab= / ตัวกรอง = ไม่เลื่อน
+// ข้อมูลโหลดทีหลัง: รอให้หน้ายาวพอก่อนเลื่อนกลับ (สูงสุด ~2 วินาที)
+const waitTall = (saved) => new Promise((done) => {
+  let n = 0;
+  const tick = () => (document.documentElement.scrollHeight >= saved.top + innerHeight || n++ > 40 ? done(saved) : setTimeout(tick, 50));
+  tick();
+});
+const scrollBehavior = (to, from, saved) => (saved ? waitTall(saved) : to.path === from.path ? false : { top: 0 });
+const router = createRouter({ history: createWebHistory(), routes, scrollBehavior });
 
 router.beforeEach((to) => {
   const app = useApp();
