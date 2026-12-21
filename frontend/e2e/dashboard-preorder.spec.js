@@ -42,3 +42,14 @@ test('pre-order with no deposit is counted on the card (was "No open pre-orders"
   await expect(card).toContainText((held / 100).toLocaleString('en-US', { minimumFractionDigits: 2 }));
   if (!held) { await card.click(); await expect(page).toHaveURL(/\/orders\?.*kind=preorder/); }
 });
+
+test('mobile 375px: KPI titles and sub lines wrap, nothing cut off with …', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.addInitScript((tk) => { localStorage.setItem('tk_token', tk); localStorage.setItem('tk_locale', 'en'); }, D.token);
+  await page.goto('/?view=overview');
+  await expect(page.getByTestId('kpi-preorder')).toContainText('without deposit');
+  const cut = await page.evaluate(() => [...document.querySelectorAll('.kpi-name, .kpi-sub .clamp1')]
+    .filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).map((e) => e.textContent.trim()));
+  expect(cut).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});

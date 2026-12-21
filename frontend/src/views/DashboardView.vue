@@ -680,5 +680,14 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 @media (max-width: 1200px) { .row3 { grid-template-columns: 1fr 1fr; } .row3 > :first-child { grid-column: 1 / -1; } }
 @media (max-width: 1000px) { .row2, .row2.even { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .row3 { grid-template-columns: 1fr; } .fin-grid { grid-template-columns: 1fr; } .kpi-num { font-size: 19px; } .kpi { padding: var(--sp-3); } .donut-wrap { flex-direction: column; align-items: stretch; } .donut { margin: 0 auto; } }
+/* มือถือ: ชื่อการ์ดและบรรทัดรองตัดคำได้ ไม่ถูกตัดเป็น … (เช่น "21 ບິນ · ເກັບອີກ ฿… ຕອນມາຮັບ" เหลือ 61px) */
+@media (max-width: 700px) {
+  .kpi-top { align-items: flex-start; }
+  .kpi-name { white-space: normal; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .kpi-sub { flex-wrap: wrap; align-items: flex-start; row-gap: 4px; }
+  .kpi-sub .clamp1 { white-space: normal; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; flex: 1 1 100%; }
+  .kpi-note { align-items: flex-start; }
+  .list-row a.link { min-height: 40px; }
+}
 .kpi-note { display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 12.5px; color: rgb(var(--v-theme-warning)); }
 </style>
