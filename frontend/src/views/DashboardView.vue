@@ -45,18 +45,20 @@ function applyCustom() { preset.value = 'custom'; customOpen.value = false; grou
 const d = ref(null);
 const jobs = ref([]);
 const dep = ref(null); // มัดจำที่ถืออยู่ (/finance/deposits)
+const pre = ref(null); // บิลสั่งจองที่ยังไม่ส่ง รวมบิลที่ยังไม่มีมัดจำ (D55)
 const loading = ref(true);
 const error = ref('');
 const loadedAt = ref(null);
 async function load() {
   loading.value = true; error.value = '';
   try {
-    const [s, j, dp] = await Promise.all([
+    const [s, j, dp, po] = await Promise.all([
       api.get('/dashboard/summary', { from: from.value, to: to.value, group: group.value || undefined }),
       app.can('jobs.view', 'jobs.work') ? api.get('/jobs', { job_type: 'install', status: 'scheduled', sort: 'asc', limit: 5 }).then((r) => r.rows) : Promise.resolve([]),
       app.can('finance.view') ? api.get('/finance/deposits') : Promise.resolve(null),
+      app.can('finance.view') && app.can('sales.view') ? api.get('/sales-orders', { kind: 'preorder', status: 'open', limit: 500 }).then((r) => r.rows) : Promise.resolve(null),
     ]);
-    d.value = s; jobs.value = j; dep.value = dp; loadedAt.value = new Date();
+    d.value = s; jobs.value = j; dep.value = dp; pre.value = po; loadedAt.value = new Date();
   } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
 }
 onMounted(load);
@@ -86,9 +88,14 @@ const kpis = computed(() => {
     list.push({ k: 'receivable', icon: 'mdi-account-clock-outline', tone: 'warning', value: thb(x.receivables.total_thb), unit: 'THB', sub: x.receivables.overdue_thb ? t('dsh.overdue', { a: thb(x.receivables.overdue_thb) }) : t('dsh.bills', { n: x.receivables.orders }), warn: x.receivables.overdue_thb > 0, to: { path: '/finance', query: { tab: 'ar' } }, snapshot: true });
   }
   // บิลสั่งจอง: มัดจำที่ถืออยู่ + ยอดที่จะเก็บตอนลูกค้ามารับ (กฎ G)
-  if (dep.value && (!credit || dep.value.rows.length)) {
-    const rest = dep.value.rows.reduce((a, r) => a + r.total_thb - r.paid_thb, 0);
-    list.push({ k: 'preorder', icon: 'mdi-calendar-clock', tone: 'info', value: thb(dep.value.total_thb), unit: 'THB', sub: dep.value.rows.length ? t('dsh.preorderSub', { n: dep.value.rows.length, a: thb(rest) }) : t('dsh.noPreorder'), to: { path: '/finance', query: { tab: 'deposits' } }, snapshot: true });
+  // ตัวเลข = มัดจำที่รับไว้จริง · ข้อความ = บิลสั่งจองที่ยังไม่ส่งทั้งหมด รวมบิลที่ยังไม่มีมัดจำ (เดิมนับเฉพาะบิลที่มีมัดจำ → ขึ้น "ไม่มีบิลค้าง" ผิด)
+  const bills = pre.value ?? dep.value?.rows ?? [];
+  if (dep.value && (!credit || bills.length)) {
+    const rest = bills.reduce((a, r) => a + r.total_thb - (r.returned_thb || 0) - r.paid_thb, 0);
+    const noDep = bills.filter((r) => !r.paid_thb).length;
+    const sub = bills.length ? t('dsh.preorderSub', { n: bills.length, a: thb(rest) }) : t('dsh.noPreorder');
+    const to = dep.value.rows.length || !bills.length ? { path: '/finance', query: { tab: 'deposits' } } : { path: '/orders', query: { kind: 'preorder', status: 'open' } };
+    list.push({ k: 'preorder', icon: 'mdi-calendar-clock', tone: 'info', value: thb(dep.value.total_thb), unit: 'THB', sub, note: noDep ? t('dsh.noDepositN', { n: noDep }) : '', to, snapshot: true });
   }
   if (x.sales) {
     list.push({ k: 'orders', icon: 'mdi-receipt-text-outline', tone: 'violet', value: num(x.sales.orders), unit: t('dsh.billsUnit'), delta: delta(x.sales.orders, x.sales.prev.orders), to: { path: '/orders', query: rq.value } });
@@ -296,7 +303,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 
       <!-- ===== KPI ===== -->
       <div v-if="kpis.length" class="kpis" :class="{ dim: loading }">
-        <router-link v-for="k in kpis" :key="k.k" :to="k.to" class="card kpi">
+        <router-link v-for="k in kpis" :key="k.k" :to="k.to" class="card kpi" :data-testid="`kpi-${k.k}`">
           <div class="kpi-top">
             <span class="kpi-name">{{ $t(`dsh.k_${k.k}`) }}</span>
             <span class="ic-tile" :class="`tone-${k.tone}`"><v-icon :icon="k.icon" /></span>
@@ -309,6 +316,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
             <span v-else-if="k.snapshot" class="delta">{{ $t('dsh.now') }}</span>
             <span class="clamp1" :class="{ 'text-warning': k.warn }">{{ k.sub || (k.delta === null && !k.snapshot ? $t('dsh.noPrev') : $t('dsh.vsPrev')) }}</span>
           </div>
+          <div v-if="k.note" class="kpi-note"><v-icon icon="mdi-alert-circle-outline" size="14" />{{ k.note }}</div>
         </router-link>
       </div>
 
@@ -672,4 +680,5 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 @media (max-width: 1200px) { .row3 { grid-template-columns: 1fr 1fr; } .row3 > :first-child { grid-column: 1 / -1; } }
 @media (max-width: 1000px) { .row2, .row2.even { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .row3 { grid-template-columns: 1fr; } .fin-grid { grid-template-columns: 1fr; } .kpi-num { font-size: 19px; } .kpi { padding: var(--sp-3); } .donut-wrap { flex-direction: column; align-items: stretch; } .donut { margin: 0 auto; } }
+.kpi-note { display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 12.5px; color: rgb(var(--v-theme-warning)); }
 </style>

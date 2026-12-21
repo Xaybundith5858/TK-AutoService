@@ -226,6 +226,7 @@ export default {
   'dsh.k_preorder': ['ມັດຈຳບິນສັ່ງຈອງ', 'มัดจำบิลสั่งจอง', 'Pre-order deposits held'],
   'dsh.preorderSub': ['{n} ບິນ · ເກັບອີກ ฿{a} ຕອນມາຮັບ', '{n} บิล · เก็บอีก ฿{a} ตอนมารับ', '{n} bills · ฿{a} to collect at pickup'],
   'dsh.noPreorder': ['ບໍ່ມີບິນສັ່ງຈອງຄ້າງ', 'ไม่มีบิลสั่งจองค้าง', 'No open pre-orders'],
+  'dsh.noDepositN': ['ຍັງບໍ່ມີມັດຈຳ {n} ບິນ', 'ยังไม่มีมัดจำ {n} บิล', '{n} without deposit'],
   'dsh.k_orders': ['ຈຳນວນບິນ', 'จำนวนบิล', 'Transactions'],
   'dsh.k_avg': ['ສະເລ່ຍຕໍ່ບິນ', 'เฉลี่ยต่อบิล', 'Average per bill'],
   'dsh.margin': ['ອັດຕາກຳໄລ', 'อัตรากำไร', 'Margin'],
