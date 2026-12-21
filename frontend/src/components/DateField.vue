@@ -86,4 +86,6 @@ function pick(d) {
 .cal { color: var(--c-muted); margin-inline-end: -6px; }
 .cal:hover, .cal:focus-visible { color: var(--c-text); }
 .cal :deep(.v-icon) { font-size: 18px; }
+/* โทรศัพท์: ปุ่มปฏิทินเป็นทางเดียวที่เปิดปฏิทิน — เป้ากด 40px (เดิม 26×32) ไม่ทำให้ช่องสูงขึ้น */
+@media (max-width: 700px) { .cal { flex: none; width: 40px !important; min-width: 40px; height: 40px !important; margin-block: -8px; margin-inline-end: -10px; } }
 </style>

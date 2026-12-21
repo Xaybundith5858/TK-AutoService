@@ -304,9 +304,12 @@ function onCardKey(e, row) { if (moveRow(e)) return; if ((e.key === 'Enter' || e
 .m-title { flex: 1 1 auto; min-width: 0; font-weight: 600; color: var(--c-text); overflow-wrap: anywhere; line-height: 1.35; }
 .m-end { flex: 0 0 auto; font-weight: 600; white-space: nowrap; }
 .m-sub { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.m-subtxt { flex: 1 1 auto; min-width: 0; color: var(--c-muted); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* ข้อความรองตัดบรรทัดแทน … (ใบเสนอราคาที่ป้าย "ເປີດບິນຂາຍແລ້ວ" กว้าง วันที่เคยถูกตัดเป็น 21/12…) */
+.m-subtxt { flex: 1 1 auto; min-width: 0; color: var(--c-muted); font-size: var(--fs-sm); white-space: normal; overflow: hidden; }
 .m-subtxt :deep(*) { display: inline; }
+.m-subv { white-space: nowrap; } /* ตัดบรรทัดระหว่างค่า ไม่ตัดกลางเลขเอกสาร (QT-2026- / 00064) */
 .m-subtxt .sep { margin: 0 6px; }
+.m-subtxt .sep::after { content: '\200B'; } /* จุดตัดบรรทัดหลัง · (Vue ตัดช่องว่างระหว่าง span ออก) */
 .m-badge { flex: 0 0 auto; }
 .m-wide { margin-top: 4px; font-size: var(--fs-sm); color: var(--c-text); overflow-wrap: anywhere; line-height: 1.4; }
 .m-meta { display: flex; flex-wrap: wrap; gap: 2px var(--sp-4); margin: 4px 0 0; font-size: var(--fs-sm); }
