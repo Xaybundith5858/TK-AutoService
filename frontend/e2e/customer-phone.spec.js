@@ -48,12 +48,14 @@ test('add customer: +856 phone, short number blocked; then "add a vehicle?" → 
 
   await dlg.getByRole('button', { name: 'Save', exact: true }).click();
   // ถามเพิ่มรถ → เพิ่มรถ = หน้าต่างเพิ่มรถเต็ม (ไม่ต้องเลือกลูกค้า)
-  await expect(page.getByText('Add a vehicle for this customer now?')).toBeVisible();
+  await expect(page.getByText('Add the vehicle now?')).toBeVisible();
   await page.getByTestId('confirm-yes').click();
   const car = page.locator('.v-overlay--active .v-card').last();
   await expect(car).toContainText('Add vehicle');
   await expect(car.getByLabel('Customer *')).toHaveCount(0);
-  await car.getByLabel('Plate *').fill(`E2E ${stamp}`.slice(0, 12));
+  await car.getByLabel('Plate *').fill(`ດຈ${digits.slice(-4)}`); // พิมพ์ติดกัน → ດຈ 0425 (C68)
+  await car.getByLabel('Plate *').blur();
+  await expect(car.getByLabel('Plate *')).toHaveValue(`ດຈ ${digits.slice(-4)}`);
   await car.getByRole('combobox', { name: 'Make' }).fill('toyota');
   await car.getByRole('combobox', { name: 'Model' }).fill('hilux revo');
   await car.getByLabel('VIN').fill('mr0e2e123');
@@ -63,7 +65,7 @@ test('add customer: +856 phone, short number blocked; then "add a vehicle?" → 
   const c = (await api(request, 'GET', '/customers', { q: name })).rows.find((x) => x.name === name);
   expect(c.phone).toBe(`020${digits}`);
   const cars = (await api(request, 'GET', '/vehicles', { customer_id: c.id })).rows;
-  expect(cars.map((v) => [v.brand, v.model, v.vin])).toEqual([['TOYOTA', 'HILUX REVO', 'MR0E2E123']]);
+  expect(cars.map((v) => [v.plate, v.brand, v.model, v.vin])).toEqual([[`ດຈ ${digits.slice(-4)}`, 'TOYOTA', 'HILUX REVO', 'MR0E2E123']]);
   await expect(page.locator('tr', { hasText: name })).toContainText(`+856 020 ${digits.slice(0, 4)} ${digits.slice(4)}`);
 
   // ค้นด้วยตัวพิมพ์เล็กในแท็บรถ → เจอ
@@ -73,7 +75,7 @@ test('add customer: +856 phone, short number blocked; then "add a vehicle?" → 
   expect(D.errors).toEqual([]);
 });
 
-test('add customer, "Not now" for the vehicle: customer only; 030 + 7 digits accepted', async ({ page, request }) => {
+test('add customer, Cancel on the vehicle question: customer only; 030 + 7 digits accepted', async ({ page, request }) => {
   const name = `E2E NoCar ${stamp}`;
   await page.goto('/customers');
   await page.getByRole('button', { name: 'Add customer' }).click();

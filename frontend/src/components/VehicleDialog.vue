@@ -5,6 +5,7 @@ import { ref, computed, watch } from 'vue';
 import api from '../api';
 import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
+import { formatPlate } from '../utils/plate';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -51,6 +52,7 @@ async function save() {
   try {
     const body = { ...form.value };
     delete body.customer; delete body.id;
+    body.plate = formatPlate(body.plate); // C68
     for (const k of ['brand', 'model', 'vin']) if (typeof body[k] === 'string') body[k] = body[k].trim().toUpperCase(); // กฎ C66
     const saved = props.vehicle?.id ? await api.put(`/vehicles/${props.vehicle.id}`, body) : await api.post('/vehicles', body);
     app.ok();
@@ -72,7 +74,7 @@ async function save() {
               :label="$t('c.customer') + ' *'" :error-messages="err.customer_id" no-filter hide-no-data autofocus
             />
           </v-col>
-          <v-col cols="12" sm="6"><v-text-field v-model="form.plate" :label="$t('veh.plate') + ' *'" :error-messages="err.plate" /></v-col>
+          <v-col cols="12" sm="6"><v-text-field v-model="form.plate" :label="$t('veh.plate') + ' *'" :error-messages="err.plate" placeholder="ດຈ 0425" autocomplete="off" @blur="form.plate = formatPlate(form.plate)" /></v-col>
           <v-col cols="12" sm="6"><v-combobox v-model="form.brand" :items="opts.brands" :label="$t('veh.brand')" :return-object="false" hide-no-data class="upper" /></v-col>
           <v-col cols="12" sm="6"><v-combobox v-model="form.model" :items="models" :label="$t('veh.model')" :return-object="false" hide-no-data class="upper" /></v-col>
           <v-col cols="6" sm="3"><v-text-field v-model.number="form.year" :label="$t('veh.year')" type="number" /></v-col>

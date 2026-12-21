@@ -1176,8 +1176,9 @@ test('C65 เบอร์ลาว 020+8 / 030+7 · C66 ยี่ห้อ/ร�
   assert.equal((await ok('sales', 'put', `/customers/${a.id}`, { name: 'Phone 020', phone: '030 555 1235' })).phone, '0305551235');
   assert.ok((await ok('sales', 'get', '/customers', { q: '5551235' })).rows.some((c) => c.id === a.id), 'ค้นด้วยตัวเลขบางส่วน');
 
-  const v = await ok('sales', 'post', '/vehicles', { customer_id: a.id, plate: 'ກຂ 6655', brand: ' toyota ', model: 'hilux revo', vin: 'mr0abc123' });
-  assert.deepEqual([v.brand, v.model, v.vin], ['TOYOTA', 'HILUX REVO', 'MR0ABC123']);
+  const v = await ok('sales', 'post', '/vehicles', { customer_id: a.id, plate: ' ກຂ6655 ', brand: ' toyota ', model: 'hilux revo', vin: 'mr0abc123' });
+  assert.deepEqual([v.plate, v.brand, v.model, v.vin], ['ກຂ 6655', 'TOYOTA', 'HILUX REVO', 'MR0ABC123'], 'C68 ทะเบียนลาวเว้นวรรค');
+  assert.equal((await ok('sales', 'put', `/vehicles/${v.id}`, { plate: 'ດຈ   0425' })).plate, 'ດຈ 0425');
   const up = await ok('sales', 'put', `/vehicles/${v.id}`, { brand: 'Isuzu', model: 'd-max' });
   assert.deepEqual([up.brand, up.model], ['ISUZU', 'D-MAX']);
   for (const q of ['d-max', 'D-MAX', 'IsUzU', 'mr0abc']) {

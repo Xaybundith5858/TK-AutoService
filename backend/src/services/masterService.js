@@ -1,5 +1,6 @@
 // ข้อมูลหลัก: ผู้ใช้, ตั้งค่า, เรต, หมวด, ยี่ห้อ, สินค้า, บริการ, supplier, ลูกค้า, รถ, คลัง
 const { normalizeLaoPhone } = require('../utils/laoPhone');
+const { formatPlate } = require('../utils/plate');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const env = require('../config/env');
@@ -389,6 +390,7 @@ const vehicles = crud(m.Vehicle, {
     if (row.year != null) row.year = money.int(row.year, 'year', 1900);
     // ยี่ห้อ/รุ่น/VIN เก็บตัวพิมพ์ใหญ่เสมอ (กฎ C66) · ค้นหาไม่สนตัวเล็ก/ใหญ่ (collation utf8mb4_unicode_ci)
     for (const k of ['brand', 'model', 'vin']) if (typeof row[k] === 'string') row[k] = row[k].trim().toUpperCase() || null;
+    if (typeof row.plate === 'string') row.plate = formatPlate(row.plate) || null; // C68 ດຈ0425 → ດຈ 0425
     return row;
   },
 });

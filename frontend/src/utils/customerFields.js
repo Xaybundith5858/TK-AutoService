@@ -2,7 +2,7 @@
 // ระดับราคา/วงเงินเครดิต: backend ตรวจสิทธิ์ (SEC-01/05) · หน้าจอแสดงช่องเฉพาะคนที่แก้ได้
 /** หลังเพิ่มลูกค้าใหม่: ถามว่าจะเพิ่มรถเลยไหม (กฎ C67) → true = เปิดหน้าต่างเพิ่มรถ */
 export function askAddCar(app, t, name) {
-  return app.confirm(t('veh.askTitle'), t('veh.askText', { n: name || '' }), false, { ok: t('veh.add'), cancel: t('veh.askLater') });
+  return app.confirm(t('veh.askTitle'), '', false, { ok: t('veh.add') }); // ปุ่มยกเลิก = ข้อความเดิม ຍົກເລີກ
 }
 
 export function customerFields(t, app) {
