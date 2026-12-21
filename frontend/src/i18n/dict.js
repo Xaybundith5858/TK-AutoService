@@ -1855,6 +1855,8 @@ export default {
   'ap.noVatPurchase': ['ພາສີຊື້ຍັງບໍ່ມີໃນລະບົບ', 'ภาษีซื้อยังไม่มีในระบบ', 'Purchase VAT is not recorded in the system yet'],
   // ----- สินค้าแม่ / รุ่นย่อย / Smart PO / ประวัติการซื้อ (2026-11-20) -----
   'c.more': ['ອື່ນໆ', 'อื่น ๆ', 'More'],
+  'c.moreOptions': ['ຕົວເລືອກອື່ນ', 'ตัวเลือกอื่น', 'Other options'],
+  'c.sendPrint': ['ສົ່ງ / ພິມ', 'ส่ง / พิมพ์', 'Send / print'],
   'm.manufacturers': ['ຜູ້ຜະລິດ', 'ผู้ผลิต', 'Manufacturers'],
   'm.manufacturerHint': ['ບໍລິສັດທີ່ຜະລິດອາໄຫຼ່ ເຊັ່ນ Bosch, Denso — ໃຊ້ຄູ່ກັບເລກອາໄຫຼ່', 'บริษัทที่ผลิตอะไหล่ เช่น Bosch, Denso — ใช้คู่กับเลขอะไหล่', 'Company that makes the part, e.g. Bosch, Denso — used with part numbers'],
   'm.skuPrefix': ['ຕົວອັກສອນນຳໜ້າ SKU', 'ตัวอักษรนำหน้า SKU', 'SKU prefix'],

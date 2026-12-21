@@ -69,12 +69,14 @@ test('repair quotation and inspection sheet: Lao by default, English / Thai on c
   await api(request, 'POST', `/job-checks/${ins.id}/finish`, { results: ins.results.map((x, i) => ({ id: x.id, status: i === 0 ? 'good' : 'not_checked' })) });
 
   await page.goto(`/repairs/${job.id}`);
-  await page.getByRole('button', { name: 'Quotation / PDF' }).click();
+  await page.getByTestId('est-send').click(); // เมนู ສົ່ງ / ພິມ
+  await page.getByTestId('est-quote').click();
   await switchLang(page, dlg(page).locator('.print-area'), { lo: 'ໃບສະເໜີລາຄາ', en: 'Quotation', th: 'ใบเสนอราคา' });
   await dlg(page).getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.locator('.v-overlay--active .print-area')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'View / print' }).first().click();
+  await page.getByTestId('ins-send').click();
+  await page.locator('.v-overlay--active .v-list-item').filter({ hasText: 'View / print' }).click();
   const doc = dlg(page).locator('.print-area');
   await expect(doc).toContainText('ຜູ້ກວດ');
   await switchLang(page, doc, { lo: 'ໃບກວດລົດ', en: 'Vehicle inspection', th: 'ใบตรวจรถ' });

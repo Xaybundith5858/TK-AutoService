@@ -10,6 +10,7 @@ import PrintDoc from './PrintDoc.vue';
 import DocLangToggle from './DocLangToggle.vue';
 import { useDocLang } from '../utils/docLang';
 import DocShare from './DocShare.vue';
+import SendMenu from './SendMenu.vue';
 import { dateTime, date, num, locName } from '../utils/format';
 import { plateOf, carOf } from '../utils/repair';
 
@@ -231,6 +232,11 @@ function sendDiagWhatsApp() {
     `${t('dg.findings')}: ${c.findings || ''}`, ...(c.recommendation ? [`${t('dg.recommendation')}: ${c.recommendation}`] : []), ...(rows.length ? ['', ...rows] : []), '', t('dg.waEnd')].join('\n');
   window.open(`https://wa.me/${waPhone.value}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 }
+/** เมนู ສົ່ງ / ພິມ ของใบตรวจ/ผลกวดวิเคราะที่เสร็จแล้ว: ดู/พิมพ์ + WhatsApp */
+const sendItems = (c, wa) => [
+  { icon: 'mdi-printer-outline', title: t('ck.viewPrint'), onClick: () => openPrint(c) },
+  { icon: 'mdi-whatsapp', title: t('est.whatsapp'), subtitle: waPhone.value ? '' : t('est.noPhone'), disabled: !waPhone.value, onClick: wa },
+];
 function openPrint(c) {
   lastPrint = () => openPrint(c);
   if (c.kind === 'diagnosis') return openPrintDiag(c);
@@ -289,8 +295,7 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
         <span v-else-if="!diagApproved" class="chip tone-warning">{{ $t('dg.waitApproval') }}</span>
         <v-spacer />
         <template v-if="dgDone && !dgDraft">
-          <v-btn variant="text" size="small" prepend-icon="mdi-printer-outline" @click="openPrint(dgDone)">{{ $t('ck.viewPrint') }}</v-btn>
-          <v-btn variant="text" size="small" prepend-icon="mdi-whatsapp" :disabled="!waPhone" :title="waPhone ? '' : $t('est.noPhone')" @click="sendDiagWhatsApp">{{ $t('est.whatsapp') }}</v-btn>
+          <SendMenu size="small" testid="dg-send" :items="sendItems(dgDone, sendDiagWhatsApp)" />
         </template>
         <v-btn v-if="canDiag && dgDraft" variant="flat" color="primary" size="small" prepend-icon="mdi-pencil-outline" :loading="busy" @click="openDiag">{{ $t('ck.continue') }}</v-btn>
         <v-btn v-else-if="canDiag && !dgDone" variant="flat" color="primary" size="small" prepend-icon="mdi-stethoscope" :loading="busy" @click="openDiag">{{ $t('dg.start') }}</v-btn>
@@ -325,8 +330,7 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
         <span v-else-if="insDone" class="small muted">{{ $t('ck.doneAt', { d: dateTime(insDone.done_at), n: insDone.inspector?.full_name || '–' }) }}</span>
         <v-spacer />
         <template v-if="insDone && !insDraft">
-          <v-btn variant="text" size="small" prepend-icon="mdi-printer-outline" @click="openPrint(insDone)">{{ $t('ck.viewPrint') }}</v-btn>
-          <v-btn variant="text" size="small" prepend-icon="mdi-whatsapp" :disabled="!waPhone" :title="waPhone ? '' : $t('est.noPhone')" @click="sendWhatsApp">{{ $t('est.whatsapp') }}</v-btn>
+          <SendMenu size="small" testid="ins-send" :items="sendItems(insDone, sendWhatsApp)" />
         </template>
         <v-btn v-if="canInspect && insDraft" variant="tonal" color="primary" size="small" prepend-icon="mdi-pencil-outline" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.continue') }}</v-btn>
         <v-btn v-else-if="canInspect && !insDone" variant="tonal" color="primary" size="small" prepend-icon="mdi-clipboard-plus-outline" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.startIns') }}</v-btn>

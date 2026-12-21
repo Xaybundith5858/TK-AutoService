@@ -21,11 +21,17 @@ test.beforeAll(async ({ request }) => {
   if (!health.test) throw new Error('E2E runs only on the test DB');
   if (!PASSWORD) throw new Error('TEST_PASSWORD not found (backend/.env.test or E2E_PASSWORD)');
   D.token = (await (await request.post('/api/auth/login', { data: { username: 'owner', password: PASSWORD } })).json()).token;
+  // ร้านไม่ขายติดหนี้ (D16) — เทสต์ backend ตั้งเปิดทิ้งไว้ได้ → บิลกลายเป็น "ขายติดหนี้" แทน "สั่งจอง" · ตั้งเองแล้วคืนค่าเดิม
+  D.credit = (await api(request, 'GET', '/settings')).credit_enabled;
+  await api(request, 'PUT', '/settings', { credit_enabled: false });
   const sup = await api(request, 'POST', '/suppliers', { name: `E2E Steps Supplier ${stamp}`, currency: 'THB' });
   D.prod = await api(request, 'POST', '/products', { name: `E2E Steps Light ${stamp}`, unit: 'ຊິ້ນ', price_retail: 150000 });
   const po = await api(request, 'POST', '/purchase-orders', { supplier_id: sup.id, items: [{ product_id: D.prod.id, qty: 5, unit_price: '100' }] });
   await api(request, 'POST', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 5 }] });
   D.cust = await api(request, 'POST', '/customers', { name: `E2E Steps Cust ${stamp}`, phone: '020' + String(Date.now()).slice(-8) });
+});
+test.afterAll(async ({ request }) => {
+  if (D.token && D.credit !== undefined) await api(request, 'PUT', '/settings', { credit_enabled: D.credit }).catch(() => {});
 });
 
 test.beforeEach(async ({ page }) => {

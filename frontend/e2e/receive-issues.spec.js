@@ -76,7 +76,8 @@ test('receive with damaged + rejected → stock only the good ones, rest stays o
 test('attach delivery note through the file chooser: PDF → link, replace with image, fake file refused', async ({ page, request }) => {
   await page.goto(`/purchases/${D.po.id}`);
   const pick = async (name) => {
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name }).first().click()]);
+    await page.getByTestId('gr-more').first().click(); // แนบไฟล์อยู่ในเมนู ⋮ ของใบรับ
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.v-overlay--active .v-list-item').filter({ hasText: name }).first().click()]);
     return chooser;
   };
   // 1) PDF (ชื่อลาว) → ลิงก์ชื่อไฟล์ขึ้น

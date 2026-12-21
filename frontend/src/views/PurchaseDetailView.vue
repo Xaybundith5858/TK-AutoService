@@ -293,10 +293,18 @@ const moreActions = computed(() => !!po.value && (showMoney.value || canEdit.val
               <div><span class="font-weight-bold">{{ $t('po.receipt') }} {{ r.number }}</span> <span class="muted">· {{ date(r.receipt_date) }} · {{ r.warehouse?.name }}</span></div>
               <v-spacer />
               <a v-if="r.attachment_url" :href="r.attachment_url" target="_blank" rel="noopener" class="small attach"><v-icon icon="mdi-paperclip" size="14" /> {{ r.attachment_name || $t('po.attach') }}</a>
-              <v-btn v-if="app.can('purchase.receive', 'purchase.manage')" variant="text" size="small" prepend-icon="mdi-paperclip" :title="$t('po.attachHint')" @click="pickFile(r)">{{ r.attachment_url ? $t('po.attachReplace') : $t('po.attach') }}</v-btn>
-              <v-btn v-if="app.can('purchase.receive', 'products.manage') && r.items?.length" variant="tonal" size="small" color="primary" prepend-icon="mdi-barcode" @click="labels.open(r)">{{ $t('lbl.btn') }}</v-btn>
+              <!-- ใช้บ่อยหลังรับของ: ตั้งราคาขาย, พิมพ์ฉลาก · นาน ๆ ครั้ง (ค่าใช้จ่ายนำเข้า, แนบไฟล์) อยู่ใน ⋮ -->
+              <v-btn v-if="app.can('purchase.receive', 'products.manage') && r.items?.length" variant="outlined" size="small" prepend-icon="mdi-barcode" @click="labels.open(r)">{{ $t('lbl.btn') }}</v-btn>
               <v-btn v-if="app.can('products.manage') && app.can('sales.price_override') && r.items?.length" variant="tonal" size="small" color="primary" prepend-icon="mdi-tag-multiple-outline" :to="{ name: 'prices', query: { receipt_id: r.id, receipt_no: r.number } }" data-testid="gr-prices">{{ $t('pg.fromReceipt') }}</v-btn>
-              <v-btn v-if="canManage" variant="text" size="small" color="primary" prepend-icon="mdi-plus" @click="openLanded(r)">{{ $t('po.addLanded') }}</v-btn>
+              <v-menu v-if="canManage || app.can('purchase.receive', 'purchase.manage')" location="bottom end">
+                <template #activator="{ props: mp }">
+                  <v-btn v-bind="mp" icon="mdi-dots-vertical" variant="text" size="small" :aria-label="$t('c.moreOptions')" :title="$t('c.moreOptions')" data-testid="gr-more" />
+                </template>
+                <v-list density="compact">
+                  <v-list-item v-if="canManage" prepend-icon="mdi-plus" :title="$t('po.addLanded')" @click="openLanded(r)" />
+                  <v-list-item v-if="app.can('purchase.receive', 'purchase.manage')" prepend-icon="mdi-paperclip" :title="r.attachment_url ? $t('po.attachReplace') : $t('po.attach')" :subtitle="$t('po.attachHint')" data-testid="gr-attach" @click="pickFile(r)" />
+                </v-list>
+              </v-menu>
             </div>
             <v-table v-if="r.items?.length" v-stack>
               <thead><tr><th>{{ $t('c.item') }}</th><th class="num">{{ $t('c.qty') }}</th><template v-if="showMoney"><th class="num">{{ $t('po.goodsLak') }}</th><th class="num">{{ $t('po.landedShare') }}</th><th class="num">{{ $t('po.unitCost') }}</th></template></tr></thead>

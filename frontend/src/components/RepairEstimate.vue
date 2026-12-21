@@ -11,6 +11,7 @@ import PrintDoc from './PrintDoc.vue';
 import DocLangToggle from './DocLangToggle.vue';
 import { useDocLang } from '../utils/docLang';
 import DocShare from './DocShare.vue';
+import SendMenu from './SendMenu.vue';
 import { thb, date, dateTime, num, locName } from '../utils/format';
 import { plateOf, carOf } from '../utils/repair';
 
@@ -214,6 +215,11 @@ const waPhone = computed(() => {
   if (p.startsWith('0')) p = `856${p.slice(1)}`; // เบอร์ลาวขึ้นต้น 0 → รหัสประเทศ 856
   return p;
 });
+// เมนู ສົ່ງ / ພິມ: ใบเสนอราคา PDF (เห็นราคาเท่านั้น) + ข้อความ WhatsApp
+const sendItems = computed(() => [
+  ...(showPrice ? [{ icon: 'mdi-file-document-outline', title: t('est.printQuote'), testid: 'est-quote', onClick: openQuote }] : []),
+  { icon: 'mdi-whatsapp', title: t('est.whatsapp'), subtitle: waPhone.value ? '' : t('est.noPhone'), disabled: !waPhone.value, testid: 'est-wa', onClick: sendWhatsApp },
+]);
 function sendWhatsApp() {
   const shop = app.settings?.shop_name || '';
   const rows = pending.value.map((l, i) => `${i + 1}. ${l.description}${l.is_diagnosis ? ` (${t('est.diag')})` : ''}${l.line_type === 'customer_part' ? ` (${t('est.type.customer_part')})` : ` — ฿${thb(l.line_total_thb)}`}${l.is_diagnosis && l.scope ? `\n   ${t('est.scope')}: ${l.scope}` : ''}`);
@@ -287,13 +293,20 @@ function saveAnswer() {
     <div class="d-flex align-center ga-2 flex-wrap mb-3">
       <div class="section-title mb-0">{{ $t('est.title') }}</div>
       <v-spacer />
-      <v-btn v-if="manage && open" variant="text" color="primary" prepend-icon="mdi-stethoscope" @click="openAddDiagnosis">{{ $t('est.addDiag') }}</v-btn>
-      <v-btn v-if="manage && open" variant="text" color="primary" prepend-icon="mdi-plus" @click="openAdd">{{ $t('est.addLine') }}</v-btn>
-      <v-btn
-        v-if="manage && open && pending.length" variant="outlined" prepend-icon="mdi-whatsapp" :disabled="!waPhone"
-        :title="waPhone ? $t('est.waHint') : $t('est.noPhone')" @click="sendWhatsApp"
-      >{{ $t('est.whatsapp') }}</v-btn>
-      <v-btn v-if="manage && open && pending.length && showPrice" variant="outlined" prepend-icon="mdi-file-document-outline" @click="openQuote">{{ $t('est.printQuote') }}</v-btn>
+      <!-- ลำดับตามความสำคัญ: เพิ่มรายการ (ค่ากวดวิเคราะอยู่ใน ▾) · ส่ง/พิมพ์รวมเมนูเดียว · ปุ่มหลัก = บันทึกคำตอบลูกค้า -->
+      <v-btn-group v-if="manage && open" variant="outlined" divided density="comfortable" class="add-split">
+        <v-btn prepend-icon="mdi-plus" data-testid="est-add" @click="openAdd">{{ $t('est.addLine') }}</v-btn>
+        <v-menu location="bottom end">
+          <template #activator="{ props: mp }">
+            <v-btn v-bind="mp" icon="mdi-menu-down" size="small" :aria-label="$t('c.moreOptions')" data-testid="est-add-more" />
+          </template>
+          <v-list density="compact">
+            <v-list-item prepend-icon="mdi-plus" :title="$t('est.addLine')" @click="openAdd" />
+            <v-list-item prepend-icon="mdi-stethoscope" :title="$t('est.addDiag')" data-testid="est-add-diag" @click="openAddDiagnosis" />
+          </v-list>
+        </v-menu>
+      </v-btn-group>
+      <SendMenu v-if="manage && open && pending.length" testid="est-send" :items="sendItems" />
       <v-btn v-if="manage && open && pending.length" variant="flat" color="primary" prepend-icon="mdi-check-decagram-outline" @click="openAnswer">{{ $t('est.record') }}</v-btn>
     </div>
 
