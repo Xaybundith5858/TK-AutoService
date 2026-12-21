@@ -290,7 +290,7 @@ function saveAnswer() {
 
 <template>
   <section class="card card-pad">
-    <div class="d-flex align-center ga-2 flex-wrap mb-3">
+    <div class="sec-head d-flex align-center ga-2 flex-wrap mb-3">
       <div class="section-title mb-0">{{ $t('est.title') }}</div>
       <v-spacer />
       <!-- ลำดับตามความสำคัญ: เพิ่มรายการ (ค่ากวดวิเคราะอยู่ใน ▾) · ส่ง/พิมพ์รวมเมนูเดียว · ปุ่มหลัก = บันทึกคำตอบลูกค้า -->
@@ -307,7 +307,7 @@ function saveAnswer() {
         </v-menu>
       </v-btn-group>
       <SendMenu v-if="manage && open && pending.length" testid="est-send" :items="sendItems" />
-      <v-btn v-if="manage && open && pending.length" variant="flat" color="primary" prepend-icon="mdi-check-decagram-outline" @click="openAnswer">{{ $t('est.record') }}</v-btn>
+      <v-btn v-if="manage && open && pending.length" class="sec-main" variant="flat" color="primary" prepend-icon="mdi-check-decagram-outline" @click="openAnswer">{{ $t('est.record') }}</v-btn>
     </div>
 
     <div v-if="!lines.length" class="empty muted">{{ $t('est.empty') }}</div>

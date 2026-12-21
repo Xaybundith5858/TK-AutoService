@@ -358,6 +358,13 @@ a.lnk:hover { text-decoration: underline; }
   .v-overlay__content .v-list-item { min-height: 44px; }
   .v-overlay__content .v-card-actions { flex-wrap: wrap; row-gap: var(--sp-2); }
 }
+/* ===== มือถือ: แถวปุ่มหัวส่วน (.sec-head) — ปุ่ม ≥40px, ปุ่มหลัก (.sec-main) เต็มที่เหลือของแถว ===== */
+@media (max-width: 600px) {
+  .sec-head .v-btn:not(.v-btn--icon) { min-height: 40px; }
+  .sec-head .v-btn--icon { width: 40px !important; height: 40px !important; }
+  .sec-head .v-btn-group { height: 40px; }
+  .sec-head .sec-main { flex: 1 1 auto; }
+}
 /* ตัวเลือกที่ปิดใช้งาน (เช่น สวิตช์ THB สกุลหลัก): รางเทา ไม่ใช่แดงเข้ม (F14) */
 .v-switch.v-input--disabled .v-selection-control--dirty .v-switch__track { background-color: var(--c-border-strong) !important; }
 /* ===== มือถือ: ปุ่ม/ลิงก์/checkbox ในตาราง และปุ่มเปลี่ยนหน้า ≥40px (UX close-out T2) ===== */

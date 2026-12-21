@@ -288,7 +288,7 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
   <div class="d-flex flex-column ga-4">
     <!-- ผลกวดวิเคราะ (เก็บเงิน · workflow C) -->
     <section v-if="showDiag" class="card card-pad">
-      <div class="d-flex align-center ga-2 mb-2 flex-wrap">
+      <div class="sec-head d-flex align-center ga-2 mb-2 flex-wrap">
         <div class="section-title mb-0"><v-icon icon="mdi-stethoscope" size="18" class="muted" /> {{ $t('dg.title') }}</div>
         <span v-if="dgDraft" class="chip tone-primary">{{ $t('ck.draft') }}</span>
         <span v-else-if="dgDone" class="small muted">{{ $t('ck.doneAt', { d: dateTime(dgDone.done_at), n: dgDone.inspector?.full_name || '–' }) }}</span>
@@ -324,7 +324,7 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
     <!-- ใบตรวจรถ (ฟรี) -->
     <!-- ใบตรวจรถฟรี: สวิตช์ inspection (C64) ปิด = ซ่อน เว้นงานที่มีใบตรวจอยู่แล้ว -->
     <section v-if="app.feat('inspection') || insDraft || insDone" class="card card-pad">
-      <div class="d-flex align-center ga-2 mb-2 flex-wrap">
+      <div class="sec-head d-flex align-center ga-2 mb-2 flex-wrap">
         <div class="section-title mb-0"><v-icon icon="mdi-clipboard-check-outline" size="18" class="muted" /> {{ $t('ck.insTitle') }}</div>
         <span v-if="insDraft" class="chip tone-primary">{{ $t('ck.draft') }}</span>
         <span v-else-if="insDone" class="small muted">{{ $t('ck.doneAt', { d: dateTime(insDone.done_at), n: insDone.inspector?.full_name || '–' }) }}</span>
@@ -387,7 +387,7 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
 
     <!-- QC ก่อนปิดบิล -->
     <section v-if="showQc" class="card card-pad">
-      <div class="d-flex align-center ga-2 mb-2 flex-wrap">
+      <div class="sec-head d-flex align-center ga-2 mb-2 flex-wrap">
         <div class="section-title mb-0"><v-icon icon="mdi-shield-check-outline" size="18" class="muted" /> {{ $t('ck.qc') }}</div>
         <span class="chip" :class="`tone-${qcTone}`">{{ qcText }}</span>
         <v-spacer />

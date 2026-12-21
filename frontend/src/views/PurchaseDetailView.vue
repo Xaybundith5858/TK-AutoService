@@ -289,7 +289,7 @@ const moreActions = computed(() => !!po.value && (showMoney.value || canEdit.val
           </div>
 
           <div v-for="r in po.receipts" :key="r.id" class="card">
-            <div class="card-pad d-flex align-center flex-wrap ga-2">
+            <div class="card-pad sec-head d-flex align-center flex-wrap ga-2">
               <div><span class="font-weight-bold">{{ $t('po.receipt') }} {{ r.number }}</span> <span class="muted">· {{ date(r.receipt_date) }} · {{ r.warehouse?.name }}</span></div>
               <v-spacer />
               <a v-if="r.attachment_url" :href="r.attachment_url" target="_blank" rel="noopener" class="small attach"><v-icon icon="mdi-paperclip" size="14" /> {{ r.attachment_name || $t('po.attach') }}</a>
