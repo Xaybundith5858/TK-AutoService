@@ -467,7 +467,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
           </div>
           <div v-if="d.cash" class="mt-4">
             <div class="small muted mb-1">{{ $t('dsh.cash', { d: date(d.cash.date) }) }}</div>
-            <div class="tbl-scroll"><table class="mini">
+            <div class="tbl-scroll cash-tbl"><table class="mini">
               <thead><tr><th>{{ $t('c.currency') }}</th><th class="text-right">{{ $t('dsh.cashDrawer') }}</th><th class="text-right">{{ $t('dsh.bank') }}</th><th class="text-right">{{ $t('c.total') }}</th><th class="text-right">≈ THB</th></tr></thead>
               <tbody>
                 <tr v-for="c in d.cash.by_currency" :key="c.currency">
@@ -479,6 +479,16 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
                 </tr>
               </tbody>
             </table></div>
+            <!-- มือถือ: สกุลละแถว ยอดรวมเด่น · เงินสด/ธนาคาร/≈THB บรรทัดเล็ก (ตาราง 5 คอลัมน์ล้นจอ ซ่อนยอดรวม) -->
+            <div class="cur-list">
+              <div v-for="c in d.cash.by_currency" :key="c.currency" class="cur-row">
+                <span class="cur-tag">{{ c.currency }}</span>
+                <div class="flex-grow-1" style="min-width: 0">
+                  <div class="num font-weight-bold text-right" :class="{ 'text-error': Number(c.total) < 0 }">{{ cur(c.total, c.currency) }}</div>
+                  <div class="small muted text-right">{{ $t('dsh.cashDrawer') }} {{ cur(c.cash, c.currency).replace(` ${c.currency}`, '') }} · {{ $t('dsh.bank') }} {{ cur(c.bank, c.currency).replace(` ${c.currency}`, '') }}<template v-if="c.value_thb !== null"> · ≈ {{ thb(c.value_thb) }} THB</template></div>
+                </div>
+              </div>
+            </div>
             <div class="small muted mt-1">{{ $t('dsh.cashNote') }}</div>
           </div>
         </section>
@@ -622,6 +632,13 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 .fill { height: 100%; background: var(--c-steel); border-radius: 99px; }
 .fill.svc { background: var(--c-navy); }
 .tbl-scroll { overflow-x: auto; }
+.cur-list { display: none; }
+@media (max-width: 600px) {
+  .cash-tbl { display: none; }
+  .cur-list { display: block; }
+  .cur-row { display: flex; align-items: flex-start; gap: var(--sp-3); padding: 10px 0; border-bottom: 1px solid var(--c-border); }
+  .cur-row:last-child { border-bottom: 0; }
+}
 .mini td.num, .mini th.text-right { white-space: nowrap; }
 .mini { width: 100%; border-collapse: collapse; font-size: 13px; }
 .mini th { font-size: 12.5px; font-weight: 600; color: var(--c-muted); text-align: left; padding: 0 0 var(--sp-2); border-bottom: 1px solid var(--c-border); }

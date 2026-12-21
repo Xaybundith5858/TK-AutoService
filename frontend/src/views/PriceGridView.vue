@@ -221,7 +221,7 @@ const catItems = computed(() => categories.value.map((c) => ({ value: c.id, titl
             <thead>
               <tr>
                 <th v-if="showCost" class="c-sel"><v-checkbox-btn v-model="allSel" density="compact" :aria-label="$t('pg.selAll')" /></th>
-                <th>{{ $t('c.item') }}</th>
+                <th class="c-hname">{{ $t('c.item') }}</th>
                 <th class="num">{{ $t('prod.stock') }}</th>
                 <th v-if="showCost" class="num">{{ $t('pg.lastCost') }}</th>
                 <th class="num">{{ $t('level.retail') }}</th>
@@ -237,12 +237,12 @@ const catItems = computed(() => categories.value.map((c) => ({ value: c.id, titl
                   <div class="nm">{{ name(r.p) }}</div>
                   <div class="small muted"><span class="num">{{ r.p.sku }}</span><template v-if="r.p.category"> · {{ locName(r.p.category, locale) }}</template></div>
                 </td>
-                <td class="num">{{ num(r.p.stock_qty) }}</td>
-                <td v-if="showCost" class="num muted">{{ r.p.cost_price ? thb(r.p.cost_price) : '–' }}</td>
-                <td v-for="(k, ci) in KEYS" :key="k" class="c-in" :data-cell="`${ri}-${ci}`" @keydown.enter="onEnter($event, ri, ci)">
+                <td class="num c-stock" :data-label="$t('prod.stock')">{{ num(r.p.stock_qty) }}</td>
+                <td v-if="showCost" class="num muted c-cost" :data-label="$t('pg.lastCost')">{{ r.p.cost_price ? thb(r.p.cost_price) : '–' }}</td>
+                <td v-for="(k, ci) in KEYS" :key="k" class="c-in" :class="`c-in${ci}`" :data-label="$t(`level.${['retail', 'wholesale', 'dealer'][ci]}`)" :data-cell="`${ri}-${ci}`" @keydown.enter="onEnter($event, ri, ci)">
                   <MoneyInput v-model="r.v[k]" satang density="compact" hide-details :placeholder="ci === 0 ? '0' : ''" :aria-label="`${$t(`level.${['retail', 'wholesale', 'dealer'][ci]}`)} ${name(r.p)}`" :class="{ was: Number(r.v[k] ?? 0) !== Number(r.orig[k]) && r.v[k] !== null, below: below(r, k) }" :title="below(r, k) ? $t('pg.belowOne') : undefined" />
                 </td>
-                <td v-if="showCost" class="num" :class="margin(r) === null ? 'muted' : margin(r) < 0 ? 'text-error' : 'text-success'" data-testid="pg-margin">
+                <td v-if="showCost" class="num c-margin" :data-label="$t('pg.margin')" :class="margin(r) === null ? 'muted' : margin(r) < 0 ? 'text-error' : 'text-success'" data-testid="pg-margin">
                   {{ margin(r) === null ? '–' : `${margin(r)}%` }}
                 </td>
               </tr>
@@ -279,5 +279,30 @@ const catItems = computed(() => categories.value.map((c) => ({ value: c.id, titl
 .c-in .below :deep(.v-field) { box-shadow: inset 0 0 0 2px rgb(var(--v-theme-error)); }
 .c-in .below :deep(input) { color: rgb(var(--v-theme-error)); }
 .pg-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--c-border); }
+/* มือถือ: แถวละการ์ด — ชื่อ+คงเหลือ / ต้นทุน+กำไร / ช่องราคา 3 ช่องมีป้าย (ตารางกว้าง 860px ช่องราคาอยู่นอกจอ) */
+@media (max-width: 600px) {
+  .pg-table { min-width: 0; display: block; }
+  .pg-table thead, .pg-table tbody { display: block; }
+  .pg-table thead tr { display: flex; align-items: center; border-bottom: 1px solid var(--c-border-strong); }
+  .pg-table thead th { border: 0; }
+  .pg-table thead th:not(.c-sel):not(.c-hname) { display: none; }
+  .pg-table tbody tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: var(--sp-2); row-gap: 6px; padding: var(--sp-3); border-bottom: 1px solid var(--c-border); }
+  .pg-table tbody td { display: block; padding: 0; border: 0; }
+  .pg-table tbody td.c-sel { grid-column: 1 / 2; width: auto; }
+  .pg-table tbody td.c-name { grid-column: 1 / 6; min-width: 0; max-width: none; }
+  .pg-table tbody td.c-sel + td.c-name { grid-column: 2 / 6; }
+  .pg-table tbody td.c-stock { grid-column: 6 / 7; }
+  .pg-table tbody td.c-cost { grid-column: 1 / 4; text-align: left; }
+  .pg-table tbody td.c-margin { grid-column: 4 / 7; grid-row: 2; }
+  .pg-table tbody td.c-cost { grid-row: 2; }
+  .pg-table tbody td.c-cost ~ td.c-in { grid-row: 3; }
+  .pg-table tbody td.c-in { width: auto; min-width: 0; }
+  .pg-table tbody td.c-in0 { grid-column: 1 / 3; }
+  .pg-table tbody td.c-in1 { grid-column: 3 / 5; }
+  .pg-table tbody td.c-in2 { grid-column: 5 / 7; }
+  .pg-table tbody td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--c-muted); text-align: inherit; }
+  .pg-table tbody td.c-name .nm { white-space: normal; }
+  .pg-table tbody td.c-sel :deep(.v-selection-control) { min-height: 40px; }
+}
 @media (max-width: 700px) { .pg-toggle { width: 100%; } .pg-toggle .v-btn { flex: 1; } .pg-cat, .pg-q { max-width: none; flex: 1 1 100%; } }
 </style>

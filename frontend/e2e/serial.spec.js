@@ -38,6 +38,8 @@ const dlg = (page) => page.locator('.v-overlay--active .v-card').last();
 
 test('category form has the S/N switch; list shows the S/N chip', async ({ page }) => {
   await page.goto('/master?tab=categories');
+  // ค้นชื่อก่อน: ฐานทดสอบมีหมวดสะสมจากการรันหลายรอบ หมวดใหม่อาจอยู่หน้าที่ 2
+  await page.locator('main').getByRole('textbox', { name: 'Search' }).fill(D.cat.name);
   const row = page.locator('tr').filter({ hasText: D.cat.name });
   await expect(row.locator('.v-chip').filter({ hasText: 'S/N' })).toBeVisible();
   await row.click();

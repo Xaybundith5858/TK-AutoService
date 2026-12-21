@@ -358,6 +358,16 @@ a.lnk:hover { text-decoration: underline; }
   .v-overlay__content .v-list-item { min-height: 44px; }
   .v-overlay__content .v-card-actions { flex-wrap: wrap; row-gap: var(--sp-2); }
 }
+/* ===== มือถือ: เป้ากด ≥40px ในหน้าทุกหน้า (ปุ่มหัวหน้า, แท็บปุ่ม, checkbox, ชิปเลือก) — sweep มือถือ 2026-12-21 ===== */
+@media (max-width: 600px) {
+  .v-main .v-btn:not(.v-btn--icon) { min-height: 40px; }
+  .v-main .v-btn-group { height: 40px; }
+  .v-main .v-btn--icon.v-btn--size-small, .v-main .v-btn--icon.v-btn--size-x-small { width: 40px; height: 40px; }
+  .v-main .v-selection-control { min-height: 40px; }
+  .v-main .v-selection-control .v-selection-control__wrapper { width: 40px; height: 40px; }
+  .v-main .v-selection-control .v-selection-control__input { width: 40px; height: 40px; }
+  .v-main .v-chip--link { min-height: 40px; }
+}
 /* ===== มือถือ: แถวปุ่มหัวส่วน (.sec-head) — ปุ่ม ≥40px, ปุ่มหลัก (.sec-main) เต็มที่เหลือของแถว ===== */
 @media (max-width: 600px) {
   .sec-head .v-btn:not(.v-btn--icon) { min-height: 40px; }
