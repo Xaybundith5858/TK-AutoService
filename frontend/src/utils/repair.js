@@ -16,6 +16,19 @@ export const OPEN = LANES.map((l) => l.key);
 /** ย้ายกลับไปขั้นก่อนหน้า (แตะพลาดบนแถบขั้นตอน/เมนูการ์ด) → ต้องถามยืนยันก่อน */
 export const isBackward = (from, to) => STEPS.indexOf(to) > -1 && STEPS.indexOf(to) < STEPS.indexOf(from);
 
+/** งานรออะไรอยู่ (server คิดให้: repairFlowService.NEEDS) · hideIn = ขั้นบนกระดานที่บอกเรื่องเดียวกันอยู่แล้ว ไม่ติดป้ายซ้ำบนการ์ด */
+export const NEEDS = [
+  { key: 'pending_quote', tone: 'warning', icon: 'mdi-file-document-edit-outline' },
+  { key: 'pending_approval', tone: 'warning', icon: 'mdi-account-clock-outline', hideIn: 'awaiting_approval' },
+  { key: 'pending_deposit', tone: 'warning', icon: 'mdi-cash-clock' },
+  { key: 'pending_parts', tone: 'info', icon: 'mdi-package-variant', hideIn: 'awaiting_parts' },
+  { key: 'qc_pending', tone: 'warning', icon: 'mdi-shield-search', card: false },
+  { key: 'qc_failed', tone: 'error', icon: 'mdi-shield-alert-outline', card: false },
+  { key: 'ready', tone: 'success', icon: 'mdi-car-key', card: false },
+  { key: 'overdue', tone: 'error', icon: 'mdi-alarm', card: false },
+];
+export const cardNeeds = (j) => NEEDS.filter((x) => x.card !== false && x.hideIn !== j.repair_status && (j.attention || []).includes(x.key));
+
 export const plateOf = (v) => v?.plate || '–';
 export const carOf = (v) => (v ? [v.brand, v.model, v.year].filter(Boolean).join(' ') : '');
 

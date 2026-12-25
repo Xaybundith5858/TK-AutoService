@@ -21,7 +21,8 @@ test.beforeAll(async ({ request }) => {
   if (!health.test) throw new Error(`E2E runs only on the test DB — backend is using ${health.db}`);
   if (!PASSWORD) throw new Error('TEST_PASSWORD not found');
   D.token = (await (await request.post('/api/auth/login', { data: { username: 'owner', password: PASSWORD } })).json()).token;
-  D.tech = (await (await request.post('/api/auth/login', { data: { username: 'technician', password: PASSWORD } })).json()).token;
+  const tech = await (await request.post('/api/auth/login', { data: { username: 'technician', password: PASSWORD } })).json();
+  D.tech = tech.token;
   const cats = await api(request, 'GET', '/categories');
   const cat = (cats.rows || cats).find((c) => !c.track_serial);
   const sup = await api(request, 'POST', '/suppliers', { name: `E2E RM Supplier ${stamp}`, currency: 'THB' });
@@ -30,7 +31,7 @@ test.beforeAll(async ({ request }) => {
   await api(request, 'POST', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 3 }] });
   const cust = await api(request, 'POST', '/customers', { name: `E2E RM Cust ${stamp}`, phone: '020' + String(Date.now()).slice(-8) });
   const veh = await api(request, 'POST', '/vehicles', { customer_id: cust.id, plate: `RM${stamp}`.slice(0, 12), brand: 'Toyota' });
-  D.job = await api(request, 'POST', '/repairs', { customer_id: cust.id, vehicle_id: veh.id, odometer_in: 1000, symptom: `E2E RM ${stamp}`, system_ids: [] });
+  D.job = await api(request, 'POST', '/repairs', { customer_id: cust.id, vehicle_id: veh.id, odometer_in: 1000, symptom: `E2E RM ${stamp}`, system_ids: [], technician_ids: [tech.user.id] });
   const r = await api(request, 'POST', `/jobs/${D.job.id}/estimate-lines`, { line_type: 'part', product_id: D.p.id, qty: 2 });
   await api(request, 'POST', `/jobs/${D.job.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: r.estimate_lines.map((l) => l.id) });
   await api(request, 'POST', `/jobs/${D.job.id}/repair-status`, { status: 'repairing' });

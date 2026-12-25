@@ -200,6 +200,20 @@ r.post('/job-checks/:id/finish', need('jobs.manage', 'jobs.work', 'jobs.approve'
 r.post('/job-checks/:id/rework-done', need('jobs.work', 'jobs.approve'), h(oc.qcReworkDone)); // F / RQ-30 ช่างที่ต้องแก้ หรือผู้จัดการ
 r.post('/job-check-results/:id/photo', need('jobs.manage', 'jobs.work', 'jobs.approve'), upload, h(oc.checkResultPhoto));
 r.post('/job-check-results/:id/estimate', need('jobs.manage'), h(oc.checkResultToEstimate));
+// W-1…W-3 (docs/auto-repair/WORKFLOW_AUDIT_2026-12.md): สิทธิ์ละเอียด (ช่างในงาน) ตรวจใน service
+r.post('/jobs/:id/qc-request', need('jobs.work', 'jobs.approve'), h(oc.requestQc));
+r.get('/jobs/:id/history', need(...JOB_READ), h(oc.jobHistory));
+r.post('/jobs/:id/notes', need('jobs.work', 'jobs.approve'), h(oc.addJobNote));
+r.post('/job-notes/:id/void', need('jobs.work', 'jobs.approve'), h(oc.voidJobNote));
+r.post('/job-notes/:id/estimate', need('jobs.manage'), h(oc.jobNoteToEstimate));
+r.get('/part-requests', need('stock.manage', 'jobs.approve'), h(oc.partRequestQueue));
+r.post('/jobs/:id/part-requests', need('jobs.work', 'jobs.approve'), h(oc.createPartRequest));
+r.post('/part-requests/:id/issue', need('stock.manage', 'jobs.approve'), h(oc.issuePartRequest));
+r.post('/part-requests/:id/decline', need('jobs.work', 'stock.manage', 'jobs.approve'), h(oc.declinePartRequest));
+// เฉพาะบทบาทที่ลงมือในงานซ่อม (ผู้ตรวจสอบ/บัญชีไม่มีแจ้งเตือน — auditor ต้องเขียนอะไรไม่ได้เลย)
+const NOTIFIED = ['jobs.work', 'jobs.manage', 'jobs.approve', 'stock.manage'];
+r.get('/notifications', need(...NOTIFIED), h(oc.listNotifications));
+r.post('/notifications/read', need(...NOTIFIED), h(oc.readNotifications));
 crudRoutes('/check-items', 'checkItems', ['jobs.view', 'jobs.work', 'products.manage'], ['products.manage', 'settings.manage']);
 r.post('/jobs/:id/photos', need(...JOB_WORK), upload, h(oc.addJobPhoto));
 r.delete('/jobs/:id/photos/:photoId', need(...JOB_WORK), h(oc.removeJobPhoto));

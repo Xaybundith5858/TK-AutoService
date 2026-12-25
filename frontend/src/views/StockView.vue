@@ -9,6 +9,7 @@ import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import ProductPicker from '../components/ProductPicker.vue';
+import PartRequestList from '../components/PartRequestList.vue';
 
 const app = useApp();
 const { t } = useI18n();
@@ -23,7 +24,16 @@ const canReorder = app.feat('purchase_insights') && app.can('purchase.view');
 const moveType = ref(null);
 const moveProduct = ref(null); // OD-1: ดูการเคลื่อนไหวของสินค้าตัวเดียว (API กรอง product_id อยู่แล้ว)
 const balTable = ref(null);
-syncQuery({ tab: [tab, ['balances', 'movements', 'docs']], low: [lowOnly, 'bool'] });
+// คำขอเบิกงานซ่อม (W-3): แสดงเมื่อเปิดโหมดขอเบิก หรือยังมีคำขอค้าง (ปิดโหมดแล้วคำขอเดิมต้องไม่หาย)
+const canIssue = canManage || app.can('jobs.approve');
+const requests = ref([]);
+const showRequests = computed(() => canIssue && (app.settings?.parts_flow === 'request' || requests.value.length > 0 || tab.value === 'requests'));
+async function loadRequests() {
+  if (!canIssue) return;
+  try { requests.value = (await api.get('/part-requests')).map((r) => ({ ...r, name: r.product?.name, sku: r.product?.sku })); } catch (e) { app.fail(e); }
+}
+onMounted(loadRequests);
+syncQuery({ tab: [tab, ['balances', 'movements', 'docs', ...(canIssue ? ['requests'] : [])]], low: [lowOnly, 'bool'] });
 
 onMounted(async () => {
   try { warehouses.value = (await api.get('/warehouses', { active: 1 })).rows; } catch (e) { app.fail(e); }
@@ -115,9 +125,16 @@ async function openAdjustment(row) {
       <v-tab value="balances">{{ $t('stock.balances') }}</v-tab>
       <v-tab value="movements">{{ $t('stock.movements') }}</v-tab>
       <v-tab value="docs">{{ $t('stock.docs') }}</v-tab>
+      <v-tab v-if="showRequests" value="requests" data-testid="tab-requests">{{ $t('pr.queue') }}<span v-if="requests.length" class="chip tone-warning ml-2">{{ requests.length }}</span></v-tab>
     </v-tabs>
 
-    <ListTable v-if="tab === 'balances'" ref="balTable" endpoint="/stock/balances" :headers="balHeaders" :params="balParams" :active="active">
+    <section v-if="tab === 'requests'" class="card card-pad">
+      <div class="d-flex align-center mb-2"><span class="muted small">{{ $t('pr.queueHint') }}</span><v-spacer /><v-btn variant="text" icon="mdi-refresh" :aria-label="$t('dsh.refresh')" @click="loadRequests" /></div>
+      <div v-if="!requests.length" class="muted text-center pa-6">{{ $t('pr.queueEmpty') }}</div>
+      <PartRequestList v-else :rows="requests" :warehouses="warehouses" @changed="loadRequests" />
+    </section>
+
+    <ListTable v-else-if="tab === 'balances'" ref="balTable" endpoint="/stock/balances" :headers="balHeaders" :params="balParams" :active="active">
       <template #filters>
         <v-select v-if="warehouses.length > 1" v-model="warehouseId" :items="warehouses" item-title="name" item-value="id" clearable :label="$t('stock.warehouse')" style="max-width: 220px" />
         <v-checkbox v-model="lowOnly" :label="$t('stock.lowOnly')" />
@@ -222,6 +239,7 @@ async function openAdjustment(row) {
 </template>
 
 <style scoped>
+.chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .mv-pick { max-width: 320px; min-width: 220px; }
 .mv-prod { max-width: 340px; }
 

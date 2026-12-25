@@ -128,6 +128,7 @@ async function repairBlock(r, can) {
     steps: REPAIR_STEPS.map((k) => ({ status: k, jobs: jobs.filter((j) => j.repair_status === k).length })),
     overdue: jobs.filter((j) => j.repair_status !== 'ready' && j.promised_at && new Date(j.promised_at).getTime() < now).length,
   };
+  Object.assign(out, await require('./repairFlowService').dashboard(can('jobs.approve'))); // W-1: counts (รออะไรอยู่) + exceptions ของผู้จัดการ
   if (can('sales.view')) {
     const rows = await sequelize.query(`
       SELECT ROUND((o.total_thb - o.returned_thb - o.paid_thb) * 100) AS due

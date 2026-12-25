@@ -21,6 +21,8 @@ const { t, locale } = useI18n();
 
 const INS = ['good', 'watch', 'critical', 'not_checked'];
 const QC = ['pass', 'fail', 'na'];
+const NA = ['not_requested', 'no_tool', 'cannot_access', 'not_fitted', 'no_time']; // W-2: เหตุผลที่ไม่ได้ตรวจ (ตรงกับ NA_REASONS ใน server)
+const naItems = computed(() => NA.map((v) => ({ value: v, title: t(`ck.na.${v}`) })));
 const TONE = { good: 'success', watch: 'warning', critical: 'error', not_checked: 'neutral', pass: 'success', fail: 'error', na: 'neutral' };
 
 const j = computed(() => props.job);
@@ -51,11 +53,11 @@ const dgDraft = computed(() => dgList.value.find((c) => c.status === 'draft'));
 const dgDone = computed(() => dgList.value.filter((c) => c.status === 'done').at(-1) || null);
 const showDiag = computed(() => diagLines.value.length > 0 || dgList.value.length > 0);
 const canDiag = computed(() => canInspect.value && diagApproved.value && !j.value.closed_at);
-const dg = ref({ show: false, id: null, findings: '', procedure: '', recommendation: '', rows: [], remove: [] });
+const dg = ref({ show: false, id: null, findings: '', procedure: '', recommendation: '', root_cause: '', minutes: '', rows: [], remove: [] });
 const dgCur = computed(() => dgList.value.find((c) => c.id === dg.value.id) || null);
 function fillDg(c) {
   dg.value = {
-    show: true, id: c.id, findings: c.findings || '', procedure: c.procedure || '', recommendation: c.recommendation || '', remove: [],
+    show: true, id: c.id, findings: c.findings || '', procedure: c.procedure || '', recommendation: c.recommendation || '', root_cause: c.root_cause || '', minutes: c.minutes_spent ? String(c.minutes_spent) : '', remove: [],
     rows: c.results.map((x) => ({ id: x.id, name: x.name, status: x.status || 'watch', note: x.note || '' })),
   };
 }
@@ -70,9 +72,9 @@ function removeDgRow(i) {
   const [row] = dg.value.rows.splice(i, 1);
   if (row.id) dg.value.remove.push(row.id);
 }
-const dgValid = computed(() => dg.value.rows.every((x) => x.name.trim()));
+const dgValid = computed(() => /^\d{0,4}$/.test(dg.value.minutes) && dg.value.minutes !== '0' && dg.value.rows.every((x) => x.name.trim()));
 const dgBody = () => ({
-  findings: dg.value.findings, procedure: dg.value.procedure, recommendation: dg.value.recommendation, remove: dg.value.remove,
+  findings: dg.value.findings, procedure: dg.value.procedure, recommendation: dg.value.recommendation, root_cause: dg.value.root_cause, minutes_spent: dg.value.minutes === '' ? null : Number(dg.value.minutes), remove: dg.value.remove,
   results: dg.value.rows.map((x) => ({ ...(x.id ? { id: x.id } : {}), name: x.name.trim(), status: x.status, note: x.note || null })),
 });
 async function saveDg(done) {
@@ -93,6 +95,10 @@ const reworkNamed = computed(() => [...new Set(qcFails.value.map((x) => x.assign
 // RQ-30: ปุ่มของช่าง = แจ้งเท่านั้น · คนที่ถูกระบุ หรือช่างทุกคนในงานเมื่อไม่ได้ระบุ (server ตรวจซ้ำ)
 const canRework = computed(() => open.value && qc.value.state === 'fail' && !qcLast.value?.rework_done_at
   && (app.can('jobs.approve') || (app.can('jobs.work') && (reworkNamed.value.length ? reworkNamed.value.includes(app.user.id) : assigned.value))));
+// W-1: ช่างแจ้ง "ซ่อมแล้ว ส่ง QC" → ผู้จัดการได้รับแจ้ง (QC ไม่ผ่านใช้ปุ่ม "แก้แล้ว" เดิม)
+const canSendQc = computed(() => open.value && !!j.value.started_at && !j.value.closed_at && !j.value.qc_requested_at && ['none', 'stale'].includes(qc.value.state)
+  && qc.value.required && assigned.value && app.can('jobs.work'));
+const sendQc = () => run(() => api.post(`/jobs/${j.value.id}/qc-request`), t('ck.sentQc'));
 const markFixed = () => run(() => api.post(`/job-checks/${qcLast.value.id}/rework-done`), t('ck.reworkOk'));
 
 const counts = (c) => {
@@ -119,6 +125,7 @@ const grouped = (c, keep) => {
 };
 const insItems = computed(() => (insShow.value ? grouped(insDone.value, (r) => (r.status || 'not_checked') === insShow.value) : []));
 const qcItems = computed(() => (qcShow.value ? grouped(qcLast.value, () => true) : []));
+const naText = (r) => [r.status === 'not_checked' && r.na_reason ? t(`ck.na.${r.na_reason}`) : '', r.note].filter(Boolean).join(' · ');
 const label = (r, loc = locale.value) => `${locName(r, loc)}${r.unit && r.value != null ? ` ${num(r.value)} ${r.unit}` : ''}`;
 
 const busy = ref(false);
@@ -134,7 +141,7 @@ function fill(c) {
   dlg.value = {
     show: true, id: c.id, kind: c.kind, filter: 'all', noteOpen: {},
     rows: Object.fromEntries(c.results.map((r) => [r.id, {
-      status: r.status, value: r.value == null ? '' : String(r.value), note: r.note || '',
+      status: r.status, value: r.value == null ? '' : String(r.value), note: r.note || '', na_reason: r.na_reason || null,
       estimate_line_id: r.estimate_line_id || null, assignee_id: r.assignee_id || null, action: r.action || '',
     }])),
     odometer: c.odometer != null ? String(c.odometer) : '', note: c.note || '',
@@ -172,6 +179,8 @@ const dlgValid = computed(() => Object.values(dlg.value.rows).every((x) => value
 const qcUnanswered = computed(() => (dlg.value.kind === 'qc' ? dlgCounts.value.open : 0));
 // ข้อที่ไม่ผ่านต้องมีหมายเหตุหรือวิธีแก้ (server ตรวจซ้ำ: QC_REASON_REQUIRED)
 const qcNoReason = computed(() => (dlg.value.kind === 'qc' ? Object.values(dlg.value.rows).filter((x) => x.status === 'fail' && !x.note?.trim() && !x.action?.trim()).length : 0));
+const naBlank = computed(() => (dlg.value.kind === 'inspection' ? Object.values(dlg.value.rows).filter((x) => (x.status == null || x.status === 'not_checked') && !x.na_reason && !x.note?.trim()).length : 0));
+const naAsk = ref({ show: false, reason: null });
 const dlgResult = computed(() => (Object.values(dlg.value.rows).some((x) => x.status === 'fail') ? 'fail' : 'pass'));
 function body() {
   const d = dlg.value;
@@ -181,16 +190,18 @@ function body() {
       const x = d.rows[r.id];
       const rework = d.kind === 'qc' && x.status === 'fail'
         ? { estimate_line_id: x.estimate_line_id || null, assignee_id: x.assignee_id || null, action: x.action || null } : {};
-      return { id: r.id, status: x.status ?? null, value: r.unit ? (x.value === '' ? null : x.value) : undefined, note: x.note || null, ...rework };
+      return { id: r.id, status: x.status ?? null, value: r.unit ? (x.value === '' ? null : x.value) : undefined, note: x.note || null, ...(d.kind === 'inspection' && x.status === 'not_checked' ? { na_reason: x.na_reason || null } : {}), ...rework };
     }),
   };
 }
 const saveDraft = () => run(() => api.put(`/job-checks/${dlg.value.id}`, body()), t('ck.saved'));
 async function finish() {
   const kind = dlg.value.kind;
-  if (kind === 'inspection' && dlgCounts.value.open && !(await app.confirm(t('ck.finishOpenTitle'), t('ck.finishOpenText', { n: dlgCounts.value.open })))) return;
-  const job = await run(() => api.post(`/job-checks/${dlg.value.id}/finish`, body()), false);
+  // ข้อที่ไม่ได้ตรวจต้องมีเหตุผล: เลือกครั้งเดียวใช้กับทุกข้อที่เหลือ (server ตรวจซ้ำ: NA_REASON_REQUIRED)
+  if (kind === 'inspection' && naBlank.value && !naAsk.value.show) { naAsk.value = { show: true, reason: null }; return; }
+  const job = await run(() => api.post(`/job-checks/${dlg.value.id}/finish`, { ...body(), ...(naAsk.value.show ? { na_reason: naAsk.value.reason } : {}) }), false);
   if (!job) return;
+  naAsk.value.show = false;
   dlg.value.show = false;
   if (kind === 'qc') { if (job.qc?.state === 'pass') app.ok(t('ck.qcPassed')); else app.warn(t('ck.qcFailed')); } else app.ok(t('ck.insDone'));
 }
@@ -223,7 +234,7 @@ function openPrintDiag(c) {
     meta: [[dt('c.date'), dateTime(c.done_at || c.updated_at)], [dt('ck.inspector'), c.inspector?.full_name || '']],
     columns: [{ key: 'status', title: dt('ck.result') }, { key: 'item', title: dt('dg.recItem') }, { key: 'note', title: dt('c.note') }],
     rows: c.results.map((r) => ({ status: dt(`ck.st.${r.status}`), item: r.name, note: r.note || '' })),
-    note: [`${dt('dg.findings')}: ${c.findings || ''}`, c.procedure ? `${dt('dg.procedure')}: ${c.procedure}` : '', c.recommendation ? `${dt('dg.recommendation')}: ${c.recommendation}` : ''].filter(Boolean).join('\n'),
+    note: [`${dt('dg.findings')}: ${c.findings || ''}`, c.root_cause ? `${dt('dg.rootCause')}: ${c.root_cause}` : '', c.procedure ? `${dt('dg.procedure')}: ${c.procedure}` : '', c.recommendation ? `${dt('dg.recommendation')}: ${c.recommendation}` : ''].filter(Boolean).join('\n'),
     signatures: [dt('ck.inspector'), dt('doc.signCustomer')],
   };
 }
@@ -231,7 +242,7 @@ function sendDiagWhatsApp() {
   const c = dgDone.value;
   const rows = dgRecs.value.map((r) => `• ${t(`ck.st.${r.status}`)}: ${r.name}${r.note ? ` — ${r.note}` : ''}`);
   const text = [app.settings?.shop_name || '', t('dg.waGreeting', { no: j.value.number, car: [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' ') }), '',
-    `${t('dg.findings')}: ${c.findings || ''}`, ...(c.recommendation ? [`${t('dg.recommendation')}: ${c.recommendation}`] : []), ...(rows.length ? ['', ...rows] : []), '', t('dg.waEnd')].join('\n');
+    `${t('dg.findings')}: ${c.findings || ''}`, ...(c.root_cause ? [`${t('dg.rootCause')}: ${c.root_cause}`] : []), ...(c.recommendation ? [`${t('dg.recommendation')}: ${c.recommendation}`] : []), ...(rows.length ? ['', ...rows] : []), '', t('dg.waEnd')].join('\n');
   window.open(`https://wa.me/${waPhone.value}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 }
 /** เมนู ສົ່ງ / ພິມ ของใบตรวจ/ผลกวดวิเคราะที่เสร็จแล้ว: ดู/พิมพ์ + WhatsApp */
@@ -255,7 +266,7 @@ function openPrint(c) {
     columns: [{ key: 'group', title: dt('ck.group') }, { key: 'item', title: dt('c.item') }, { key: 'status', title: dt('ck.result') }, { key: 'note', title: dt('c.note') }],
     rows: c.results.map((r) => ({
       group: r.group_name || '', item: label(r, docLang.value), status: r.status ? dt(`ck.st.${r.status}`) : '–',
-      note: [r.note, r.status === 'fail' && r.action ? `${dt('ck.action')}: ${r.action}` : '', r.status === 'fail' && r.assignee ? r.assignee.full_name : ''].filter(Boolean).join(' · '),
+      note: [r.status === 'not_checked' && r.na_reason ? dt(`ck.na.${r.na_reason}`) : '', r.note, r.status === 'fail' && r.action ? `${dt('ck.action')}: ${r.action}` : '', r.status === 'fail' && r.assignee ? r.assignee.full_name : ''].filter(Boolean).join(' · '),
     })),
     note: [isQc ? (c.result === 'pass' ? dt('ck.qcPassNote') : dt('ck.qcFailNote')) : dt('ck.printFree'), c.note || ''].filter(Boolean).join('\n'),
     signatures: [dt('ck.inspector'), dt('doc.signCustomer')],
@@ -306,8 +317,10 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
       <template v-if="dgDone">
         <div class="lbl">{{ $t('dg.findings') }}</div>
         <div class="txt-block">{{ dgDone.findings }}</div>
+        <template v-if="dgDone.root_cause"><div class="lbl mt-2">{{ $t('dg.rootCause') }}</div><div class="txt-block">{{ dgDone.root_cause }}</div></template>
         <template v-if="dgDone.procedure"><div class="lbl mt-2">{{ $t('dg.procedure') }}</div><div class="txt-block">{{ dgDone.procedure }}</div></template>
         <template v-if="dgDone.recommendation"><div class="lbl mt-2">{{ $t('dg.recommendation') }}</div><div class="txt-block">{{ dgDone.recommendation }}</div></template>
+        <div v-if="dgDone.minutes_spent" class="small muted mt-2"><v-icon icon="mdi-timer-outline" size="14" /> {{ $t('dg.minutesSpent') }}: {{ $t('est.minutesShort', { n: num(dgDone.minutes_spent) }) }}</div>
         <div v-if="dgRecs.length" class="mt-3">
           <div class="lbl">{{ $t('dg.recItems') }}</div>
           <div v-for="r in dgRecs" :key="r.id" class="f-row">
@@ -352,7 +365,7 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
             <div v-if="g.name" class="grp">{{ g.name }}</div>
             <div v-for="r in g.rows" :key="r.id" class="ir">
               <v-icon :icon="insShow === 'good' ? 'mdi-check' : insShow === 'not_checked' ? 'mdi-minus' : 'mdi-alert-circle-outline'" size="16" :class="TONE[insShow] === 'neutral' ? 'muted' : `text-${TONE[insShow]}`" />
-              <span class="min0">{{ label(r) }}<span v-if="r.note" class="small muted"> — {{ r.note }}</span></span>
+              <span class="min0">{{ label(r) }}<span v-if="naText(r)" class="small muted"> — {{ naText(r) }}</span></span>
             </div>
           </div>
         </div>
@@ -399,6 +412,8 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
           @click="openCheck('qc')"
         >{{ qcDraft ? $t('ck.continue') : $t('ck.startQc', { n: qc.round + 1 }) }}</v-btn>
       </div>
+      <div v-if="j.qc_requested_at && !['pass', 'fail'].includes(qc.state) && !j.closed_at" class="small text-info mb-1"><v-icon icon="mdi-send-check-outline" size="16" /> {{ $t('ck.qcRequested', { d: dateTime(j.qc_requested_at) }) }}</div>
+      <v-btn v-if="canSendQc" variant="flat" color="primary" prepend-icon="mdi-send-check-outline" min-height="40" class="mb-2" :loading="busy" data-testid="send-qc" @click="sendQc">{{ $t('ck.sendQc') }}</v-btn>
       <div v-if="qcSelfBlocked && qc.state !== 'pass'" class="small muted">{{ $t('ck.qcSelfHint') }}</div>
       <template v-if="qcLast">
         <div class="small muted">
@@ -448,6 +463,21 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
       </template>
       <div v-if="qc.state === 'stale'" class="small text-warning mt-2">{{ $t('ck.staleHint') }}</div>
     </section>
+
+    <!-- เหตุผลของข้อที่ไม่ได้ตรวจ: เลือกครั้งเดียวใช้กับทุกข้อที่เหลือ (WD-3) -->
+    <v-dialog v-model="naAsk.show" max-width="460">
+      <v-card>
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5 text-wrap">{{ $t('ck.naTitle', { n: naBlank }) }}</v-card-title>
+        <v-card-text class="px-5">
+          <div class="small muted mb-2">{{ $t('ck.naHint') }}</div>
+          <v-radio-group v-model="naAsk.reason" hide-details><v-radio v-for="x in naItems" :key="x.value" :value="x.value" :label="x.title" /></v-radio-group>
+        </v-card-text>
+        <v-card-actions class="px-5 pb-4">
+          <v-spacer /><v-btn variant="text" @click="naAsk.show = false">{{ $t('ck.naBack') }}</v-btn>
+          <v-btn variant="flat" color="primary" :disabled="!naAsk.reason" :loading="busy" @click="finish">{{ $t('ck.finishIns') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
 
     <!-- หน้าต่างตรวจ (แบบ A) -->
     <v-dialog v-model="dlg.show" max-width="820" persistent scrollable>
@@ -502,6 +532,10 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
                 v-if="dlg.noteOpen[r.id] || dlg.rows[r.id].note" v-model="dlg.rows[r.id].note" :placeholder="$t('c.note')" density="compact" hide-details
                 maxlength="255" class="note"
               />
+              <v-select
+                v-if="dlg.kind === 'inspection' && dlg.rows[r.id].status === 'not_checked'" v-model="dlg.rows[r.id].na_reason" :items="naItems" :label="$t('ck.naReason')"
+                density="compact" hide-details clearable class="note"
+              />
               <div v-if="dlg.kind === 'qc' && dlg.rows[r.id].status === 'fail'" class="rework">
                 <v-select
                   v-model="dlg.rows[r.id].estimate_line_id" :items="workLines" item-title="description" item-value="id" :label="$t('ck.reworkLine')"
@@ -541,6 +575,11 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
             <div v-for="l in diagLines.filter((x) => x.status === 'approved')" :key="l.id">{{ l.description }}<template v-if="l.scope"> — {{ l.scope }}</template></div>
           </div>
           <v-textarea v-model="dg.findings" :label="`${$t('dg.findings')} *`" rows="3" auto-grow maxlength="5000" hide-details="auto" />
+          <v-textarea v-model="dg.root_cause" :label="$t('dg.rootCause')" rows="2" auto-grow maxlength="5000" hide-details="auto" />
+          <v-text-field
+            v-model="dg.minutes" :label="$t('dg.minutesSpent')" :suffix="$t('dg.min')" inputmode="numeric" hide-details style="max-width: 240px"
+            @update:model-value="(v) => (dg.minutes = String(v || '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 4))"
+          />
           <v-textarea v-model="dg.procedure" :label="$t('dg.procedure')" rows="2" auto-grow maxlength="5000" hide-details="auto" />
           <v-textarea v-model="dg.recommendation" :label="$t('dg.recommendation')" rows="2" auto-grow maxlength="5000" hide-details="auto" />
           <div>

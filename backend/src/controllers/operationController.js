@@ -9,6 +9,9 @@ const jobs = require('../services/jobService');
 const estimate = require('../services/repairEstimateService');
 const repairClose = require('../services/repairCloseService');
 const checks = require('../services/checkService');
+const flow = require('../services/repairFlowService');
+const partRequests = require('../services/partRequestService');
+const notifications = require('../services/notificationService');
 const finance = require('../services/financeService');
 const accounts = require('../services/accountService');
 const reports = require('../services/reportService');
@@ -167,6 +170,18 @@ module.exports = {
     if (out.old) removeUpload(out.old);
     return hideJob(req, await jobs.get(out.job_id, req.user));
   },
+  // W-1…W-3: ส่ง QC, บันทึกของช่าง, ประวัติ, ขอเบิก/จ่าย
+  requestQc: async (req) => hideJob(req, await jobs.get(await flow.requestQc(id(req), req.user), req.user)),
+  addJobNote: async (req) => hideJob(req, await jobs.get(await flow.addNote(id(req), req.body, req.user), req.user)),
+  voidJobNote: async (req) => hideJob(req, await jobs.get(await flow.voidNote(id(req), req.user), req.user)),
+  jobNoteToEstimate: async (req) => hideJob(req, await jobs.get(await flow.noteToEstimate(id(req), req.user), req.user)),
+  jobHistory: async (req) => hideJob(req, await flow.history(id(req), req.user)),
+  createPartRequest: async (req) => hideJob(req, await jobs.get(await partRequests.create(id(req), req.body, req.user), req.user)),
+  issuePartRequest: async (req) => hideJob(req, await jobs.get(await partRequests.issue(id(req), req.body, req.user), req.user)),
+  declinePartRequest: async (req) => hideJob(req, await jobs.get(await partRequests.decline(id(req), req.body, req.user), req.user)),
+  partRequestQueue: () => partRequests.queue(),
+  listNotifications: (req) => notifications.list(req.user),
+  readNotifications: (req) => notifications.read(req.body, req.user),
   checkResultToEstimate: async (req) => hideJob(req, await jobs.get(await checks.addToEstimate(id(req), req.user), req.user)),
   listWarranties: async (req) => hideContacts(req, await jobs.warranties(req.query)),
   setTechnicianShares: async (req) => hideJob(req, await jobs.get(await jobs.setShares(id(req), req.body, req.user), req.user)),

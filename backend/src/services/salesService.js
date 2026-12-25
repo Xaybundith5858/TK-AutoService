@@ -479,6 +479,7 @@ async function payInner(order, data, user, t) {
   await order.update({ paid_thb: order.paid_thb + applied }, { transaction: t });
   await recomputeInstallments(order, t);
   await common.audit(user, 'create', 'payment', payment.id, { number, applied, order: order.number }, t);
+  await require('./repairFlowService').onPaid(order, user, t); // งานซ่อม: มัดจำครบแล้ว แจ้งช่างเริ่มได้
   return payment.id;
 }
 

@@ -12,6 +12,8 @@ import { hwConfig } from '../utils/hwConfig';
 import PageHeader from '../components/PageHeader.vue';
 import DateField from '../components/DateField.vue';
 import RepairEstimate from '../components/RepairEstimate.vue';
+import RepairNotes from '../components/RepairNotes.vue';
+import RepairHistory from '../components/RepairHistory.vue';
 import RepairChecks from '../components/RepairChecks.vue';
 import PaymentLines from '../components/PaymentLines.vue';
 import AccountSelect from '../components/AccountSelect.vue';
@@ -144,6 +146,7 @@ const startBlock = computed(() => {
   if (!j.value || !open.value || j.value.started_at || j.value.repair_status === 'repairing') return '';
   if (!(j.value.approvals || []).length) return t('dep.needAnswer');
   if (!(j.value.estimate_lines || []).some((l) => l.status === 'approved' && !l.is_diagnosis)) return t('err.NO_APPROVED_WORK');
+  if (!j.value.technicians.length) return t('err.NO_TECHNICIAN');
   if (dep.value && dep.value.short_thb > 0 && !dep.value.waived) return t('dep.blocked', { a: `฿${thb(dep.value.short_thb)}` });
   return '';
 });
@@ -173,18 +176,22 @@ const qcBlock = computed(() => {
   if (!q || !q.required || q.state === 'pass') return '';
   return t(`ck.block.${q.state}`, { n: q.round });
 });
-const closeBlock = computed(() => (pendingCount.value ? t('rc.pendingBlock', { n: pendingCount.value }) : qcBlock.value));
+const openRequests = computed(() => (j.value?.part_requests || []).filter((r) => r.status === 'requested').length);
+const storeMode = computed(() => app.settings?.parts_flow === 'request'); // W-3: คลังรับคืนก่อน ปิดบิลไม่คืนอัตโนมัติ
+// ชั่วโมงที่ช่างบันทึกต่อบรรทัด (W-2) = ค่าตั้งต้นของชั่วโมงจริง · รวมเป็นจำนวนเต็ม ×100 กันทศนิยมเพี้ยน
+const loggedHours = (lineId) => (j.value?.notes || []).filter((n) => n.kind === 'hours' && !n.voided_at && n.estimate_line_id === lineId).reduce((a, n) => a + Math.round(Number(n.hours) * 100), 0) / 100;
+const closeBlock = computed(() => (pendingCount.value ? t('rc.pendingBlock', { n: pendingCount.value }) : openRequests.value ? t('err.PART_REQUEST_OPEN') : qcBlock.value));
 const cl = ref({ show: false, rows: {} });
 function openClose() {
   cl.value = {
     show: true,
-    rows: Object.fromEntries(approvedLines.value.map((l) => [l.id, l.pricing === 'hourly' ? String(l.qty) : String(l.issued_qty || 0)])),
+    rows: Object.fromEntries(approvedLines.value.map((l) => [l.id, l.pricing === 'hourly' ? String(loggedHours(l.id) || l.qty) : String(l.issued_qty || 0)])),
   };
 }
 const hoursOk = (v) => /^\d{1,3}(\.\d{1,2})?$/.test(v || '');
 // ฝ่ายขายเบิกอะไหล่ไม่ได้ (RQ-10): จำนวนที่ใช้ตอนปิดบิลไม่เกินที่เบิกแล้ว
 const mayIssue = app.can('jobs.approve') || app.can('stock.manage');
-const maxUsed = (l) => (mayIssue ? l.qty : (l.issued_qty || 0));
+const maxUsed = (l) => (mayIssue && !storeMode.value ? l.qty : (l.issued_qty || 0));
 const intOk = (v, max) => /^\d+$/.test(v || '') && Number(v) <= max;
 // ตัวอย่างยอดต่อบรรทัด (สูตรเดียวกับ server): ชั่วโมงคิด = min(จริง, อนุมัติ) × อัตรา ปัดครึ่งขึ้น · อะไหล่ = ใช้จริง × ราคา
 function closeTotal(l) {
@@ -198,7 +205,7 @@ function closeTotal(l) {
     return gross - Math.min(l.discount_thb || 0, gross);
   }
   if (l.line_type === 'part') {
-    if (!intOk(v, maxUsed(l))) return null;
+    if (!intOk(v, maxUsed(l)) || (storeMode.value && Number(v) !== (l.issued_qty || 0))) return null;
     const gross = Number(v) * (l.unit_price_thb || 0);
     return gross - Math.min(l.discount_thb || 0, gross);
   }
@@ -490,6 +497,8 @@ async function removePhoto(p) {
 
           <RepairEstimate :job="j" @changed="onChanged" />
 
+          <RepairNotes :job="j" @changed="onChanged" />
+
           <section class="card card-pad">
             <div class="section-title">{{ $t('rp.photos') }}</div>
             <div class="ph-cols">
@@ -598,6 +607,8 @@ async function removePhoto(p) {
               </div>
             </router-link>
           </section>
+
+          <RepairHistory :job="j" />
         </aside>
       </div>
 
@@ -633,12 +644,13 @@ async function removePhoto(p) {
                 <div class="font-weight-medium ell">{{ l.description }}</div>
                 <div class="small muted">
                   {{ $t(`est.type.${l.line_type}`) }}<template v-if="l.warranty_id"> · {{ $t('rc.claimTag') }}</template>
-                  <template v-if="l.line_type === 'labor' && l.pricing === 'hourly'"> · {{ $t('rc.approvedH', { h: l.qty }) }}</template>
+                  <template v-if="l.line_type === 'labor' && l.pricing === 'hourly'"> · {{ $t('rc.approvedH', { h: l.qty }) }}<template v-if="loggedHours(l.id)"> · {{ $t('jn.total', { h: loggedHours(l.id) }) }}</template></template>
                   <template v-else-if="l.line_type === 'part'"> · {{ $t('rc.usedHint', { i: l.issued_qty || 0, a: l.qty }) }}</template>
                   <template v-else-if="l.line_type !== 'customer_part'"> · × {{ num(l.qty) }}</template>
                 </div>
-                <div v-if="l.line_type === 'part' && Number(cl.rows[l.id]) > maxUsed(l) && !mayIssue" class="small text-error">{{ $t('err.ISSUE_DENIED') }}</div>
-                <template v-if="l.line_type === 'part' && intOk(cl.rows[l.id], l.qty)">
+                <div v-if="storeMode && l.line_type === 'part' && Number(cl.rows[l.id]) !== (l.issued_qty || 0)" class="small text-error">{{ $t('err.PARTS_NOT_RETURNED') }}</div>
+                <div v-else-if="l.line_type === 'part' && Number(cl.rows[l.id]) > maxUsed(l) && !mayIssue" class="small text-error">{{ $t('err.ISSUE_DENIED') }}</div>
+                <template v-if="!storeMode && l.line_type === 'part' && intOk(cl.rows[l.id], l.qty)">
                   <div v-if="Number(cl.rows[l.id]) === 0" class="small text-warning">{{ $t('rc.notUsed') }}<template v-if="l.issued_qty"> · {{ $t('rc.unusedBack', { n: l.issued_qty }) }}</template></div>
                   <div v-else-if="Number(cl.rows[l.id]) < (l.issued_qty || 0)" class="small muted">{{ $t('rc.unusedBack', { n: l.issued_qty - Number(cl.rows[l.id]) }) }}</div>
                   <div v-else-if="Number(cl.rows[l.id]) > (l.issued_qty || 0)" class="small muted">{{ $t('rc.moreIssue', { n: Number(cl.rows[l.id]) - (l.issued_qty || 0) }) }}</div>

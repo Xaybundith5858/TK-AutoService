@@ -10,6 +10,8 @@ const money = require('../utils/money');
 const common = require('./commonService');
 const sales = require('./salesService');
 const stock = require('./stockService');
+const requests = require('./partRequestService');
+const { notifyJob } = require('./notificationService');
 
 async function lockRepair(id, t) {
   const job = await JobOrder.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
@@ -138,23 +140,34 @@ function issueParts(jobId, data, user) {
     const line = await partLine(job, money.int(data.estimate_line_id, 'estimate_line_id', 1), t);
     const qty = money.int(data.qty, 'qty', -100000, 100000);
     if (qty === 0) throw bad('INVALID_NUMBER', 'qty must not be 0', { field: 'qty' });
-    let cost = line.issued_cost_thb;
+    // W-3 โหมดขอเบิก: ของออก/เข้าคลังผ่านคลังหรือผู้จัดการเท่านั้น ช่างใช้คำขอ
+    if ((await requests.needsRequest(t)) && !requests.isStore(user)) {
+      throw forbidden(qty > 0 ? 'REQUEST_REQUIRED' : 'STORE_RETURN', qty > 0 ? 'Send a part request; the store issues it' : 'Hand the part to the store; they record the return');
+    }
     if (qty > 0) {
-      if (line.issued_qty + qty > line.qty) {
-        throw conflict('OVER_APPROVED', `The customer approved ${line.qty}; ${line.issued_qty} already taken`, { approved: line.qty, issued: line.issued_qty });
-      }
-      cost += await issueInner(job, line, qty, data.warehouse_id, user, t);
+      await issueLine(job, line, qty, data.warehouse_id, user, t);
+      if (await requests.needsRequest(t)) await requests.recordDirect(job, line, qty, user, t);
     } else {
       if (-qty > line.issued_qty) throw conflict('OVER_RETURN', `Only ${line.issued_qty} taken`, { max: line.issued_qty });
       await assertSerialsFit(line, line.issued_qty + qty, t);
-      cost -= await returnInner(job, line, -qty, user, t);
+      const back = await returnInner(job, line, -qty, user, t);
+      await line.update({ issued_qty: line.issued_qty + qty, issued_cost_thb: line.issued_cost_thb - back }, { transaction: t });
+      await requests.onReturn(line, -qty, user, t);
+      await common.audit(user, 'part_return', 'job_order', job.id, { line: line.id, description: line.description, qty: -qty, issued_qty: line.issued_qty }, t);
     }
-    await line.update({ issued_qty: line.issued_qty + qty, issued_cost_thb: cost }, { transaction: t });
-    await common.audit(user, qty > 0 ? 'part_issue' : 'part_return', 'job_order', job.id, {
-      line: line.id, description: line.description, qty: Math.abs(qty), issued_qty: line.issued_qty,
-    }, t);
     return job.id;
   });
+}
+
+/** เบิก qty ชิ้นของบรรทัด (ล็อกงาน+บรรทัดแล้ว): เบิกแล้ว + คำขอที่ค้าง + ครั้งนี้ ≤ ที่ลูกค้าอนุมัติ */
+async function issueLine(job, line, qty, warehouseInput, user, t, extra = {}) {
+  const waiting = await requests.openQty(line.id, t);
+  if (line.issued_qty + waiting + qty > line.qty) {
+    throw conflict('OVER_APPROVED', `The customer approved ${line.qty}; ${line.issued_qty} already taken`, { approved: line.qty, issued: line.issued_qty, requested: waiting });
+  }
+  const cost = await issueInner(job, line, qty, warehouseInput, user, t);
+  await line.update({ issued_qty: line.issued_qty + qty, issued_cost_thb: line.issued_cost_thb + cost }, { transaction: t });
+  await common.audit(user, 'part_issue', 'job_order', job.id, { line: line.id, description: line.description, qty, issued_qty: line.issued_qty, ...extra }, t);
 }
 
 /** ชั่วโมงจริง ≥ 0 ทศนิยมไม่เกิน 2 */
@@ -186,6 +199,9 @@ function close(jobId, data, user) {
     if (!job.started_at && !(await diagnosisDone(job, t))) throw conflict('NOT_STARTED', 'Start the repair first');
     const pending = await JobEstimateLine.count({ where: { job_id: job.id, status: 'pending' }, transaction: t });
     if (pending) throw conflict('PENDING_LINES', 'Some estimate lines still wait for the customer answer', { pending });
+    if (await requests.openCount(job.id, t)) throw conflict('PART_REQUEST_OPEN', 'A part request still waits for the store');
+    const storeMode = await requests.needsRequest(t);
+    const logged = await require('./repairFlowService').loggedHours(job.id, t); // W-2: ชั่วโมงที่ช่างบันทึก = ค่าตั้งต้นของชั่วโมงจริง
     await require('./checkService').assertQcPassed(job, t); // R-5 Q4/Q5: QC ต้องผ่าน (ตามค่าตั้ง qc_mode) และงานไม่เปลี่ยนหลังผ่าน
     const lines = await JobEstimateLine.findAll({ where: { job_id: job.id, status: 'approved' }, order: [['id', 'ASC']], transaction: t, lock: t.LOCK.UPDATE });
     const input = new Map();
@@ -208,7 +224,7 @@ function close(jobId, data, user) {
       const x = input.get(l.id) || {};
       const item = l.order_item_id ? items.get(l.order_item_id) : null;
       if (l.line_type === 'labor' && l.pricing === 'hourly') {
-        const actual = x.actual_hours == null || x.actual_hours === '' ? new Decimal(l.qty) : actualHours(x.actual_hours, `lines[${i}].actual_hours`);
+        const actual = x.actual_hours == null || x.actual_hours === '' ? (logged.get(l.id) || new Decimal(l.qty)) : actualHours(x.actual_hours, `lines[${i}].actual_hours`);
         const charged = Decimal.min(actual, l.qty);
         const gross = charged.mul(l.unit_price_thb).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
         const discount = Math.min(l.discount_thb, gross);
@@ -224,12 +240,17 @@ function close(jobId, data, user) {
         const used = x.used_qty == null || x.used_qty === '' ? l.issued_qty : money.int(x.used_qty, `lines[${i}].used_qty`, 0, l.qty);
         let cost = l.issued_cost_thb;
         await assertSerialsFit(l, used, t);
+        // W-3 โหมดขอเบิก: ของที่ไม่ได้ใช้ต้องให้คลังรับคืนจริงก่อน ไม่คืนอัตโนมัติจากตัวเลข
+        if (storeMode && used !== l.issued_qty) throw conflict(used < l.issued_qty ? 'PARTS_NOT_RETURNED' : 'ISSUE_DENIED', 'Taken and used parts differ; the store must record it first', { line: l.id, issued: l.issued_qty, used });
         // ใช้มากกว่าที่เบิก = เบิกเพิ่มตอนปิดบิล → ต้องเป็นคนที่เบิกได้ (RQ-10 ฝ่ายขายเบิกไม่ได้)
         if (used > l.issued_qty && !can(user.role, 'jobs.approve') && !can(user.role, 'stock.manage')) {
           throw forbidden('ISSUE_DENIED', 'Parts used are more than parts taken; a technician or the store must take them first', { line: l.id, issued: l.issued_qty, used });
         }
         if (used > l.issued_qty) cost += await issueInner(job, l, used - l.issued_qty, data.warehouse_id, user, t);
-        else if (used < l.issued_qty) cost -= await returnInner(job, l, l.issued_qty - used, user, t, { note: 'close' });
+        else if (used < l.issued_qty) {
+          cost -= await returnInner(job, l, l.issued_qty - used, user, t, { note: 'close' });
+          await requests.onReturn(l, l.issued_qty - used, user, t);
+        }
         await l.update({ used_qty: used, issued_qty: used, issued_cost_thb: cost }, { transaction: t });
         if (item) {
           const gross = used * l.unit_price_thb;
@@ -263,6 +284,8 @@ function close(jobId, data, user) {
     }
     const now = new Date();
     await job.update({ repair_status: 'ready', status: 'in_progress', ready_at: now, closed_at: now, closed_by: user.id }, { transaction: t });
+    await requests.onClose(job.id, t);
+    await notifyJob(job, 'ready', { roles: ['sales'] }, user, t);
     await common.audit(user, 'repair_close', 'job_order', job.id, {
       order: order?.number, approved_thb: before, final_thb: final, paid_thb: order ? order.paid_thb : 0,
       balance_thb: order ? sales.balanceOf(order) : 0, lines: changes,
@@ -364,8 +387,10 @@ async function returnAllParts(job, user, t) {
     await ItemSerial.destroy({ where: { id: gone.map((s) => s.id) }, transaction: t });
     await common.audit(user, 'update', 'item_serials', job.id, { job: job.number, removed: gone.map((s) => s.serial), note: 'cancel' }, t);
   }
+  await requests.onCancel(job.id, user, t);
   for (const l of lines) {
     await returnInner(job, l, l.issued_qty, user, t, { note: 'cancel' });
+    await requests.onReturn(l, l.issued_qty, user, t);
     await l.update({ issued_qty: 0, issued_cost_thb: 0 }, { transaction: t });
   }
   return lines.length;
@@ -394,4 +419,4 @@ async function vehicleWarranties(job) {
   }));
 }
 
-module.exports = { setLineSerials, issueParts, close, handover, returnAllParts, warrantyActive, vehicleWarranties };
+Object.assign(module.exports, { lockRepair, partLine, issueLine, setLineSerials, issueParts, close, handover, returnAllParts, warrantyActive, vehicleWarranties });

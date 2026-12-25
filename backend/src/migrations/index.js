@@ -31,4 +31,5 @@ module.exports = [
   require('./027_purchase_suggest'),
   require('./028_receipt_issues'),
   require('./029_item_serials'),
+  require('./030_repair_flow'),
 ];

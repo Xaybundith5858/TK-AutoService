@@ -66,7 +66,7 @@ test('repair quotation and inspection sheet: Lao by default, English / Thai on c
   await api(request, 'POST', `/jobs/${job.id}/estimate-lines`, { line_type: 'labor', description: `E2E DL Labor ${stamp}`, unit_price_thb: 50000 });
   let r = await api(request, 'POST', `/jobs/${job.id}/checks`, { kind: 'inspection' });
   const ins = r.checks.find((c) => c.kind === 'inspection');
-  await api(request, 'POST', `/job-checks/${ins.id}/finish`, { results: ins.results.map((x, i) => ({ id: x.id, status: i === 0 ? 'good' : 'not_checked' })) });
+  await api(request, 'POST', `/job-checks/${ins.id}/finish`, { na_reason: 'not_requested', results: ins.results.map((x, i) => ({ id: x.id, status: i === 0 ? 'good' : 'not_checked' })) });
 
   await page.goto(`/repairs/${job.id}`);
   await page.getByTestId('est-send').click(); // เมนู ສົ່ງ / ພິມ

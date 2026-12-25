@@ -476,6 +476,7 @@ const JobOrder = def('JobOrder', 'job_orders', {
   system_ids: { type: T.JSON, allowNull: true }, // ระบบงานซ่อม (repair_systems.id)
   // RQ-1: มัดจำไม่ครบ ผู้จัดการอนุญาตให้เริ่มซ่อมได้ (บันทึกผู้อนุญาต เวลา เหตุผล) · RQ-7: เวลาที่รถพร้อมรับ (นับวันรอรับ)
   deposit_waived_by: fk(), deposit_waived_at: { type: T.DATE }, deposit_waive_reason: str(255), ready_at: { type: T.DATE },
+  qc_requested_at: { type: T.DATE, allowNull: true }, qc_requested_by: fk(), // W-1: ช่างแจ้ง "ซ่อมแล้ว ส่ง QC"
   // R-3: ปิดงาน/ออกบิล (ใคร เมื่อไร) · ส่งรถ (ใคร)
   closed_at: { type: T.DATE }, closed_by: fk(), delivered_by: fk(),
   // A / RQ-27: ส่งรถคืนไม่ซ่อม (สถานะ cancelled + returned_at) — เหตุผล not_wanted|diagnosis_declined|repair_declined|other
@@ -509,6 +510,25 @@ const JobPartIssue = def('JobPartIssue', 'job_part_issues', {
   job_id: fk(false), estimate_line_id: fk(false), product_id: fk(false), warehouse_id: fk(false), lot_id: fk(false),
   qty: { type: T.INTEGER, allowNull: false }, unit_cost_thb: thb('unit_cost_thb'), user_id: fk(),
 }, { updatedAt: false, indexes: [{ fields: ['job_id'] }] });
+// W-3 คำขอเบิกอะไหล่ (ค่าตั้ง parts_flow = request): ใครขอ ใครจ่าย ใครรับคืน — ยอด stock จริงอยู่ที่ job_part_issues
+const PART_REQUEST_STATUSES = ['requested', 'issued', 'partially_returned', 'returned', 'consumed', 'rejected', 'cancelled'];
+const JobPartRequest = def('JobPartRequest', 'job_part_requests', {
+  job_id: fk(false), estimate_line_id: fk(false), product_id: fk(false), qty: qty(),
+  status: { type: T.ENUM(...PART_REQUEST_STATUSES), allowNull: false, defaultValue: 'requested' },
+  requested_by: fk(), note: str(255), issued_qty: qty(), issued_by: fk(), issued_at: { type: T.DATE, allowNull: true },
+  returned_qty: qty(), returned_by: fk(), returned_at: { type: T.DATE, allowNull: true },
+  handled_by: fk(), handled_at: { type: T.DATE, allowNull: true }, reason: str(255), // ไม่จ่าย / ยกเลิกคำขอ
+}, { indexes: [{ fields: ['job_id'] }, { fields: ['status'] }, { fields: ['estimate_line_id'] }] });
+// W-2 บันทึกของช่างระหว่างซ่อม (เพิ่มอย่างเดียว ยกเลิก = voided_at): work โน้ต · finding พบเพิ่ม · hours ชั่วโมงจริงต่อค่าแรง
+const JobNote = def('JobNote', 'job_notes', {
+  job_id: fk(false), kind: { type: T.ENUM('work', 'finding', 'hours'), allowNull: false }, text: str(1000),
+  estimate_line_id: fk(), hours: { type: T.DECIMAL(6, 2), allowNull: true, get() { const v = this.getDataValue('hours'); return v == null ? null : Number(v); } },
+  user_id: fk(), voided_at: { type: T.DATE, allowNull: true }, voided_by: fk(),
+}, { indexes: [{ fields: ['job_id'] }] });
+// W-1 แจ้งเตือนในระบบ 1 แถวต่อผู้รับ · data ไม่มีราคา/เบอร์ลูกค้า
+const Notification = def('Notification', 'notifications', {
+  user_id: fk(false), type: str(40, false), job_id: fk(), data: { type: T.JSON }, actor_id: fk(), read_at: { type: T.DATE, allowNull: true },
+}, { updatedAt: false, indexes: [{ fields: ['user_id', 'read_at'] }, { fields: ['job_id'] }] });
 // คำตอบลูกค้าต่อใบประเมิน (R7) เพิ่มอย่างเดียว: ช่องทาง ผู้บันทึก เวลา รายการ ยอด หลักฐาน
 const JobApproval = def('JobApproval', 'job_approvals', {
   job_id: fk(false), channel: { type: T.ENUM('in_store', 'whatsapp', 'within_limit'), allowNull: false },
@@ -537,13 +557,14 @@ const JobCheck = def('JobCheck', 'job_checks', {
   inspector_id: fk(), done_at: { type: T.DATE, allowNull: true }, odometer: { type: T.INTEGER, allowNull: true }, note: str(500),
   work_key: str(40), // QC: เลขเบิกอะไหล่/บรรทัดใบประเมินล่าสุดตอนปิดใบ — เปลี่ยน = ต้อง QC ใหม่ (Q5)
   findings: { type: T.TEXT }, procedure: { type: T.TEXT }, recommendation: { type: T.TEXT }, // C: ผลวินิจฉัย
+  root_cause: { type: T.TEXT }, minutes_spent: { type: T.INTEGER, allowNull: true }, // W-2: สาเหตุ + เวลาที่ใช้จริง (นาที)
   rework_done_at: { type: T.DATE, allowNull: true }, rework_by: fk(), // F / RQ-30: ช่างแจ้ง "แก้แล้ว ส่ง QC" (แจ้งเท่านั้น)
 }, { indexes: [{ fields: ['job_id', 'kind'] }] });
 const JobCheckResult = def('JobCheckResult', 'job_check_results', {
   check_id: fk(false), item_id: fk(), group_name: str(100), name: str(150, false), name_th: str(150), name_en: str(150), unit: str(20), sort: qty(),
   status: { type: T.ENUM(...CHECK_STATUSES), allowNull: true }, // QC ว่าง = ยังไม่ตอบ
   value: { type: T.DECIMAL(12, 2), allowNull: true, get() { const v = this.getDataValue('value'); return v == null ? null : Number(v); } },
-  note: str(255), photo_path: str(255), copied: bool(false),
+  note: str(255), photo_path: str(255), copied: bool(false), na_reason: str(30), // W-2: เหตุผลที่ไม่ได้ตรวจ
   estimate_line_id: fk(), assignee_id: fk(), action: str(255), // F / RQ-29: QC ไม่ผ่าน — รายการงาน / ช่างที่ต้องแก้ / วิธีแก้ (ไม่บังคับ)
 }, { indexes: [{ fields: ['check_id'] }] });
 const Warranty = def('Warranty', 'warranties', {
@@ -748,6 +769,15 @@ link(JobEstimateLine, Service, 'service_id', 'service');
 link(JobEstimateLine, Product, 'product_id', 'product');
 link(JobApproval, JobOrder, 'job_id', 'job', 'approvals');
 link(JobApproval, User, 'user_id', 'user');
+link(JobPartRequest, JobOrder, 'job_id', 'job', 'part_requests');
+link(JobPartRequest, Product, 'product_id', 'product');
+link(JobPartRequest, User, 'requested_by', 'requester');
+link(JobPartRequest, User, 'issued_by', 'issuer');
+link(JobPartRequest, User, 'returned_by', 'returner');
+link(JobPartRequest, User, 'handled_by', 'handler');
+link(JobNote, JobOrder, 'job_id', 'job', 'notes');
+link(JobNote, User, 'user_id', 'user');
+link(Notification, User, 'actor_id', 'actor');
 link(JobPartIssue, JobOrder, 'job_id', 'job', 'part_issues');
 link(JobPartIssue, User, 'user_id', 'user');
 link(JobPartIssue, Warehouse, 'warehouse_id', 'warehouse');
@@ -858,7 +888,7 @@ module.exports = {
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
   Rfq, RfqItem, RfqSupplier, SupplierQuote, SupplierQuoteItem, PoItemLink, GoodsReceiptIssue,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem, ItemSerial,
-  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue,
+  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue, JobPartRequest, JobNote, Notification,
   CheckItem, JobCheck, JobCheckResult, CHECK_STATUSES,
   FinanceCategory, FinanceEntry, CashTransaction, FinancialAccount, AccountTransfer,
 };

@@ -1,7 +1,7 @@
 // ใบงานบริการ: นัดหมาย → มอบหมายช่าง → เริ่มงาน → จบงาน (ตัด stock อะไหล่ + เริ่มรับประกัน)
 const {
   Op, tx, JobOrder, JobTechnician, JobPhoto, Warranty, SalesOrder, SalesOrderItem, Service, Customer, Vehicle, User, Product, RepairSystem,
-  JobEstimateLine, JobApproval, JobPartIssue, Warehouse, StockLot, ItemSerial, Category,
+  JobEstimateLine, JobApproval, JobPartIssue, Warehouse, StockLot, ItemSerial, Category, JobCheck,
 } = require('../models');
 const estimate = require('./repairEstimateService');
 const repairClose = require('./repairCloseService');
@@ -10,6 +10,7 @@ const { can } = require('../config/permissions');
 const money = require('../utils/money');
 const common = require('./commonService');
 const sales = require('./salesService');
+const { notifyJob } = require('./notificationService');
 
 function dateTime(v, name) {
   if (v == null || v === '') return null;
@@ -30,7 +31,7 @@ async function setTechnicians(jobId, ids, t) {
   if (had.length === unique.length && [...unique].sort().every((v, i) => v === had[i])) return null;
   await JobTechnician.destroy({ where: { job_id: jobId }, transaction: t });
   await JobTechnician.bulkCreate(unique.map((user_id) => ({ job_id: jobId, user_id })), { transaction: t });
-  return { technicians_before: had, technicians: unique };
+  return { technicians_before: had, technicians: unique, added: unique.filter((x) => !had.includes(x)) };
 }
 
 /**
@@ -158,8 +159,9 @@ function createRepair(data, user) {
       scheduled_at: new Date(), status: 'scheduled', repair_status: 'inspecting', ...fields,
       note: data.note || null, user_id: user.id,
     }, { transaction: t });
-    await setTechnicians(job.id, data.technician_ids || [], t);
+    const team = await setTechnicians(job.id, data.technician_ids || [], t);
     await common.audit(user, 'create', 'job_order', job.id, { number, type: 'repair', odometer_in: fields.odometer_in }, t);
+    if (team?.added.length) await notifyJob(job, 'assigned', { user_ids: team.added }, user, t);
     return job.id;
   });
 }
@@ -190,6 +192,21 @@ function setRepairStatus(id, data, user) {
   });
 }
 
+/** ค่าของใบรับรถเป็นข้อความที่คนอ่านได้ (บันทึกค่าเดิม → ค่าใหม่) */
+async function snapshot(job, t) {
+  const at = (v) => (v ? new Date(v).toLocaleString('sv-SE', { timeZone: 'Asia/Vientiane' }).slice(0, 16) : null);
+  const [v, sys, techs] = await Promise.all([
+    job.vehicle_id ? Vehicle.findByPk(job.vehicle_id, { transaction: t }) : null,
+    (job.system_ids || []).length ? RepairSystem.findAll({ where: { id: { [Op.in]: job.system_ids } }, order: [['id', 'ASC']], transaction: t }) : [],
+    JobTechnician.findAll({ where: { job_id: job.id }, include: [{ model: User, as: 'user', attributes: ['full_name'] }], order: [['user_id', 'ASC']], transaction: t }),
+  ]);
+  return {
+    vehicle: v ? [v.plate, v.brand, v.model].filter(Boolean).join(' ') : null, odometer_in: job.odometer_in ?? null, fuel_level: job.fuel_level ?? null,
+    symptom: job.symptom || null, belongings: job.belongings || null, scheduled_at: at(job.scheduled_at), promised_at: at(job.promised_at), note: job.note || null,
+    systems: sys.map((x) => x.name).join(', ') || null, technicians: techs.map((x) => x.user?.full_name).join(', ') || null,
+  };
+}
+
 function update(id, data, user) {
   return tx(null, async (t) => {
     const job = await lockJob(id, t);
@@ -206,9 +223,25 @@ function update(id, data, user) {
       }
       Object.assign(patch, await repairFields(data, true, t));
     }
+    const before = await snapshot(job, t);
+    const systemsChanged = patch.system_ids !== undefined && JSON.stringify([...(job.system_ids || [])].sort()) !== JSON.stringify([...patch.system_ids].sort());
+    const depBefore = systemsChanged && !job.started_at ? await estimate.depositInfo(job, t) : null;
     await job.update(patch, { transaction: t });
+    if (depBefore) {
+      // W-4: เปลี่ยนระบบงานซ่อมแล้วมัดจำที่ต้องเก็บลดลง = เลี่ยงมัดจำได้ → เฉพาะผู้จัดการ
+      const dep = await estimate.depositInfo(job, t);
+      if (dep.required_thb < depBefore.required_thb && !can(user.role, 'jobs.approve')) throw forbidden('SYSTEM_CHANGE_DENIED', 'This change lowers the required deposit; a manager must do it');
+      await estimate.resetWaiver(job, depBefore, dep, user, t);
+    }
+    // รายการ QC มาจากระบบงานซ่อม → เปลี่ยนระบบหลัง QC ผ่าน = ต้อง QC ใหม่
+    if (systemsChanged) await JobCheck.update({ work_key: 'systems-changed' }, { where: { job_id: job.id, kind: 'qc', status: 'done', result: 'pass' }, transaction: t });
     const team = data.technician_ids !== undefined ? await setTechnicians(job.id, data.technician_ids, t) : null;
-    await common.audit(user, 'update', 'job_order', job.id, { fields: Object.keys(data), ...(team || {}) }, t);
+    const after = await snapshot(job, t);
+    const diff = Object.keys(after).filter((k) => before[k] !== after[k]);
+    await common.audit(user, 'update', 'job_order', job.id, {
+      fields: Object.keys(data), before: Object.fromEntries(diff.map((k) => [k, before[k]])), after: Object.fromEntries(diff.map((k) => [k, after[k]])),
+    }, t);
+    if (team?.added.length && job.job_type === 'repair') await notifyJob(job, 'assigned', { user_ids: team.added }, user, t);
     return job.id;
   });
 }
@@ -342,8 +375,9 @@ async function updateWarranty(id, data, user) {
   if (data.end_date !== undefined) patch.end_date = money.dateOnly(data.end_date, 'end_date');
   if (data.note !== undefined) patch.note = data.note;
   if (patch.end_date && patch.end_date < w.start_date) throw bad('INVALID_DATE', 'end_date is before start_date');
+  const before = Object.fromEntries(Object.keys(patch).map((k) => [k, w[k] ?? null]));
   await w.update(patch);
-  await common.audit(user, 'update', 'warranty', w.id, patch);
+  await common.audit(user, 'update', 'warranty', w.id, { before, after: patch });
   return w;
 }
 
@@ -385,6 +419,14 @@ async function get(id, user) {
     const c = await require('./checkService').forJob(job);
     job.setDataValue('checks', c.checks);
     job.setDataValue('qc', c.qc);
+    // W-1…W-3: รออะไรอยู่, บันทึกของช่าง, คำขอเบิก + สถานะอะไหล่ต่อบรรทัด
+    const flow = require('./repairFlowService');
+    const parts = require('./partRequestService');
+    const [states, notes, reqs] = await Promise.all([require('./checkService').boardStates([job]), flow.notesOf(job.id), parts.forJob(job.id)]);
+    job.setDataValue('attention', (await flow.attention([job], states)).get(job.id) || []);
+    job.setDataValue('notes', notes);
+    job.setDataValue('part_requests', reqs);
+    for (const l of job.estimate_lines) l.setDataValue('part_status', parts.lineStatus(l, job.part_issues, reqs, !!job.closed_at));
   }
   return job;
 }
@@ -433,6 +475,8 @@ async function list(query, user) {
   // R-5 RQ-21: ป้าย QC บนกระดาน (ไม่เพิ่มคอลัมน์) pending|draft|fail|pass|stale
   const qc = await require('./checkService').boardStates(rows);
   for (const r of rows) if (qc.has(r.id)) r.setDataValue('qc_state', qc.get(r.id));
+  const need = await require('./repairFlowService').attention(rows, qc);
+  for (const r of rows) if (need.has(r.id)) r.setDataValue('attention', need.get(r.id));
   return { rows, count, page, limit };
 }
 

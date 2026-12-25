@@ -2798,7 +2798,7 @@ test('งานซ่อม R-5: ใบตรวจรถฟรี (ไม่ส
   await ok('technician', 'put', `/job-checks/${ins.id}`, { odometer: 120000, results: [
     { id: shocks.id, status: 'critical', note: 'ນ້ຳມັນຊຶມ' }, { id: bush.id, status: 'watch' }, { id: tread.id, status: 'watch', value: '3.5' }, { id: good.id, status: 'good' },
   ] });
-  r = await ok('technician', 'post', `/job-checks/${ins.id}/finish`, {});
+  r = await ok('technician', 'post', `/job-checks/${ins.id}/finish`, { na_reason: 'not_requested' });
   const insDone = r.checks.find((c) => c.id === ins.id);
   assert.deepEqual([insDone.status, insDone.result, insDone.odometer], ['done', null, 120000]);
   assert.equal(res(insDone, 'ໂຊ້ກໜ້າ').note, 'ນ້ຳມັນຊຶມ');
@@ -2925,7 +2925,7 @@ test('งานซ่อม A/B/C/F: ส่งรถคืนไม่ซ่อ�
   const A = await newJob('ກວດຟຣີ A');
   let r = await ok('technician', 'post', `/jobs/${A.id}/checks`, { kind: 'inspection' });
   const insA = draftOf(r, 'inspection');
-  await ok('technician', 'post', `/job-checks/${insA.id}/finish`, { results: [{ id: insA.results[0].id, status: 'good' }] });
+  await ok('technician', 'post', `/job-checks/${insA.id}/finish`, { na_reason: 'not_requested', results: [{ id: insA.results[0].id, status: 'good' }] });
   await fail('technician', 'post', `/jobs/${A.id}/return`, { reason: 'not_wanted' }, 403);
   await fail('sales', 'post', `/jobs/${A.id}/return`, { reason: 'later' }, 400);
   await fail('sales', 'post', `/jobs/${A.id}/return`, { reason: 'other' }, 400, 'REQUIRED');

@@ -11,6 +11,7 @@ import { setLocale, LOCALES } from '../i18n';
 import api, { setToken } from '../api';
 import GlobalSearch from '../components/GlobalSearch.vue';
 import HelpButton from '../components/help/HelpButton.vue';
+import NotificationBell from '../components/NotificationBell.vue';
 
 const app = useApp();
 const router = useRouter();
@@ -163,6 +164,7 @@ async function changePassword() {
       <span v-if="app.rates.LAK">1 THB = <b>{{ lak(app.rates.LAK) }}</b> LAK</span>
       <span v-if="app.rates.USD">1 USD = <b>{{ Number(app.rates.USD).toFixed(2) }}</b> THB</span>
     </div>
+    <NotificationBell v-if="app.can('jobs.work', 'jobs.manage', 'jobs.approve', 'stock.manage')" />
     <HelpButton />
     <v-btn
       :icon="isDark ? 'mdi-weather-sunny' : 'mdi-weather-night'" variant="text" size="small"

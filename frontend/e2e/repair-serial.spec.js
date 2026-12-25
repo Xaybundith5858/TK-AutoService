@@ -22,6 +22,7 @@ test.beforeAll(async ({ request }) => {
   if (!health.test) throw new Error(`E2E runs only on the test DB — backend is using ${health.db}`);
   if (!PASSWORD) throw new Error('TEST_PASSWORD not found');
   D.token = (await (await request.post('/api/auth/login', { data: { username: 'owner', password: PASSWORD } })).json()).token;
+  const techId = (await (await request.post('/api/auth/login', { data: { username: 'technician', password: PASSWORD } })).json()).user.id;
   const cat = await api(request, 'POST', '/categories', { name: `E2E RSN Cam ${stamp}`, sku_prefix: `R${stamp.slice(-5)}`, track_serial: true });
   const sup = await api(request, 'POST', '/suppliers', { name: `E2E RSN Supplier ${stamp}`, currency: 'THB' });
   D.p = await api(request, 'POST', '/products', { name: `E2E RSN Dashcam ${stamp}`, category_id: cat.id, unit: 'ຊິ້ນ', price_retail: 100000 });
@@ -29,7 +30,7 @@ test.beforeAll(async ({ request }) => {
   await api(request, 'POST', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 3 }] });
   const cust = await api(request, 'POST', '/customers', { name: `E2E RSN Cust ${stamp}`, phone: '020' + String(Date.now()).slice(-8) });
   const veh = await api(request, 'POST', '/vehicles', { customer_id: cust.id, plate: `RS${stamp}`.slice(0, 12), brand: 'Toyota' });
-  D.job = await api(request, 'POST', '/repairs', { customer_id: cust.id, vehicle_id: veh.id, odometer_in: 1000, symptom: `E2E RSN ${stamp}`, system_ids: [] });
+  D.job = await api(request, 'POST', '/repairs', { customer_id: cust.id, vehicle_id: veh.id, odometer_in: 1000, symptom: `E2E RSN ${stamp}`, system_ids: [], technician_ids: [techId] });
   const r = await api(request, 'POST', `/jobs/${D.job.id}/estimate-lines`, { line_type: 'part', product_id: D.p.id, qty: 2 });
   const a = await api(request, 'POST', `/jobs/${D.job.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: r.estimate_lines.map((l) => l.id) });
   D.line = a.estimate_lines[0];
