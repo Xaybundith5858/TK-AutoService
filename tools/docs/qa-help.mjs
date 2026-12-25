@@ -36,8 +36,8 @@ async function session(user = 'owner', viewport = { width: 1366, height: 800 }, 
   const { ctx, page, errors, api } = await session();
   const first = async (u) => ((await api(u)).rows || [])[0]?.id;
   const ids = { order: await first('/sales-orders?limit=1'), customer: await first('/customers?limit=1'), job: await first('/jobs?job_type=install&limit=1'),
-    repair: await first('/jobs?job_type=repair&limit=1'), purchase: await first('/purchase-orders?limit=1') };
-  const URL = { dashboard: '/', sell: '/sell', 'sell-order': '/sell/order', orders: '/orders', order: `/orders/${ids.order}`, quotations: '/quotations', 'quotation-new': '/quotations/new',
+    repair: await first('/jobs?job_type=repair&limit=1'), purchase: await first('/purchase-orders?limit=1'), rfq: await first('/rfqs?limit=1') };
+  const URL = { dashboard: '/', prices: '/products/prices', rfq: `/rfqs/${ids.rfq}`, sell: '/sell', 'sell-order': '/sell/order', orders: '/orders', order: `/orders/${ids.order}`, quotations: '/quotations', 'quotation-new': '/quotations/new',
     customers: '/customers', customer: `/customers/${ids.customer}`, jobs: '/jobs', 'job-new': '/jobs/new', job: `/jobs/${ids.job}`, repairs: '/repairs', 'repair-new': '/repairs/new',
     repair: `/repairs/${ids.repair}`, products: '/products', stock: '/stock', purchases: '/purchases', purchase: `/purchases/${ids.purchase}`, finance: '/finance', reports: '/reports',
     'accountant-pack': '/accountant-pack', master: '/master', settings: '/settings' };

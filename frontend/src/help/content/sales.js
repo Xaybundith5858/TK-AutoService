@@ -22,7 +22,7 @@ export default [
         'ในตะกร้า: ปรับจำนวน (− / +) ลบแถว (×) ใส่ [[sale.billDiscount]] เลือกลูกค้าหรือเพิ่ม [[cust.quickAdd]] ได้ทันที',
         'In the bill: change quantity (− / +), remove a line (×), add a [[sale.billDiscount]]. Pick a customer or add a [[cust.quickAdd]] on the spot.'),
       T('ຮັບເງິນຢູ່ລຸ່ມກະຕ່າ — ເບິ່ງບົດ "ຮັບເງິນ ແລະ ເງິນທອນ".', 'รับเงินที่ด้านล่างตะกร้า — ดูบท "รับเงินและเงินทอน"', 'Take payment below the bill — see "Payment and change".'),
-      T('ສຳເລັດແລ້ວ: [[pos.printReceipt]] (80mm), [[pos.viewBill]] ຫຼື [[pos.newSale]].', 'เสร็จแล้ว: [[pos.printReceipt]] (80mm) [[pos.viewBill]] หรือ [[pos.newSale]]', 'When done: [[pos.printReceipt]] (80mm), [[pos.viewBill]] or [[pos.newSale]].'),
+      T('ສຳເລັດແລ້ວ: [[pos.printReceipt]] (A4 ຫຼື 80mm ຕາມຕັ້ງຄ່າ), [[pos.viewBill]] ຫຼື [[pos.newSale]].', 'เสร็จแล้ว: [[pos.printReceipt]] (A4 หรือ 80mm ตามตั้งค่า) [[pos.viewBill]] หรือ [[pos.newSale]]', 'When done: [[pos.printReceipt]] (A4 or 80mm, as set in Settings), [[pos.viewBill]] or [[pos.newSale]].'),
     ],
     shots: [{ src: 'pos-cart', caption: T('ໜ້າຂາຍ ມີສິນຄ້າໃນກະຕ່າ (ຂໍ້ມູນຕົວຢ່າງ)', 'หน้าขาย มีสินค้าในตะกร้า (ข้อมูลตัวอย่าง)', 'Till with items in the bill (sample data)'),
       marks: [T('ຊ່ອງຄົ້ນຫາ / ຍິງບາໂຄດ (F2)', 'ช่องค้นหา / ยิงบาร์โค้ด (F2)', 'Search / scan (F2)'), T('ບັດສິນຄ້າ: ລາຄາ ແລະ ຈຳນວນທີ່ເຫຼືອ', 'การ์ดสินค้า: ราคาและจำนวนคงเหลือ', 'Product card: price and stock left'),
