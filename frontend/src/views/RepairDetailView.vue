@@ -76,7 +76,16 @@ function stepTime(s) {
   if (s === 'ready' && x.promised_at && open.value) return { text: `${t('rp.promisedShort')} ${shortDT(x.promised_at)}`, late: late.value };
   return { text: '' };
 }
-const nextLane = computed(() => LANES[LANES.findIndex((l) => l.key === j.value?.repair_status) + 1] || null);
+// ลูกค้าตอบครบและมีงานที่อนุมัติแล้ว → ขั้นถัดไปคือเริ่มซ่อม (ไม่ชวนกด "รอลูกค้าอนุมัติ" ซ้ำ) · อะไหล่ไม่พอยังเลือก "รออะไหล่" ในแถบขั้นตอนได้
+const answered = computed(() => {
+  const ls = j.value?.estimate_lines || [];
+  return (j.value?.approvals || []).length > 0 && ls.some((l) => l.status === 'approved' && !l.is_diagnosis) && !ls.some((l) => l.status === 'pending');
+});
+const nextLane = computed(() => {
+  const i = LANES.findIndex((l) => l.key === j.value?.repair_status);
+  const rep = LANES.findIndex((l) => l.key === 'repairing');
+  return LANES[i >= 0 && i < rep && answered.value ? rep : i + 1] || null;
+});
 const sysNames = computed(() => (j.value?.system_ids || []).map((id) => locName(systems.value.find((s) => s.id === id), locale.value)).filter(Boolean));
 const FUEL = computed(() => [t('rp.fuel0'), '¼', '½', '¾', t('rp.fuel4')]);
 const photos = (kind) => (j.value?.photos || []).filter((p) => p.kind === kind);
@@ -583,6 +592,7 @@ async function removePhoto(p) {
               <dt>{{ $t('job.technicians') }}</dt>
               <dd>
                 {{ j.technicians.map((x) => x.user?.full_name).join(', ') || $t('rp.noTech') }}
+                <a v-if="manage && open && !j.closed_at" href="#" class="ml-2 tap-link" data-testid="assign-tech" @click.prevent="openEdit">{{ $t(j.technicians.length ? 'c.edit' : 'rp.assignTech') }}</a>
                 <div v-if="app.feat('commission') && shareText && (canShare || app.can('reports.finance'))" class="small muted">{{ $t('rc.shares') }}: {{ shareText }}<a v-if="canShare" href="#" class="ml-2" @click.prevent="openShares">{{ $t('c.edit') }}</a></div>
               </dd>
               <template v-if="j.started_at"><dt>{{ $t('job.startedAt') }}</dt><dd>{{ dateTime(j.started_at) }}</dd></template>

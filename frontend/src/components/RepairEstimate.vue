@@ -61,7 +61,8 @@ const requestRows = computed(() => (props.job.part_requests || []).map((r) => {
   const l = (props.job.estimate_lines || []).find((x) => x.id === r.estimate_line_id);
   return { ...r, name: l?.description || '–', sku: l?.product?.sku, on_hand: r.status === 'requested' ? props.job.parts_on_hand?.[r.product_id] : null };
 }));
-const PART_TONE = { requested: 'warning', issued: 'success', partially_returned: 'info', returned: 'neutral', consumed: 'neutral' };
+const partState = (l) => (l.part_status === 'issued' && (l.issued_qty || 0) < l.qty ? 'partly_issued' : l.part_status); // เบิก 1/2 ไม่ใช่ "เบิกแล้ว"
+const PART_TONE = { requested: 'warning', partly_issued: 'warning', issued: 'success', partially_returned: 'info', returned: 'neutral', consumed: 'neutral' };
 const issuable = (l) => l.line_type === 'part' && l.status === 'approved';
 const onHand = (l) => props.job.parts_on_hand?.[l.product_id];
 const warehouses = ref([]);
@@ -72,7 +73,7 @@ async function openIssue(l, dir) {
     try { warehouses.value = (await api.get('/warehouses', { active: 1 })).rows; } catch (e) { app.fail(e); }
   }
   const max = dir > 0 ? l.qty - (l.issued_qty || 0) - waiting(l) : (l.issued_qty || 0);
-  iss.value = { show: true, line: l, dir, max, qty: String(Math.min(1, max) || ''), warehouse_id: jobWarehouse.value || [...warehouses.value].sort((a, b) => a.id - b.id)[0]?.id || null };
+  iss.value = { show: true, line: l, dir, max, qty: String((dir === -1 ? Math.min(1, max) : Math.min(max, onHand(l) || max)) || ''), warehouse_id: jobWarehouse.value || [...warehouses.value].sort((a, b) => a.id - b.id)[0]?.id || null };
 }
 const issQtyOk = computed(() => /^\d+$/.test(iss.value.qty || '') && Number(iss.value.qty) >= 1 && Number(iss.value.qty) <= iss.value.max);
 function saveIssue() {
@@ -283,6 +284,7 @@ function openAnswer() {
 }
 const setAll = (v) => { for (const k of Object.keys(a.value.decision)) a.value.decision[k] = v; };
 const aApproved = computed(() => pending.value.filter((l) => a.value.decision?.[l.id]).reduce((s, l) => s + (l.line_total_thb || 0), 0));
+const aZero = computed(() => pending.value.filter((l) => a.value.decision?.[l.id] && l.line_type !== 'customer_part' && !l.warranty_id && !l.line_total_thb).length); // ลืมใส่ราคา: เตือน ไม่บล็อก (ทำฟรีได้)
 const aDeclined = computed(() => pending.value.filter((l) => !a.value.decision?.[l.id]).reduce((s, l) => s + (l.line_total_thb || 0), 0));
 const limitOn = computed(() => meta.value.extra_auto_approve_thb > 0 && (props.job.approvals || []).length > 0);
 const channels = computed(() => ['in_store', 'whatsapp', ...(limitOn.value ? ['within_limit'] : [])]);
@@ -334,7 +336,7 @@ function saveAnswer() {
           <span class="ic-tile" :class="l.line_type === 'customer_part' ? 'tone-violet' : l.line_type === 'part' ? 'tone-info' : 'tone-primary'"><v-icon :icon="TYPE_ICON[l.line_type]" /></span>
           <div class="min0">
             <div class="font-weight-medium wrap">{{ l.description }}</div>
-            <div class="small muted ell meta">
+            <div class="small muted wrap meta">
               <span v-if="l.warranty_id" class="claim" :title="claimOf(l) ? warrantyLabel(claimOf(l)) : ''">{{ $t('rc.claimTag') }}<template v-if="claimOf(l)?.job"> {{ claimOf(l).job.number }}</template></span>
               <span v-if="l.is_diagnosis" class="claim diag">{{ $t('est.diag') }}</span>
               {{ $t(`est.type.${l.line_type}`) }}<template v-if="l.product?.sku"> · {{ l.product.sku }}</template>
@@ -351,7 +353,7 @@ function saveAnswer() {
               <span class="bar" :aria-label="$t('rc.issued', { a: l.issued_qty || 0, b: l.qty })"><span :style="{ width: `${Math.min(100, ((l.issued_qty || 0) / l.qty) * 100)}%` }" :class="{ full: (l.issued_qty || 0) >= l.qty }" /></span>
               <span class="small" :class="(l.issued_qty || 0) >= l.qty ? 'text-success' : 'muted'">{{ $t('rc.issued', { a: l.issued_qty || 0, b: l.qty }) }}</span>
               <span v-if="onHand(l) != null && open" class="small muted">· {{ $t('rc.onHand', { n: num(onHand(l)) }) }}</span>
-              <span v-if="l.part_status" class="chip sm" :class="`tone-${PART_TONE[l.part_status]}`" data-testid="part-status">{{ $t(`pr.st.${l.part_status}`) }}</span>
+              <span v-if="l.part_status" class="chip sm" :class="`tone-${PART_TONE[partState(l)]}`" data-testid="part-status">{{ $t(`pr.st.${partState(l)}`) }}</span>
               <v-btn v-if="canAsk && open && (l.issued_qty || 0) + waiting(l) < l.qty" size="small" variant="tonal" color="primary" prepend-icon="mdi-hand-extended-outline" class="ml-1" @click="openIssue(l, 2)">{{ $t('pr.ask') }}</v-btn>
               <template v-if="canTake && open">
                 <v-btn v-if="(l.issued_qty || 0) + waiting(l) < l.qty" size="small" variant="tonal" color="primary" prepend-icon="mdi-tray-arrow-up" class="ml-1" @click="openIssue(l, 1)">{{ $t('rc.issue') }}</v-btn>
@@ -578,6 +580,7 @@ function saveAnswer() {
             <div><span class="muted">{{ $t('est.sumApproved') }}</span><b class="num">฿{{ thb(aApproved) }}</b></div>
             <div><span class="muted">{{ $t('est.sumDeclined') }}</span><span class="num muted">฿{{ thb(aDeclined) }}</span></div>
           </div>
+          <div v-if="aZero" class="alert-soft zero mt-3" role="alert" data-testid="zero-price"><v-icon icon="mdi-alert-outline" size="18" />{{ $t('est.zeroPrice', { n: aZero }) }}</div>
 
           <div class="lbl mt-4">{{ $t('est.channel') }}</div>
           <v-radio-group v-model="a.channel" inline hide-details density="compact" color="primary">
@@ -636,6 +639,8 @@ function saveAnswer() {
 .form > * { align-self: start; }
 .span2 { grid-column: span 2; }
 .types { flex-wrap: wrap; height: auto !important; }
+.types :deep(.v-btn) { height: 40px; }
+.alert-soft.zero { color: var(--c-warning); background: var(--c-warning-soft); font-size: var(--fs-sm); }
 .picked { display: flex; align-items: center; gap: var(--sp-2); border: 1px solid var(--c-border); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
 .alert-soft { display: flex; gap: var(--sp-2); align-items: center; font-size: var(--fs-xs); color: var(--c-muted); background: var(--c-hover); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
 .total { font-size: var(--fs-md); }

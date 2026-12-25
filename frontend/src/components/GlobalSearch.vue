@@ -117,11 +117,11 @@ defineExpose({ show });
 </template>
 
 <style scoped>
-.gs-trigger { display: flex; align-items: center; gap: var(--sp-2); height: 38px; width: min(380px, 40vw); padding: 0 var(--sp-3); border-radius: var(--r-sm); background: var(--c-surface-2); border: 1px solid var(--c-border); color: var(--c-faint); font-size: var(--fs-sm); }
+.gs-trigger { display: flex; align-items: center; gap: var(--sp-2); height: 38px; width: min(380px, 40vw); min-width: 38px; flex-shrink: 1; padding: 0 var(--sp-3); border-radius: var(--r-sm); background: var(--c-surface-2); border: 1px solid var(--c-border); color: var(--c-faint); font-size: var(--fs-sm); }
 .gs-trigger:hover { border-color: var(--c-border-strong); }
 .gs-trigger:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
-.gs-ph { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kbd { font-size: 12px; border: 1px solid var(--c-border-strong); border-radius: 4px; padding: 0 5px; color: var(--c-faint); font-family: inherit; white-space: nowrap; }
+.gs-ph { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.kbd { flex: none; font-size: 12px; border: 1px solid var(--c-border-strong); border-radius: 4px; padding: 0 5px; color: var(--c-faint); font-family: inherit; white-space: nowrap; }
 .gs-panel { margin-top: 10vh; background: var(--c-surface); border: 1px solid var(--c-border-strong); border-radius: var(--r-md); box-shadow: var(--shadow-overlay); overflow: hidden; }
 .gs-input { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-4); height: 56px; border-bottom: 1px solid var(--c-border); }
 .gs-input input { flex: 1; outline: none; font-size: var(--fs-md); color: var(--c-text); background: transparent; }

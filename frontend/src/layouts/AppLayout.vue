@@ -157,7 +157,7 @@ async function changePassword() {
     </router-link>
     <div class="ml-2 ml-md-4 d-flex align-center ga-3 min-w-0 top-search">
       <GlobalSearch />
-      <v-chip v-if="isTest" color="warning" prepend-icon="mdi-flask-outline">{{ $t('c.testMode') }}</v-chip>
+      <v-chip v-if="isTest" color="warning" prepend-icon="mdi-flask-outline" class="test-chip" :title="$t('c.testMode')"><span class="test-t">{{ $t('c.testMode') }}</span></v-chip>
     </div>
     <v-spacer />
     <div v-if="app.rates.LAK || app.rates.USD" class="rates d-none d-lg-flex">
@@ -250,20 +250,30 @@ async function changePassword() {
 .top-brand .tk-logo { width: 38px; height: 38px; padding: 2px; }
 .min-w-0 { min-width: 0; }
 .topbar { background: var(--c-bg) !important; border-bottom: 1px solid var(--c-border) !important; }
-.rates { gap: var(--sp-4); font-size: var(--fs-xs); color: var(--c-muted); margin-right: var(--sp-3); font-variant-numeric: tabular-nums; }
+.rates, .test-chip { flex: none; white-space: nowrap; }
+.top-search { flex: 0 1 auto; } /* จอแคบ: ช่องค้นหาหดก่อน ไม่ทับป้าย/เรต */
+.rates { margin-left: var(--sp-3); gap: var(--sp-4); font-size: var(--fs-xs); color: var(--c-muted); margin-right: var(--sp-3); font-variant-numeric: tabular-nums; }
 .rates b { color: var(--c-text); font-weight: 600; }
-.user { display: flex; align-items: center; gap: var(--sp-2); padding: 4px 8px; border-radius: var(--r-sm); }
+.user { flex: none; white-space: nowrap; display: flex; align-items: center; gap: var(--sp-2); padding: 4px 8px; border-radius: var(--r-sm); }
 .user:hover { background: var(--c-hover); }
 /* จอ 320–380px: ปุ่มผู้ใช้เคยเกินขอบขวา 8px → ซ่อนลูกศร ลดระยะ */
 @media (max-width: 380px) { .user { padding: 4px; margin-right: 4px !important; } .user .v-icon { display: none; } .lang-btn { margin-left: 0 !important; margin-right: 0 !important; } }
 .user b { font-size: 13px; font-weight: 600; line-height: 1.2; }
 .user small { font-size: 12px; color: var(--c-muted); line-height: 1.2; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--c-steel-soft); color: var(--c-text); border: 1px solid var(--c-border-strong); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+/* มือถือ: ป้ายชุดทดสอบเหลือไอคอน — ข้อความเคยดันเมนูผู้ใช้หลุดขอบขวา */
+@media (max-width: 599px) {
+  .test-chip { padding: 0; width: 20px; justify-content: center; background: none; }
+  .top-search { gap: 4px !important; }
+  .test-chip :deep(.v-chip__prepend) { margin: 0; }
+  .test-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 /* จอ ≤420px (360): ปุ่มบนแถบไม่ทับกัน — ช่องค้นหาไม่ถูกบีบ, ปุ่มภาษาเหลือไอคอน (UX close-out T5) */
 @media (max-width: 420px) {
   .top-search { flex-shrink: 0; margin-left: 4px !important; }
   .lang-btn { min-width: 40px !important; padding: 0 8px !important; margin: 0 !important; }
-  .lang-btn .lang-t { display: none; }
+  .lang-btn .lang-t, .user .v-icon { display: none; }
+  .user { padding: 4px; margin-right: 4px !important; }
   .lang-btn :deep(.v-btn__prepend) { margin: 0 !important; }
 }
 </style>
