@@ -39,7 +39,7 @@ test('sales assigns a technician on the job page, is warned about a ฿0 line, t
   await api(request, 'POST', `/jobs/${job.id}/estimate-lines`, { line_type: 'labor', description: 'Forgot the price', qty: 1, unit_price_thb: 0 });
   await api(request, 'POST', `/jobs/${job.id}/estimate-lines`, { line_type: 'part', product_id: D.part.id, qty: 2 });
   const sales = await as(browser, 'sales', `/repairs/${job.id}`);
-  await expect(sales.getByRole('button', { name: 'Next: Awaiting customer approval' })).toBeVisible();
+  await expect(sales.getByRole('button', { name: 'Next: Record customer answer' })).toBeVisible();
   await sales.getByTestId('assign-tech').click();
   await dialog(sales).locator('.v-select').filter({ hasText: 'Technicians' }).click();
   await sales.locator('.v-overlay--active .v-list-item').filter({ hasText: /^Test technician$/ }).click();
@@ -47,7 +47,7 @@ test('sales assigns a technician on the job page, is warned about a ฿0 line, t
   await sales.locator('.v-card').filter({ hasText: 'Edit check-in' }).getByRole('button', { name: 'Save' }).last().click();
   await expect(sales.locator('dd', { has: sales.getByTestId('assign-tech') })).toContainText('Test technician');
 
-  await sales.getByRole('button', { name: 'Record customer answer' }).click();
+  await sales.getByTestId('next-step').click(); // ปุ่มหลักเปิดหน้าต่างเดียวกับในใบประเมิน
   await expect(dialog(sales).getByTestId('zero-price')).toContainText('1 line(s) priced ฿0');
   await shot(sales, 'zero-price');
   await dialog(sales).getByRole('checkbox').check();

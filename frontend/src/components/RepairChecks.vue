@@ -14,7 +14,8 @@ import SendMenu from './SendMenu.vue';
 import { dateTime, date, num, locName } from '../utils/format';
 import { plateOf, carOf } from '../utils/repair';
 
-const props = defineProps({ job: { type: Object, required: true } });
+// part: inspect = ใบตรวจรถ + ผลกวดวิเคราะ (ก่อนใบประเมิน) · qc = ตรวจก่อนปิดบิล (หลังใบประเมิน)
+const props = defineProps({ job: { type: Object, required: true }, part: { type: String, required: true } });
 const emit = defineEmits(['changed']);
 const app = useApp();
 const { t, locale } = useI18n();
@@ -298,9 +299,10 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
 </script>
 
 <template>
-  <div class="d-flex flex-column ga-4">
+  <!-- contents: ส่วนที่ซ่อนอยู่ไม่ทิ้งช่องว่างในคอลัมน์ -->
+  <div class="parts">
     <!-- ผลกวดวิเคราะ (เก็บเงิน · workflow C) -->
-    <section v-if="showDiag" class="card card-pad">
+    <section v-if="part === 'inspect' && showDiag" class="card card-pad">
       <div class="sec-head d-flex align-center ga-2 mb-2 flex-wrap">
         <div class="section-title mb-0"><v-icon icon="mdi-stethoscope" size="18" class="muted" /> {{ $t('dg.title') }}</div>
         <span v-if="dgDraft" class="chip tone-primary">{{ $t('ck.draft') }}</span>
@@ -338,7 +340,7 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
 
     <!-- ใบตรวจรถ (ฟรี) -->
     <!-- ใบตรวจรถฟรี: สวิตช์ inspection (C64) ปิด = ซ่อน เว้นงานที่มีใบตรวจอยู่แล้ว -->
-    <section v-if="app.feat('inspection') || insDraft || insDone" class="card card-pad">
+    <section v-if="part === 'inspect' && (app.feat('inspection') || insDraft || insDone)" class="card card-pad">
       <div class="sec-head d-flex align-center ga-2 mb-2 flex-wrap">
         <div class="section-title mb-0"><v-icon icon="mdi-clipboard-check-outline" size="18" class="muted" /> {{ $t('ck.insTitle') }}</div>
         <span v-if="insDraft" class="chip tone-primary">{{ $t('ck.draft') }}</span>
@@ -401,7 +403,7 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
     </section>
 
     <!-- QC ก่อนปิดบิล -->
-    <section v-if="showQc" class="card card-pad">
+    <section v-if="part === 'qc' && showQc" class="card card-pad">
       <div class="sec-head d-flex align-center ga-2 mb-2 flex-wrap">
         <div class="section-title mb-0"><v-icon icon="mdi-shield-check-outline" size="18" class="muted" /> {{ $t('ck.qc') }}</div>
         <span class="chip" :class="`tone-${qcTone}`">{{ qcText }}</span>
@@ -625,6 +627,7 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
 </template>
 
 <style scoped>
+.parts { display: contents; }
 .chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .tn { font-variant-numeric: tabular-nums; }
 .min0 { min-width: 0; } .nowrap { white-space: nowrap; }

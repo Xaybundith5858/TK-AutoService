@@ -45,6 +45,10 @@ test('desktop: 6 stages in one row, current ring, received time, promised time; 
   const ys = await s.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
   expect(new Set(ys).size).toBe(1); // แถวเดียว
 
+  // C79: ยังไม่มีรายการประเมิน → ขั้น "รอ…" กดไม่ได้
+  await expect(s.nth(1)).toBeDisabled(); await expect(s.nth(2)).toBeDisabled();
+  await api(request, 'POST', `/jobs/${D.job.id}/estimate-lines`, { line_type: 'labor', description: 'E2E TL', qty: 1, unit_price_thb: 10000 });
+  await page.reload();
   await s.nth(1).click(); // ไปขั้นรอลูกค้าอนุมัติ (ไปข้างหน้า ไม่ถามยืนยัน)
   await expect(s.nth(1)).toHaveClass(/cur/);
   await expect(s.nth(0)).toHaveClass(/done/);

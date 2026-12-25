@@ -184,6 +184,13 @@ function setRepairStatus(id, data, user) {
     // R-2: เริ่มซ่อมครั้งแรกได้เมื่อลูกค้าตอบใบประเมินแล้ว (C27) และมัดจำครบหรือผู้จัดการอนุญาต (RQ-1)
     // เริ่มไปแล้ว (ย้ายกลับมาซ่อมต่อ/ซ่อมเพิ่ม) ไม่ตรวจซ้ำ — ยอดมัดจำที่ขึ้นตามรอบซ่อมเพิ่มแสดงเป็นยอดค้าง ไม่หยุดงานที่ทำอยู่
     if (to === 'repairing' && !job.started_at) await estimate.assertCanStart(job, t);
+    // C79: ขั้น "รอ…" ต้องมีสิ่งที่รอจริง — ไม่งั้นรถค้างบนกระดานโดยไม่มีใครตาม
+    if (to === 'awaiting_approval' && !(await JobEstimateLine.count({ where: { job_id: job.id, status: 'pending' }, transaction: t }))) {
+      throw conflict('NO_PENDING_LINES', 'Add estimate lines for the customer to answer first');
+    }
+    if (to === 'awaiting_parts' && !(await JobEstimateLine.count({ where: { job_id: job.id, status: 'approved', line_type: ['part', 'customer_part'] }, transaction: t }))) {
+      throw conflict('NO_APPROVED_PARTS', 'No approved part to wait for');
+    }
     const patch = { repair_status: to, status: legacyStatus(to) };
     if (to === 'repairing' && !job.started_at) patch.started_at = new Date();
     await job.update(patch, { transaction: t });

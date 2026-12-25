@@ -2240,12 +2240,16 @@ test('งานซ่อม R-1: ใบรับรถ (ไม่มีบิล
   await fail('technician2', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' }, 403, 'NOT_ASSIGNED');
   await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'xx' }, 400, 'INVALID_STATUS');
   await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'delivered' }, 409, 'REPAIR_NEEDS_BILL');
+  // C79: ยังไม่มีรายการประเมิน/อะไหล่ที่อนุมัติ → ไปขั้น "รอ…" ไม่ได้
+  await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'awaiting_approval' }, 409, 'NO_PENDING_LINES');
+  await fail('manager', 'post', `/jobs/${j.id}/repair-status`, { status: 'awaiting_parts' }, 409, 'NO_APPROVED_PARTS');
+  const rej = await ok('sales', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'customer_part', description: 'ລາຍການທີ່ລູກຄ້າບໍ່ເອົາ' });
+  await fail('manager', 'post', `/jobs/${j.id}/repair-status`, { status: 'awaiting_parts' }, 409, 'NO_APPROVED_PARTS'); // มีอะไหล่แต่ลูกค้ายังไม่ตอบ
   let r = await ok('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'awaiting_approval' });
   assert.deepEqual([r.repair_status, r.status, r.started_at], ['awaiting_approval', 'in_progress', null]);
   // R-2: เริ่มซ่อมต้องมีคำตอบลูกค้าก่อน (C27) — อะไหล่ลูกค้าเอามา (ไม่เข้าบิล ไม่แตะเงิน) อนุมัติหน้าร้าน
   await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' }, 409, 'APPROVAL_REQUIRED');
   // C42: ลูกค้าปฏิเสธทุกรายการ → มีคำตอบแล้วแต่ยังเริ่มซ่อมไม่ได้
-  const rej = await ok('sales', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'customer_part', description: 'ລາຍການທີ່ລູກຄ້າບໍ່ເອົາ' });
   await ok('sales', 'post', `/jobs/${j.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: [], declined_ids: rej.estimate_lines.map((x) => x.id) });
   await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' }, 409, 'NO_APPROVED_WORK');
   const cp = await ok('sales', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'customer_part', description: 'ຜ້າເບຣກລູກຄ້າເອົາມາ' });

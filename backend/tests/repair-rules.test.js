@@ -195,7 +195,7 @@ test('QC: เฉพาะผู้จัดการ เจ้าของ ห�
 
 test('QC ไม่ผ่าน: ต้องบอกเหตุผล งานกลับไปซ่อม และเก็บรอบเดิม', async () => {
   const j = await startedJob();
-  await ok('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'awaiting_parts' });
+  await ok('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'inspecting' }); // ขั้นใดก็ได้ที่ไม่ใช่กำลังซ่อม
   const bad = await qc(j.id, 'fail');
   assert.equal(bad.res.status, 400, JSON.stringify(bad.res.body).slice(0, 200));
   assert.equal(bad.res.body.error.code, 'QC_REASON_REQUIRED');

@@ -304,6 +304,7 @@ function saveAnswer() {
   const url = `/jobs/${props.job.id}/estimate-approvals`;
   run(() => (x.file ? api.upload(url, x.file, { data: JSON.stringify(data) }) : api.post(url, data)), t('est.saved')).then((ok) => { if (ok) a.value.show = false; });
 }
+defineExpose({ openAdd, openAnswer }); // ปุ่มหลักหัวหน้างานเรียกหน้าต่างเดียวกัน
 </script>
 
 <template>
@@ -325,7 +326,7 @@ function saveAnswer() {
         </v-menu>
       </v-btn-group>
       <SendMenu v-if="manage && open && pending.length" testid="est-send" :items="sendItems" />
-      <v-btn v-if="manage && open && pending.length" class="sec-main" variant="flat" color="primary" prepend-icon="mdi-check-decagram-outline" @click="openAnswer">{{ $t('est.record') }}</v-btn>
+      <v-btn v-if="manage && open && pending.length" class="sec-main" variant="tonal" color="primary" prepend-icon="mdi-check-decagram-outline" @click="openAnswer">{{ $t('est.record') }}</v-btn>
     </div>
 
     <div v-if="!lines.length" class="empty muted">{{ $t('est.empty') }}</div>

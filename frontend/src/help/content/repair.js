@@ -44,6 +44,7 @@ export default [
     ],
     shots: [{ src: 'repairs-board', caption: T('ກະດານງານສ້ອມ (ຂໍ້ມູນຕົວຢ່າງ)', 'กระดานงานซ่อม (ข้อมูลตัวอย่าง)', 'Repair board (sample data)'), marks: [T('ຮັບລົດໃໝ່ / ໂຫຼດໃໝ່', 'รับรถใหม่ / โหลดใหม่', 'Check in / refresh')] }],
     rules: [
+      T('[[rp.st.awaiting_approval]] ຕ້ອງມີລາຍການປະເມີນທີ່ລໍຖ້າລູກຄ້າຕອບ. [[rp.st.awaiting_parts]] ຕ້ອງມີອາໄຫຼ່ທີ່ລູກຄ້າອະນຸມັດແລ້ວ.', '[[rp.st.awaiting_approval]] ต้องมีรายการประเมินที่รอลูกค้าตอบ · [[rp.st.awaiting_parts]] ต้องมีอะไหล่ที่ลูกค้าอนุมัติแล้ว', '[[rp.st.awaiting_approval]] needs an estimate line waiting for an answer. [[rp.st.awaiting_parts]] needs an approved part.'),
       T('ຊ່າງຍ້າຍໄດ້ສະເພາະງານທີ່ມອບໃຫ້ຕົນ.', 'ช่างย้ายได้เฉพาะงานที่มอบให้ตน', 'Technicians can only move their own jobs.'),
       T('ຍ້າຍໄປ [[rp.st.repairing]] ຄັ້ງທຳອິດ ຕ້ອງມີຄຳຕອບລູກຄ້າ ແລະ ມັດຈຳຄົບ (ຫຼື ຜູ້ຈັດການອະນຸຍາດ).', 'ย้ายไป [[rp.st.repairing]] ครั้งแรก ต้องมีคำตอบลูกค้าและมัดจำครบ (หรือผู้จัดการอนุญาต)', 'The first move to [[rp.st.repairing]] needs the customer\'s answer and the full deposit (or a manager\'s permission).'),
     ],

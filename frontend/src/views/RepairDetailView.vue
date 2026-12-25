@@ -15,6 +15,7 @@ import RepairEstimate from '../components/RepairEstimate.vue';
 import RepairNotes from '../components/RepairNotes.vue';
 import RepairHistory from '../components/RepairHistory.vue';
 import RepairChecks from '../components/RepairChecks.vue';
+import RepairPhotos from '../components/RepairPhotos.vue';
 import PaymentLines from '../components/PaymentLines.vue';
 import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
@@ -25,7 +26,7 @@ import MoneyInput from '../components/MoneyInput.vue';
 import D from '../utils/decimal';
 import { payCurrency } from '../utils/changePlan';
 import { dateTime, date, num, thb, locName, toLocalInput, fromLocalInput, newRef, today } from '../utils/format';
-import { LANES, STEPS, laneOf, plateOf, carOf, isBackward } from '../utils/repair';
+import { STEPS, laneOf, plateOf, carOf, isBackward } from '../utils/repair';
 
 const props = defineProps({ id: { type: String, required: true } });
 const app = useApp();
@@ -81,10 +82,15 @@ const answered = computed(() => {
   const ls = j.value?.estimate_lines || [];
   return (j.value?.approvals || []).length > 0 && ls.some((l) => l.status === 'approved' && !l.is_diagnosis) && !ls.some((l) => l.status === 'pending');
 });
-const nextLane = computed(() => {
-  const i = LANES.findIndex((l) => l.key === j.value?.repair_status);
-  const rep = LANES.findIndex((l) => l.key === 'repairing');
-  return LANES[i >= 0 && i < rep && answered.value ? rep : i + 1] || null;
+// ปุ่มหลักหัวหน้า = งานที่ต้องทำจริงก่อนถึงขั้นซ่อม (C79): ไม่มีรายการ → เพิ่มรายการ · รอลูกค้า → บันทึกคำตอบ · ตอบแล้ว → เริ่มซ่อม
+// ช่างไม่มีสิทธิ์สองอย่างแรก → ไม่แสดงปุ่ม (ทำต่อที่การ์ดบันทึกของช่าง)
+const estRef = ref(null);
+const nextStep = computed(() => {
+  if (!mine.value || !open.value || j.value.closed_at || STEPS.indexOf(j.value.repair_status) >= STEPS.indexOf('repairing')) return null;
+  if (answered.value) return { icon: laneOf('repairing').icon, label: t('rp.st.repairing'), blocked: !!startBlock.value, run: () => move('repairing') };
+  if (!manage) return null;
+  if (pendingCount.value) return { icon: 'mdi-check-decagram-outline', label: t('est.record'), run: () => estRef.value?.openAnswer() };
+  return canClose.value ? null : { icon: 'mdi-plus', label: t('rp.addEstimate'), run: () => estRef.value?.openAdd() };
 });
 const sysNames = computed(() => (j.value?.system_ids || []).map((id) => locName(systems.value.find((s) => s.id === id), locale.value)).filter(Boolean));
 const FUEL = computed(() => [t('rp.fuel0'), '¼', '½', '¾', t('rp.fuel4')]);
@@ -153,7 +159,7 @@ const onChanged = (job) => { j.value = { ...j.value, ...job }; };
 // เหตุที่ยังเริ่มซ่อมไม่ได้ (server ตรวจซ้ำ: C27 ต้องมีคำตอบลูกค้า · RQ-1 มัดจำครบหรือผู้จัดการอนุญาต)
 const startBlock = computed(() => {
   if (!j.value || !open.value || j.value.started_at || j.value.repair_status === 'repairing') return '';
-  if (!(j.value.approvals || []).length) return t('dep.needAnswer');
+  if (!(j.value.approvals || []).length) return t(pendingCount.value ? 'dep.needAnswer' : 'rp.needLines');
   if (!(j.value.estimate_lines || []).some((l) => l.status === 'approved' && !l.is_diagnosis)) return t('err.NO_APPROVED_WORK');
   if (!j.value.technicians.length) return t('err.NO_TECHNICIAN');
   if (dep.value && dep.value.short_thb > 0 && !dep.value.waived) return t('dep.blocked', { a: `฿${thb(dep.value.short_thb)}` });
@@ -300,8 +306,15 @@ const stepDisabled = (s) => {
   if (!open.value || busy.value || s === j.value.repair_status) return true;
   if (s === 'ready') return !canClose.value || !!closeBlock.value;
   if (s === 'delivered') return !canHandover.value;
-  return !mine.value || !!j.value.closed_at || (s === 'repairing' && !!startBlock.value);
+  return !mine.value || !!j.value.closed_at || !!stepWhy(s);
 };
+// เหตุที่ไปขั้นนั้นยังไม่ได้ (C79 — server ตรวจซ้ำ) · แสดงเป็น title ของขั้น
+function stepWhy(s) {
+  if (!open.value || j.value.closed_at || s === j.value.repair_status) return '';
+  if (s === 'awaiting_approval' && !pendingCount.value) return t('err.NO_PENDING_LINES');
+  if (s === 'awaiting_parts' && !approvedLines.value.some((l) => l.line_type !== 'labor')) return t('err.NO_APPROVED_PARTS');
+  return s === 'repairing' ? startBlock.value : '';
+}
 // ----- ใบแจ้งหนี้งานซ่อม A4 (R-3 หัวข้อ 6): รถ, เลขไมล์เข้า/ออก, รายการที่คิดจริง, มัดจำ/รับเงิน, เงื่อนไขประกัน -----
 const printDoc = ref(null);
 const { docLang, docPick, dt } = useDocLang(); // ภาษาเอกสาร (กฎ D53)
@@ -340,7 +353,6 @@ function openInvoice() {
     signatures: [dt('doc.signCustomer'), dt('rc.signShop')],
   };
 }
-const showNext = computed(() => mine.value && open.value && nextLane.value && !j.value.closed_at && !['ready', 'delivered'].includes(nextLane.value.key));
 const ownWarranties = computed(() => j.value?.warranties || []);
 const wActive = (w) => (!w.end_date || w.end_date >= today());
 
@@ -444,7 +456,7 @@ async function removePhoto(p) {
           <v-btn variant="outlined" prepend-icon="mdi-file-document-outline" @click="openInvoice">{{ $t('rc.invoice') }}</v-btn>
           <v-btn variant="outlined" prepend-icon="mdi-printer-outline" :to="hwConfig(app.settings).a4 ? `/orders/${j.order_id}?print=receipt` : `/receipt/${j.order_id}`" target="_blank">{{ $t('rc.receipt') }}</v-btn>
         </template>
-        <v-btn v-if="showNext" variant="flat" color="primary" :prepend-icon="nextLane.icon" :loading="busy" :disabled="nextLane.key === 'repairing' && !!startBlock" @click="move(nextLane.key)">{{ $t('rp.next', { s: $t(`rp.st.${nextLane.key}`) }) }}</v-btn>
+        <v-btn v-if="nextStep" variant="flat" color="primary" :prepend-icon="nextStep.icon" :loading="busy" :disabled="nextStep.blocked" data-testid="next-step" @click="nextStep.run()">{{ $t('rp.next', { s: nextStep.label }) }}</v-btn>
         <v-btn v-if="canClose && j.repair_status !== 'ready'" variant="flat" color="primary" prepend-icon="mdi-receipt-text-check-outline" :loading="busy" :disabled="!!closeBlock" :title="closeBlock" @click="openClose">{{ $t('rc.close') }}</v-btn>
         <v-btn v-if="canHandover" variant="flat" color="primary" prepend-icon="mdi-car-key" :loading="busy" @click="openHandover">{{ $t('rc.handover') }}</v-btn>
       </PageHeader>
@@ -454,7 +466,7 @@ async function removePhoto(p) {
         <button
           v-for="(s, i) in STEPS" :key="s" type="button" role="listitem" class="tl-step"
           :class="{ done: stepDone(s, i), cur: s === j.repair_status && !stepDone(s, i) }"
-          :disabled="stepDisabled(s)" :aria-current="s === j.repair_status ? 'step' : undefined" @click="stepClick(s)"
+          :disabled="stepDisabled(s)" :title="stepWhy(s) || undefined" :aria-current="s === j.repair_status ? 'step' : undefined" @click="stepClick(s)"
         >
           <span class="tl-dot"><v-icon :icon="stepDone(s, i) ? 'mdi-check' : stepIcon(s)" size="18" /></span>
           <span class="tl-lb">{{ $t(`rp.st.${s}`) }}</span>
@@ -502,33 +514,18 @@ async function removePhoto(p) {
             </div>
           </section>
 
-          <RepairChecks :job="j" @changed="onChanged" />
+          <!-- ลำดับตามงานจริง (C80): รับรถ → ตรวจ/พบอะไร → ราคา → QC → รูปหลังซ่อม (สองอย่างหลังแสดงเมื่อเริ่มซ่อมแล้ว) -->
+          <RepairPhotos :job="j" kind="before" :can-add="mine && open" :can-remove="mine && open && !j.closed_at" :loading="uploading === 'before'" @upload="upload('before', $event)" @remove="removePhoto" />
 
-          <RepairEstimate :job="j" @changed="onChanged" />
+          <RepairChecks part="inspect" :job="j" @changed="onChanged" />
 
           <RepairNotes :job="j" @changed="onChanged" />
 
-          <section class="card card-pad">
-            <div class="section-title">{{ $t('rp.photos') }}</div>
-            <div class="ph-cols">
-              <div v-for="kind in ['before', 'after']" :key="kind">
-                <div class="d-flex align-center mb-2">
-                  <span class="font-weight-medium">{{ kind === 'before' ? $t('rp.photosBefore') : $t('rp.photosAfter') }}</span><v-spacer />
-                  <v-btn v-if="mine && open" tag="label" variant="text" size="small" color="primary" prepend-icon="mdi-camera-plus-outline" :loading="uploading === kind">
-                    {{ $t('job.addPhoto') }}
-                    <input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden @change="upload(kind, $event)">
-                  </v-btn>
-                </div>
-                <div v-if="!photos(kind).length" class="no-photo muted">{{ $t('job.noPhoto') }}</div>
-                <div v-else class="thumbs">
-                  <div v-for="p in photos(kind)" :key="p.id" class="thumb">
-                    <a :href="p.path" target="_blank" rel="noopener"><img :src="p.path" :alt="kind" loading="lazy"></a>
-                    <v-btn v-if="mine && open && !j.closed_at" icon="mdi-close" size="x-small" variant="flat" class="rm" :aria-label="$t('c.delete')" @click="removePhoto(p)" />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
+          <RepairEstimate ref="estRef" :job="j" @changed="onChanged" />
+
+          <RepairChecks part="qc" :job="j" @changed="onChanged" />
+
+          <RepairPhotos v-if="j.started_at || photos('after').length" :job="j" kind="after" :can-add="mine && open" :can-remove="mine && open && !j.closed_at" :loading="uploading === 'after'" @upload="upload('after', $event)" @remove="removePhoto" />
         </div>
 
         <aside class="d-flex flex-column ga-4">
@@ -884,12 +881,6 @@ async function removePhoto(p) {
 .info dt { color: var(--c-muted); white-space: nowrap; } .info dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .tn { font-variant-numeric: tabular-nums; }
 .sum-row { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); padding: 2px 0; }
-.ph-cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
-.thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--sp-2); }
-.thumb { position: relative; aspect-ratio: 4 / 3; border: 1px solid var(--c-border); border-radius: var(--r-sm); overflow: hidden; }
-.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.thumb .rm { position: absolute; top: 4px; right: 4px; }
-.no-photo { border: 1px dashed var(--c-border); border-radius: var(--r-sm); padding: var(--sp-4); text-align: center; font-size: var(--fs-xs); }
 .hist { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-2) 0; text-decoration: none; color: inherit; border-top: 1px solid var(--c-border); }
 .hist:first-of-type { border-top: 0; }
 .min0 { min-width: 0; } .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -906,7 +897,6 @@ async function removePhoto(p) {
 @media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr); } }
 /* มือถือ (ช่างใช้หน้านี้ในอู่): แถบขั้นตอน 3×2 อ่านได้ครบ ไม่ตัดคำ, ปุ่มเล็กสูงอย่างน้อย 40px (critique: เดิม 11px + ปุ่ม 28px) */
 @media (max-width: 700px) {
-  .ph-cols { grid-template-columns: minmax(0, 1fr); }
   /* มือถือ: timeline 3×2 แถวละ 3 ขั้น (เส้นไม่ลากข้ามแถว) */
   .timeline { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: var(--sp-4); }
   .tl-step:nth-child(3n)::after { display: none; }
