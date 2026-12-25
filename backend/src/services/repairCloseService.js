@@ -224,6 +224,10 @@ function close(jobId, data, user) {
         const used = x.used_qty == null || x.used_qty === '' ? l.issued_qty : money.int(x.used_qty, `lines[${i}].used_qty`, 0, l.qty);
         let cost = l.issued_cost_thb;
         await assertSerialsFit(l, used, t);
+        // ใช้มากกว่าที่เบิก = เบิกเพิ่มตอนปิดบิล → ต้องเป็นคนที่เบิกได้ (RQ-10 ฝ่ายขายเบิกไม่ได้)
+        if (used > l.issued_qty && !can(user.role, 'jobs.approve') && !can(user.role, 'stock.manage')) {
+          throw forbidden('ISSUE_DENIED', 'Parts used are more than parts taken; a technician or the store must take them first', { line: l.id, issued: l.issued_qty, used });
+        }
         if (used > l.issued_qty) cost += await issueInner(job, l, used - l.issued_qty, data.warehouse_id, user, t);
         else if (used < l.issued_qty) cost -= await returnInner(job, l, l.issued_qty - used, user, t, { note: 'close' });
         await l.update({ used_qty: used, issued_qty: used, issued_cost_thb: cost }, { transaction: t });

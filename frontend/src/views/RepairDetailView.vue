@@ -182,6 +182,9 @@ function openClose() {
   };
 }
 const hoursOk = (v) => /^\d{1,3}(\.\d{1,2})?$/.test(v || '');
+// ฝ่ายขายเบิกอะไหล่ไม่ได้ (RQ-10): จำนวนที่ใช้ตอนปิดบิลไม่เกินที่เบิกแล้ว
+const mayIssue = app.can('jobs.approve') || app.can('stock.manage');
+const maxUsed = (l) => (mayIssue ? l.qty : (l.issued_qty || 0));
 const intOk = (v, max) => /^\d+$/.test(v || '') && Number(v) <= max;
 // ตัวอย่างยอดต่อบรรทัด (สูตรเดียวกับ server): ชั่วโมงคิด = min(จริง, อนุมัติ) × อัตรา ปัดครึ่งขึ้น · อะไหล่ = ใช้จริง × ราคา
 function closeTotal(l) {
@@ -195,7 +198,7 @@ function closeTotal(l) {
     return gross - Math.min(l.discount_thb || 0, gross);
   }
   if (l.line_type === 'part') {
-    if (!intOk(v, l.qty)) return null;
+    if (!intOk(v, maxUsed(l))) return null;
     const gross = Number(v) * (l.unit_price_thb || 0);
     return gross - Math.min(l.discount_thb || 0, gross);
   }
@@ -502,7 +505,7 @@ async function removePhoto(p) {
                 <div v-else class="thumbs">
                   <div v-for="p in photos(kind)" :key="p.id" class="thumb">
                     <a :href="p.path" target="_blank" rel="noopener"><img :src="p.path" :alt="kind" loading="lazy"></a>
-                    <v-btn v-if="mine && open" icon="mdi-close" size="x-small" variant="flat" class="rm" :aria-label="$t('c.delete')" @click="removePhoto(p)" />
+                    <v-btn v-if="mine && open && !j.closed_at" icon="mdi-close" size="x-small" variant="flat" class="rm" :aria-label="$t('c.delete')" @click="removePhoto(p)" />
                   </div>
                 </div>
               </div>
@@ -634,6 +637,7 @@ async function removePhoto(p) {
                   <template v-else-if="l.line_type === 'part'"> · {{ $t('rc.usedHint', { i: l.issued_qty || 0, a: l.qty }) }}</template>
                   <template v-else-if="l.line_type !== 'customer_part'"> · × {{ num(l.qty) }}</template>
                 </div>
+                <div v-if="l.line_type === 'part' && Number(cl.rows[l.id]) > maxUsed(l) && !mayIssue" class="small text-error">{{ $t('err.ISSUE_DENIED') }}</div>
                 <template v-if="l.line_type === 'part' && intOk(cl.rows[l.id], l.qty)">
                   <div v-if="Number(cl.rows[l.id]) === 0" class="small text-warning">{{ $t('rc.notUsed') }}<template v-if="l.issued_qty"> · {{ $t('rc.unusedBack', { n: l.issued_qty }) }}</template></div>
                   <div v-else-if="Number(cl.rows[l.id]) < (l.issued_qty || 0)" class="small muted">{{ $t('rc.unusedBack', { n: l.issued_qty - Number(cl.rows[l.id]) }) }}</div>
@@ -647,7 +651,7 @@ async function removePhoto(p) {
               />
               <v-text-field
                 v-else-if="l.line_type === 'part'" v-model="cl.rows[l.id]" :label="$t('rc.used')" inputmode="numeric"
-                density="compact" hide-details class="cl-in" :error="!intOk(cl.rows[l.id], l.qty)"
+                density="compact" hide-details class="cl-in" :error="!intOk(cl.rows[l.id], maxUsed(l))"
               />
               <span v-else class="cl-in" />
               <span class="amt tn">{{ l.line_type === 'customer_part' ? '–' : closeTotal(l) == null ? '…' : `฿${thb(closeTotal(l))}` }}</span>

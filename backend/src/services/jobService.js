@@ -19,7 +19,7 @@ function dateTime(v, name) {
 }
 
 async function setTechnicians(jobId, ids, t) {
-  if (!Array.isArray(ids)) return;
+  if (!Array.isArray(ids)) return null;
   const unique = [...new Set(ids.map(Number))];
   if (unique.length) {
     const found = await User.count({ where: { id: { [Op.in]: unique }, is_active: true }, transaction: t });
@@ -27,9 +27,10 @@ async function setTechnicians(jobId, ids, t) {
   }
   // ทีมช่างเดิม = เก็บสัดส่วนคอมที่ตั้งไว้ · เปลี่ยนทีม = กลับไปแบ่งเท่ากัน (ข้อสมมติ C39)
   const had = (await JobTechnician.findAll({ where: { job_id: jobId }, transaction: t })).map((x) => x.user_id).sort();
-  if (had.length === unique.length && [...unique].sort().every((v, i) => v === had[i])) return;
+  if (had.length === unique.length && [...unique].sort().every((v, i) => v === had[i])) return null;
   await JobTechnician.destroy({ where: { job_id: jobId }, transaction: t });
   await JobTechnician.bulkCreate(unique.map((user_id) => ({ job_id: jobId, user_id })), { transaction: t });
+  return { technicians_before: had, technicians: unique };
 }
 
 /**
@@ -206,8 +207,8 @@ function update(id, data, user) {
       Object.assign(patch, await repairFields(data, true, t));
     }
     await job.update(patch, { transaction: t });
-    if (data.technician_ids !== undefined) await setTechnicians(job.id, data.technician_ids, t);
-    await common.audit(user, 'update', 'job_order', job.id, { fields: Object.keys(data) }, t);
+    const team = data.technician_ids !== undefined ? await setTechnicians(job.id, data.technician_ids, t) : null;
+    await common.audit(user, 'update', 'job_order', job.id, { fields: Object.keys(data), ...(team || {}) }, t);
     return job.id;
   });
 }
@@ -314,7 +315,9 @@ async function addPhoto(id, kind, path, user) {
   return tx(null, async (t) => {
     const job = await lockJob(id, t);
     await assertCanWork(job, user, t);
-    return JobPhoto.create({ job_id: job.id, kind, path, user_id: user.id }, { transaction: t });
+    const p = await JobPhoto.create({ job_id: job.id, kind, path, user_id: user.id }, { transaction: t });
+    await common.audit(user, 'photo_add', 'job_order', job.id, { photo: p.id, kind }, t);
+    return p;
   });
 }
 
@@ -324,7 +327,10 @@ async function removePhoto(id, photoId, user) {
     await assertCanWork(job, user, t);
     const p = await JobPhoto.findOne({ where: { id: photoId, job_id: job.id }, transaction: t });
     if (!p) throw notFound('Photo');
+    // รูปเป็นหลักฐานสภาพรถ: ปิดบิล/จบงานแล้วลบไม่ได้
+    if (job.closed_at || ['completed', 'cancelled'].includes(job.status)) throw conflict('JOB_CLOSED', 'The job is closed; photos cannot be removed');
     await p.destroy({ transaction: t });
+    await common.audit(user, 'photo_remove', 'job_order', job.id, { photo: p.id, kind: p.kind }, t);
     return p.path;
   });
 }

@@ -3060,7 +3060,7 @@ test('งานซ่อม A/B/C/F: ส่งรถคืนไม่ซ่อ�
   await ok('technician', 'post', `/jobs/${G.id}/repair-status`, { status: 'repairing' });
   r = await ok('technician2', 'post', `/jobs/${G.id}/checks`, { kind: 'qc' });
   const qg = draftOf(r, 'qc');
-  await ok('technician2', 'post', `/job-checks/${qg.id}/finish`, { results: qg.results.map((x, i) => ({ id: x.id, status: i ? 'pass' : 'fail' })) });
+  await ok('technician2', 'post', `/job-checks/${qg.id}/finish`, { results: qg.results.map((x, i) => ({ id: x.id, status: i ? 'pass' : 'fail', ...(i ? {} : { note: 'ຕ້ອງແກ້' }) })) });
   await fail('technician2', 'post', `/job-checks/${qg.id}/rework-done`, {}, 403, 'NOT_ASSIGNED');
   await ok('technician', 'post', `/job-checks/${qg.id}/rework-done`, {});
   // ส่งรถคืนไม่ได้เมื่อมีบิล (มีงานอนุมัติ) · ยังยกเลิกได้ตามเดิม

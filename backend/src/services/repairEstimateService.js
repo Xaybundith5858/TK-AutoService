@@ -227,6 +227,7 @@ function approve(jobId, data, evidencePath, user) {
     }, { transaction: t });
 
     // ค่าแรง + อะไหล่ร้านที่อนุมัติ → บิลเปิดของงาน (สร้างครั้งแรก) · อะไหล่ลูกค้าไม่เข้าบิล
+    const depBefore = job.deposit_waived_at && !job.started_at ? await depositInfo(job, t) : null;
     const billable = approvedLines.filter((l) => l.line_type !== 'customer_part');
     let order = null;
     if (billable.length) {
@@ -253,6 +254,11 @@ function approve(jobId, data, evidencePath, user) {
       await l.update({ status: ok ? 'approved' : 'declined', approval_id: approval.id, ...(ok && l.order_item_id ? { order_item_id: l.order_item_id } : {}) }, { transaction: t });
     }
     const dep = await depositInfo(job, t);
+    // การอนุญาตเริ่มโดยมัดจำไม่ครบใช้กับยอดตอนที่อนุญาตเท่านั้น — ก่อนเริ่มซ่อมถ้ามัดจำที่ต้องเก็บสูงขึ้น ผู้จัดการต้องอนุญาตใหม่
+    if (depBefore && dep.required_thb > depBefore.required_thb && dep.short_thb > 0) {
+      await common.audit(user, 'deposit_waiver_reset', 'job_order', job.id, { reason: job.deposit_waive_reason, waived_by: job.deposit_waived_by, required_before_thb: depBefore.required_thb, required_thb: dep.required_thb }, t);
+      await job.update({ deposit_waived_by: null, deposit_waived_at: null, deposit_waive_reason: null }, { transaction: t });
+    }
     await common.audit(user, 'estimate_approval', 'job_order', job.id, {
       approval: approval.id, channel, approved_ids: approvedIds, declined_ids: declinedIds, approved_thb, declined_thb,
       order: order?.number, deposit_required_thb: dep.required_thb, evidence: !!evidencePath,

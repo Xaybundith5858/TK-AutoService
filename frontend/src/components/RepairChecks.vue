@@ -30,7 +30,7 @@ const assigned = computed(() => j.value.technicians.some((x) => x.user_id === ap
 const canInspect = computed(() => open.value && (manage || assigned.value));
 // RQ-19: ผู้จัดการ/เจ้าของ หรือช่างที่ไม่ได้อยู่ในงาน (ค่าตั้ง qc_self_check เปิด = ช่างในงานตรวจเองได้) — server ตรวจซ้ำ
 const canQc = computed(() => open.value && !!j.value.started_at && !j.value.closed_at
-  && (app.can('jobs.approve') || ((app.can('jobs.work') || manage) && (!assigned.value || app.settings?.qc_self_check))));
+  && (app.can('jobs.approve') || (app.can('jobs.work') && (!assigned.value || app.settings?.qc_self_check))));
 const qcSelfBlocked = computed(() => open.value && !!j.value.started_at && !j.value.closed_at && !app.can('jobs.approve') && assigned.value && !app.settings?.qc_self_check);
 
 const checks = computed(() => j.value.checks || []);
@@ -170,6 +170,8 @@ const dlgCounts = computed(() => {
 const valueOk = (v) => v === '' || /^\d{1,10}(\.\d{1,2})?$/.test(v);
 const dlgValid = computed(() => Object.values(dlg.value.rows).every((x) => valueOk(x.value)) && /^\d{0,7}$/.test(dlg.value.odometer));
 const qcUnanswered = computed(() => (dlg.value.kind === 'qc' ? dlgCounts.value.open : 0));
+// ข้อที่ไม่ผ่านต้องมีหมายเหตุหรือวิธีแก้ (server ตรวจซ้ำ: QC_REASON_REQUIRED)
+const qcNoReason = computed(() => (dlg.value.kind === 'qc' ? Object.values(dlg.value.rows).filter((x) => x.status === 'fail' && !x.note?.trim() && !x.action?.trim()).length : 0));
 const dlgResult = computed(() => (Object.values(dlg.value.rows).some((x) => x.status === 'fail') ? 'fail' : 'pass'));
 function body() {
   const d = dlg.value;
@@ -519,11 +521,12 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
         <v-card-actions class="px-5 py-3 ga-2 flex-wrap">
           <span v-if="dlg.kind === 'inspection'" class="small muted">{{ $t('ck.unpressedHint') }}</span>
           <span v-else-if="qcUnanswered" class="small text-warning">{{ $t('ck.qcAnswerAll', { n: qcUnanswered }) }}</span>
+          <span v-else-if="qcNoReason" class="small text-warning" data-testid="qc-reason">{{ $t('ck.qcReason', { n: qcNoReason }) }}</span>
           <span v-else class="small" :class="dlgResult === 'pass' ? 'text-success' : 'text-error'">{{ dlgResult === 'pass' ? $t('ck.willPass') : $t('ck.willFail') }}</span>
           <v-spacer />
           <v-btn variant="text" @click="dlg.show = false">{{ $t('c.close') }}</v-btn>
           <v-btn variant="outlined" :loading="busy" :disabled="!dlgValid" @click="saveDraft">{{ $t('ck.saveDraft') }}</v-btn>
-          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!dlgValid || qcUnanswered > 0" @click="finish">{{ dlg.kind === 'qc' ? $t('ck.saveQc') : $t('ck.finishIns') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!dlgValid || qcUnanswered > 0 || qcNoReason > 0" @click="finish">{{ dlg.kind === 'qc' ? $t('ck.saveQc') : $t('ck.finishIns') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

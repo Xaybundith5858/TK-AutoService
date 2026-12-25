@@ -2,7 +2,7 @@
 // Q1 ไม่สร้างเงิน/บิล/stock movement ใด ๆ · ผลเก็บสแนปช็อตชื่อ/หมวด/หน่วย ณ วันตรวจ
 const Decimal = require('decimal.js');
 const {
-  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobPartIssue, CheckItem, JobCheck, JobCheckResult, User,
+  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobPartIssue, CheckItem, JobCheck, JobCheckResult, User, AuditLog,
 } = require('../models');
 const { bad, conflict, notFound, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
@@ -26,6 +26,12 @@ async function lockRepair(id, t) {
 
 const assigned = async (job, user, t) => (await JobTechnician.count({ where: { job_id: job.id, user_id: user.id }, transaction: t })) > 0;
 
+/** เคยลงมือในงานนี้ (เบิกอะไหล่ / ย้ายขั้นงาน / แจ้งแก้แล้ว) — ถูกเอาออกจากทีมภายหลังก็ยังตรวจงานตัวเองไม่ได้ */
+async function workedOn(job, user, t) {
+  if (await JobPartIssue.count({ where: { job_id: job.id, user_id: user.id }, transaction: t })) return true;
+  return (await AuditLog.count({ where: { entity: 'job_order', entity_id: job.id, user_id: user.id, action: { [Op.in]: ['repair_status', 'qc_rework_done'] } }, transaction: t })) > 0;
+}
+
 /** ใบตรวจรถ: ผู้จัดการใบงาน (jobs.manage) หรือช่างที่ได้รับงาน */
 async function assertCanInspect(job, user, t) {
   if (can(user.role, 'jobs.manage')) return;
@@ -35,9 +41,9 @@ async function assertCanInspect(job, user, t) {
 /** RQ-19: QC = ผู้จัดการ/เจ้าของ (jobs.approve) หรือช่างที่ไม่ได้อยู่ในงานนั้น (qc_self_check เปิด = ช่างในงานตรวจเองได้) */
 async function assertCanQc(job, user, t) {
   if (can(user.role, 'jobs.approve')) return;
-  if (!can(user.role, 'jobs.work') && !can(user.role, 'jobs.manage')) throw forbidden('FORBIDDEN', 'No permission to do QC');
+  if (!can(user.role, 'jobs.work')) throw forbidden('FORBIDDEN', 'Only a manager or a technician can do QC'); // ฝ่ายขายมี jobs.manage แต่ QC ไม่ได้
   const s = await common.getSettings(t);
-  if (!s.qc_self_check && (await assigned(job, user, t))) throw forbidden('QC_SELF_CHECK', 'A technician on this job cannot QC their own work');
+  if (!s.qc_self_check && ((await assigned(job, user, t)) || (await workedOn(job, user, t)))) throw forbidden('QC_SELF_CHECK', 'A technician on this job cannot QC their own work');
 }
 
 /** รายการ QC ของงาน: ทั่วไป (ไม่ผูกระบบ) + ระบบงานซ่อมของงานนี้ */
@@ -273,9 +279,17 @@ function finish(checkId, data, user) {
       patch.work_key = await workKey(job, t);
       const open = fresh.filter((r) => !r.status);
       if (open.length) throw conflict('QC_INCOMPLETE', 'Answer every QC item first', { unanswered: open.length, names: open.slice(0, 5).map((r) => r.name) });
+      // ข้อที่ไม่ผ่านต้องบอกเหตุผล (หมายเหตุ หรือวิธีแก้) ช่างจะได้รู้ว่าต้องแก้อะไร
+      const noReason = fresh.filter((r) => r.status === 'fail' && !r.note && !r.action);
+      if (noReason.length) throw bad('QC_REASON_REQUIRED', 'Write why each failed item failed', { names: noReason.slice(0, 5).map((r) => r.name) });
       patch.result = fresh.some((r) => r.status === 'fail') ? 'fail' : 'pass';
     }
     await check.update(patch, { transaction: t });
+    // QC ไม่ผ่าน = งานกลับไปขั้น "กำลังซ่อม"
+    if (patch.result === 'fail' && job.repair_status !== 'repairing') {
+      await common.audit(user, 'repair_status', 'job_order', job.id, { from: job.repair_status, to: 'repairing', qc_failed: check.round }, t);
+      await job.update({ repair_status: 'repairing', status: 'in_progress' }, { transaction: t });
+    }
     await common.audit(user, 'check_done', 'job_order', job.id, { check: check.id, kind: check.kind, round: check.round, result: patch.result || null, summary, items: rows.length }, t);
     return check.job_id;
   });
