@@ -2,22 +2,28 @@
 // งานซ่อม R-5: ใบตรวจรถ (ฟรี ไม่สร้างเงิน) + QC ก่อนปิดบิล — docs/REPAIR_R5_DESIGN.md · กฎ Q1–Q8, RQ-16…RQ-23
 // หน้าตรวจแบบ A (เจ้าของเลือก): รายการจัดกลุ่ม 4 ปุ่มต่อข้อ · ข้อที่ไม่กด = ไม่ได้ตรวจ (ไม่ใช่ดี)
 // + ผลกวดวิเคราะ (workflow C, RQ-24) · QC ไม่ผ่าน → งานต้องแก้ + ช่างแจ้ง "แก้แล้ว ส่ง QC" (workflow F, RQ-29/30)
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
 import PrintDoc from './PrintDoc.vue';
+import DocLangToggle from './DocLangToggle.vue';
+import { useDocLang } from '../utils/docLang';
 import DocShare from './DocShare.vue';
+import SendMenu from './SendMenu.vue';
 import { dateTime, date, num, locName } from '../utils/format';
 import { plateOf, carOf } from '../utils/repair';
 
-const props = defineProps({ job: { type: Object, required: true } });
+// part: inspect = ใบตรวจรถ + ผลกวดวิเคราะ (ก่อนใบประเมิน) · qc = ตรวจก่อนปิดบิล (หลังใบประเมิน)
+const props = defineProps({ job: { type: Object, required: true }, part: { type: String, required: true } });
 const emit = defineEmits(['changed']);
 const app = useApp();
 const { t, locale } = useI18n();
 
 const INS = ['good', 'watch', 'critical', 'not_checked'];
 const QC = ['pass', 'fail', 'na'];
+const NA = ['not_requested', 'no_tool', 'cannot_access', 'not_fitted', 'no_time']; // W-2: เหตุผลที่ไม่ได้ตรวจ (ตรงกับ NA_REASONS ใน server)
+const naItems = computed(() => NA.map((v) => ({ value: v, title: t(`ck.na.${v}`) })));
 const TONE = { good: 'success', watch: 'warning', critical: 'error', not_checked: 'neutral', pass: 'success', fail: 'error', na: 'neutral' };
 
 const j = computed(() => props.job);
@@ -27,7 +33,7 @@ const assigned = computed(() => j.value.technicians.some((x) => x.user_id === ap
 const canInspect = computed(() => open.value && (manage || assigned.value));
 // RQ-19: ผู้จัดการ/เจ้าของ หรือช่างที่ไม่ได้อยู่ในงาน (ค่าตั้ง qc_self_check เปิด = ช่างในงานตรวจเองได้) — server ตรวจซ้ำ
 const canQc = computed(() => open.value && !!j.value.started_at && !j.value.closed_at
-  && (app.can('jobs.approve') || ((app.can('jobs.work') || manage) && (!assigned.value || app.settings?.qc_self_check))));
+  && (app.can('jobs.approve') || (app.can('jobs.work') && (!assigned.value || app.settings?.qc_self_check))));
 const qcSelfBlocked = computed(() => open.value && !!j.value.started_at && !j.value.closed_at && !app.can('jobs.approve') && assigned.value && !app.settings?.qc_self_check);
 
 const checks = computed(() => j.value.checks || []);
@@ -48,11 +54,11 @@ const dgDraft = computed(() => dgList.value.find((c) => c.status === 'draft'));
 const dgDone = computed(() => dgList.value.filter((c) => c.status === 'done').at(-1) || null);
 const showDiag = computed(() => diagLines.value.length > 0 || dgList.value.length > 0);
 const canDiag = computed(() => canInspect.value && diagApproved.value && !j.value.closed_at);
-const dg = ref({ show: false, id: null, findings: '', procedure: '', recommendation: '', rows: [], remove: [] });
+const dg = ref({ show: false, id: null, findings: '', procedure: '', recommendation: '', root_cause: '', minutes: '', rows: [], remove: [] });
 const dgCur = computed(() => dgList.value.find((c) => c.id === dg.value.id) || null);
 function fillDg(c) {
   dg.value = {
-    show: true, id: c.id, findings: c.findings || '', procedure: c.procedure || '', recommendation: c.recommendation || '', remove: [],
+    show: true, id: c.id, findings: c.findings || '', procedure: c.procedure || '', recommendation: c.recommendation || '', root_cause: c.root_cause || '', minutes: c.minutes_spent ? String(c.minutes_spent) : '', remove: [],
     rows: c.results.map((x) => ({ id: x.id, name: x.name, status: x.status || 'watch', note: x.note || '' })),
   };
 }
@@ -67,9 +73,9 @@ function removeDgRow(i) {
   const [row] = dg.value.rows.splice(i, 1);
   if (row.id) dg.value.remove.push(row.id);
 }
-const dgValid = computed(() => dg.value.rows.every((x) => x.name.trim()));
+const dgValid = computed(() => /^\d{0,4}$/.test(dg.value.minutes) && dg.value.minutes !== '0' && dg.value.rows.every((x) => x.name.trim()));
 const dgBody = () => ({
-  findings: dg.value.findings, procedure: dg.value.procedure, recommendation: dg.value.recommendation, remove: dg.value.remove,
+  findings: dg.value.findings, procedure: dg.value.procedure, recommendation: dg.value.recommendation, root_cause: dg.value.root_cause, minutes_spent: dg.value.minutes === '' ? null : Number(dg.value.minutes), remove: dg.value.remove,
   results: dg.value.rows.map((x) => ({ ...(x.id ? { id: x.id } : {}), name: x.name.trim(), status: x.status, note: x.note || null })),
 });
 async function saveDg(done) {
@@ -90,6 +96,10 @@ const reworkNamed = computed(() => [...new Set(qcFails.value.map((x) => x.assign
 // RQ-30: ปุ่มของช่าง = แจ้งเท่านั้น · คนที่ถูกระบุ หรือช่างทุกคนในงานเมื่อไม่ได้ระบุ (server ตรวจซ้ำ)
 const canRework = computed(() => open.value && qc.value.state === 'fail' && !qcLast.value?.rework_done_at
   && (app.can('jobs.approve') || (app.can('jobs.work') && (reworkNamed.value.length ? reworkNamed.value.includes(app.user.id) : assigned.value))));
+// W-1: ช่างแจ้ง "ซ่อมแล้ว ส่ง QC" → ผู้จัดการได้รับแจ้ง (QC ไม่ผ่านใช้ปุ่ม "แก้แล้ว" เดิม)
+const canSendQc = computed(() => open.value && !!j.value.started_at && !j.value.closed_at && !j.value.qc_requested_at && ['none', 'stale'].includes(qc.value.state)
+  && qc.value.required && assigned.value && app.can('jobs.work') && !(j.value.test?.required && j.value.test.state !== 'pass')); // ต้องทดสอบผ่านก่อน (C84) → ทำที่หน้างานช่าง
+const sendQc = () => run(() => api.post(`/jobs/${j.value.id}/qc-request`), t('ck.sentQc'));
 const markFixed = () => run(() => api.post(`/job-checks/${qcLast.value.id}/rework-done`), t('ck.reworkOk'));
 
 const counts = (c) => {
@@ -116,7 +126,8 @@ const grouped = (c, keep) => {
 };
 const insItems = computed(() => (insShow.value ? grouped(insDone.value, (r) => (r.status || 'not_checked') === insShow.value) : []));
 const qcItems = computed(() => (qcShow.value ? grouped(qcLast.value, () => true) : []));
-const label = (r) => `${locName(r, locale.value)}${r.unit && r.value != null ? ` ${num(r.value)} ${r.unit}` : ''}`;
+const naText = (r) => [r.status === 'not_checked' && r.na_reason ? t(`ck.na.${r.na_reason}`) : '', r.note].filter(Boolean).join(' · ');
+const label = (r, loc = locale.value) => `${locName(r, loc)}${r.unit && r.value != null ? ` ${num(r.value)} ${r.unit}` : ''}`;
 
 const busy = ref(false);
 async function run(fn, okText) {
@@ -131,7 +142,7 @@ function fill(c) {
   dlg.value = {
     show: true, id: c.id, kind: c.kind, filter: 'all', noteOpen: {},
     rows: Object.fromEntries(c.results.map((r) => [r.id, {
-      status: r.status, value: r.value == null ? '' : String(r.value), note: r.note || '',
+      status: r.status, value: r.value == null ? '' : String(r.value), note: r.note || '', na_reason: r.na_reason || null,
       estimate_line_id: r.estimate_line_id || null, assignee_id: r.assignee_id || null, action: r.action || '',
     }])),
     odometer: c.odometer != null ? String(c.odometer) : '', note: c.note || '',
@@ -167,6 +178,10 @@ const dlgCounts = computed(() => {
 const valueOk = (v) => v === '' || /^\d{1,10}(\.\d{1,2})?$/.test(v);
 const dlgValid = computed(() => Object.values(dlg.value.rows).every((x) => valueOk(x.value)) && /^\d{0,7}$/.test(dlg.value.odometer));
 const qcUnanswered = computed(() => (dlg.value.kind === 'qc' ? dlgCounts.value.open : 0));
+// ข้อที่ไม่ผ่านต้องมีหมายเหตุหรือวิธีแก้ (server ตรวจซ้ำ: QC_REASON_REQUIRED)
+const qcNoReason = computed(() => (dlg.value.kind === 'qc' ? Object.values(dlg.value.rows).filter((x) => x.status === 'fail' && !x.note?.trim() && !x.action?.trim()).length : 0));
+const naBlank = computed(() => (dlg.value.kind === 'inspection' ? Object.values(dlg.value.rows).filter((x) => (x.status == null || x.status === 'not_checked') && !x.na_reason && !x.note?.trim()).length : 0));
+const naAsk = ref({ show: false, reason: null });
 const dlgResult = computed(() => (Object.values(dlg.value.rows).some((x) => x.status === 'fail') ? 'fail' : 'pass'));
 function body() {
   const d = dlg.value;
@@ -176,16 +191,18 @@ function body() {
       const x = d.rows[r.id];
       const rework = d.kind === 'qc' && x.status === 'fail'
         ? { estimate_line_id: x.estimate_line_id || null, assignee_id: x.assignee_id || null, action: x.action || null } : {};
-      return { id: r.id, status: x.status ?? null, value: r.unit ? (x.value === '' ? null : x.value) : undefined, note: x.note || null, ...rework };
+      return { id: r.id, status: x.status ?? null, value: r.unit ? (x.value === '' ? null : x.value) : undefined, note: x.note || null, ...(d.kind === 'inspection' && x.status === 'not_checked' ? { na_reason: x.na_reason || null } : {}), ...rework };
     }),
   };
 }
 const saveDraft = () => run(() => api.put(`/job-checks/${dlg.value.id}`, body()), t('ck.saved'));
 async function finish() {
   const kind = dlg.value.kind;
-  if (kind === 'inspection' && dlgCounts.value.open && !(await app.confirm(t('ck.finishOpenTitle'), t('ck.finishOpenText', { n: dlgCounts.value.open })))) return;
-  const job = await run(() => api.post(`/job-checks/${dlg.value.id}/finish`, body()), false);
+  // ข้อที่ไม่ได้ตรวจต้องมีเหตุผล: เลือกครั้งเดียวใช้กับทุกข้อที่เหลือ (server ตรวจซ้ำ: NA_REASON_REQUIRED)
+  if (kind === 'inspection' && naBlank.value && !naAsk.value.show) { naAsk.value = { show: true, reason: null }; return; }
+  const job = await run(() => api.post(`/job-checks/${dlg.value.id}/finish`, { ...body(), ...(naAsk.value.show ? { na_reason: naAsk.value.reason } : {}) }), false);
   if (!job) return;
+  naAsk.value.show = false;
   dlg.value.show = false;
   if (kind === 'qc') { if (job.qc?.state === 'pass') app.ok(t('ck.qcPassed')); else app.warn(t('ck.qcFailed')); } else app.ok(t('ck.insDone'));
 }
@@ -206,44 +223,54 @@ const prevOf = (r) => {
 
 // ----- พิมพ์ A4 + WhatsApp (RQ-23) -----
 const printDoc = ref(null);
+const { docLang, docPick, dt } = useDocLang(); // ภาษาเอกสาร (กฎ D53)
+let lastPrint = null; // เปลี่ยนภาษาในหน้าต่างพิมพ์ → สร้างเอกสารใหม่
+watch(docLang, () => { if (printDoc.value && lastPrint) lastPrint(); });
 const doPrint = () => window.print();
 function openPrintDiag(c) {
+  lastPrint = () => openPrintDiag(c);
   printDoc.value = {
-    title: t('dg.title'), number: j.value.number,
-    party: { label: t('doc.signCustomer'), name: j.value.customer?.name, lines: [j.value.customer?.phone, [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' · ')] },
-    meta: [[t('c.date'), dateTime(c.done_at || c.updated_at)], [t('ck.inspector'), c.inspector?.full_name || '']],
-    columns: [{ key: 'status', title: t('ck.result') }, { key: 'item', title: t('dg.recItem') }, { key: 'note', title: t('c.note') }],
-    rows: c.results.map((r) => ({ status: t(`ck.st.${r.status}`), item: r.name, note: r.note || '' })),
-    note: [`${t('dg.findings')}: ${c.findings || ''}`, c.procedure ? `${t('dg.procedure')}: ${c.procedure}` : '', c.recommendation ? `${t('dg.recommendation')}: ${c.recommendation}` : ''].filter(Boolean).join('\n'),
-    signatures: [t('ck.inspector'), t('doc.signCustomer')],
+    title: dt('dg.title'), number: j.value.number,
+    party: { label: dt('doc.signCustomer'), name: j.value.customer?.name, lines: [j.value.customer?.phone, [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' · ')] },
+    meta: [[dt('c.date'), dateTime(c.done_at || c.updated_at)], [dt('ck.inspector'), c.inspector?.full_name || '']],
+    columns: [{ key: 'status', title: dt('ck.result') }, { key: 'item', title: dt('dg.recItem') }, { key: 'note', title: dt('c.note') }],
+    rows: c.results.map((r) => ({ status: dt(`ck.st.${r.status}`), item: r.name, note: r.note || '' })),
+    note: [`${dt('dg.findings')}: ${c.findings || ''}`, c.root_cause ? `${dt('dg.rootCause')}: ${c.root_cause}` : '', c.procedure ? `${dt('dg.procedure')}: ${c.procedure}` : '', c.recommendation ? `${dt('dg.recommendation')}: ${c.recommendation}` : ''].filter(Boolean).join('\n'),
+    signatures: [dt('ck.inspector'), dt('doc.signCustomer')],
   };
 }
 function sendDiagWhatsApp() {
   const c = dgDone.value;
   const rows = dgRecs.value.map((r) => `• ${t(`ck.st.${r.status}`)}: ${r.name}${r.note ? ` — ${r.note}` : ''}`);
   const text = [app.settings?.shop_name || '', t('dg.waGreeting', { no: j.value.number, car: [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' ') }), '',
-    `${t('dg.findings')}: ${c.findings || ''}`, ...(c.recommendation ? [`${t('dg.recommendation')}: ${c.recommendation}`] : []), ...(rows.length ? ['', ...rows] : []), '', t('dg.waEnd')].join('\n');
+    `${t('dg.findings')}: ${c.findings || ''}`, ...(c.root_cause ? [`${t('dg.rootCause')}: ${c.root_cause}`] : []), ...(c.recommendation ? [`${t('dg.recommendation')}: ${c.recommendation}`] : []), ...(rows.length ? ['', ...rows] : []), '', t('dg.waEnd')].join('\n');
   window.open(`https://wa.me/${waPhone.value}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 }
+/** เมนู ສົ່ງ / ພິມ ของใบตรวจ/ผลกวดวิเคราะที่เสร็จแล้ว: ดู/พิมพ์ + WhatsApp */
+const sendItems = (c, wa) => [
+  { icon: 'mdi-printer-outline', title: t('ck.viewPrint'), onClick: () => openPrint(c) },
+  { icon: 'mdi-whatsapp', title: t('est.whatsapp'), subtitle: waPhone.value ? '' : t('est.noPhone'), disabled: !waPhone.value, onClick: wa },
+];
 function openPrint(c) {
+  lastPrint = () => openPrint(c);
   if (c.kind === 'diagnosis') return openPrintDiag(c);
   const k = counts(c);
   const isQc = c.kind === 'qc';
   printDoc.value = {
-    title: isQc ? t('ck.qcTitle', { n: c.round }) : t('ck.insTitle'), number: j.value.number,
-    party: { label: t('doc.signCustomer'), name: j.value.customer?.name, lines: [j.value.customer?.phone, [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' · ')] },
+    title: isQc ? dt('ck.qcTitle', { n: c.round }) : dt('ck.insTitle'), number: j.value.number,
+    party: { label: dt('doc.signCustomer'), name: j.value.customer?.name, lines: [j.value.customer?.phone, [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' · ')] },
     meta: [
-      [t('c.date'), dateTime(c.done_at || c.updated_at)], [t('ck.inspector'), c.inspector?.full_name || ''],
-      [t('ck.odometer'), c.odometer != null ? `${num(c.odometer)} km` : (j.value.odometer_in != null ? `${num(j.value.odometer_in)} km` : '')],
-      [t('ck.summary'), isQc ? `${t('ck.st.pass')} ${k.pass} · ${t('ck.st.fail')} ${k.fail} · ${t('ck.st.na')} ${k.na}` : INS.map((s) => `${t(`ck.st.${s}`)} ${k[s]}`).join(' · ')],
+      [dt('c.date'), dateTime(c.done_at || c.updated_at)], [dt('ck.inspector'), c.inspector?.full_name || ''],
+      [dt('ck.odometer'), c.odometer != null ? `${num(c.odometer)} km` : (j.value.odometer_in != null ? `${num(j.value.odometer_in)} km` : '')],
+      [dt('ck.summary'), isQc ? `${dt('ck.st.pass')} ${k.pass} · ${dt('ck.st.fail')} ${k.fail} · ${dt('ck.st.na')} ${k.na}` : INS.map((s) => `${dt(`ck.st.${s}`)} ${k[s]}`).join(' · ')],
     ],
-    columns: [{ key: 'group', title: t('ck.group') }, { key: 'item', title: t('c.item') }, { key: 'status', title: t('ck.result') }, { key: 'note', title: t('c.note') }],
+    columns: [{ key: 'group', title: dt('ck.group') }, { key: 'item', title: dt('c.item') }, { key: 'status', title: dt('ck.result') }, { key: 'note', title: dt('c.note') }],
     rows: c.results.map((r) => ({
-      group: r.group_name || '', item: label(r), status: r.status ? t(`ck.st.${r.status}`) : '–',
-      note: [r.note, r.status === 'fail' && r.action ? `${t('ck.action')}: ${r.action}` : '', r.status === 'fail' && r.assignee ? r.assignee.full_name : ''].filter(Boolean).join(' · '),
+      group: r.group_name || '', item: label(r, docLang.value), status: r.status ? dt(`ck.st.${r.status}`) : '–',
+      note: [r.status === 'not_checked' && r.na_reason ? dt(`ck.na.${r.na_reason}`) : '', r.note, r.status === 'fail' && r.action ? `${dt('ck.action')}: ${r.action}` : '', r.status === 'fail' && r.assignee ? r.assignee.full_name : ''].filter(Boolean).join(' · '),
     })),
-    note: [isQc ? (c.result === 'pass' ? t('ck.qcPassNote') : t('ck.qcFailNote')) : t('ck.printFree'), c.note || ''].filter(Boolean).join('\n'),
-    signatures: [t('ck.inspector'), t('doc.signCustomer')],
+    note: [isQc ? (c.result === 'pass' ? dt('ck.qcPassNote') : dt('ck.qcFailNote')) : dt('ck.printFree'), c.note || ''].filter(Boolean).join('\n'),
+    signatures: [dt('ck.inspector'), dt('doc.signCustomer')],
   };
 }
 const waPhone = computed(() => {
@@ -269,21 +296,22 @@ const qcText = computed(() => {
 });
 const qcTone = computed(() => ({ pass: 'success', fail: qcLast.value?.rework_done_at ? 'info' : 'error', stale: 'warning', draft: 'primary', none: qc.value.required ? 'warning' : 'neutral' }[qc.value.state] || 'neutral'));
 const showQc = computed(() => !!j.value.started_at || qcList.value.length);
+defineExpose({ openCheck }); // ปุ่มหลักหน้างานช่าง
 </script>
 
 <template>
-  <div class="d-flex flex-column ga-4">
+  <!-- contents: ส่วนที่ซ่อนอยู่ไม่ทิ้งช่องว่างในคอลัมน์ -->
+  <div class="parts">
     <!-- ผลกวดวิเคราะ (เก็บเงิน · workflow C) -->
-    <section v-if="showDiag" class="card card-pad">
-      <div class="d-flex align-center ga-2 mb-2 flex-wrap">
+    <section v-if="part === 'inspect' && showDiag" class="card card-pad">
+      <div class="sec-head d-flex align-center ga-2 mb-2 flex-wrap">
         <div class="section-title mb-0"><v-icon icon="mdi-stethoscope" size="18" class="muted" /> {{ $t('dg.title') }}</div>
         <span v-if="dgDraft" class="chip tone-primary">{{ $t('ck.draft') }}</span>
         <span v-else-if="dgDone" class="small muted">{{ $t('ck.doneAt', { d: dateTime(dgDone.done_at), n: dgDone.inspector?.full_name || '–' }) }}</span>
         <span v-else-if="!diagApproved" class="chip tone-warning">{{ $t('dg.waitApproval') }}</span>
         <v-spacer />
         <template v-if="dgDone && !dgDraft">
-          <v-btn variant="text" size="small" prepend-icon="mdi-printer-outline" @click="openPrint(dgDone)">{{ $t('ck.viewPrint') }}</v-btn>
-          <v-btn variant="text" size="small" prepend-icon="mdi-whatsapp" :disabled="!waPhone" :title="waPhone ? '' : $t('est.noPhone')" @click="sendDiagWhatsApp">{{ $t('est.whatsapp') }}</v-btn>
+          <SendMenu size="small" testid="dg-send" :items="sendItems(dgDone, sendDiagWhatsApp)" />
         </template>
         <v-btn v-if="canDiag && dgDraft" variant="flat" color="primary" size="small" prepend-icon="mdi-pencil-outline" :loading="busy" @click="openDiag">{{ $t('ck.continue') }}</v-btn>
         <v-btn v-else-if="canDiag && !dgDone" variant="flat" color="primary" size="small" prepend-icon="mdi-stethoscope" :loading="busy" @click="openDiag">{{ $t('dg.start') }}</v-btn>
@@ -292,8 +320,10 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
       <template v-if="dgDone">
         <div class="lbl">{{ $t('dg.findings') }}</div>
         <div class="txt-block">{{ dgDone.findings }}</div>
+        <template v-if="dgDone.root_cause"><div class="lbl mt-2">{{ $t('dg.rootCause') }}</div><div class="txt-block">{{ dgDone.root_cause }}</div></template>
         <template v-if="dgDone.procedure"><div class="lbl mt-2">{{ $t('dg.procedure') }}</div><div class="txt-block">{{ dgDone.procedure }}</div></template>
         <template v-if="dgDone.recommendation"><div class="lbl mt-2">{{ $t('dg.recommendation') }}</div><div class="txt-block">{{ dgDone.recommendation }}</div></template>
+        <div v-if="dgDone.minutes_spent" class="small muted mt-2"><v-icon icon="mdi-timer-outline" size="14" /> {{ $t('dg.minutesSpent') }}: {{ $t('est.minutesShort', { n: num(dgDone.minutes_spent) }) }}</div>
         <div v-if="dgRecs.length" class="mt-3">
           <div class="lbl">{{ $t('dg.recItems') }}</div>
           <div v-for="r in dgRecs" :key="r.id" class="f-row">
@@ -310,18 +340,18 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
     </section>
 
     <!-- ใบตรวจรถ (ฟรี) -->
-    <section class="card card-pad">
-      <div class="d-flex align-center ga-2 mb-2 flex-wrap">
+    <!-- ใบตรวจรถฟรี: สวิตช์ inspection (C64) ปิด = ซ่อน เว้นงานที่มีใบตรวจอยู่แล้ว -->
+    <section v-if="part === 'inspect' && (app.feat('inspection') || insDraft || insDone)" class="card card-pad">
+      <div class="sec-head d-flex align-center ga-2 mb-2 flex-wrap">
         <div class="section-title mb-0"><v-icon icon="mdi-clipboard-check-outline" size="18" class="muted" /> {{ $t('ck.insTitle') }}</div>
         <span v-if="insDraft" class="chip tone-primary">{{ $t('ck.draft') }}</span>
         <span v-else-if="insDone" class="small muted">{{ $t('ck.doneAt', { d: dateTime(insDone.done_at), n: insDone.inspector?.full_name || '–' }) }}</span>
         <v-spacer />
         <template v-if="insDone && !insDraft">
-          <v-btn variant="text" size="small" prepend-icon="mdi-printer-outline" @click="openPrint(insDone)">{{ $t('ck.viewPrint') }}</v-btn>
-          <v-btn variant="text" size="small" prepend-icon="mdi-whatsapp" :disabled="!waPhone" :title="waPhone ? '' : $t('est.noPhone')" @click="sendWhatsApp">{{ $t('est.whatsapp') }}</v-btn>
+          <SendMenu size="small" testid="ins-send" :items="sendItems(insDone, sendWhatsApp)" />
         </template>
-        <v-btn v-if="canInspect && insDraft" variant="flat" color="primary" size="small" prepend-icon="mdi-pencil-outline" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.continue') }}</v-btn>
-        <v-btn v-else-if="canInspect && !insDone" variant="flat" color="primary" size="small" prepend-icon="mdi-clipboard-plus-outline" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.startIns') }}</v-btn>
+        <v-btn v-if="canInspect && insDraft" variant="tonal" color="primary" size="small" prepend-icon="mdi-pencil-outline" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.continue') }}</v-btn>
+        <v-btn v-else-if="canInspect && !insDone" variant="tonal" color="primary" size="small" prepend-icon="mdi-clipboard-plus-outline" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.startIns') }}</v-btn>
         <v-btn v-else-if="canInspect && !j.closed_at" variant="text" size="small" prepend-icon="mdi-refresh" :loading="busy" @click="openCheck('inspection')">{{ $t('ck.again') }}</v-btn>
       </div>
       <div v-if="!insDone && !insDraft" class="small muted">{{ $t('ck.insEmpty') }}</div>
@@ -338,7 +368,7 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
             <div v-if="g.name" class="grp">{{ g.name }}</div>
             <div v-for="r in g.rows" :key="r.id" class="ir">
               <v-icon :icon="insShow === 'good' ? 'mdi-check' : insShow === 'not_checked' ? 'mdi-minus' : 'mdi-alert-circle-outline'" size="16" :class="TONE[insShow] === 'neutral' ? 'muted' : `text-${TONE[insShow]}`" />
-              <span class="min0">{{ label(r) }}<span v-if="r.note" class="small muted"> — {{ r.note }}</span></span>
+              <span class="min0">{{ label(r) }}<span v-if="naText(r)" class="small muted"> — {{ naText(r) }}</span></span>
             </div>
           </div>
         </div>
@@ -374,8 +404,8 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
     </section>
 
     <!-- QC ก่อนปิดบิล -->
-    <section v-if="showQc" class="card card-pad">
-      <div class="d-flex align-center ga-2 mb-2 flex-wrap">
+    <section v-if="part === 'qc' && showQc" class="card card-pad">
+      <div class="sec-head d-flex align-center ga-2 mb-2 flex-wrap">
         <div class="section-title mb-0"><v-icon icon="mdi-shield-check-outline" size="18" class="muted" /> {{ $t('ck.qc') }}</div>
         <span class="chip" :class="`tone-${qcTone}`">{{ qcText }}</span>
         <v-spacer />
@@ -385,12 +415,14 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
           @click="openCheck('qc')"
         >{{ qcDraft ? $t('ck.continue') : $t('ck.startQc', { n: qc.round + 1 }) }}</v-btn>
       </div>
+      <div v-if="j.qc_requested_at && !['pass', 'fail'].includes(qc.state) && !j.closed_at" class="small text-info mb-1"><v-icon icon="mdi-send-check-outline" size="16" /> {{ $t('ck.qcRequested', { d: dateTime(j.qc_requested_at) }) }}</div>
+      <v-btn v-if="canSendQc" variant="flat" color="primary" prepend-icon="mdi-send-check-outline" min-height="40" class="mb-2" :loading="busy" data-testid="send-qc" @click="sendQc">{{ $t('ck.sendQc') }}</v-btn>
       <div v-if="qcSelfBlocked && qc.state !== 'pass'" class="small muted">{{ $t('ck.qcSelfHint') }}</div>
       <template v-if="qcLast">
         <div class="small muted">
           {{ $t('ck.qcRound', { n: qcLast.round }) }} · {{ $t('ck.st.pass') }} {{ counts(qcLast).pass }} · {{ $t('ck.st.fail') }} {{ counts(qcLast).fail }} · {{ $t('ck.st.na') }} {{ counts(qcLast).na }}
           · {{ qcLast.inspector?.full_name || '–' }} · {{ dateTime(qcLast.done_at) }}
-          <v-btn variant="text" size="x-small" color="primary" :append-icon="qcShow ? 'mdi-chevron-up' : 'mdi-chevron-down'" @click="qcShow = !qcShow">{{ $t('ck.seeAll', { n: qcLast.results?.length || 0 }) }}</v-btn>
+          <v-btn variant="text" size="small" color="primary" :aria-expanded="String(qcShow)" :append-icon="qcShow ? 'mdi-chevron-up' : 'mdi-chevron-down'" @click="qcShow = !qcShow">{{ $t('ck.seeAll', { n: qcLast.results?.length || 0 }) }}</v-btn>
         </div>
         <div v-if="qcShow" class="items mt-2">
           <div v-for="g in qcItems" :key="g.name">
@@ -434,6 +466,21 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
       </template>
       <div v-if="qc.state === 'stale'" class="small text-warning mt-2">{{ $t('ck.staleHint') }}</div>
     </section>
+
+    <!-- เหตุผลของข้อที่ไม่ได้ตรวจ: เลือกครั้งเดียวใช้กับทุกข้อที่เหลือ (WD-3) -->
+    <v-dialog v-model="naAsk.show" max-width="460">
+      <v-card>
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5 text-wrap">{{ $t('ck.naTitle', { n: naBlank }) }}</v-card-title>
+        <v-card-text class="px-5">
+          <div class="small muted mb-2">{{ $t('ck.naHint') }}</div>
+          <v-radio-group v-model="naAsk.reason" hide-details><v-radio v-for="x in naItems" :key="x.value" :value="x.value" :label="x.title" /></v-radio-group>
+        </v-card-text>
+        <v-card-actions class="px-5 pb-4">
+          <v-spacer /><v-btn variant="text" @click="naAsk.show = false">{{ $t('ck.naBack') }}</v-btn>
+          <v-btn variant="flat" color="primary" :disabled="!naAsk.reason" :loading="busy" @click="finish">{{ $t('ck.finishIns') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
 
     <!-- หน้าต่างตรวจ (แบบ A) -->
     <v-dialog v-model="dlg.show" max-width="820" persistent scrollable>
@@ -488,6 +535,10 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
                 v-if="dlg.noteOpen[r.id] || dlg.rows[r.id].note" v-model="dlg.rows[r.id].note" :placeholder="$t('c.note')" density="compact" hide-details
                 maxlength="255" class="note"
               />
+              <v-select
+                v-if="dlg.kind === 'inspection' && dlg.rows[r.id].status === 'not_checked'" v-model="dlg.rows[r.id].na_reason" :items="naItems" :label="$t('ck.naReason')"
+                density="compact" hide-details clearable class="note"
+              />
               <div v-if="dlg.kind === 'qc' && dlg.rows[r.id].status === 'fail'" class="rework">
                 <v-select
                   v-model="dlg.rows[r.id].estimate_line_id" :items="workLines" item-title="description" item-value="id" :label="$t('ck.reworkLine')"
@@ -507,11 +558,12 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
         <v-card-actions class="px-5 py-3 ga-2 flex-wrap">
           <span v-if="dlg.kind === 'inspection'" class="small muted">{{ $t('ck.unpressedHint') }}</span>
           <span v-else-if="qcUnanswered" class="small text-warning">{{ $t('ck.qcAnswerAll', { n: qcUnanswered }) }}</span>
+          <span v-else-if="qcNoReason" class="small text-warning" data-testid="qc-reason">{{ $t('ck.qcReason', { n: qcNoReason }) }}</span>
           <span v-else class="small" :class="dlgResult === 'pass' ? 'text-success' : 'text-error'">{{ dlgResult === 'pass' ? $t('ck.willPass') : $t('ck.willFail') }}</span>
           <v-spacer />
           <v-btn variant="text" @click="dlg.show = false">{{ $t('c.close') }}</v-btn>
           <v-btn variant="outlined" :loading="busy" :disabled="!dlgValid" @click="saveDraft">{{ $t('ck.saveDraft') }}</v-btn>
-          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!dlgValid || qcUnanswered > 0" @click="finish">{{ dlg.kind === 'qc' ? $t('ck.saveQc') : $t('ck.finishIns') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!dlgValid || qcUnanswered > 0 || qcNoReason > 0" @click="finish">{{ dlg.kind === 'qc' ? $t('ck.saveQc') : $t('ck.finishIns') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -526,6 +578,11 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
             <div v-for="l in diagLines.filter((x) => x.status === 'approved')" :key="l.id">{{ l.description }}<template v-if="l.scope"> — {{ l.scope }}</template></div>
           </div>
           <v-textarea v-model="dg.findings" :label="`${$t('dg.findings')} *`" rows="3" auto-grow maxlength="5000" hide-details="auto" />
+          <v-textarea v-model="dg.root_cause" :label="$t('dg.rootCause')" rows="2" auto-grow maxlength="5000" hide-details="auto" />
+          <v-text-field
+            v-model="dg.minutes" :label="$t('dg.minutesSpent')" :suffix="$t('dg.min')" inputmode="numeric" hide-details style="max-width: 240px"
+            @update:model-value="(v) => (dg.minutes = String(v || '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 4))"
+          />
           <v-textarea v-model="dg.procedure" :label="$t('dg.procedure')" rows="2" auto-grow maxlength="5000" hide-details="auto" />
           <v-textarea v-model="dg.recommendation" :label="$t('dg.recommendation')" rows="2" auto-grow maxlength="5000" hide-details="auto" />
           <div>
@@ -557,10 +614,12 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
 
     <v-dialog :model-value="!!printDoc" max-width="900" class="dlg-view" @update:model-value="(v) => { if (!v) printDoc = null; }">
       <v-card v-if="printDoc">
-        <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" /></v-card-text>
+        <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" :locale="docLang" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
-          <DocShare :doc="printDoc" :phone="j.customer?.phone || ''" />
-          <v-spacer /><v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
+          <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
+          <v-spacer />
+          <DocShare :doc="printDoc" :phone="j.customer?.phone || ''" :to="j.customer?.name || ''" />
+          <v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>
       </v-card>
@@ -569,6 +628,7 @@ const showQc = computed(() => !!j.value.started_at || qcList.value.length);
 </template>
 
 <style scoped>
+.parts { display: contents; }
 .chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .tn { font-variant-numeric: tabular-nums; }
 .min0 { min-width: 0; } .nowrap { white-space: nowrap; }
@@ -585,6 +645,11 @@ button.s4:disabled { cursor: default; }
 .ir { display: flex; align-items: center; gap: var(--sp-2); padding: 4px 0; font-size: var(--fs-sm); }
 .chip.sm { height: 22px; padding: 0 8px; font-size: 12px; }
 .f-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); }
+/* โทรศัพท์: ชื่อช่างลงบรรทัดใหม่ ให้รายการที่ต้องแก้ได้ความกว้างเต็ม (เดิมเหลือ ~6 ตัวอักษรต่อบรรทัด) */
+@media (max-width: 600px) {
+  .f-row { flex-wrap: wrap; align-items: flex-start; }
+  .f-row > .nowrap { flex: 1 1 100%; padding-inline-start: 0; }
+}
 .grp { font-size: var(--fs-xs); font-weight: 700; color: var(--c-muted); padding: var(--sp-3) 0 var(--sp-1); }
 .it { display: grid; grid-template-columns: minmax(0, 1fr) auto 112px auto; gap: var(--sp-2) var(--sp-3); align-items: center; padding: 6px 0; border-top: 1px solid var(--c-border); }
 .it .note { grid-column: 1 / -1; }

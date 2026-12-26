@@ -8,6 +8,7 @@ import D from '../utils/decimal';
 import { useApp } from '../stores/app';
 import { thb, cur, date, today, monthStart, locName, rateLabel, lak, newRef } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
+import TabsBar from '../components/TabsBar.vue';
 import ListTable from '../components/ListTable.vue';
 import FormDialog from '../components/FormDialog.vue';
 import FinanceAccounts from '../components/FinanceAccounts.vue';
@@ -117,21 +118,18 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
       </template>
     </PageHeader>
 
-    <v-tabs v-model="tab" class="mb-4" show-arrows>
-      <v-tab value="entries">{{ $t('fin.entries') }}</v-tab>
-      <v-tab value="accounts">{{ $t('acc.tab') }}</v-tab>
-      <v-tab value="cash">{{ $t('fin.cash') }}</v-tab>
-      <v-tab v-if="showAr" value="ar">{{ $t('fin.receivables') }}</v-tab>
-      <v-tab value="ap">{{ $t('fin.payables') }}</v-tab>
-      <v-tab value="deposits">{{ $t('fin.deposits') }}</v-tab>
-    </v-tabs>
+    <TabsBar
+      v-model="tab" :label="$t('nav.finance')"
+      :items="[{ value: 'entries', label: $t('fin.entries') }, { value: 'accounts', label: $t('acc.tab') }, { value: 'cash', label: $t('fin.cash') },
+               ...(showAr ? [{ value: 'ar', label: $t('fin.receivables') }] : []), { value: 'ap', label: $t('fin.payables') }, { value: 'deposits', label: $t('fin.deposits') }]"
+    />
 
     <div v-if="['entries', 'cash'].includes(tab)" class="d-flex ga-3 mb-4 flex-wrap">
       <DateField v-model="from" :label="$t('c.from')" style="max-width: 170px" />
       <DateField v-model="to" :label="$t('c.to')" style="max-width: 170px" />
     </div>
 
-    <ListTable v-if="tab === 'entries'" ref="entryTable" endpoint="/finance/entries" :headers="entryHeaders" :params="entryParams" :searchable="false" :empty-text="$t('fin.noEntries')">
+    <ListTable v-if="tab === 'entries'" ref="entryTable" endpoint="/finance/entries" :headers="entryHeaders" :params="entryParams" :active="kind ? [{ key: 'kind', label: `${$t('c.type')}: ${$t(`fin.${kind}`)}`, clear: () => (kind = null) }] : []" :searchable="false" :empty-text="$t('fin.noEntries')">
       <template #filters>
         <v-select v-model="kind" clearable :label="$t('c.type')" style="max-width: 200px" :items="['income', 'expense'].map((v) => ({ value: v, title: $t(`fin.${v}`) }))" />
       </template>
@@ -141,7 +139,7 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
       <template #item.method="{ item }">{{ $t(`method.${item.method}`) }}</template>
       <template #item.amount_thb="{ item }">
         <span class="num font-weight-medium" :class="{ 'muted text-decoration-line-through': item.status === 'void' }">{{ thb(item.amount_thb) }}</span>
-        <div v-if="item.currency !== 'THB'" class="text-caption muted num">{{ cur(item.amount, item.currency) }} · {{ rateLabel(item.currency, item.exchange_rate) }}</div>
+        <div v-if="item.currency !== 'THB'" class="text-caption muted num">{{ cur(item.amount, item.currency) }}<span class="fx-rate"><span class="fx-sep"> · </span>{{ rateLabel(item.currency, item.exchange_rate) }}</span></div>
       </template>
       <!-- ยอดเทียบกีบ (ใช้ยื่นภาษี/บัญชีรัฐ กฎ E13): รายการกีบใช้ยอดจริง สกุลอื่นใช้เรต ณ วันที่เอกสาร -->
       <template #item.lak_eq="{ item }">
@@ -257,4 +255,6 @@ watch([tab, range], () => { if (tab.value === 'cash') loadSummary(); }, { immedi
 
 <style scoped>
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-3); align-items: start; }
+/* การ์ดมือถือ: เรตขึ้นบรรทัดใหม่ ไม่เบียดเลขเอกสารจนตัดเป็น "EX-2026-" / "00006" */
+@media (max-width: 600px) { .fx-rate { display: block; } .fx-sep { display: none; } }
 </style>

@@ -56,8 +56,8 @@ onBeforeUnmount(() => clearInterval(timer));
         <v-card-text v-if="app.confirmState.text" class="muted">{{ app.confirmState.text }}</v-card-text>
         <v-card-actions class="px-4 pb-4">
           <v-spacer />
-          <v-btn variant="text" @click="app.answer(false)">{{ $t('c.cancel') }}</v-btn>
-          <v-btn variant="flat" :color="app.confirmState.danger ? 'error' : 'primary'" @click="app.answer(true)">{{ $t('c.confirm') }}</v-btn>
+          <v-btn variant="text" data-testid="confirm-no" @click="app.answer(false)">{{ app.confirmState.cancelText || $t('c.cancel') }}</v-btn>
+          <v-btn variant="flat" :color="app.confirmState.danger ? 'error' : 'primary'" data-testid="confirm-yes" @click="app.answer(true)">{{ app.confirmState.okText || $t('c.confirm') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

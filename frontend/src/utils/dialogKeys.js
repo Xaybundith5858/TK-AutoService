@@ -84,7 +84,7 @@ function onOpen(dialog) {
     if (!dialog.classList.contains('v-overlay--active')) return;
     const a = document.activeElement;
     if (a && c.contains(a) && a.matches(FIELD)) return;
-    const f = [...c.querySelectorAll(FIELD)].find((x) => x.offsetParent !== null && !x.closest('.v-autocomplete, .v-select, .v-combobox'));
+    const f = [...c.querySelectorAll(FIELD)].find((x) => x.offsetParent !== null && !x.closest('.v-autocomplete:not(.pp-search), .v-select, .v-combobox')); // ช่องค้นสินค้าโฟกัสได้ (เป็นงานแรกของ dialog สต็อก)
     if (f) f.focus({ preventScroll: true });
   }, 320);
 }

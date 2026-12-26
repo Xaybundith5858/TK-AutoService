@@ -1,7 +1,7 @@
 <script setup>
 // ฟอร์มเดียวใช้ 3 งาน: mode = order (ขาย/สั่งจอง), quotation (ใบเสนอราคา), job (ใบงานบริการ)
 import { ref, computed, watch, onMounted, nextTick } from 'vue';
-import { useRouter, onBeforeRouteLeave } from 'vue-router';
+import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
@@ -9,13 +9,17 @@ import { thb, today, date, locName, fromLocalInput, newRef } from '../utils/form
 import PageHeader from '../components/PageHeader.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import CustomerQuickAdd from '../components/CustomerQuickAdd.vue';
+import VehicleDialog from '../components/VehicleDialog.vue';
+import { askAddCar } from '../utils/customerFields';
 import PaymentLines from '../components/PaymentLines.vue';
 import { payCurrency } from '../utils/changePlan';
+import D from '../utils/decimal';
 import DateField from '../components/DateField.vue';
 
 const props = defineProps({ mode: { type: String, default: 'order' } });
 const app = useApp();
 const router = useRouter();
+const route = useRoute();
 const { t, locale } = useI18n();
 const canOverride = app.can('sales.price_override');
 const canPay = app.can('sales.pay');
@@ -26,7 +30,13 @@ const customer = ref(null);
 const custQ = ref(''); // คำที่พิมพ์ค้นลูกค้าล่าสุด (ใช้เติมในฟอร์มลูกค้าใหม่)
 const quickCust = ref(false);
 const canAddCust = app.can('customers.manage');
-function onCustCreated(c) { customers.value = [c, ...customers.value]; customer.value = c; }
+// ลูกค้าใหม่ → ถามว่าจะเพิ่มรถเลยไหม (C67) → เพิ่มแล้วเลือกรถนั้นให้
+async function onCustCreated(c) {
+  customers.value = [c, ...customers.value]; customer.value = c;
+  if (await askAddCar(app, t, c.name)) carDlg.value = true;
+}
+const carDlg = ref(false);
+function onCarSaved(v) { vehicles.value = [...vehicles.value.filter((x) => x.id !== v.id), v]; vehicleId.value = v.id; }
 const vehicles = ref([]);
 const vehicleId = ref(null);
 let pendingVehicle = null; // รถจากร่างบิล รอเลือกหลังโหลดรถของลูกค้า
@@ -126,8 +136,55 @@ onMounted(async () => {
     searchCustomers('');
     services.value = (await api.get('/services', { active: 1, limit: 200 })).rows;
     if (props.mode === 'job') technicians.value = await api.get('/staff', { role: 'technician' });
+    if (copyFrom) await loadCopy();
   } catch (e) { app.fail(e); }
 });
+
+// ----- คัดลอกใบเสนอราคาเดิมเป็นใบใหม่ (?copy=<id>, ข้อสมมติ C59) -----
+// ลูกค้า/รถ/รายการ/จำนวน/หมายเหตุ ตามใบเดิม · ราคาและสต็อกเป็นปัจจุบัน (ราคาตามระดับลูกค้า) · ส่วนลดคัดลอกเฉพาะผู้มีสิทธิ์ลดราคา
+// สินค้า/บริการที่ปิดใช้งานหรือไม่พบ ไม่คัดลอก และแจ้งชื่อให้เห็น · วันที่ = วันนี้, ใช้ได้ถึง = ว่าง · บันทึกเป็นใบใหม่เลขใหม่ ใบเดิมไม่เปลี่ยน
+const copyFrom = props.mode === 'quotation' && /^\d+$/.test(String(route.query.copy || '')) ? Number(route.query.copy) : null;
+const copyInfo = ref(null);
+async function loadCopy() {
+  const src = await api.get(`/quotations/${copyFrom}`);
+  if (src.customer) {
+    pendingVehicle = src.vehicle_id || null;
+    customer.value = src.customer;
+    customers.value = [src.customer, ...customers.value.filter((c) => c.id !== src.customer.id)];
+  }
+  const rows = []; const skipped = []; let changed = 0;
+  for (const it of src.items || []) {
+    if (it.item_type === 'product') {
+      const p = await api.get(`/products/${it.product_id}`).catch((e) => { if (e?.status === 404) return null; throw e; });
+      if (!p || !p.is_active) { skipped.push(it.description); continue; }
+      const price = priceOf(p);
+      if (price !== it.unit_price_thb) changed += 1;
+      rows.push({ item_type: 'product', product_id: p.id, product: p, description: p.name, sku: p.sku, stock: p.stock_qty, qty: Number(it.qty), unit_price_thb: price, list: price, discount_thb: canOverride ? it.discount_thb || 0 : 0, touched: false });
+    } else {
+      const sv = services.value.find((x) => x.id === it.service_id);
+      if (!sv) { skipped.push(it.description); continue; }
+      if (sv.price !== it.unit_price_thb) changed += 1;
+      rows.push({ item_type: 'service', service_id: sv.id, description: locName(sv, locale.value), qty: Number(it.qty), unit_price_thb: sv.price, list: sv.price, discount_thb: canOverride ? it.discount_thb || 0 : 0, touched: false });
+    }
+  }
+  items.value = rows;
+  discount.value = canOverride ? src.discount_thb || 0 : 0;
+  note.value = src.note || '';
+  copyInfo.value = { number: src.number, changed, skipped };
+  if (rows.length) step.value = 2;
+}
+
+// ----- ใบงานติดตั้ง: เตือนเมื่อรถคันนี้มีใบงานติดตั้งที่ยังไม่เสร็จ (ข้อสมมติ C60 — เตือน ไม่ห้าม: งานคนละบิลทำพร้อมกันได้) -----
+const openJobs = ref([]);
+watch(vehicleId, async (v) => {
+  openJobs.value = [];
+  if (props.mode !== 'job' || !v) return;
+  try {
+    const rows = (await api.get('/jobs', { job_type: 'install', vehicle_id: v, limit: 50 })).rows;
+    if (vehicleId.value === v) openJobs.value = rows.filter((j) => ['scheduled', 'in_progress'].includes(j.status));
+  } catch (e) { app.fail(e); }
+});
+const openJobNos = computed(() => openJobs.value.map((j) => j.number).join(', '));
 
 // ----- บันทึก -----
 const busy = ref(false);
@@ -183,12 +240,16 @@ async function save(approve = false) {
       clearDraft();
       router.push({ name: 'quotations', query: { open: r.id } });
     } else if (props.mode === 'job') {
+      if (openJobs.value.length && !(await app.confirm(t('job.openDupTitle'), t('job.openDupText', { n: openJobNos.value })))) return;
       const r = await api.post('/jobs', { scheduled_at: fromLocalInput(scheduledAt.value), technician_ids: technicianIds.value, note: note.value || null, order: payload() });
       app.ok();
       clearDraft();
       router.push({ name: 'job', params: { id: r.id } });
     } else {
       const pays = payments.value.filter((l) => l.amount);
+      // บิลสั่งจองไม่รับมัดจำได้ แต่ถามก่อน (D55)
+      if (!deliverNow.value && !pays.length && canPay && total.value > 0
+        && !(await app.confirm(t('pay.noDepositTitle'), t('pay.noDepositText', { a: thb(total.value) }), false, { ok: t('pay.noDepositOk'), cancel: t('pay.noDepositBack') }))) return;
       const r = await api.post('/sales-orders', payload({ deliver_now: deliverNow.value, payments: pays, approve_credit: approve, change_currency: payCurrency(pays), client_ref: clientRef }));
       app.ok();
       clearDraft();
@@ -210,8 +271,18 @@ const credit = computed(() => !!app.settings.credit_enabled);
 const title = computed(() => t({ order: credit.value ? 'sale.newOrder' : 'sale.newPreorder', quotation: 'sale.newQuotation', job: 'sale.newJob' }[props.mode]));
 // มัดจำตอนสั่งจอง: ปุ่มลัด % ของยอดบิล (ปัดขึ้นเป็นบาทเต็ม) — ใช้เป็นยอดที่ต้องรับในช่องรับเงิน
 const DEPOSIT_PCTS = [20, 30, 50, 100];
-const depositPct = ref(30);
-const depositDue = computed(() => (depositPct.value >= 100 ? total.value : Math.min(total.value, Math.ceil((total.value * depositPct.value) / 100 / 100) * 100)));
+// มัดจำไม่บังคับ (D55): ยังไม่เลือก % = ยังไม่มีมัดจำ · กด % = ใส่เงินสดตามยอดนั้นให้ (เปลี่ยนเป็นโอน/สกุลอื่นได้)
+const depositPct = ref(null);
+const depositOf = (pct) => (pct >= 100 ? total.value : Math.min(total.value, Math.ceil((total.value * pct) / 100 / 100) * 100));
+const depositDue = computed(() => (depositPct.value ? depositOf(depositPct.value) : 0));
+function pickDeposit(p) {
+  depositPct.value = p;
+  const amount = D.fromCents(depositOf(p));
+  const lines = payments.value;
+  if (!lines.length) payments.value = [{ method: 'cash', currency: 'THB', amount }];
+  else if (lines.length === 1 && lines[0].currency === 'THB') payments.value = [{ ...lines[0], amount }];
+}
+watch(total, () => { if (depositPct.value && payments.value.length === 1 && payments.value[0].currency === 'THB') pickDeposit(depositPct.value); });
 const backTo = computed(() => ({ order: '/orders', quotation: '/quotations', job: '/jobs' }[props.mode]));
 const custTitle = (c) => (c ? `${c.name}${c.phone ? ` · ${c.phone}` : ''}` : '');
 const vehicleTitle = (v) => [v.brand, v.model, v.plate].filter(Boolean).join(' ');
@@ -234,6 +305,7 @@ function saveDraft() {
 }
 watch([items, customer, vehicleId, discount, note, channel], saveDraft, { deep: true });
 onMounted(() => {
+  if (copyFrom) return; // คัดลอกจากใบเดิม: ไม่กู้ร่างทับ
   try {
     const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
     if (!d || !Array.isArray(d.items) || !d.items.length || Date.now() - d.at > DRAFT_TTL) { localStorage.removeItem(DRAFT_KEY); return; }
@@ -266,7 +338,7 @@ function go(n) {
   if (n === 3 && itemProblems.value.length) { step.value = 2; stepErr.value = true; return; }
   stepErr.value = false; step.value = n;
   window.scrollTo({ top: 0, behavior: 'smooth' });
-  if (n === 2) nextTick(() => { setTimeout(focusSearch, 80); setTimeout(focusSearch, 400); }); // เมนูช่องลูกค้าปิดช้า แล้วดึงโฟกัสคืน → ลองซ้ำ
+  if (n === 2) nextTick(() => { for (const ms of [80, 400, 900]) setTimeout(focusSearch, ms); }); // เมนูช่องลูกค้าปิดช้า แล้วดึงโฟกัสคืน → ลองซ้ำ
 }
 const selVehicle = computed(() => vehicles.value.find((v) => v.id === vehicleId.value));
 const custSummary = computed(() => [customer.value ? custTitle(customer.value) : t('c.walkIn'), selVehicle.value && vehicleTitle(selVehicle.value)].filter(Boolean).join(' · '));
@@ -281,6 +353,17 @@ onBeforeRouteLeave(async () => {
 <template>
   <div class="page">
     <PageHeader :title="title" :subtitle="mode === 'order' ? $t(credit ? 'sale.orderWhen' : 'sale.preorderWhen') : ''" :back="backTo" />
+
+    <v-alert v-if="copyInfo" type="info" variant="tonal" density="compact" class="mb-3" data-testid="copy-info">
+      {{ $t('sale.copiedFrom', { n: copyInfo.number }) }}
+      <template v-if="copyInfo.changed"> · {{ $t('sale.copyChanged', { n: copyInfo.changed }) }}</template>
+      <div v-if="copyInfo.skipped.length" class="text-error">{{ $t('sale.copySkipped', { list: copyInfo.skipped.join(', ') }) }}</div>
+    </v-alert>
+
+    <v-alert v-if="openJobs.length" type="warning" variant="tonal" density="compact" class="mb-3" data-testid="open-jobs">
+      {{ $t('job.openDupAlert') }}
+      <router-link v-for="j in openJobs" :key="j.id" :to="`/jobs/${j.id}`" target="_blank" class="ml-2 font-weight-bold">{{ j.number }}</router-link>
+    </v-alert>
 
     <!-- ขั้นตอน -->
     <ol class="steps" :aria-label="$t('sf.progress')">
@@ -312,11 +395,13 @@ onBeforeRouteLeave(async () => {
           </template>
         </v-autocomplete>
         <v-select
-          v-if="customer" v-model="vehicleId" :items="vehicles" :item-title="vehicleTitle" item-value="id" clearable :label="$t('c.vehicle')"
+          v-model="vehicleId" :items="vehicles" :item-title="vehicleTitle" item-value="id" clearable :label="$t('c.vehicle')" :disabled="!customer"
+          :placeholder="customer ? '' : $t('sf.pickCustFirst')" persistent-placeholder
           :no-data-text="$t('sale.noVehicle')" prepend-inner-icon="mdi-car-outline"
         />
       </div>
       <CustomerQuickAdd v-model="quickCust" :seed="custQ" :phone-required="needPhone" @created="onCustCreated" />
+      <VehicleDialog v-model="carDlg" :customer-id="customer?.id || null" @saved="onCarSaved" />
       <div v-if="needPhone && !customer" class="small text-warning">{{ $t('sale.needCustomer') }}</div>
       <div v-if="custNoPhone" class="d-flex ga-2 align-start">
         <v-text-field v-model="phoneFix.v" :label="$t('sale.addPhone') + ' *'" inputmode="tel" autocomplete="off" :hint="$t('sale.needPhone')" persistent-hint @keydown.enter.prevent="savePhone" />
@@ -481,11 +566,12 @@ onBeforeRouteLeave(async () => {
             <template v-if="!deliverNow && total > 0">
               <div class="dep-row mb-1">
                 <span class="small muted">{{ $t('pay.depositPct') }}</span>
-                <v-chip v-for="p in DEPOSIT_PCTS" :key="p" :variant="depositPct === p ? 'flat' : 'outlined'" :color="depositPct === p ? 'primary' : undefined" @click="depositPct = p">{{ p }}%</v-chip>
+                <v-chip v-for="p in DEPOSIT_PCTS" :key="p" :variant="depositPct === p ? 'flat' : 'outlined'" :color="depositPct === p ? 'primary' : undefined" :data-testid="`dep-${p}`" @click="pickDeposit(p)">{{ p }}%</v-chip>
               </div>
-              <div class="small muted mb-3">= ฿{{ thb(depositDue) }} · {{ $t('pay.remainOnPickup') }} ฿{{ thb(total - depositDue) }}</div>
+              <div v-if="depositPct" class="small muted mb-3">= ฿{{ thb(depositDue) }} · {{ $t('pay.remainOnPickup') }} ฿{{ thb(total - depositDue) }}</div>
+              <div v-else class="small muted mb-3">{{ $t('pay.depositPick') }}</div>
             </template>
-            <PaymentLines v-model="payments" :due="deliverNow ? total : depositDue" :change-above="total" />
+            <PaymentLines v-model="payments" :due="deliverNow || !depositPct ? total : depositDue" :change-above="total" />
           </template>
         </div>
 
@@ -501,6 +587,7 @@ onBeforeRouteLeave(async () => {
     <!-- ปุ่มเดินขั้น (ติดล่าง) -->
     <div class="step-nav">
       <v-btn v-if="step > 1" variant="outlined" prepend-icon="mdi-arrow-left" @click="go(step - 1)">{{ $t('c.back') }}</v-btn>
+      <span v-if="step === 1" class="small muted nav-sum">{{ customer ? custTitle(customer) : $t('c.walkIn') }}</span>
       <span v-if="step === 2" class="small muted">{{ $t('c.items', { n: items.length }) }} · ฿{{ thb(subtotal) }}</span>
       <v-spacer />
       <v-btn v-if="step < 3" variant="flat" color="primary" append-icon="mdi-arrow-right" @click="go(step + 1)">{{ $t('sf.next') }}</v-btn>
@@ -518,9 +605,11 @@ onBeforeRouteLeave(async () => {
 .step.on .dot { background: var(--c-select-bg); color: var(--c-select-on); }
 .step:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 1px; }
 .s2 { display: flex; flex-direction: column; gap: var(--sp-4); }
-.s1 { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 900px; }
+.s1 { display: flex; flex-direction: column; gap: var(--sp-3); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
-@media (max-width: 700px) { .grid2 { grid-template-columns: minmax(0, 1fr); } .step { padding: var(--sp-2); } .step .lbl { white-space: normal; font-size: 13px; line-height: 1.25; } }
+@media (max-width: 700px) { .grid2 { grid-template-columns: minmax(0, 1fr); } .step { padding: var(--sp-2); } .step .lbl { white-space: normal; font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; } }
+/* รายการในขั้นตรวจ 2 บรรทัด (ชื่อ + จำนวน × ราคา) — แถว compact สูง 40px ตัดบรรทัดล่าง */
+.rv-items :deep(td) { height: auto !important; padding-top: 8px !important; padding-bottom: 8px !important; vertical-align: top; }
 .step-nav { position: sticky; bottom: 0; z-index: 4; display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-4); padding: var(--sp-3) 0; background: var(--c-bg); border-top: 1px solid var(--c-border); }
 .step-nav .v-btn { min-height: 44px; }
 .rv-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }

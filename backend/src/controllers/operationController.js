@@ -2,14 +2,21 @@
 const stock = require('../services/stockService');
 const purchase = require('../services/purchaseService');
 const ph = require('../services/purchaseHistoryService');
+const rfq = require('../services/rfqService');
+const psug = require('../services/purchaseSuggestService');
 const sales = require('../services/salesService');
 const jobs = require('../services/jobService');
 const estimate = require('../services/repairEstimateService');
 const repairClose = require('../services/repairCloseService');
 const checks = require('../services/checkService');
+const flow = require('../services/repairFlowService');
+const techWork = require('../services/technicianWorkService');
+const partRequests = require('../services/partRequestService');
+const notifications = require('../services/notificationService');
 const finance = require('../services/financeService');
 const accounts = require('../services/accountService');
 const reports = require('../services/reportService');
+const prep = require('../services/purchaseReportService');
 const { hideCost, hideJob, hideContacts, uploadUrl, removeUpload } = require('../middleware');
 const { bad, forbidden } = require('../utils/errors');
 
@@ -28,10 +35,33 @@ module.exports = {
   createTransfer: async (req) => hideCost(req, await stock.getTransfer(await stock.createTransfer(req.body, req.user))),
 
   // ----- purchasing -----
+  // ใบขอราคา + ใบเสนอราคา (P2) — ราคาเสนอซ่อนเหมือนราคาใน PO สำหรับผู้ไม่มี cost.view
+  listRfq: (req) => rfq.list(req.query),
+  getRfq: async (req) => hideCost(req, await rfq.get(id(req)), true),
+  createRfq: async (req) => hideCost(req, await rfq.get(await rfq.create(req.body, req.user)), true),
+  updateRfq: async (req) => hideCost(req, await rfq.get(await rfq.update(id(req), req.body, req.user)), true),
+  saveQuote: async (req) => {
+    // multipart: ช่อง data = JSON ของใบเสนอ + file = รูป/PDF (ไม่บังคับ) · JSON ล้วนก็ได้
+    let data = req.body;
+    if (typeof req.body.data === 'string') {
+      try { data = JSON.parse(req.body.data); } catch { if (req.file) removeUpload(req.file.path); throw bad('INVALID_VALUE', 'data must be JSON'); }
+    }
+    let out;
+    try { out = await rfq.saveQuote(id(req), data, req.file ? uploadUrl(req.file) : null, req.file?.displayName, req.user); } catch (e) { if (req.file) removeUpload(req.file.path); throw e; }
+    if (out.oldFile) removeUpload(out.oldFile);
+    return rfq.get(out.id);
+  },
+  voidQuote: async (req) => rfq.get(await rfq.voidQuote(id(req), Number(req.params.quoteId), req.user)),
+  selectRfq: async (req) => rfq.get(await rfq.select(id(req), req.body, req.user)),
+  createPOsFromRfq: async (req) => ({ purchase_order_ids: await rfq.createPOs(id(req), req.body, req.user), rfq: await rfq.get(id(req)) }),
+  closeRfq: async (req) => rfq.get(await rfq.setStatus(id(req), 'closed', req.user)),
+  cancelRfq: async (req) => rfq.get(await rfq.setStatus(id(req), 'cancelled', req.user)),
   listPO: async (req) => hideCost(req, await purchase.listPO(req.query), true),
   getPO: async (req) => hideCost(req, await purchase.getPO(id(req)), true),
   createPO: async (req) => purchase.getPO(await purchase.createPO(req.body, req.user)),
   addPOItems: async (req) => purchase.getPO(await purchase.addItems(id(req), req.body, req.user)),
+  purchaseSuggestions: async (req) => hideCost(req, await psug.suggestions(req.query), true),
+  poDraft: async (req) => hideCost(req, await psug.draft(req.query), true),
   reorderDraft: async (req) => hideCost(req, await ph.reorderDraft(id(req)), true),
   reorderPO: async (req) => purchase.getPO(await ph.reorder(id(req), req.body, req.user)),
   purchaseHistory: async (req) => hideCost(req, await ph.history(req.query), true),
@@ -40,6 +70,14 @@ module.exports = {
   importSupplierFile: (req) => ph.importSupplierFile(id(req), req.body, req.user, { canCreate: req.can('products.manage') }),
   updatePO: async (req) => purchase.getPO(await purchase.updatePO(id(req), req.body, req.user)),
   cancelPO: async (req) => purchase.getPO(await purchase.cancelPO(id(req), req.user)),
+  closeRemainingPO: async (req) => hideCost(req, await purchase.getPO(await purchase.closeRemaining(id(req), req.body, req.user)), true),
+  receiptFile: async (req) => {
+    if (!req.file) throw bad('NO_FILE', 'Choose a PDF or image file');
+    let out;
+    try { out = await purchase.setReceiptFile(id(req), uploadUrl(req.file), req.file.displayName, req.user); } catch (e) { removeUpload(req.file.path); throw e; }
+    if (out.old) removeUpload(out.old);
+    return hideCost(req, await purchase.getPO(out.po_id), true);
+  },
   receivePO: async (req) => {
     const body = { ...req.body };
     if (!req.can('purchase.manage')) { delete body.landed_costs; delete body.exchange_rate; } // คลังรับของได้ แต่ไม่กรอกเงิน
@@ -60,7 +98,12 @@ module.exports = {
   convertQuotation: async (req) => hideCost(req, await sales.getOrder(await sales.convertQuotation(id(req), req.body, req.user))),
 
   listOrders: (req) => sales.listOrders(req.query),
-  getOrder: async (req) => hideCost(req, await sales.getOrder(id(req))),
+  getOrder: async (req) => {
+    const r = await sales.getOrder(id(req));
+    const o = typeof r?.toJSON === 'function' ? r.toJSON() : { ...r };
+    o.po_links = await psug.linksForOrder(o.id); // P3: PO ที่ซื้อให้บิลนี้ (ไม่มีราคา)
+    return hideCost(req, o);
+  },
   createOrder: async (req) => {
     if (Array.isArray(req.body.payments) && req.body.payments.length && !req.can('sales.pay')) throw forbidden('FORBIDDEN', 'Requires sales.pay');
     return hideCost(req, await sales.getOrder(await sales.createOrder(req.body, req.user)));
@@ -75,6 +118,8 @@ module.exports = {
   addOrderContact: async (req) => hideCost(req, await sales.getOrder(await sales.addContact(id(req), req.body, req.user))),
   markReceiptPrinted: (req) => sales.markReceiptPrinted(id(req), req.user),
   setPickupDeadline: async (req) => hideCost(req, await sales.getOrder(await sales.setPickupDeadline(id(req), req.body, req.user))),
+  setItemSerials: async (req) => hideCost(req, await sales.getOrder(await sales.setSerials(id(req), req.body, req.user))),
+  searchSerials: (req) => sales.searchSerials(req.query),
   getPayment: (req) => sales.getPayment(id(req)),
   voidPayment: async (req) => ({ id: await sales.voidPayment(id(req), req.body, req.user) }),
 
@@ -102,6 +147,7 @@ module.exports = {
   },
   waiveDeposit: async (req) => hideJob(req, await jobs.get(await estimate.waiveDeposit(id(req), req.body, req.user), req.user)),
   // R-3: เบิก/คืนอะไหล่ · ปิดงาน/ออกบิล · ส่งรถ/รับเงิน
+  setLineSerials: async (req) => hideJob(req, await jobs.get(await repairClose.setLineSerials(id(req), req.body, req.user), req.user)),
   issueParts: async (req) => hideJob(req, await jobs.get(await repairClose.issueParts(id(req), req.body, req.user), req.user)),
   closeRepair: async (req) => hideJob(req, await jobs.get(await repairClose.close(id(req), req.body, req.user), req.user)),
   returnCar: async (req) => hideJob(req, await jobs.get(await jobs.returnCar(id(req), req.body, req.user), req.user)),
@@ -125,6 +171,29 @@ module.exports = {
     if (out.old) removeUpload(out.old);
     return hideJob(req, await jobs.get(out.job_id, req.user));
   },
+  // W-1…W-3: ส่ง QC, บันทึกของช่าง, ประวัติ, ขอเบิก/จ่าย
+  requestQc: async (req) => hideJob(req, await jobs.get(await flow.requestQc(id(req), req.user), req.user)),
+  addJobNote: async (req) => {
+    // มีรูป = multipart: ช่อง data เป็น JSON + file (T-2)
+    let data = req.body;
+    try {
+      if (typeof req.body.data === 'string') { try { data = JSON.parse(req.body.data); } catch { throw bad('INVALID_VALUE', 'data must be JSON'); } }
+      const out = await flow.addNote(id(req), data, req.user, req.file ? uploadUrl(req.file) : null);
+      if (out.duplicate && req.file) removeUpload(req.file.path); // ส่งซ้ำ: ใช้รูปชุดแรก
+      return hideJob(req, await jobs.get(out.job_id, req.user));
+    } catch (e) { if (req.file) removeUpload(req.file.path); throw e; }
+  },
+  jobWork: async (req) => hideJob(req, await jobs.get(await techWork.work(id(req), req.body, req.user), req.user)),
+  jobTest: async (req) => hideJob(req, await jobs.get(await techWork.test(id(req), req.body, req.user), req.user)),
+  voidJobNote: async (req) => hideJob(req, await jobs.get(await flow.voidNote(id(req), req.user), req.user)),
+  jobNoteToEstimate: async (req) => hideJob(req, await jobs.get(await flow.noteToEstimate(id(req), req.user), req.user)),
+  jobHistory: async (req) => hideJob(req, await flow.history(id(req), req.user)),
+  createPartRequest: async (req) => hideJob(req, await jobs.get(await partRequests.create(id(req), req.body, req.user), req.user)),
+  issuePartRequest: async (req) => hideJob(req, await jobs.get(await partRequests.issue(id(req), req.body, req.user), req.user)),
+  declinePartRequest: async (req) => hideJob(req, await jobs.get(await partRequests.decline(id(req), req.body, req.user), req.user)),
+  partRequestQueue: () => partRequests.queue(),
+  listNotifications: (req) => notifications.list(req.user),
+  readNotifications: (req) => notifications.read(req.body, req.user),
   checkResultToEstimate: async (req) => hideJob(req, await jobs.get(await checks.addToEstimate(id(req), req.user), req.user)),
   listWarranties: async (req) => hideContacts(req, await jobs.warranties(req.query)),
   setTechnicianShares: async (req) => hideJob(req, await jobs.get(await jobs.setShares(id(req), req.body, req.user), req.user)),
@@ -143,6 +212,12 @@ module.exports = {
   listAccounts: (req) => accounts.list(req.query),
   createAccount: async (req) => ({ id: await accounts.create(req.body, req.user) }),
   updateAccount: async (req) => ({ id: await accounts.update(id(req), req.body, req.user) }),
+  setAccountQr: async (req) => {
+    if (!req.file) throw bad('INVALID_FILE', 'file is required');
+    const url = uploadUrl(req.file);
+    try { const old = await accounts.setQr(id(req), url, req.user); if (old) removeUpload(old); return { qr_image: url }; } catch (e) { removeUpload(req.file.path); throw e; }
+  },
+  removeAccountQr: async (req) => { const old = await accounts.setQr(id(req), null, req.user); if (old) removeUpload(old); return { qr_image: null }; },
   accountStatement: (req) => accounts.statement(id(req), req.query),
   listAccountTransfers: (req) => accounts.listTransfers(req.query),
   createAccountTransfer: async (req) => ({ id: await accounts.createTransfer(req.body, req.user) }),
@@ -156,6 +231,13 @@ module.exports = {
   reportStock: async (req) => hideCost(req, await reports.stockOnHand(req.query)),
   reportLowStock: async (req) => hideCost(req, await reports.lowStock(req.query)),
   reportPurchases: (req) => reports.purchases(req.query),
+  // จัดซื้อ P5 (อ่านอย่างเดียว) · เงินเฉพาะผู้มีสิทธิ์ดูต้นทุน
+  purchaseDashboard: (req) => prep.dashboard(req.can),
+  reportPoOutstanding: (req) => prep.poOutstanding(req.query, req.can('cost.view')),
+  reportGoodsReceipts: (req) => prep.goodsReceipts(req.query, req.can('cost.view')),
+  reportSupplierPayments: (req) => prep.supplierPayments(req.query),
+  reportPayables: (req) => prep.payables(req.query),
+  reportSupplierCompare: (req) => prep.supplierCompare(req.query),
   reportStaff: async (req) => hideCost(req, await reports.staff(req.query)),
   reportBreakdown: async (req) => hideCost(req, await reports.breakdown(req.query)),
   reportArAging: (req) => reports.arAging(req.query),

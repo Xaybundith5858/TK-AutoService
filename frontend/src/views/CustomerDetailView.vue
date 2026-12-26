@@ -11,6 +11,7 @@ import VehicleDialog from '../components/VehicleDialog.vue';
 import FormDialog from '../components/FormDialog.vue';
 import { useI18n } from 'vue-i18n';
 import { customerFields } from '../utils/customerFields';
+import { formatLaoPhone } from '../utils/laoPhone';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const app = useApp();
@@ -94,7 +95,7 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
 
 <template>
   <div class="page">
-    <PageHeader :title="c?.name || $t('nav.customers')" :subtitle="c ? [c.code, c.phone].filter(Boolean).join(' · ') : ''" back="/customers">
+    <PageHeader :title="c?.name || $t('nav.customers')" :subtitle="c ? [c.code, formatLaoPhone(c.phone)].filter(Boolean).join(' · ') : ''" back="/customers">
       <v-btn v-if="canWrite && c" variant="outlined" prepend-icon="mdi-pencil-outline" @click="editDlg = { show: true, busy: false }">{{ $t('c.edit') }}</v-btn>
       <!-- OD-2: ขาย / รับรถ ให้ลูกค้าคนนี้ — เปิดหน้าขาย/ใบรับรถ พร้อมเลือกลูกค้า (+ รถที่เลือกอยู่) ไว้ให้ -->
       <v-btn v-if="c && c.is_active !== false && app.can('jobs.manage')" variant="outlined" prepend-icon="mdi-car-arrow-right" @click="router.push({ path: '/repairs/new', state: { customer: c.id, vehicle: vehicleId || null } })">{{ $t('nav.repairIntake') }}</v-btn>
@@ -119,7 +120,7 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
           <div class="d-flex align-center mb-2">
             <div class="section-title mb-0">{{ $t('veh.title') }} <span class="muted">({{ vehicleRows.length }})</span></div>
             <v-spacer />
-            <v-btn v-if="canWrite" variant="flat" color="primary" size="small" prepend-icon="mdi-plus" @click="vDlg = { show: true, row: null }">{{ $t('veh.add') }}</v-btn>
+            <v-btn v-if="canWrite" variant="outlined" size="small" prepend-icon="mdi-plus" @click="vDlg = { show: true, row: null }">{{ $t('veh.add') }}</v-btn>
           </div>
           <div v-if="!vehicleRows.length" class="empty">
             <v-icon icon="mdi-car-outline" size="28" class="muted" />
@@ -157,7 +158,7 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
             <template v-if="r.kind === 'order'">
               <div class="entry-head">
                 <v-icon icon="mdi-receipt-text-outline" size="18" class="muted" />
-                <router-link v-if="app.can('sales.view')" :to="`/orders/${r.o.id}`" class="font-weight-medium link">{{ r.o.number }}</router-link>
+                <router-link v-if="app.can('sales.view')" :to="`/orders/${r.o.id}`" class="font-weight-medium link tap-link">{{ r.o.number }}</router-link>
                 <span v-else class="font-weight-medium">{{ r.o.number }}</span>
                 <span class="muted text-caption">{{ date(r.o.order_date) }}</span>
                 <span v-if="r.o.vehicle" class="text-caption">{{ veh(r.o.vehicle) }}</span>
@@ -171,7 +172,7 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
               </ul>
               <div v-for="j in r.jobs" :key="j.id" class="job-line">
                 <v-icon icon="mdi-car-wrench" size="16" class="muted" />
-                <router-link :to="`/jobs/${j.id}`" class="link">{{ j.number }}</router-link>
+                <router-link :to="`/jobs/${j.id}`" class="link tap-link">{{ j.number }}</router-link>
                 <span class="muted text-caption">{{ dateTime(j.completed_at || j.scheduled_at) }}</span>
                 <span v-if="techs(j)" class="text-caption">{{ $t('job.technicians') }}: {{ techs(j) }}</span>
                 <span v-for="w in j.warranties" :key="w.id" class="text-caption warranty"><v-icon icon="mdi-shield-check-outline" size="14" /> {{ $t('cust.warrantyUntil', { d: [w.end_date ? date(w.end_date) : '', w.end_km != null ? `${num(w.end_km)} km` : ''].filter(Boolean).join(' · ') }) }}</span>
@@ -181,7 +182,7 @@ async function onVehicleSaved() { c.value = await api.get(`/customers/${props.id
             <template v-else>
               <div class="entry-head">
                 <v-icon icon="mdi-car-wrench" size="18" class="muted" />
-                <router-link :to="`/jobs/${r.j.id}`" class="font-weight-medium link">{{ r.j.number }}</router-link>
+                <router-link :to="`/jobs/${r.j.id}`" class="font-weight-medium link tap-link">{{ r.j.number }}</router-link>
                 <span class="muted text-caption">{{ dateTime(r.at) }}</span>
                 <span v-if="r.j.vehicle" class="text-caption">{{ veh(r.j.vehicle) }}</span>
                 <v-spacer /><StatusChip :status="r.j.status" />

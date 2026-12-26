@@ -1,9 +1,10 @@
 <script setup>
 // แบบพิมพ์เอกสาร A4 ใช้ร่วมทุกเอกสาร (ใบเสนอราคา, ใบสั่งขาย, ใบส่งสินค้า, ใบเสร็จ, ใบกำกับภาษี, ใบมัดจำ, ใบคืนสินค้า, PO)
+import { useI18n } from 'vue-i18n';
 import { useApp } from '../stores/app';
 import { LOGO } from '../utils/brand';
 
-defineProps({
+const props = defineProps({
   title: { type: String, required: true },
   number: { type: String, default: '' },
   meta: { type: Array, default: () => [] }, // [[label, value]]
@@ -13,8 +14,12 @@ defineProps({
   totals: { type: Array, default: () => [] }, // [[label, value, bold]]
   note: { type: String, default: '' },
   signatures: { type: Array, default: () => [] },
+  footer: { type: String, default: '' }, // ข้อความท้ายบิลขาย (C61) เช่น ຂອບໃຈທີ່ໃຊ້ບໍລິການ
+  locale: { type: String, default: '' }, // ภาษาเอกสาร (กฎ D53) ว่าง = ภาษาหน้าจอ
 });
 const app = useApp();
+const { t } = useI18n();
+const dt = (k) => (props.locale ? t(k, {}, { locale: props.locale }) : t(k));
 </script>
 
 <template>
@@ -25,8 +30,8 @@ const app = useApp();
         <div>
         <div class="shop">{{ app.settings.shop_name }}</div>
         <div v-if="app.settings.shop_address" class="small">{{ app.settings.shop_address }}</div>
-        <div v-if="app.settings.shop_phone" class="small">{{ $t('c.phone') }}: {{ app.settings.shop_phone }}</div>
-        <div v-if="app.settings.shop_tax_id" class="small">{{ $t('doc.taxId') }}: {{ app.settings.shop_tax_id }}</div>
+        <div v-if="app.settings.shop_phone" class="small">{{ dt('c.phone') }}: {{ app.settings.shop_phone }}</div>
+        <div v-if="app.settings.shop_tax_id" class="small">{{ dt('doc.taxId') }}: {{ app.settings.shop_tax_id }}</div>
         </div>
       </div>
       <div class="right">
@@ -55,7 +60,7 @@ const app = useApp();
     </table>
 
     <div class="foot">
-      <div class="note small"><template v-if="note">{{ $t('c.note') }}: {{ note }}</template></div>
+      <div class="note small"><template v-if="note">{{ dt('c.note') }}: {{ note }}</template></div>
       <table class="totals">
         <tr v-for="(x, i) in totals" :key="i" :class="{ bold: x[2] }"><td>{{ x[0] }}</td><td class="r">{{ x[1] }}</td></tr>
       </table>
@@ -64,10 +69,14 @@ const app = useApp();
     <div v-if="signatures.length" class="signs">
       <div v-for="s in signatures" :key="s"><div class="line" />{{ s }}</div>
     </div>
+
+    <!-- ข้อความท้ายบิล (C61) เป็นบรรทัดสุดท้าย ใต้ลายเซ็น (เจ้าของเลือก 2026-12-08) -->
+    <div v-if="footer" class="doc-footer" data-testid="doc-footer">{{ footer }}</div>
   </div>
 </template>
 
 <style scoped>
+.doc-footer { margin-top: 28px; break-inside: avoid; text-align: center; white-space: pre-line; overflow-wrap: anywhere; }
 .doc { background: #fff; color: #111; padding: 32px; border: 1px solid var(--c-border); border-radius: var(--r-md); font-size: 13px; max-width: 820px; margin: 0 auto; }
 .head { display: flex; justify-content: space-between; gap: 24px; border-bottom: 3px solid var(--brand-red); padding-bottom: 12px; } /* เส้นแดงแบรนด์ (เครื่องพิมพ์ขาวดำออกเป็นเส้นเทาเข้ม) */
 .shop { font-size: 17px; font-weight: 700; }
@@ -94,4 +103,22 @@ const app = useApp();
 .signs { display: flex; justify-content: space-around; gap: 32px; margin-top: 64px; text-align: center; font-size: 12px; }
 .signs > div { flex: 1; max-width: 200px; }
 .line { border-top: 1px solid #111; margin-bottom: 6px; }
+/* ตัวอย่างบนโทรศัพท์ (จอเท่านั้น — ตอนพิมพ์ใช้แบบ A4 เดิม): หัวเอกสารขึ้นบรรทัดใหม่, ตารางเลื่อนข้างในกรอบ ไม่ถูกตัด */
+@media screen and (max-width: 600px) {
+  .doc { padding: 16px; font-size: 12px; overflow-x: auto; }
+  .head, .info, .foot { flex-wrap: wrap; gap: 12px; }
+  .right { text-align: left; }
+  .logo { width: 14mm; height: 14mm; }
+  .items th, .items td { padding: 4px 6px; }
+  .note { max-width: 100%; }
+  .signs { margin-top: 32px; gap: 16px; }
+}
+/* พิมพ์จริง (เครื่องเลเซอร์ขาวดำ Canon LBP6030, เจ้าของทดสอบ 2026-12-08): สีเทาออกเป็นเม็ดสกรีน ตัวลาวเส้นบางจาง
+   → ตัวหนังสือดำสนิท, ป้ายกำกับเทาเข้ม (ยังต่างจากค่าเล็กน้อย), ตัวเล็กขยายขึ้นนิด */
+@media print {
+  .doc { color: #000; font-size: 14px; } /* ฟอนต์ลาวเส้นบาง: ตัวใหญ่ขึ้นพิมพ์แล้วเข้มกว่า */
+  .muted { color: #262626 !important; }
+  .small, .meta td, .items th, .signs { font-size: 13px; }
+  .items th { color: #000; }
+}
 </style>

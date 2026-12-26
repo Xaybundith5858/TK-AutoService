@@ -12,8 +12,11 @@ import ListTable from '../components/ListTable.vue';
 import StatStrip from '../components/StatStrip.vue';
 import StatusChip from '../components/StatusChip.vue';
 import PrintDoc from '../components/PrintDoc.vue';
+import DocLangToggle from '../components/DocLangToggle.vue';
+import { useDocLang } from '../utils/docLang';
 import DocShare from '../components/DocShare.vue';
 
+const canConvert = computed(() => view.value.q?.status === 'open' && app.can('sales.manage'));
 const app = useApp();
 const router = useRouter();
 const route = useRoute();
@@ -36,6 +39,7 @@ const headers = computed(() => [
   { key: 'status', title: t('c.status') }, { key: 'total_thb', title: t('c.total'), align: 'end' },
 ]);
 
+const { docLang, docPick, dt } = useDocLang(); // ภาษาเอกสาร (กฎ D53)
 async function open(id) {
   try { view.value = { show: true, q: await api.get(`/quotations/${id}`) }; } catch (e) { app.fail(e); }
 }
@@ -45,20 +49,20 @@ const doc = computed(() => {
   const q = view.value.q;
   if (!q) return null;
   return {
-    title: t('doc.quotation'), number: q.number,
-    meta: [[t('c.date'), date(q.quote_date)], [t('sale.validUntil'), q.valid_until && date(q.valid_until)], [t('sale.salesperson'), q.user?.full_name]],
-    party: { label: t('c.customer'), name: q.customer?.name || t('c.walkIn'), lines: [q.customer?.address, q.customer?.phone, q.vehicle && [q.vehicle.brand, q.vehicle.model, q.vehicle.plate].filter(Boolean).join(' ')] },
+    title: dt('doc.quotation'), number: q.number,
+    meta: [[dt('c.date'), date(q.quote_date)], [dt('sale.validUntil'), q.valid_until && date(q.valid_until)], [dt('sale.salesperson'), q.user?.full_name]],
+    party: { label: dt('c.customer'), name: q.customer?.name || dt('c.walkIn'), lines: [q.customer?.address, q.customer?.phone, q.vehicle && [q.vehicle.brand, q.vehicle.model, q.vehicle.plate].filter(Boolean).join(' ')] },
     columns: [
-      { key: 'no', title: '#', align: 'c' }, { key: 'description', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' },
-      { key: 'price', title: t('c.unitPrice'), align: 'r' }, { key: 'discount', title: t('c.discount'), align: 'r' }, { key: 'total', title: t('c.total'), align: 'r' },
+      { key: 'no', title: '#', align: 'c' }, { key: 'description', title: dt('c.item') }, { key: 'qty', title: dt('c.qty'), align: 'r' },
+      { key: 'price', title: dt('c.unitPrice'), align: 'r' }, ...(q.items.some((i) => Number(i.discount_thb)) ? [{ key: 'discount', title: dt('c.discount'), align: 'r' }] : []), { key: 'total', title: dt('c.total'), align: 'r' }, // ส่วนลดท้ายบิลอยู่ในยอดรวม
     ],
     rows: q.items.map((i, k) => ({ no: k + 1, description: i.description, qty: i.qty, price: thb(i.unit_price_thb), discount: i.discount_thb ? thb(i.discount_thb) : '', total: thb(i.line_total_thb) })),
     totals: [
-      ...(q.discount_thb ? [[t('c.subtotal'), thb(q.subtotal_thb)], [t('c.discount'), `-${thb(q.discount_thb)}`]] : []),
-      [t('c.grandTotal'), `฿${thb(q.total_thb)}`, true],
-      ...(q.vat_thb ? [[t('sale.vatIncluded', { r: app.settings.vat_rate }), thb(q.vat_thb)]] : []),
+      ...(q.discount_thb ? [[dt('c.subtotal'), thb(q.subtotal_thb)], [dt('c.discount'), `-${thb(q.discount_thb)}`]] : []),
+      [dt('c.grandTotal'), `฿${thb(q.total_thb)}`, true],
+      ...(q.vat_thb ? [[dt('sale.vatIncluded', { r: app.settings.vat_rate }), thb(q.vat_thb)]] : []),
     ],
-    note: q.note || '', signatures: [t('doc.signCustomer'), t('doc.signSeller')],
+    note: q.note || '', signatures: [dt('doc.signCustomer'), dt('doc.signSeller')],
   };
 });
 
@@ -81,7 +85,7 @@ const doPrint = () => window.print();
       <v-btn variant="flat" v-if="app.can('sales.manage')" color="primary" prepend-icon="mdi-plus" to="/quotations/new">{{ $t('sale.newQuotation') }}</v-btn>
     </PageHeader>
     <StatStrip :items="stats" :active="status || ''" @pick="(i) => (status = i?.filter.status || null)" />
-    <ListTable ref="table" endpoint="/quotations" :headers="headers" :params="params" clickable @row="(r) => open(r.id)">
+    <ListTable ref="table" endpoint="/quotations" :headers="headers" :params="params" :active="status ? [{ key: 'status', label: `${$t('c.status')}: ${$t(`st.${status}`)}`, clear: () => (status = null) }] : []" clickable @row="(r) => open(r.id)">
       <template #item.quote_date="{ item }">{{ date(item.quote_date) }}</template>
       <template #item.valid_until="{ item }">{{ date(item.valid_until) }}</template>
       <template #item.customer="{ item }">{{ item.customer?.name || $t('c.walkIn') }}</template>
@@ -91,23 +95,30 @@ const doPrint = () => window.print();
 
     <v-dialog v-model="view.show" max-width="900" :fullscreen="smAndDown" scrollable :persistent="false" class="dlg-view">
       <v-card v-if="view.q" class="q-view">
-        <v-card-text class="pa-4"><PrintDoc v-bind="doc" /></v-card-text>
-        <v-card-actions class="px-5 pb-4 no-print">
+        <v-card-text class="pa-4"><PrintDoc v-bind="doc" :locale="docLang" /></v-card-text>
+        <v-card-actions class="px-5 pb-4 no-print q-actions">
           <StatusChip :status="view.q.status" />
           <v-btn v-if="view.q.sales_order_id" variant="text" color="primary" :to="`/orders/${view.q.sales_order_id}`">{{ $t('sale.viewOrder') }}</v-btn>
+          <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
           <v-spacer />
-          <DocShare :doc="doc" :phone="view.q.customer?.phone || ''" />
+          <DocShare :doc="doc" :phone="view.q.customer?.phone || ''" :to="view.q.customer?.name || ''" />
           <v-btn variant="text" @click="view.show = false">{{ $t('c.close') }}</v-btn>
-          <v-btn variant="outlined" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
-          <v-menu v-if="view.q.status === 'open' && app.can('sales.manage')" location="top end">
-            <template #activator="{ props: mp }"><v-btn v-bind="mp" icon="mdi-dots-vertical" variant="text" :aria-label="$t('c.more')" /></template>
+          <v-btn :variant="canConvert ? 'outlined' : 'flat'" :color="canConvert ? undefined : 'primary'" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
+          <v-menu v-if="app.can('sales.manage')" location="top end">
+            <template #activator="{ props: mp }"><v-btn v-bind="mp" icon="mdi-dots-vertical" variant="text" :aria-label="$t('c.more')" data-testid="quote-more" /></template>
             <v-list density="compact">
-              <v-list-item base-color="error" prepend-icon="mdi-close-circle-outline" :disabled="busy" :title="$t('sale.cancelQuotation')" @click="cancel" />
+              <v-list-item prepend-icon="mdi-content-copy" :to="`/quotations/new?copy=${view.q.id}`" :title="$t('sale.copyQuotation')" data-testid="copy-quote" />
+              <v-list-item v-if="view.q.status === 'open'" base-color="error" prepend-icon="mdi-close-circle-outline" :disabled="busy" :title="$t('sale.cancelQuotation')" @click="cancel" />
             </v-list>
           </v-menu>
-          <v-btn variant="flat" v-if="view.q.status === 'open' && app.can('sales.manage')" color="primary" :loading="busy" @click="convert">{{ $t('sale.convert') }}</v-btn>
+          <v-btn v-if="canConvert" variant="flat" color="primary" :loading="busy" @click="convert">{{ $t('sale.convert') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
   </div>
 </template>
+
+<style scoped>
+/* ปุ่มในหน้าต่างใบเสนอราคามีหลายปุ่ม → ขึ้นบรรทัดใหม่แทนการบีบ */
+.q-view :deep(.v-card-actions) { flex-wrap: wrap; row-gap: var(--sp-2); }
+</style>

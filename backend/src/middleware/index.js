@@ -72,6 +72,37 @@ function upload(req, res, next) {
   });
 }
 
+// ไฟล์แนบเอกสาร (ใบเสนอราคา supplier): รูป หรือ PDF ไม่เกิน 10MB · ตรวจ magic bytes เหมือนรูป
+const DOC_EXT = { ...EXT, 'application/pdf': '.pdf' };
+const DOC_MAGIC = { ...MAGIC, 'application/pdf': (b) => b.slice(0, 5).toString('latin1') === '%PDF-' };
+const multerDoc = multer({
+  storage: multer.diskStorage({
+    destination: env.UPLOAD_DIR,
+    filename: (req, file, cb) => cb(null, `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${DOC_EXT[file.mimetype]}`),
+  }),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => (DOC_EXT[file.mimetype] ? cb(null, true) : cb(bad('INVALID_DOC', 'Only PDF, JPG, PNG or WEBP files are allowed'))),
+}).single('file');
+function uploadDoc(req, res, next) {
+  multerDoc(req, res, async (err) => {
+    // ไฟล์เกิน 10MB ฯลฯ → INVALID_DOC (ข้อความบอก PDF/รูป 10MB ไม่ใช่ข้อความของรูปสินค้า 5MB)
+    if (err instanceof multer.MulterError) return next(bad('INVALID_DOC', err.message));
+    if (err || !req.file) return next(err);
+    try {
+      const fh = await fs.promises.open(req.file.path, 'r');
+      const buf = Buffer.alloc(12);
+      try { await fh.read(buf, 0, 12, 0); } finally { await fh.close(); }
+      if (!DOC_MAGIC[req.file.mimetype]?.(buf)) {
+        await fs.promises.unlink(req.file.path).catch(() => {});
+        return next(bad('INVALID_DOC', 'File content does not match its type'));
+      }
+      // ชื่อไฟล์จาก browser มาเป็น latin1 → แปลงกลับเป็น UTF-8 (ชื่อลาว/ไทย)
+      req.file.displayName = Buffer.from(req.file.originalname || '', 'latin1').toString('utf8').slice(0, 191);
+      return next();
+    } catch (e) { return next(e); }
+  });
+}
+
 const uploadUrl = (file) => `/uploads/${path.basename(file.path)}`;
 function removeUpload(url) {
   const p = path.join(env.UPLOAD_DIR, path.basename(String(url)));
@@ -110,7 +141,9 @@ function errorHandler(err, req, res, next) {
 
 // ---------- ซ่อนต้นทุน/ราคาซื้อ ----------
 const COST_KEYS = ['issued_cost_thb', 'cost_price', 'last_purchase_price', 'last_discount_amount', 'last_exchange_rate', 'unit_cost_thb', 'cost_thb', 'value_thb', 'total_value_thb', 'cost', 'gross_profit', 'product_profit', 'profit', 'profit_today', 'profit_month', 'margin_bp'];
-const PURCHASE_KEYS = [...COST_KEYS, 'unit_price', 'line_total', 'discount_amount', 'tax_amount', 'total_amount', 'received_amount', 'paid_amount', 'amount', 'amount_thb', 'goods_thb', 'landed_thb', 'shipping_amount', 'shipping_thb', 'supplier_charge_amount', 'supplier_charge_note', 'charge_amount', 'charge_thb', 'goods_amount', 'exchange_rate', 'payments', 'landed_costs'];
+const PURCHASE_KEYS = [...COST_KEYS, 'unit_price', 'line_total', 'discount_amount', 'tax_amount', 'total_amount', 'received_amount', 'paid_amount', 'amount', 'amount_thb', 'goods_thb', 'landed_thb', 'shipping_amount', 'shipping_thb', 'supplier_charge_amount', 'supplier_charge_note', 'charge_amount', 'charge_thb', 'goods_amount', 'exchange_rate', 'payments', 'landed_costs',
+  // ใบเสนอราคา supplier (P2)
+  'unit_net', 'unit_net_thb', 'items_total', 'quote_total', 'last_price', 'last_currency', 'last_date', 'lowest', 'compare_rates'];
 
 function omitDeep(value, keys) {
   if (Array.isArray(value)) return value.map((v) => omitDeep(v, keys));
@@ -139,4 +172,4 @@ const hideContacts = (req, data) => (CUSTOMER_READ.some((p) => req.can(p)) ? dat
  */
 const hideJob = (req, data) => hideContacts(req, hideCost(req, hidePrices(req, data)));
 
-module.exports = { auth, need, needAll, h, upload, uploadUrl, removeUpload, notFoundHandler, errorHandler, hideCost, hidePrices, hideJob, hideContacts, CUSTOMER_READ };
+module.exports = { auth, need, needAll, h, upload, uploadDoc, uploadUrl, removeUpload, notFoundHandler, errorHandler, hideCost, hidePrices, hideJob, hideContacts, CUSTOMER_READ };

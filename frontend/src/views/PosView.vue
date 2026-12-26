@@ -19,7 +19,7 @@ import CustomerQuickAdd from '../components/CustomerQuickAdd.vue';
 import { fitParams, vehicleText } from '../utils/fitment';
 import { listenScanner, beep } from '../utils/scanner';
 import { hwConfig } from '../utils/hwConfig';
-import { publishDisplay, openDisplay } from '../utils/customerDisplay';
+import { publishDisplay, stopDisplay, openDisplay } from '../utils/customerDisplay';
 
 const app = useApp();
 const router = useRouter();
@@ -447,13 +447,13 @@ async function submit(approve = false) {
     done.value = {
       id: o.id, number: o.number, total: o.total_thb, balance: o.balance_thb, rounding: pay?.rounding_thb || 0, customer: customer.value?.name || null,
       received: pl.filter((l) => Number(l.amount) > 0).map((l) => ({
-        text: cur(l.amount, l.currency), method: t(`method.${l.method}`), rate: l.currency === 'THB' ? '' : rateLabel(l.currency, l.exchange_rate),
+        text: cur(l.amount, l.currency), m: l.method, method: t(`method.${l.method}`), rate: l.currency === 'THB' ? '' : rateLabel(l.currency, l.exchange_rate),
       })),
       change: pl.filter((l) => Number(l.amount) < 0).map((l) => cur(String(l.amount).replace('-', ''), l.currency)).join(' + '),
     };
     cart.value = []; discount.value = 0; customer.value = null; showDisc.value = false;
     resetPay();
-    if (hwConfig(app.settings).autoPrint) printReceipt(); // ค่าตั้ง "พิมพ์ทันทีหลังรับเงิน" (รอเจ้าของตัดสิน PD-4)
+    if (hwConfig(app.settings).autoPrint) printReceipt(); // ค่าตั้ง "พิมพ์ทันทีหลังรับเงิน" (กฎ D52 ค่าตั้งต้น = กดปุ่มเอง)
     loadAll(); // ยอดคงเหลือใหม่
     app.loadMeta().catch(() => {}); // เรตล่าสุดสำหรับบิลถัดไป
   } catch (e) {
@@ -469,30 +469,53 @@ async function submit(approve = false) {
 function newSale() { done.value = null; cartOpen.value = false; nextTick(() => searchEl.value?.focus()); }
 /** ใบเสร็จ 80mm เปิดในหน้าต่างใหม่แล้วสั่งพิมพ์ทันที — หน้า POS อยู่ที่เดิมพร้อมขายบิลต่อไป (A4 ยังพิมพ์ได้จากหน้ารายละเอียดบิล) */
 function printReceipt() {
-  const href = router.resolve({ name: 'receipt', params: { id: done.value.id }, query: { auto: 1 } }).href;
-  if (!window.open(href, `receipt-${done.value.id}`, 'popup,width=420,height=760')) app.warn(t('cd.blocked'));
+  // กฎ D51: ร้านพิมพ์ A4 → เปิดใบเสร็จ A4 ของบิล (หน้ารายละเอียดบิล ภาษาตามกฎ D53) · 80/58 มม. → ใบเสร็จม้วน
+  const a4 = hwConfig(app.settings).a4;
+  const href = a4
+    ? router.resolve({ name: 'order', params: { id: done.value.id }, query: { print: 'receipt' } }).href
+    : router.resolve({ name: 'receipt', params: { id: done.value.id }, query: { auto: 1 } }).href;
+  if (!window.open(href, `receipt-${done.value.id}`, a4 ? 'popup,width=1000,height=900' : 'popup,width=420,height=760')) app.warn(t('cd.blocked'));
 }
 
 // ---------- จอลูกค้า (H4): ส่งสถานะผ่าน BroadcastChannel ทุกครั้งที่ตะกร้า/การรับเงินเปลี่ยน ----------
 function openCustomerDisplay() {
   if (!openDisplay(router.resolve({ name: 'customer-display' }).href)) app.warn(t('cd.blocked'));
 }
+// สถานะจอ: idle (ไม่มีตะกร้า) · waiting (รอชำระ) · verifying (พนักงานกำลังตรวจสลิป/ยืนยันแล้ว/กำลังบันทึก) · success (server บันทึกบิลแล้วเท่านั้น)
+// จอไม่ยืนยันเงินเอง: success มาจาก done (ผลของ POST /sales-orders) เท่านั้น
+const displayPhase = computed(() => {
+  if (done.value) return 'success';
+  if (!cart.value.length) return 'idle';
+  if (busy.value) return 'verifying';
+  if (!isSplit.value && isTransfer.value && (qrDlg.value || transferOk.value)) return 'verifying';
+  return 'waiting';
+});
 const displayState = computed(() => {
-  const qr = method.value === 'transfer' && !isSplit.value && hwConfig(app.settings).showAccount ? qrAccount.value : null; // ค่าตั้ง PD-3
+  const hw = hwConfig(app.settings);
+  const acct = method.value === 'transfer' && !isSplit.value && hw.showAccount ? qrAccount.value : null; // กฎ D48 (ค่าตั้ง display_show_account) · บัญชี = กฎ D50
+  const paid = payState.value && payState.value !== 'unpaid';
   return {
+    phase: displayPhase.value,
+    doneSeconds: hw.doneSeconds, // กฎ D49
     shop: app.settings.shop_name || '',
-    lines: cart.value.map((i) => ({ key: i.key, name: i.description, sku: i.sku || '', qty: i.qty, unit: i.unit || '', price: i.unit_price_thb || 0, discount: i.discount_thb || 0, total: lineTotal(i) })),
+    lines: cart.value.map((i) => ({ key: i.key, name: i.description, qty: i.qty, unit: i.unit || '', price: i.unit_price_thb || 0, discount: i.discount_thb || 0, total: lineTotal(i) })),
     count: count.value, subtotal: subtotal.value, discount: discount.value || 0, total: total.value,
     vat: vat.value, vatRate: app.settings.vat_enabled ? app.settings.vat_rate : 0,
-    fx: totalFx.value.filter((x) => x.v !== null),
+    fx: totalFx.value.filter((x) => x.v !== null), // ยอดเทียบ LAK/USD ด้วยเรตร้าน + ขั้นปัดเดียวกับหน้าขาย
+    method: isSplit.value ? 'split' : method.value,
     payCur: isSplit.value ? 'THB' : payCur.value,
     dueInCur: isSplit.value ? null : dueIn(payCur.value),
-    method: isSplit.value ? 'split' : method.value,
-    received: payState.value && payState.value !== 'unpaid' ? received.value : 0,
-    receivedText: payState.value && payState.value !== 'unpaid' ? payments.value.map((l) => cur(l.amount, l.currency)).join(' + ') : '',
+    split: isSplit.value ? split.value.map((l) => ({ m: l.method, text: cur(l.amount, l.currency) })) : [],
+    received: paid ? received.value : 0,
+    receivedText: paid ? payments.value.map((l) => cur(l.amount, l.currency)).join(' + ') : '',
+    remaining: paid && shortBy.value > 0 ? remainingText.value : '',
     change: plan.value.change > 0 ? plan.value.text : '',
-    qr: qr ? { name: qr.name, bank: qr.bank_name || '', no: qr.account_no || '' } : null,
-    done: done.value ? { number: done.value.number, total: done.value.total, change: done.value.change, received: done.value.received.map((r) => r.text) } : null,
+    // บัญชีรับโอน = บัญชีที่พนักงานเลือกในหน้าขาย (ไม่เลือก = บัญชีหลักของสกุลนั้น) · รูป QR = รูปที่ตั้งไว้ในการเงิน › บัญชีเงิน เท่านั้น ไม่สร้างเอง
+    qr: acct ? { name: acct.name, bank: acct.bank_name || '', no: acct.account_no || '', image: acct.qr_image || null } : null,
+    done: done.value ? {
+      number: done.value.number, total: done.value.total, change: done.value.change, balance: done.value.balance,
+      received: done.value.received.map((r) => ({ m: r.m, text: r.text })),
+    } : null,
   };
 });
 watch(displayState, (v) => publishDisplay(v), { deep: true, immediate: true });
@@ -511,11 +534,11 @@ function onKey(e) {
 }
 let rateTimer;
 onMounted(() => {
-  loadAll(); searchCustomers(''); window.addEventListener('keydown', onKey);
+  loadAll(); searchCustomers(''); window.addEventListener('keydown', onKey); window.addEventListener('pagehide', stopDisplay);
   app.loadMeta().catch(() => {}); // เรตอาจถูกแก้หลังเข้าระบบ
   rateTimer = setInterval(() => { if (!busy.value) app.loadMeta().catch(() => {}); }, 5 * 60 * 1000);
 });
-onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearInterval(rateTimer); chipObs?.disconnect(); stopScan(); });
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); window.removeEventListener('pagehide', stopDisplay); clearInterval(rateTimer); chipObs?.disconnect(); stopScan(); stopDisplay(); });
 
 // ---------- ร่างตะกร้า (FORM_FLOW_AUDIT H3) ----------
 // ออกจากหน้า/รีเฟรช/ไฟดับ แล้วกลับมา → ตะกร้าเดิมคืนมา (เก็บในเครื่องนี้ แยกตามผู้ใช้ ไม่เกิน 12 ชั่วโมง)
@@ -570,12 +593,12 @@ onMounted(() => {
           <template #append-inner><kbd class="kbd">F2</kbd></template>
         </v-text-field>
         <VehicleFilter v-model="vehicle" :quick="custCars" />
-        <v-btn variant="outlined" icon="mdi-monitor-account" class="cd-btn" :title="`${$t('cd.open')} — ${$t('cd.openHint')}`" :aria-label="$t('cd.open')" @click="openCustomerDisplay" />
+        <v-btn v-if="app.feat('customer_display')" variant="outlined" icon="mdi-monitor-account" class="cd-btn" :title="`${$t('cd.open')} — ${$t('cd.openHint')}`" :aria-label="$t('cd.open')" @click="openCustomerDisplay" />
         <v-btn variant="outlined" prepend-icon="mdi-calendar-clock" :to="{ name: 'sell-order' }" class="more" :title="$t(app.settings.credit_enabled ? 'sale.orderWhen' : 'sale.preorderWhen')">{{ $t(app.settings.credit_enabled ? 'pos.fullForm' : 'pos.preorder') }}</v-btn>
       </div>
 
-      <div ref="chipsEl" class="chips" role="tablist">
-        <button v-for="c in shownChips" :key="c.key" type="button" class="chip" :class="{ on: tab === c.key }" role="tab" :aria-selected="tab === c.key" @click="tab = c.key">
+      <div ref="chipsEl" class="chips" role="group" :aria-label="$t('prod.category')">
+        <button v-for="c in shownChips" :key="c.key" type="button" class="chip" :class="{ on: tab === c.key }" :aria-pressed="tab === c.key" @click="tab = c.key">
           <v-icon v-if="c.icon" size="16" :icon="c.icon" />{{ c.label }}
         </button>
         <v-menu v-if="moreChips.length" location="bottom end" :close-on-content-click="false" @update:model-value="(v) => { if (!v) moreQ = '' }">
@@ -626,7 +649,7 @@ onMounted(() => {
               <span class="badge">{{ $t('pos.setBadge', { n: s.items.reduce((a, i) => a + i.qty, 0) }) }}</span>
             </div>
             <div class="name">{{ s.name }}</div>
-            <div class="meta">{{ s.items.map((i) => `${i.qty > 1 ? `${i.qty}× ` : ''}${i.product.name}`).join(' + ') }}</div>
+            <div class="meta set-items">{{ s.items.map((i) => `${i.qty > 1 ? `${i.qty}× ` : ''}${i.product.name}`).join(' + ') }}</div>
             <div class="foot">
               <span class="price">฿{{ baht(setPrice(s)) }}</span>
               <span class="stock" :class="{ out: s.available < 1 }">{{ s.available < 1 ? $t('pos.out') : $t('pos.setsLeft', { n: s.available }) }}</span>
@@ -637,7 +660,7 @@ onMounted(() => {
           <template v-if="showProducts">
             <button
               v-for="p in products" :key="p.id" type="button" class="tile" :class="{ flash: flash === `p${p.id}` }"
-              :aria-label="`${p.name} ฿${baht(priceOf(p))}`" :disabled="p.stock_qty < 1" @click="addProduct(p)"
+              :disabled="p.stock_qty < 1" @click="addProduct(p)"
             >
               <div class="thumb">
                 <img v-if="p.images?.[0]" :src="p.images[0].path" alt="" loading="lazy">
@@ -930,7 +953,18 @@ onMounted(() => {
 .search :deep(.v-field) { background: var(--c-surface); }
 .kbd { font: 600 12px/1 var(--font); color: var(--c-muted); border: 1px solid var(--c-border); border-radius: 4px; padding: 3px 5px; }
 .cd-btn { flex: none; border-radius: var(--r-sm); height: 40px; width: 40px; border-color: var(--c-border-strong); }
-@media (max-width: 700px) { .more { display: none; } }
+@media (min-width: 601px) and (max-width: 700px) { .more { display: none; } }
+/* โทรศัพท์: ช่องสแกน/ค้นหาเต็มแถว (เดิมเหลือ ~8 ตัวอักษร), ปุ่มสั่งจองกลับมาให้เห็น (ฟีเจอร์ต้องมองเห็น), ไม่มีคีย์บอร์ด = ไม่แสดง F2 */
+@media (max-width: 600px) {
+  .bar { flex-wrap: wrap; gap: var(--sp-2); }
+  .search { flex: 1 1 100%; }
+  .search :deep(.kbd) { display: none; }
+  .bar > :deep(.v-btn), .bar > :deep(.vf-btn) { flex: 1 1 0; min-width: 0; }
+  .bar > .cd-btn { flex: 0 0 auto; }
+  /* ข้อความปุ่มยาว (EN "Pre-order / deposit") ตัดคำในปุ่ม ไม่ดันหน้ากว้างเกินจอ (เดิม 382px) */
+  .bar > :deep(.v-btn) .v-btn__content { white-space: normal; line-height: 1.15; min-width: 0; }
+  .bar > :deep(.v-btn) { height: auto !important; min-height: 40px; }
+}
 
 .chips { display: flex; flex-wrap: nowrap; gap: var(--sp-2); padding: var(--sp-3) 0; min-width: 0; overflow: hidden; } /* แถวเดียวเสมอ ที่ล้นอยู่ในเมนู ເພີ່ມເຕີມ */
 .chips-measure { position: absolute; visibility: hidden; pointer-events: none; height: 0; padding: 0; left: -9999px; top: 0; }
@@ -973,8 +1007,11 @@ onMounted(() => {
 .set-thumb { background: var(--c-steel-soft); color: var(--c-steel); }
 .badge { position: absolute; left: 6px; top: 6px; background: var(--c-primary-fill); color: var(--c-on-primary); font-size: 12px; padding: 1px 8px; border-radius: 999px; }
 .in-cart { position: absolute; right: 6px; top: 6px; min-width: 24px; height: 24px; border-radius: 12px; background: var(--c-primary-fill); color: var(--c-on-primary); font-size: 13px; font-weight: 600; display: grid; place-items: center; padding: 0 6px; }
-.name { font-weight: 600; font-size: var(--fs-sm); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.9em; }
+/* ชื่อสินค้าเต็มเสมอ ไม่ตัด … — รุ่นย่อยต่างกันแค่ท้ายชื่อ (ซ้าย/ขวา, หน้า/หลัง, ปี) ถ้าตัดจะหยิบผิด */
+.name { font-weight: 600; font-size: var(--fs-sm); line-height: 1.45; min-height: 2.9em; overflow-wrap: anywhere; }
 .meta { font-size: 12px; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* ของในชุด: เห็นเต็ม (ซ้าย/ขวา ต่างกันท้ายชื่อ) */
+.meta.set-items { white-space: normal; overflow-wrap: anywhere; }
 .foot { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-top: auto; padding-top: var(--sp-1); }
 .price { font-size: var(--fs-md); font-weight: 800; font-variant-numeric: tabular-nums; color: var(--c-text); }
 .stock { font-size: 12px; color: var(--c-muted); white-space: nowrap; }
@@ -991,14 +1028,20 @@ aside.cart { display: flex; flex-direction: column; }
 .cust-meta > .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .level.wholesale { background: var(--c-success-soft); color: var(--c-success); }
 .level.dealer { background: var(--c-primary-soft); color: var(--c-primary-text); }
-.lines { flex: 1; min-height: 96px; overflow-y: auto; padding: 0 var(--sp-4); }
+.lines { flex: 1; min-height: 96px; overflow-y: auto; padding: 0 var(--sp-4); container-type: inline-size; }
+/* ตะกร้าแคบ (มือถือ): ชื่อสินค้าเต็มแถวของตัวเอง ไม่บีบเหลือคอลัมน์แคบจนตัดกลางคำ · จำนวน/ยอด/ลบ อยู่แถวล่าง */
+@container (max-width: 400px) {
+  .line { row-gap: 4px; }
+  .line-name { grid-column: 1 / -1; }
+  .line .stepper { justify-self: start; }
+}
 .empty { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); color: var(--c-muted); padding: var(--sp-6) var(--sp-4); text-align: center; }
 .small { font-size: var(--fs-xs); }
 /* แถวสินค้าแบบกะทัดรัด: ชื่อ | จำนวน | ยอด | ลบ */
 .line { display: grid; grid-template-columns: minmax(0, 1fr) auto 84px 28px; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border); transition: background 0.3s; }
 .line.flash { background: var(--c-primary-soft); }
 .line-name { text-align: left; min-width: 0; }
-.ln { font-weight: 600; font-size: var(--fs-sm); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ln { font-weight: 600; font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
 .line-total { font-weight: 600; text-align: right; font-size: var(--fs-sm); }
 .stepper { display: inline-flex; border: 1px solid var(--c-border); border-radius: var(--r-sm); overflow: hidden; }
 .stepper button { width: 28px; height: 30px; display: grid; place-items: center; }
@@ -1067,7 +1110,10 @@ aside.cart { display: flex; flex-direction: column; }
 .problem { font-size: var(--fs-xs); color: var(--c-warning); padding: 2px 0; }
 .pay-btn { margin-top: var(--sp-2); height: 56px !important; font-size: var(--fs-md); font-weight: 600; }
 .pay-btn :deep(.v-btn__content), .mobile-bar :deep(.v-btn__content) { width: 100%; }
-.pay-row { display: flex; width: 100%; justify-content: space-between; align-items: baseline; gap: var(--sp-3); }
+.pay-row { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: var(--sp-3); }
+/* ข้อความปุ่มยาว (EN "Confirm payment · complete") ขึ้น 2 บรรทัด ยอดเงินไม่ถูกตัด */
+.pay-row > span:first-child { flex: 1 1 auto; min-width: 0; white-space: normal; text-align: left; line-height: 1.2; }
+.pay-row > .num { flex: none; }
 .hint { font-size: 12px; text-align: center; margin-top: var(--sp-1); }
 .kbd.on-dark { color: var(--c-on-primary); border-color: currentColor; opacity: 0.85; }
 .link { color: var(--c-primary-text); }

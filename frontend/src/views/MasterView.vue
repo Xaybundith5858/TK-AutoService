@@ -33,7 +33,7 @@ const defs = computed(() => [
   {
     key: 'categories', perm: app.can('products.manage'), endpoint: '/categories', write: app.can('products.manage'),
     headers: [nameCol(), { key: 'sku_prefix', title: t('m.skuPrefix') }, { key: 'specs', title: t('m.specFields'), sortable: false }, activeCol()],
-    fields: [...names(), { key: 'sku_prefix', label: t('m.skuPrefix'), hint: t('m.skuPrefixHint'), required: true }, active(), { key: 'spec_schema', label: t('m.specFields'), cols: 12, default: [] }],
+    fields: [...names(), { key: 'sku_prefix', label: t('m.skuPrefix'), hint: t('m.skuPrefixHint'), required: true }, active(), { key: 'track_serial', label: t('sn.track'), hint: t('sn.trackHint'), type: 'switch', default: false, cols: 12 }, { key: 'spec_schema', label: t('m.specFields'), cols: 12, default: [] }],
     transform: (b) => ({ ...b, sku_prefix: (b.sku_prefix || '').trim().toUpperCase() }),
   },
   {
@@ -56,6 +56,14 @@ const defs = computed(() => [
         : { key: 'unit', label: t('ck.unit'), hint: t('ck.unitHint') },
       { key: 'sort', label: t('ck.sort'), type: 'int', default: 0 }, active()],
     transform: (b) => ({ ...b, repair_system_id: b.repair_system_id || null, unit: b.unit || null }),
+  })),
+  // T-2/T-3: รายการที่ช่างแตะเลือกในหน้างาน (ปัญหาต่อระบบ · เหตุผลที่ทดสอบไม่ผ่าน)
+  ...['problem', 'test_fail'].map((kind) => ({
+    key: kind === 'problem' ? 'repairProblems' : 'testFails', perm: app.can('products.manage', 'settings.manage'), endpoint: '/repair-problems',
+    write: app.can('products.manage', 'settings.manage'), params: { kind }, defaults: { kind },
+    headers: [...(kind === 'problem' ? [{ key: 'repair_system_id', title: t('ck.system') }] : []), nameCol(), { key: 'sort', title: t('ck.sort'), align: 'end' }, activeCol()],
+    fields: [{ key: 'kind', showIf: () => false }, ...(kind === 'problem' ? [{ key: 'repair_system_id', label: t('ck.system'), type: 'select', required: true, cols: 12, options: systems.value.filter((x) => x.is_active).map((x) => ({ value: x.id, title: locName(x, locale.value) })) }] : []),
+      ...names(), { key: 'sort', label: t('ck.sort'), type: 'int', default: 0 }, active()],
   })),
   {
     key: 'brands', perm: app.can('products.manage'), endpoint: '/brands', write: app.can('products.manage'),
@@ -101,7 +109,7 @@ syncQuery({ tab: [tab, defs.value.map((d) => d.key)] }); // ลิงก์ต�
 // UX close-out T4: 11 หมวด → 4 กลุ่ม · จอกว้างเป็นเมนูด้านซ้าย เห็นครบทุกหมวด ไม่ต้องเลื่อนข้าง · จอแคบเป็นปุ่มเลือกหมวด (เมนูแบ่งกลุ่ม)
 const GROUPS = [
   { key: 'products', label: 'nav.products', icon: 'mdi-tag-outline', items: ['categories', 'units', 'brands', 'manufacturers'] },
-  { key: 'repair', label: 'm.grpRepair', icon: 'mdi-car-wrench', items: ['repairSystems', 'checkInspection', 'checkQc', 'services'] },
+  { key: 'repair', label: 'm.grpRepair', icon: 'mdi-car-wrench', items: ['repairSystems', 'checkInspection', 'checkQc', 'repairProblems', 'testFails', 'services'] },
   { key: 'buy', label: 'm.grpBuy', icon: 'mdi-truck-outline', items: ['suppliers', 'warehouses'] },
   { key: 'money', label: 'nav.finance', icon: 'mdi-wallet-outline', items: ['financeCategories'] },
 ];
@@ -144,12 +152,13 @@ onMounted(async () => {
         <!-- จอแคบ: ปุ่มบอกหมวดที่อยู่ + เมนูเลือกหมวดแบ่งกลุ่ม -->
         <v-menu v-if="!mdAndUp" v-model="pickOpen" location="bottom start">
           <template #activator="{ props: mp }">
-            <button v-bind="mp" type="button" class="m-pick card mb-4" :aria-label="`${$t('m.sections')}: ${$t(`m.${tab}`)}`">
+            <button v-bind="mp" type="button" class="m-pick card mb-4">
+              <span class="vh">{{ $t('m.sections') }}:</span>
               <span class="min-w-0">
                 <span class="small muted d-block">{{ groupOfTab ? $t(groupOfTab.label) : '' }}</span>
                 <span class="font-weight-bold">{{ $t(`m.${tab}`) }}</span>
               </span>
-              <span class="small muted ml-auto">{{ defs.findIndex((d) => d.key === tab) + 1 }} / {{ defs.length }}</span>
+              <span class="small muted ml-auto" aria-hidden="true">{{ defs.findIndex((d) => d.key === tab) + 1 }} / {{ defs.length }}</span>
               <v-icon icon="mdi-chevron-down" />
             </button>
           </template>
@@ -162,7 +171,7 @@ onMounted(async () => {
         </v-menu>
 
     <CrudTable
-      v-if="def" :key="def.key" :endpoint="def.endpoint" :headers="def.headers" :fields="def.fields" :can-write="def.write" :transform="def.transform"
+      v-if="def" :key="def.key" :entity="$t(`m.${def.key}`)" :endpoint="def.endpoint" :headers="def.headers" :fields="def.fields" :can-write="def.write" :transform="def.transform"
       :params="def.params" :defaults="def.defaults" :width="def.key === 'categories' ? 820 : 640" @saved="def.params?.kind && loadChecks()"
     >
       <template #item.name="{ item }">
@@ -171,7 +180,7 @@ onMounted(async () => {
         <span v-if="item.is_diagnosis" class="chip-s ml-1">{{ $t('est.diag') }}</span>
       </template>
       <template #item.sku_prefix="{ item }"><span v-if="item.sku_prefix" class="num font-weight-medium">TK-{{ item.sku_prefix }}</span><span v-else class="text-warning text-caption">{{ $t('m.noPrefix') }}</span></template>
-      <template #item.specs="{ item }"><span class="muted text-caption">{{ (item.spec_schema || []).map((s) => s.label).join(', ') || '–' }}</span></template>
+      <template #item.specs="{ item }"><span class="muted text-caption">{{ (item.spec_schema || []).map((s) => s.label).join(', ') || '–' }}</span><v-chip v-if="item.track_serial" size="x-small" variant="tonal" class="ml-2" prepend-icon="mdi-barcode">{{ $t('sn.label') }}</v-chip></template>
       <template #item.price="{ item }"><span class="num">{{ item.pricing === 'hourly' ? (item.hourly_rate_thb ? `${thb(item.hourly_rate_thb)} / ${$t('est.h')}` : $t('m.shopRate')) : thb(item.price) }}</span></template>
       <template #item.pricing="{ item }">{{ item.pricing === 'hourly' ? $t('est.hourly') : $t('est.flat') }}</template>
       <template #item.warranty_days="{ item }"><span class="num">{{ item.warranty_days || '–' }}</span></template>

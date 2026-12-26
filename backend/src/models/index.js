@@ -100,6 +100,7 @@ const Category = def('Category', 'categories', {
   name: str(100, false), name_th: str(100), name_en: str(100),
   spec_schema: { type: T.JSON, allowNull: false, defaultValue: [] }, // [{key,label,label_th,label_en,unit}]
   sku_prefix: { type: T.STRING(6), allowNull: true, unique: true }, // SKU = TK-{prefix}-000001 (เจ้าของ 2026-11-20) แก้ได้ที่ข้อมูลหลัก
+  track_serial: bool(false), // หมวดนี้บันทึกเลข serial ต่อชิ้นตอนขาย/ส่งมอบ (C62) เช่น กล้อง เครื่องเสียง
   is_active: bool(),
 });
 
@@ -130,6 +131,7 @@ const Product = def('Product', 'products', {
   price_wholesale: thb('price_wholesale'),
   price_dealer: thb('price_dealer'),
   min_stock: qty(),
+  target_stock: { type: T.INTEGER, allowNull: true }, // P3: เติมถึงจำนวนนี้ (ว่าง = จุดแจ้งเตือน × 2, กฎ C52)
   // ประกันสินค้า (เพิ่ม 2026-11-16): 0 = ไม่มี · คัดลอกไปที่รายการบิลตอนขาย (ราคา/เงื่อนไขเปลี่ยนภายหลังไม่กระทบบิลเก่า)
   warranty_months: qty(), warranty_km: qty(), warranty_terms: str(255),
   is_stocked: bool(), // false = ไม่เก็บ stock ต้องสั่งก่อน
@@ -291,14 +293,19 @@ const PurchaseOrder = def('PurchaseOrder', 'purchase_orders', {
   supplier_charge_amount: amt(), supplier_charge_note: str(200),
   total_amount: amt(), received_amount: amt(), paid_amount: amt(),
   sales_order_id: fk(), note: { type: T.TEXT }, user_id: fk(),
+  closed_at: { type: T.DATE }, closed_by: fk(), close_note: str(255), // P4: ปิดส่วนที่ค้าง (ใคร เมื่อไร ทำไม)
+  rfq_id: fk(), // สร้างจากใบขอราคา (P2)
 });
 // qty / received_qty / returned_qty นับเป็น "หน่วยซื้อ" · stock = qty × conversion_factor
 // สแนปช็อต (sku, name, mpn, supplier_code, หน่วย, ตัวคูณ) ไม่เปลี่ยนเมื่อสินค้าเปลี่ยนภายหลัง
 // line_total = (qty × unit_price − discount_amount) + tax_amount · VAT ซื้อรวมเข้าต้นทุน (เจ้าของ 2026-11-20)
 const PurchaseOrderItem = def('PurchaseOrderItem', 'purchase_order_items', {
-  po_id: fk(false), product_id: fk(false), qty: qty(), unit_price: amt(), received_qty: qty(), returned_qty: qty(),
+  po_id: fk(false), product_id: fk(false), qty: qty(), unit_price: { type: T.DECIMAL(18, 2), allowNull: true, defaultValue: 0 }, received_qty: qty(), // unit_price NULL = ยังไม่มีราคา (D44)
+  returned_qty: qty(),
   sku: str(50), name: str(191), mpn: str(80), supplier_code: str(80), purchase_unit: str(30), conversion_factor: qty(1),
   discount_amount: amt(), tax_rate: { type: T.DECIMAL(5, 2), allowNull: false, defaultValue: 0 }, tax_amount: amt(), line_total: amt(),
+  quote_item_id: fk(), // ราคามาจากใบเสนอราคาบรรทัดนี้ (P2)
+  closed_qty: qty(), // P4 (D46): ส่วนที่ค้างแล้วกด "ปิดส่วนที่ค้าง" — ไม่รอรับอีก
 });
 
 const GoodsReceipt = def('GoodsReceipt', 'goods_receipts', {
@@ -309,6 +316,7 @@ const GoodsReceipt = def('GoodsReceipt', 'goods_receipts', {
   charge_amount: amt(), charge_thb: thb('charge_thb'), // ส่วนของค่าใช้จ่ายอื่นจาก supplier (D34) รวมอยู่ใน landed_thb แล้ว
   goods_amount: amt(), // มูลค่าสินค้าที่รับ สกุล PO หลังส่วนลด + VAT
   goods_thb: thb('goods_thb'), landed_thb: thb('landed_thb'), note: str(255), user_id: fk(),
+  attachment_url: str(255), attachment_name: str(191), // P4: รูป/PDF ใบส่งของ หรือของเสีย
 });
 const GoodsReceiptItem = def('GoodsReceiptItem', 'goods_receipt_items', {
   receipt_id: fk(false), po_item_id: fk(false), product_id: fk(false), qty: qty(), unit_price: amt(),
@@ -316,6 +324,10 @@ const GoodsReceiptItem = def('GoodsReceiptItem', 'goods_receipt_items', {
   lot_code: str(40),
   conversion_factor: qty(1), stock_qty: qty(), // qty หน่วยซื้อ × ตัวคูณ = stock_qty ที่เข้าล็อต · unit_cost_thb ต่อหน่วย stock
 });
+// P4 (D46): ของเสีย/ปฏิเสธตอนรับ — ไม่เข้าสต็อก ไม่สร้างเจ้าหนี้ ยังค้างใน PO (หน่วยซื้อ)
+const GoodsReceiptIssue = def('GoodsReceiptIssue', 'goods_receipt_issues', {
+  receipt_id: fk(false), po_item_id: fk(false), product_id: fk(false), damaged_qty: qty(), rejected_qty: qty(), note: str(255),
+}, { updatedAt: false, indexes: [{ fields: ['receipt_id'] }, { fields: ['po_item_id'] }] });
 const LandedCost = def('LandedCost', 'landed_costs', {
   receipt_id: fk(false),
   type: { type: T.ENUM('freight', 'import_tax', 'handling', 'bank_fee', 'other'), allowNull: false },
@@ -437,6 +449,13 @@ const SalesReturn = def('SalesReturn', 'sales_returns', {
   total_thb: thb('total_thb'), refund_thb: thb('refund_thb'), note: str(255), user_id: fk(),
   rate_lak: { type: T.DECIMAL(18, 6), allowNull: true }, rate_usd: { type: T.DECIMAL(18, 6), allowNull: true }, // เรตตอนออกเอกสาร (รายงานเป็นกีบ/ดอลลาร์ กฎ E7)
 }, { indexes: [{ fields: ['return_date'] }] });
+// เลข serial ต่อชิ้น (C62): ผูกกับบรรทัดบิลที่ส่งของแล้ว (ขาย/สั่งจอง/งานซ่อม/ติดตั้ง) · ไม่บังคับตอนขาย (บิลขึ้นป้ายยังไม่ครบ)
+// sold = อยู่กับลูกค้า · returned = ลูกค้าคืนแล้ว (เลขเดิมขายใหม่ได้) · เลข sold ของสินค้าเดียวกันซ้ำกันไม่ได้
+const ItemSerial = def('ItemSerial', 'item_serials', {
+  order_item_id: fk(false), order_id: fk(false), product_id: fk(false), serial: str(80, false),
+  status: { type: T.ENUM('sold', 'returned'), allowNull: false, defaultValue: 'sold' },
+  return_id: fk(), returned_at: { type: T.DATE, allowNull: true }, user_id: fk(),
+}, { indexes: [{ fields: ['serial'] }, { fields: ['order_item_id'] }, { fields: ['product_id', 'serial'] }] });
 const SalesReturnItem = def('SalesReturnItem', 'sales_return_items', {
   return_id: fk(false), order_item_id: fk(false), product_id: fk(), service_id: fk(), qty: qty(),
   amount_thb: thb('amount_thb'), cost_thb: thb('cost_thb'), restock: bool(),
@@ -457,6 +476,7 @@ const JobOrder = def('JobOrder', 'job_orders', {
   system_ids: { type: T.JSON, allowNull: true }, // ระบบงานซ่อม (repair_systems.id)
   // RQ-1: มัดจำไม่ครบ ผู้จัดการอนุญาตให้เริ่มซ่อมได้ (บันทึกผู้อนุญาต เวลา เหตุผล) · RQ-7: เวลาที่รถพร้อมรับ (นับวันรอรับ)
   deposit_waived_by: fk(), deposit_waived_at: { type: T.DATE }, deposit_waive_reason: str(255), ready_at: { type: T.DATE },
+  qc_requested_at: { type: T.DATE, allowNull: true }, qc_requested_by: fk(), // W-1: ช่างแจ้ง "ซ่อมแล้ว ส่ง QC"
   // R-3: ปิดงาน/ออกบิล (ใคร เมื่อไร) · ส่งรถ (ใคร)
   closed_at: { type: T.DATE }, closed_by: fk(), delivered_by: fk(),
   // A / RQ-27: ส่งรถคืนไม่ซ่อม (สถานะ cancelled + returned_at) — เหตุผล not_wanted|diagnosis_declined|repair_declined|other
@@ -484,12 +504,44 @@ const JobEstimateLine = def('JobEstimateLine', 'job_estimate_lines', {
   check_result_id: fk(), // R-5: บรรทัดที่สร้างจากข้อในใบตรวจรถ (กดเพิ่มได้ครั้งเดียวต่อข้อ)
   // B/C (RQ-24/25): ค่าวินิจฉัย — คิดแยก ไม่หักจากค่าซ่อม · ขอบเขตงานที่จะตรวจ · เวลาที่คาด (นาที)
   is_diagnosis: bool(false), scope: str(500), expected_minutes: { type: T.INTEGER, allowNull: true },
+  work_done_at: { type: T.DATE, allowNull: true }, work_done_by: fk(), // T-1: ช่างกด "แล้ว"
 }, { indexes: [{ fields: ['job_id'] }] });
 // เบิก (+) / คืน (−) อะไหล่ของงานซ่อมต่อล็อต (R-3) เพิ่มอย่างเดียว
 const JobPartIssue = def('JobPartIssue', 'job_part_issues', {
   job_id: fk(false), estimate_line_id: fk(false), product_id: fk(false), warehouse_id: fk(false), lot_id: fk(false),
   qty: { type: T.INTEGER, allowNull: false }, unit_cost_thb: thb('unit_cost_thb'), user_id: fk(),
 }, { updatedAt: false, indexes: [{ fields: ['job_id'] }] });
+// W-3 คำขอเบิกอะไหล่ (ค่าตั้ง parts_flow = request): ใครขอ ใครจ่าย ใครรับคืน — ยอด stock จริงอยู่ที่ job_part_issues
+const PART_REQUEST_STATUSES = ['requested', 'issued', 'partially_returned', 'returned', 'consumed', 'rejected', 'cancelled'];
+const JobPartRequest = def('JobPartRequest', 'job_part_requests', {
+  job_id: fk(false), estimate_line_id: fk(false), product_id: fk(false), qty: qty(),
+  status: { type: T.ENUM(...PART_REQUEST_STATUSES), allowNull: false, defaultValue: 'requested' },
+  requested_by: fk(), note: str(255), issued_qty: qty(), issued_by: fk(), issued_at: { type: T.DATE, allowNull: true },
+  returned_qty: qty(), returned_by: fk(), returned_at: { type: T.DATE, allowNull: true },
+  handled_by: fk(), handled_at: { type: T.DATE, allowNull: true }, reason: str(255), // ไม่จ่าย / ยกเลิกคำขอ
+}, { indexes: [{ fields: ['job_id'] }, { fields: ['status'] }, { fields: ['estimate_line_id'] }] });
+// W-2 บันทึกของช่างระหว่างซ่อม (เพิ่มอย่างเดียว ยกเลิก = voided_at): work โน้ต · finding พบเพิ่ม · hours ชั่วโมงจริงต่อค่าแรง
+const JobNote = def('JobNote', 'job_notes', {
+  job_id: fk(false), kind: { type: T.ENUM('work', 'finding', 'hours'), allowNull: false }, text: str(1000),
+  estimate_line_id: fk(), hours: { type: T.DECIMAL(6, 2), allowNull: true, get() { const v = this.getDataValue('hours'); return v == null ? null : Number(v); } },
+  user_id: fk(), voided_at: { type: T.DATE, allowNull: true }, voided_by: fk(),
+  // T-2 (finding): ระบบ / ความด่วน / รูป / อะไหล่ที่ควรใช้ · client_ref กันส่งซ้ำเมื่อเน็ตหลุด
+  repair_system_id: fk(), severity: { type: T.ENUM('watch', 'critical'), allowNull: true }, photo_path: str(255),
+  product_id: fk(), product_qty: { type: T.INTEGER, allowNull: true }, client_ref: { type: T.STRING(40), allowNull: true, unique: true },
+}, { indexes: [{ fields: ['job_id'] }] });
+// T-1 จับเวลาต่อรายการซ่อม · ended_at ว่าง = กำลังทำ · note_id = บันทึกชั่วโมงที่ลงให้ · needs_hours = เกิน 12 ชม. ช่างต้องใส่เอง
+const JobWorkLog = def('JobWorkLog', 'job_work_logs', {
+  job_id: fk(false), estimate_line_id: fk(false), user_id: fk(false), started_at: { type: T.DATE, allowNull: false }, ended_at: { type: T.DATE, allowNull: true },
+  note_id: fk(), needs_hours: bool(false),
+}, { indexes: [{ fields: ['job_id'] }, { fields: ['user_id', 'ended_at'] }] });
+// T-2/T-3 รายการให้ช่างแตะเลือก: problem = ปัญหาต่อระบบงานซ่อม · test_fail = เหตุผลที่ทดสอบไม่ผ่าน
+const RepairProblem = def('RepairProblem', 'repair_problems', {
+  kind: { type: T.ENUM('problem', 'test_fail'), allowNull: false }, repair_system_id: fk(), name: str(150, false), name_th: str(150), name_en: str(150), sort: qty(), is_active: bool(),
+}, { indexes: [{ fields: ['kind', 'is_active'] }] });
+// W-1 แจ้งเตือนในระบบ 1 แถวต่อผู้รับ · data ไม่มีราคา/เบอร์ลูกค้า
+const Notification = def('Notification', 'notifications', {
+  user_id: fk(false), type: str(40, false), job_id: fk(), data: { type: T.JSON }, actor_id: fk(), read_at: { type: T.DATE, allowNull: true },
+}, { updatedAt: false, indexes: [{ fields: ['user_id', 'read_at'] }, { fields: ['job_id'] }] });
 // คำตอบลูกค้าต่อใบประเมิน (R7) เพิ่มอย่างเดียว: ช่องทาง ผู้บันทึก เวลา รายการ ยอด หลักฐาน
 const JobApproval = def('JobApproval', 'job_approvals', {
   job_id: fk(false), channel: { type: T.ENUM('in_store', 'whatsapp', 'within_limit'), allowNull: false },
@@ -504,7 +556,7 @@ const DepositRule = def('DepositRule', 'deposit_rules', {
 const JobTechnician = def('JobTechnician', 'job_technicians', { job_id: fk(false), user_id: fk(false), share_bp: { type: T.INTEGER, allowNull: true } },
   { indexes: [{ unique: true, fields: ['job_id', 'user_id'] }] });
 const JobPhoto = def('JobPhoto', 'job_photos', {
-  job_id: fk(false), kind: { type: T.ENUM('before', 'after'), allowNull: false }, path: str(255, false), user_id: fk(),
+  job_id: fk(false), kind: { type: T.ENUM('before', 'after', 'during'), allowNull: false }, path: str(255, false), user_id: fk(),
 });
 // R-5 (RQ-16…23): ใบตรวจรถ (ฟรี) + QC · รายการตั้งในข้อมูลหลัก · ผลเก็บสแนปช็อตชื่อ/หมวด/หน่วย ณ วันตรวจ
 const CHECK_STATUSES = ['good', 'watch', 'critical', 'not_checked', 'pass', 'fail', 'na'];
@@ -513,18 +565,19 @@ const CheckItem = def('CheckItem', 'check_items', {
   unit: str(20), repair_system_id: fk(), sort: qty(), is_active: bool(),
 }, { indexes: [{ fields: ['kind', 'is_active'] }] });
 const JobCheck = def('JobCheck', 'job_checks', {
-  job_id: fk(false), kind: { type: T.ENUM('inspection', 'qc', 'diagnosis'), allowNull: false }, round: qty(1),
+  job_id: fk(false), kind: { type: T.ENUM('inspection', 'qc', 'diagnosis', 'test'), allowNull: false }, round: qty(1),
   status: { type: T.ENUM('draft', 'done'), allowNull: false, defaultValue: 'draft' }, result: { type: T.ENUM('pass', 'fail'), allowNull: true },
   inspector_id: fk(), done_at: { type: T.DATE, allowNull: true }, odometer: { type: T.INTEGER, allowNull: true }, note: str(500),
   work_key: str(40), // QC: เลขเบิกอะไหล่/บรรทัดใบประเมินล่าสุดตอนปิดใบ — เปลี่ยน = ต้อง QC ใหม่ (Q5)
   findings: { type: T.TEXT }, procedure: { type: T.TEXT }, recommendation: { type: T.TEXT }, // C: ผลวินิจฉัย
+  root_cause: { type: T.TEXT }, minutes_spent: { type: T.INTEGER, allowNull: true }, // W-2: สาเหตุ + เวลาที่ใช้จริง (นาที)
   rework_done_at: { type: T.DATE, allowNull: true }, rework_by: fk(), // F / RQ-30: ช่างแจ้ง "แก้แล้ว ส่ง QC" (แจ้งเท่านั้น)
 }, { indexes: [{ fields: ['job_id', 'kind'] }] });
 const JobCheckResult = def('JobCheckResult', 'job_check_results', {
   check_id: fk(false), item_id: fk(), group_name: str(100), name: str(150, false), name_th: str(150), name_en: str(150), unit: str(20), sort: qty(),
   status: { type: T.ENUM(...CHECK_STATUSES), allowNull: true }, // QC ว่าง = ยังไม่ตอบ
   value: { type: T.DECIMAL(12, 2), allowNull: true, get() { const v = this.getDataValue('value'); return v == null ? null : Number(v); } },
-  note: str(255), photo_path: str(255), copied: bool(false),
+  note: str(255), photo_path: str(255), copied: bool(false), na_reason: str(30), // W-2: เหตุผลที่ไม่ได้ตรวจ
   estimate_line_id: fk(), assignee_id: fk(), action: str(255), // F / RQ-29: QC ไม่ผ่าน — รายการงาน / ช่างที่ต้องแก้ / วิธีแก้ (ไม่บังคับ)
 }, { indexes: [{ fields: ['check_id'] }] });
 const Warranty = def('Warranty', 'warranties', {
@@ -587,6 +640,42 @@ const AccountTransfer = def('AccountTransfer', 'account_transfers', {
 });
 
 // ---------- associations ----------
+// ---------- ใบขอราคา (RFQ) + ใบเสนอราคาจาก supplier (P2, กฎ D47) ----------
+// RFQ ไม่กระทบเงิน/สต็อก · ราคาในใบเสนอราคาเป็นสกุลของใบเสนอ · เทียบเป็นบาทด้วยเรตร้านปัจจุบัน (ดูอย่างเดียว)
+const Rfq = def('Rfq', 'rfqs', {
+  number: docNo(), rfq_date: { type: T.DATEONLY, allowNull: false }, needed_by: { type: T.DATEONLY },
+  status: { type: T.ENUM('open', 'closed', 'cancelled'), allowNull: false, defaultValue: 'open' },
+  note: { type: T.TEXT }, user_id: fk(), cancelled_by: fk(),
+});
+// qty นับเป็นหน่วยซื้อเหมือน PO · selected_quote_item_id = supplier ที่เลือกสำหรับรายการนี้ (คนเลือก ระบบไม่เลือกถูกสุดให้)
+const RfqItem = def('RfqItem', 'rfq_items', {
+  rfq_id: fk(false), product_id: fk(false), qty: qty(1), note: str(255),
+  selected_quote_item_id: fk(), po_item_id: fk(),
+});
+const RfqSupplier = def('RfqSupplier', 'rfq_suppliers', {
+  rfq_id: fk(false), supplier_id: fk(false),
+}, { indexes: [{ fields: ['rfq_id', 'supplier_id'], unique: true, name: 'rfq_suppliers_rfq_supplier' }] });
+const SupplierQuote = def('SupplierQuote', 'supplier_quotes', {
+  rfq_id: fk(false), supplier_id: fk(false), quote_ref: str(60),
+  quote_date: { type: T.DATEONLY, allowNull: false }, valid_until: { type: T.DATEONLY },
+  currency: CUR(), shipping_amount: amt(), lead_days: { type: T.INTEGER }, note: str(255),
+  attachment_url: str(255), attachment_name: str(191),
+  status: { type: T.ENUM('active', 'void'), allowNull: false, defaultValue: 'active' },
+  user_id: fk(), voided_by: fk(),
+});
+// unit_price NULL = supplier ไม่เสนอรายการนี้ · qty = จำนวนที่เสนอ (อาจน้อยกว่าที่ขอ)
+const SupplierQuoteItem = def('SupplierQuoteItem', 'supplier_quote_items', {
+  quote_id: fk(false), rfq_item_id: fk(false), product_id: fk(false),
+  qty: qty(1), unit_price: { type: T.DECIMAL(18, 2), allowNull: true },
+  discount_amount: amt(), tax_rate: { type: T.DECIMAL(5, 2), allowNull: false, defaultValue: 0 },
+  lead_days: { type: T.INTEGER }, note: str(255),
+});
+
+// P3: บรรทัด PO นี้ซื้อให้บิลสั่งจองบรรทัดนั้น จำนวนเท่าไร (หน่วย stock) — ติดตามสั่ง/รับ/ค้าง ต่อบิลลูกค้า · PO ยกเลิก = ลิงก์ไม่นับ
+const PoItemLink = def('PoItemLink', 'po_item_links', {
+  po_item_id: fk(false), order_item_id: fk(false), qty: qty(), user_id: fk(),
+}, { updatedAt: false, indexes: [{ fields: ['po_item_id'] }, { fields: ['order_item_id'] }] });
+
 const link = (Child, Parent, key, as, many) => {
   Child.belongsTo(Parent, { foreignKey: key, as });
   if (many) Parent.hasMany(Child, { foreignKey: key, as: many });
@@ -631,10 +720,24 @@ link(GoodsReceipt, Warehouse, 'warehouse_id', 'warehouse');
 link(GoodsReceiptItem, GoodsReceipt, 'receipt_id', 'receipt', 'items');
 link(GoodsReceiptItem, PurchaseOrderItem, 'po_item_id', 'po_item');
 link(GoodsReceiptItem, Product, 'product_id', 'product');
+link(GoodsReceiptIssue, GoodsReceipt, 'receipt_id', 'receipt', 'issues');
+link(GoodsReceiptIssue, PurchaseOrderItem, 'po_item_id', 'po_item');
+link(GoodsReceiptIssue, Product, 'product_id', 'product');
 link(LandedCost, GoodsReceipt, 'receipt_id', 'receipt', 'landed_costs');
 link(SupplierPayment, PurchaseOrder, 'po_id', 'po', 'payments');
 link(SupplierPayment, Supplier, 'supplier_id', 'supplier');
 link(SupplierReturn, PurchaseOrder, 'po_id', 'po', 'returns');
+link(Rfq, User, 'user_id', 'user');
+link(RfqItem, Rfq, 'rfq_id', 'rfq', 'items');
+link(RfqItem, Product, 'product_id', 'product');
+link(RfqSupplier, Rfq, 'rfq_id', 'rfq', 'suppliers');
+link(RfqSupplier, Supplier, 'supplier_id', 'supplier');
+link(SupplierQuote, Rfq, 'rfq_id', 'rfq', 'quotes');
+link(SupplierQuote, Supplier, 'supplier_id', 'supplier');
+link(SupplierQuoteItem, SupplierQuote, 'quote_id', 'quote', 'items');
+link(PurchaseOrder, Rfq, 'rfq_id', 'rfq');
+link(PoItemLink, PurchaseOrderItem, 'po_item_id', 'po_item', 'links');
+link(PoItemLink, SalesOrderItem, 'order_item_id', 'order_item', 'po_links');
 link(SupplierReturnItem, SupplierReturn, 'return_id', 'return', 'items');
 link(SupplierReturnItem, Product, 'product_id', 'product');
 link(SupplierReturnItem, GoodsReceiptItem, 'goods_receipt_item_id', 'receipt_item');
@@ -665,6 +768,9 @@ link(Installment, SalesOrder, 'order_id', 'order', 'installments');
 link(SalesReturn, SalesOrder, 'order_id', 'order', 'returns');
 link(SalesReturnItem, SalesReturn, 'return_id', 'return', 'items');
 link(SalesReturnItem, SalesOrderItem, 'order_item_id', 'order_item');
+link(ItemSerial, SalesOrderItem, 'order_item_id', 'order_item', 'serials');
+link(ItemSerial, SalesOrder, 'order_id', 'order', 'serials');
+link(ItemSerial, Product, 'product_id', 'product');
 link(JobOrder, SalesOrder, 'order_id', 'order', 'jobs');
 link(JobOrder, Customer, 'customer_id', 'customer');
 link(JobOrder, Vehicle, 'vehicle_id', 'vehicle', 'jobs');
@@ -676,6 +782,18 @@ link(JobEstimateLine, Service, 'service_id', 'service');
 link(JobEstimateLine, Product, 'product_id', 'product');
 link(JobApproval, JobOrder, 'job_id', 'job', 'approvals');
 link(JobApproval, User, 'user_id', 'user');
+link(JobPartRequest, JobOrder, 'job_id', 'job', 'part_requests');
+link(JobPartRequest, Product, 'product_id', 'product');
+link(JobPartRequest, User, 'requested_by', 'requester');
+link(JobPartRequest, User, 'issued_by', 'issuer');
+link(JobPartRequest, User, 'returned_by', 'returner');
+link(JobPartRequest, User, 'handled_by', 'handler');
+link(JobNote, JobOrder, 'job_id', 'job', 'notes');
+link(JobNote, User, 'user_id', 'user');
+link(JobNote, Product, 'product_id', 'product');
+link(JobWorkLog, User, 'user_id', 'user');
+link(RepairProblem, RepairSystem, 'repair_system_id', 'system');
+link(Notification, User, 'actor_id', 'actor');
 link(JobPartIssue, JobOrder, 'job_id', 'job', 'part_issues');
 link(JobPartIssue, User, 'user_id', 'user');
 link(JobPartIssue, Warehouse, 'warehouse_id', 'warehouse');
@@ -784,8 +902,9 @@ module.exports = {
   Supplier, Customer, Vehicle,
   Warehouse, StockLot, StockMovement, StockAdjustment, StockAdjustmentItem, StockTransfer, StockTransferItem,
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
-  Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem,
-  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue,
+  Rfq, RfqItem, RfqSupplier, SupplierQuote, SupplierQuoteItem, PoItemLink, GoodsReceiptIssue,
+  Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem, ItemSerial,
+  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue, JobPartRequest, JobNote, JobWorkLog, RepairProblem, Notification,
   CheckItem, JobCheck, JobCheckResult, CHECK_STATUSES,
   FinanceCategory, FinanceEntry, CashTransaction, FinancialAccount, AccountTransfer,
 };

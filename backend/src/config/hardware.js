@@ -1,12 +1,13 @@
 // ค่าตั้งอุปกรณ์หน้าร้าน (แยกจาก business logic) — เปลี่ยนได้ที่หน้าตั้งค่า ไม่ต้องแก้โค้ด
-// ค่าตั้งต้น = พฤติกรรมปัจจุบัน ยังไม่ใช่คำตอบของเจ้าของร้าน · `pending` = ข้อใน docs/HARDWARE_AUDIT.md "Pending Owner Decisions"
+// ค่าตั้งต้น = พฤติกรรมปัจจุบัน · `pending` = ข้อใน docs/HARDWARE_AUDIT.md "Pending Owner Decisions" ที่ยังรอเจ้าของ · `confirmed` = กฎที่เจ้าของยืนยันแล้ว (BUSINESS_RULES)
 // เพิ่มตัวเลือกใหม่: เพิ่มใน options ที่นี่ + คำแปลใน frontend (hw.opt.*) — ไม่ต้องแก้ตาราง (เก็บในตาราง settings แบบ key/value)
 const HW_SETTINGS = {
-  receipt_print_mode: { options: ['button', 'auto'], default: 'button', pending: 'PD-4' }, // พิมพ์เมื่อกดปุ่ม / เปิดพิมพ์ทันทีหลังรับเงิน
-  receipt_paper_mm: { options: ['80', '58'], default: '80', pending: 'PD-1' }, // ขนาดกระดาษตามรุ่นเครื่องพิมพ์
-  receipt_language: { options: ['ui', 'lo', 'th', 'en'], default: 'ui', pending: 'PD-5' }, // ui = ภาษาที่พนักงานใช้อยู่
-  receipt_show_fx: { options: ['true', 'false'], default: 'true', pending: 'PD-5' }, // แสดงยอดเทียบกีบ/ดอลลาร์ตามเรตของบิล
-  display_show_account: { options: ['true', 'false'], default: 'true', pending: 'PD-3' }, // จอลูกค้าแสดงชื่อธนาคาร/เลขบัญชีตอนจ่ายโอน
+  receipt_print_mode: { options: ['button', 'auto'], default: 'button', confirmed: 'D52' }, // พิมพ์เมื่อกดปุ่ม / เปิดพิมพ์ทันทีหลังรับเงิน
+  receipt_paper_mm: { options: ['a4', '80', '58'], default: 'a4', confirmed: 'D51' }, // a4 = ใบเสร็จขายเป็นเอกสาร A4 (เจ้าของเลือก 2026-12-07) · 80/58 = เครื่องพิมพ์ใบเสร็จม้วน
+  receipt_language: { options: ['ui', 'lo', 'th', 'en'], default: 'lo', confirmed: 'D53' }, // ลาวเป็นหลัก เลือกได้ · ui = ภาษาที่พนักงานใช้อยู่
+  receipt_show_fx: { options: ['true', 'false'], default: 'true', confirmed: 'D53' }, // แสดงยอดเทียบกีบ/ดอลลาร์ตามเรตของบิล
+  display_show_account: { options: ['true', 'false'], default: 'true', confirmed: 'D48' }, // จอลูกค้าแสดงชื่อธนาคาร/เลขบัญชี + รูป QR ของบัญชี (ถ้าตั้งไว้) ตอนจ่ายโอน
+  display_done_seconds: { options: ['20', '60', '0'], default: '20', confirmed: 'D49' }, // หน้าจอ "ຊຳລະສຳເລັດ" ค้างกี่วินาทีแล้วกลับหน้าต้อนรับ (0 = จนกดบิลใหม่)
 };
 const HW_KEYS = Object.keys(HW_SETTINGS);
 

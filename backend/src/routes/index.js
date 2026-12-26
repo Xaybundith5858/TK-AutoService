@@ -1,7 +1,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const env = require('../config/env');
-const { auth, need, needAll, h, upload } = require('../middleware');
+const { auth, need, needAll, h, upload, uploadDoc } = require('../middleware');
 const mc = require('../controllers/masterController');
 const oc = require('../controllers/operationController');
 
@@ -90,6 +90,8 @@ r.put('/products/:id', need('products.manage'), h(mc.updateProduct));
 r.post('/products/:id/images', need('products.manage'), upload, h(mc.addProductImage));
 r.delete('/products/:id/images/:imageId', need('products.manage'), h(mc.removeProductImage));
 r.post('/products/import', need('products.manage'), h(mc.importProducts));
+r.post('/products/prices', needAll('products.manage', 'sales.price_override'), h(mc.updatePrices)); // ตั้งราคาขายหลายรายการ (C63)
+r.post('/products/warranty', need('products.manage'), h(mc.updateWarranty)); // ตั้งประกันหลายรายการ (C69)
 r.get('/product-sets', h(mc.listSets));
 r.get('/product-sets/:id', h(mc.getSet));
 r.post('/product-sets', need('products.manage'), h(mc.createSet));
@@ -107,8 +109,21 @@ r.get('/stock/transfers/:id', need('stock.view'), h(oc.getTransfer));
 r.post('/stock/transfers', need('stock.manage'), h(oc.createTransfer));
 
 // ----- purchasing -----
+r.get('/rfqs', need('purchase.view'), h(oc.listRfq));
+r.get('/rfqs/:id', need('purchase.view'), h(oc.getRfq));
+r.post('/rfqs', need('purchase.manage'), h(oc.createRfq));
+r.put('/rfqs/:id', need('purchase.manage'), h(oc.updateRfq));
+r.post('/rfqs/:id/quotes', needAll('purchase.manage', 'cost.view'), uploadDoc, h(oc.saveQuote));
+r.post('/rfqs/:id/quotes/:quoteId/void', needAll('purchase.manage', 'cost.view'), h(oc.voidQuote));
+r.put('/rfqs/:id/selection', needAll('purchase.manage', 'cost.view'), h(oc.selectRfq));
+r.post('/rfqs/:id/create-po', needAll('purchase.manage', 'cost.view'), h(oc.createPOsFromRfq));
+r.post('/rfqs/:id/close', need('purchase.manage'), h(oc.closeRfq));
+r.post('/rfqs/:id/cancel', need('purchase.manage'), h(oc.cancelRfq));
 r.get('/purchase-orders', need('purchase.view'), h(oc.listPO));
 r.get('/purchase-orders/reorder/:id', need('purchase.view'), h(oc.reorderDraft));
+r.get('/purchase-orders/draft', need('purchase.view'), h(oc.poDraft));
+r.get('/purchase-suggestions', need('purchase.view'), h(oc.purchaseSuggestions));
+r.get('/purchase-dashboard', need('purchase.view'), h(oc.purchaseDashboard));
 r.get('/purchase-history', need('purchase.view'), h(oc.purchaseHistory));
 r.get('/suppliers/:id/purchase-history', need('purchase.view'), h(oc.supplierHistory));
 r.get('/suppliers/:id/products', need('purchase.view'), h(oc.supplierProducts));
@@ -119,6 +134,8 @@ r.put('/purchase-orders/:id', need('purchase.manage'), h(oc.updatePO));
 r.post('/purchase-orders/:id/items', need('purchase.manage'), h(oc.addPOItems));
 r.post('/purchase-orders/:id/reorder', need('purchase.manage'), h(oc.reorderPO));
 r.post('/purchase-orders/:id/cancel', need('purchase.manage'), h(oc.cancelPO));
+r.post('/purchase-orders/:id/close-remaining', need('purchase.manage'), h(oc.closeRemainingPO));
+r.post('/goods-receipts/:id/attachment', need('purchase.receive', 'purchase.manage'), uploadDoc, h(oc.receiptFile));
 r.post('/purchase-orders/:id/receive', need('purchase.receive'), h(oc.receivePO));
 r.post('/purchase-orders/:id/pay', need('purchase.pay'), h(oc.payPO));
 r.post('/purchase-orders/:id/refund', need('purchase.pay'), h(oc.refundPO));
@@ -145,6 +162,8 @@ r.post('/sales-orders/:id/cancel', need('sales.manage'), h(oc.cancelOrder));
 r.post('/sales-orders/:id/contacts', need('sales.manage'), h(oc.addOrderContact));
 r.post('/sales-orders/:id/receipt-print', need('sales.manage', 'sales.pay'), h(oc.markReceiptPrinted));
 r.put('/sales-orders/:id/pickup-deadline', need('sales.manage'), h(oc.setPickupDeadline));
+r.put('/sales-order-items/:id/serials', need('sales.manage'), h(oc.setItemSerials)); // เลข serial ต่อชิ้น (C62)
+r.get('/serials', need('sales.view'), h(oc.searchSerials));
 r.get('/payments/:id', need('sales.view'), h(oc.getPayment));
 r.post('/payments/:id/void', need('finance.manage'), h(oc.voidPayment));
 
@@ -168,6 +187,7 @@ r.post('/jobs/:id/estimate-approvals', need('jobs.manage'), upload, h(oc.approve
 r.put('/jobs/:id/technician-shares', need('jobs.approve'), h(oc.setTechnicianShares));
 r.post('/jobs/:id/deposit-waiver', need('jobs.approve'), h(oc.waiveDeposit));
 // R-3: เบิกอะไหล่ = ช่างที่ได้รับงาน/คลัง/ผู้จัดการ (RQ-10) · ปิดบิล = ผู้จัดการใบงาน · ส่งรถ+รับเงิน = ผู้จัดการใบงานหรือฝ่ายขาย
+r.put('/jobs/:id/serials', need('jobs.approve', 'jobs.work', 'stock.manage'), h(oc.setLineSerials));
 r.post('/jobs/:id/part-issues', need('jobs.approve', 'jobs.work', 'stock.manage'), h(oc.issueParts));
 r.post('/jobs/:id/repair-close', need('jobs.manage'), h(oc.closeRepair));
 r.post('/jobs/:id/handover', need('jobs.manage', 'sales.manage'), h(oc.handover));
@@ -180,6 +200,23 @@ r.post('/job-checks/:id/finish', need('jobs.manage', 'jobs.work', 'jobs.approve'
 r.post('/job-checks/:id/rework-done', need('jobs.work', 'jobs.approve'), h(oc.qcReworkDone)); // F / RQ-30 ช่างที่ต้องแก้ หรือผู้จัดการ
 r.post('/job-check-results/:id/photo', need('jobs.manage', 'jobs.work', 'jobs.approve'), upload, h(oc.checkResultPhoto));
 r.post('/job-check-results/:id/estimate', need('jobs.manage'), h(oc.checkResultToEstimate));
+// W-1…W-3 (docs/auto-repair/WORKFLOW_AUDIT_2026-12.md): สิทธิ์ละเอียด (ช่างในงาน) ตรวจใน service
+r.post('/jobs/:id/qc-request', need('jobs.work', 'jobs.approve'), h(oc.requestQc));
+r.get('/jobs/:id/history', need(...JOB_READ), h(oc.jobHistory));
+r.post('/jobs/:id/notes', need('jobs.work', 'jobs.approve'), upload, h(oc.addJobNote));
+r.post('/jobs/:id/work', need('jobs.work', 'jobs.approve'), h(oc.jobWork)); // T-1 เริ่ม/พัก/แล้ว
+r.post('/jobs/:id/test', need('jobs.work', 'jobs.approve'), h(oc.jobTest)); // T-3 ทดสอบหลังซ่อม
+r.post('/job-notes/:id/void', need('jobs.work', 'jobs.approve'), h(oc.voidJobNote));
+r.post('/job-notes/:id/estimate', need('jobs.manage'), h(oc.jobNoteToEstimate));
+r.get('/part-requests', need('stock.manage', 'jobs.approve'), h(oc.partRequestQueue));
+r.post('/jobs/:id/part-requests', need('jobs.work', 'jobs.approve'), h(oc.createPartRequest));
+r.post('/part-requests/:id/issue', need('stock.manage', 'jobs.approve'), h(oc.issuePartRequest));
+r.post('/part-requests/:id/decline', need('jobs.work', 'stock.manage', 'jobs.approve'), h(oc.declinePartRequest));
+// เฉพาะบทบาทที่ลงมือในงานซ่อม (ผู้ตรวจสอบ/บัญชีไม่มีแจ้งเตือน — auditor ต้องเขียนอะไรไม่ได้เลย)
+const NOTIFIED = ['jobs.work', 'jobs.manage', 'jobs.approve', 'stock.manage'];
+r.get('/notifications', need(...NOTIFIED), h(oc.listNotifications));
+r.post('/notifications/read', need(...NOTIFIED), h(oc.readNotifications));
+crudRoutes('/repair-problems', 'repairProblems', ['jobs.view', 'jobs.work', 'products.manage'], ['products.manage', 'settings.manage']);
 crudRoutes('/check-items', 'checkItems', ['jobs.view', 'jobs.work', 'products.manage'], ['products.manage', 'settings.manage']);
 r.post('/jobs/:id/photos', need(...JOB_WORK), upload, h(oc.addJobPhoto));
 r.delete('/jobs/:id/photos/:photoId', need(...JOB_WORK), h(oc.removeJobPhoto));
@@ -200,6 +237,8 @@ r.get('/finance/accounts/options', need('finance.view', 'sales.pay', 'purchase.p
 r.get('/finance/accounts', need('finance.view'), h(oc.listAccounts));
 r.post('/finance/accounts', need('finance.manage'), h(oc.createAccount));
 r.put('/finance/accounts/:id', need('finance.manage'), h(oc.updateAccount));
+r.post('/finance/accounts/:id/qr', need('finance.manage'), upload, h(oc.setAccountQr));
+r.delete('/finance/accounts/:id/qr', need('finance.manage'), h(oc.removeAccountQr));
 r.get('/finance/accounts/:id/statement', need('finance.view'), h(oc.accountStatement));
 r.get('/finance/transfers', need('finance.view'), h(oc.listAccountTransfers));
 r.post('/finance/transfers', need('finance.manage'), h(oc.createAccountTransfer));
@@ -218,6 +257,12 @@ r.get('/reports/low-stock', need('stock.view'), h(oc.reportLowStock));
 r.get('/reports/slow-moving', need('stock.view'), h(oc.reportSlowMoving));
 r.get('/reports/stock-aging', need('stock.view'), h(oc.reportStockAging));
 r.get('/reports/purchase-prices', needAll('reports.finance', 'cost.view'), h(oc.reportPurchasePrices));
+// จัดซื้อ P5: PO ค้างรับ / ใบรับ (จำนวนเห็นได้ตามสิทธิ์จัดซื้อ เงินต้องดูต้นทุนได้) · จ่าย supplier / เจ้าหนี้ (การเงิน) · เทียบราคา supplier (การเงิน+ต้นทุน)
+r.get('/reports/po-outstanding', need('purchase.view'), h(oc.reportPoOutstanding));
+r.get('/reports/goods-receipts', need('purchase.view'), h(oc.reportGoodsReceipts));
+r.get('/reports/supplier-payments', need('reports.finance'), h(oc.reportSupplierPayments));
+r.get('/reports/payables', need('reports.finance'), h(oc.reportPayables));
+r.get('/reports/supplier-compare', needAll('reports.finance', 'cost.view'), h(oc.reportSupplierCompare));
 r.get('/reports/daily-close', need('finance.view'), h(oc.reportDailyClose));
 r.post('/finance/cash-counts', need('finance.manage'), h(oc.createCashCount));
 r.get('/reports/discounts', need('reports.sales'), h(oc.reportDiscounts));

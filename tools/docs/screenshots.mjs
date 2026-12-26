@@ -136,19 +136,19 @@ const SHOTS = [
   }],
   ['pos', 'sales', async (page) => {
     await go(page, '/sell');
-    await snap(page, 'pos', [{ at: 'input[aria-label]', n: 1 }, { at: '.cats, .cat-bar, [role=tablist]', n: 2 }]);
-    const tiles = page.locator('button[aria-label*="฿"]');
+    await snap(page, 'pos', [{ at: 'input[aria-label]', n: 1 }, { at: '.chips', n: 2 }]);
+    const tiles = page.locator('button.tile:not(.set):not(.svc):not(:disabled)');
     await tiles.nth(0).click(); await tiles.nth(2).click(); await tiles.nth(2).click();
-    await snap(page, 'pos-cart', [{ at: 'input[aria-label]', n: 1 }, { at: tiles.nth(0) ? (p) => p.locator('button[aria-label*="฿"]').nth(0) : 'body', n: 2 }, { at: '.cart, .cart-panel, aside', n: 3 }, { at: '[role=radiogroup]', n: 4 }]);
+    await snap(page, 'pos-cart', [{ at: 'input[aria-label]', n: 1 }, { at: 'button.tile', n: 2 }, { at: '.cart, .cart-panel, aside', n: 3 }, { at: '[role=radiogroup]', n: 4 }]);
   }],
   ['sell-order', 'sales', async (page) => { await stepForm(page, '/sell/order', 'sell-order'); }],
   ['orders', 'owner', async (page) => {
     await go(page, '/orders');
     await snap(page, 'orders', [{ at: 'input', n: 1 }, { at: 'tbody tr', n: 2 }]);
-    const pre = jobs.orders.find((o) => o.status === 'open' && !o.job_id) || jobs.orders[0];
+    const pre = jobs.orders.find((o) => o.bill_kind === 'preorder' && o.status === 'open');
     await go(page, `/orders/${pre.id}`);
     await snap(page, 'order-preorder');
-    const done = jobs.orders.find((o) => o.status === 'delivered');
+    const done = jobs.orders.find((o) => o.bill_kind === 'sale' && o.status === 'delivered');
     await go(page, `/orders/${done.id}`);
     await snap(page, 'order-detail', [{ at: '.page-header .actions', n: 1 }]);
   }],
@@ -210,7 +210,7 @@ const SHOTS = [
     for (const t of ['rates', 'shop', 'repair', 'users', 'audit']) { await go(page, `/settings?tab=${t}`); await snap(page, `settings-${t}`); }
   }],
   ['receipt', 'owner', async (page) => {
-    const done = jobs.orders.find((o) => o.status === 'delivered');
+    const done = jobs.orders.find((o) => o.bill_kind === 'sale' && o.status === 'delivered');
     await go(page, `/receipt/${done.id}`); await snap(page, 'receipt');
   }],
   ['customer-display', 'sales', async (page) => { await go(page, '/customer-display'); await snap(page, 'customer-display'); }],

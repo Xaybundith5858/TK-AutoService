@@ -41,7 +41,8 @@ watch(params, async (p) => {
   trend.value = null;
   if (!p.product_id || !showMoney) return;
   try {
-    const rows = (await api.get('/purchase-history', { ...p, limit: 200 })).rows;
+    // รายการที่ยังไม่มีราคา (D44) ไม่นับในสถิติราคา
+    const rows = (await api.get('/purchase-history', { ...p, limit: 200 })).rows.filter((r) => r.unit_price !== null);
     const byCur = new Map();
     for (const r of rows) (byCur.get(r.currency) || byCur.set(r.currency, []).get(r.currency)).push(r);
     // สกุลที่ซื้อบ่อยที่สุด (ราคาคนละสกุลเทียบกันตรง ๆ ไม่ได้)
@@ -74,7 +75,7 @@ const filtered = computed(() => !!(supplierId.value || product.value || from.val
       <div class="trend-spark"><Spark :values="trend.spark" /><div v-if="trend.others" class="text-caption muted">{{ $t('ph.otherCur', { n: trend.others }) }}</div></div>
     </div>
 
-    <ListTable endpoint="/purchase-history" :headers="headers" :params="params" :empty-text="$t('ph.empty')" clickable @row="(r) => router.push(`/purchases/${r.po_id}`)">
+    <ListTable endpoint="/purchase-history" :headers="headers" :mobile="{ title: 'item', sub: ['po_number', 'order_date'] }" :params="params" :empty-text="$t('ph.empty')" clickable @row="(r) => router.push(`/purchases/${r.po_id}`)">
       <template #filters>
         <v-autocomplete v-model="supplierId" :items="suppliers" item-title="name" item-value="id" clearable :label="$t('po.supplier')" style="min-width: 200px; max-width: 240px" />
         <div style="min-width: 240px; max-width: 320px; flex: 1">
@@ -105,7 +106,7 @@ const filtered = computed(() => !!(supplierId.value || product.value || from.val
         <div v-if="item.conversion_factor > 1" class="text-caption muted">× {{ item.conversion_factor }}</div>
       </template>
       <template #item.unit_price="{ item }">
-        <span class="num">{{ cur(item.unit_price, item.currency) }}</span>
+        <span v-if="item.unit_price === null" class="small text-warning">{{ $t('po.noPriceYet') }}</span><span v-else class="num">{{ cur(item.unit_price, item.currency) }}</span>
         <div v-if="Number(item.discount_amount) || Number(item.tax_amount)" class="text-caption muted">
           <template v-if="Number(item.discount_amount)">− {{ cur(item.discount_amount, item.currency) }}</template>
           <template v-if="Number(item.tax_amount)"> + VAT {{ cur(item.tax_amount, item.currency) }}</template>

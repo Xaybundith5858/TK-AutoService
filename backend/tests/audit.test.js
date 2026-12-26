@@ -60,7 +60,7 @@ before(async () => {
   await ok('accountant', 'post', '/rates', { currency: 'USD', rate: 33.5 });
   await ok('accountant', 'post', '/rates', { currency: 'LAK', rate: 600 });
   S.wh = (await ok('owner', 'get', '/warehouses')).rows[0];
-  S.cust = await ok('sales', 'post', '/customers', { name: 'Audit Customer', phone: '020-111' });
+  S.cust = await ok('sales', 'post', '/customers', { name: 'Audit Customer', phone: '020 1111 0111' });
   S.car = await ok('sales', 'post', '/vehicles', { customer_id: S.cust.id, brand: 'Toyota', model: 'Vigo', plate: 'AUD 1' });
   S.p = await ok('owner', 'post', '/products', { name: 'Audit Part', price_retail: 100000 }); // 1,000 บาท
   S.p2 = await ok('owner', 'post', '/products', { name: 'Audit Last Unit', price_retail: 50000 });

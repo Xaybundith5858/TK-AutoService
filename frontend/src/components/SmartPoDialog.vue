@@ -2,7 +2,7 @@
 // Smart PO: 1) เลือก supplier  2) เพิ่มสินค้าจาก 4 แท็บ (ค้นแคตตาล็อก / ประวัติซื้อ / ซื้อบ่อย / นำเข้าไฟล์ supplier) เลือกหลายรายการ
 // แต่ละรายการเติมหน่วยซื้อ, ตัวคูณ, ราคาล่าสุด, MOQ, รหัสของ supplier นี้ให้เอง · ยังไม่มีรหัส supplier → ถามครั้งเดียว (บันทึกพร้อม PO)
 // ใช้ทั้งสร้างใหม่ และ "สั่งซ้ำ" จาก PO เก่า (สร้าง PO ใหม่ PO เดิมไม่ถูกแก้)
-import { ref, computed, watch } from 'vue';
+import { nextTick, ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useDisplay } from 'vuetify';
 import api from '../api';
@@ -23,6 +23,7 @@ const busy = ref(false);
 const f = ref({});
 const lines = ref([]);
 const source = ref(null); // PO ต้นทาง เมื่อสั่งซ้ำ
+const editing = ref(null); // PO ที่กำลังแก้/ใส่ราคา (D44) → บันทึกด้วย PUT
 const skipped = ref([]);
 const tab = ref('catalog');
 
@@ -30,7 +31,7 @@ const supplier = computed(() => props.suppliers.find((s) => s.id === f.value.sup
 const blankHead = () => ({ supplier_id: null, order_date: today(), expected_date: '', currency: 'THB', exchange_rate: null, is_import: false, shipping_amount: null, supplier_charge_amount: null, supplier_charge_note: '', note: '' });
 
 function open() {
-  f.value = blankHead(); lines.value = []; source.value = null; skipped.value = []; tab.value = 'catalog';
+  f.value = blankHead(); lines.value = []; source.value = null; editing.value = null; skipped.value = []; tab.value = 'catalog';
   resetLists();
   show.value = true;
 }
@@ -40,6 +41,7 @@ async function openReorder(poId, only = null) {
   try {
     const d = await api.get(`/purchase-orders/reorder/${poId}`);
     if (Array.isArray(only) && only.length) d.items = d.items.filter((i) => only.includes(i.product_id));
+    editing.value = null;
     f.value = { ...blankHead(), supplier_id: d.supplier_id, currency: d.currency, is_import: d.currency !== 'THB', note: '' };
     applyRate();
     source.value = d.source; skipped.value = d.skipped || [];
@@ -49,12 +51,64 @@ async function openReorder(poId, only = null) {
     show.value = true;
   } catch (e) { app.fail(e); }
 }
-defineExpose({ open, openReorder });
+/**
+ * จากหน้าแนะนำสั่งซื้อ (P3): wants = [{ product_id, qty (หน่วย stock), links: [{ order_item_id, qty }] }]
+ * จำนวนแปลงเป็นหน่วยซื้อ (ปัดขึ้น) · links = บิลสั่งจองที่บรรทัดนี้ซื้อให้ ส่งไปตอนบันทึก
+ */
+async function openPrefill(supplierId, wants) {
+  try {
+    const d = await api.get('/purchase-orders/draft', { supplier_id: supplierId, product_ids: wants.map((w) => w.product_id).join(',') });
+    const want = new Map(wants.map((w) => [w.product_id, w]));
+    editing.value = null; source.value = null; skipped.value = [];
+    f.value = { ...blankHead(), supplier_id: d.supplier_id, currency: d.currency, is_import: d.currency !== 'THB' };
+    applyRate();
+    lines.value = d.items.map((i) => {
+      const w = want.get(i.product_id) || {};
+      const conv = Number(i.conversion_factor) || 1;
+      return { ...toLine(i, { qty: Math.max(1, Math.ceil((Number(w.qty) || 1) / conv)), unit_price: i.unit_price }), links: w.links || [] };
+    });
+    tab.value = 'catalog';
+    resetLists();
+    show.value = true;
+  } catch (e) { app.fail(e); }
+}
+/** ลิงก์บิลสั่งจองไม่เกินจำนวนบรรทัด (หน่วย stock) — ลดจำนวนในหน้านี้แล้ว ลิงก์ลดตาม */
+function capLinks(l) {
+  let left = Number(l.qty) * (Number(l.conversion_factor) || 1);
+  const out = [];
+  for (const k of l.links || []) { const q = Math.min(k.qty, left); if (q > 0) out.push({ order_item_id: k.order_item_id, qty: q }); left -= q; }
+  return out.length ? out : undefined;
+}
+/** แก้ PO ที่ยังไม่รับของ/ยังไม่จ่าย (D32) — ใช้ใส่ราคาเมื่อได้ใบเสนอราคาจาก supplier (D44) · supplier/สกุลเปลี่ยนไม่ได้ */
+async function openEdit(poId) {
+  try {
+    const po = await api.get(`/purchase-orders/${poId}`);
+    editing.value = { id: po.id, number: po.number };
+    source.value = null; skipped.value = [];
+    f.value = blankHead(); lines.value = [];
+    await nextTick(); // ให้ watch(supplier_id) เห็นค่าเดิมเป็นว่าง → ไม่ล้างรายการ/ไม่ทับสกุลและเรต
+    f.value = {
+      ...blankHead(), supplier_id: po.supplier_id, order_date: po.order_date, expected_date: po.expected_date || '', currency: po.currency,
+      exchange_rate: po.currency === 'THB' ? null : po.exchange_rate, is_import: !!po.is_import,
+      shipping_amount: Number(po.shipping_amount) ? String(po.shipping_amount) : null, supplier_charge_amount: Number(po.supplier_charge_amount) ? String(po.supplier_charge_amount) : null,
+      supplier_charge_note: po.supplier_charge_note || '', note: po.note || '',
+    };
+    lines.value = po.items.map((i) => ({
+      ...toLine({ ...(i.product || {}), ...i, id: i.product_id, name: i.name || i.product?.name, sku: i.sku || i.product?.sku, last_purchase_price: null }, { qty: i.qty }),
+      unit_price: i.unit_price === null || i.unit_price === undefined ? null : String(i.unit_price),
+      discount_amount: Number(i.discount_amount) ? String(i.discount_amount) : null, tax_rate: Number(i.tax_rate) ? String(Number(i.tax_rate)) : null,
+      purchase_unit: i.purchase_unit || i.product?.unit || '', conversion_factor: Number(i.conversion_factor) || 1, supplier_code: i.supplier_code || null,
+    }));
+    tab.value = 'catalog'; resetLists();
+    show.value = true;
+  } catch (e) { app.fail(e); }
+}
+defineExpose({ open, openReorder, openEdit, openPrefill });
 
 watch(() => f.value.supplier_id, (id, old) => {
   if (!id || id === old) return;
   const s = supplier.value;
-  if (s && !source.value) { f.value.currency = s.currency; f.value.is_import = s.currency !== 'THB'; applyRate(); }
+  if (s && !source.value && !editing.value) { f.value.currency = s.currency; f.value.is_import = s.currency !== 'THB'; applyRate(); }
   if (old) lines.value = []; // เปลี่ยน supplier = รหัส/ราคาเป็นของอีกร้าน → เริ่มรายการใหม่
   resetLists();
   if (id) loadTab();
@@ -92,11 +146,23 @@ function applyDiscPct() {
     const gross = calc(l).gross;
     // กีบไม่มีทศนิยม → ปัดเป็นกีบเต็ม
     const d = f.value.currency === 'LAK' ? roundDiv(gross * pct, 1000000n) * 100n : roundDiv(gross * pct, 10000n);
-    l.discount_amount = pct ? fromC(d) : null;
+    l.discount_amount = pct && !noPrice(l) ? fromC(d) : null;
   }
   app.ok(t('spo.discPctDone', { n: lines.value.length }));
 }
+// VAT % ทุกรายการ (เช่น supplier คิด VAT 7% ทั้งใบ) → ใส่อัตราเดียวกันทุกบรรทัด แก้รายบรรทัดทีหลังได้ · 0 = ล้างช่อง
+const vatPct = ref(null);
+const vatBad = computed(() => vatPct.value === null || vatPct.value === '' || !/^\d{1,3}(\.\d{1,2})?$/.test(String(vatPct.value)) || Number(vatPct.value) > 100);
+function applyVatPct() {
+  if (vatBad.value) return;
+  const v = Number(vatPct.value);
+  for (const l of lines.value) l.tax_rate = v ? String(v) : null;
+  app.ok(t('spo.vatPctDone', { n: lines.value.length }));
+}
 const discBad = (l) => calc(l).disc > calc(l).gross;
+// D44: ราคาว่าง = ยังไม่ได้ราคาจาก supplier (บันทึกได้ ส่งเป็นใบขอราคา · รับของไม่ได้จนใส่ราคา)
+const noPrice = (l) => l.unit_price === null || l.unit_price === undefined || l.unit_price === '';
+const unpricedN = computed(() => lines.value.filter(noPrice).length);
 const money = (c) => cur(fromC(c), f.value.currency);
 
 // ----- รายการ -----
@@ -178,7 +244,7 @@ const missing = computed(() => {
   const out = [];
   if (!f.value.supplier_id) out.push(t('spo.needSupplier'));
   if (!lines.value.length) out.push(t('spo.needItems'));
-  if (lines.value.some((l) => !(Number(l.qty) > 0) || l.unit_price === null || l.unit_price === '')) out.push(t('spo.needPrice'));
+  if (lines.value.some((l) => !(Number(l.qty) > 0))) out.push(t('spo.needQty'));
   if (lines.value.some(discBad)) out.push(t('spo.discBad'));
   if (f.value.currency !== 'THB' && !f.value.exchange_rate) out.push(t('spo.needRate'));
   return out;
@@ -188,18 +254,21 @@ async function save() {
   busy.value = true;
   try {
     const items = lines.value.map((l) => ({
-      product_id: l.product_id, qty: Number(l.qty), unit_price: String(l.unit_price), discount_amount: l.discount_amount ? String(l.discount_amount) : undefined,
+      product_id: l.product_id, qty: Number(l.qty), unit_price: noPrice(l) ? null : String(l.unit_price), discount_amount: l.discount_amount ? String(l.discount_amount) : undefined,
       tax_rate: l.tax_rate ? String(l.tax_rate) : undefined, purchase_unit: l.purchase_unit || undefined, conversion_factor: l.conversion_factor || 1,
       supplier_code: !l.supplier_code && l.new_code.trim() ? l.new_code.trim() : undefined,
+      links: editing.value ? undefined : capLinks(l),
     }));
     const head = {
       order_date: f.value.order_date, expected_date: f.value.expected_date || null, currency: f.value.currency, is_import: f.value.is_import,
       exchange_rate: f.value.currency === 'LAK' ? undefined : f.value.exchange_rate || undefined, shipping_amount: f.value.shipping_amount || 0, note: f.value.note || undefined,
       supplier_charge_amount: f.value.supplier_charge_amount || 0, supplier_charge_note: f.value.supplier_charge_note?.trim() || undefined,
     };
-    const po = source.value
-      ? await api.post(`/purchase-orders/${source.value.id}/reorder`, { ...head, items })
-      : await api.post('/purchase-orders', { ...head, supplier_id: f.value.supplier_id, items });
+    const po = editing.value
+      ? await api.put(`/purchase-orders/${editing.value.id}`, { ...head, items })
+      : source.value
+        ? await api.post(`/purchase-orders/${source.value.id}/reorder`, { ...head, items })
+        : await api.post('/purchase-orders', { ...head, supplier_id: f.value.supplier_id, items });
     app.ok();
     show.value = false;
     emit('saved', po);
@@ -213,8 +282,8 @@ const canSave = computed(() => !missing.value.length);
     <v-card class="spo">
       <div class="spo-head">
         <div class="flex-grow-1">
-          <div class="text-subtitle-1 font-weight-bold">{{ source ? $t('spo.reorderTitle', { n: source.number }) : $t('po.new') }}</div>
-          <div class="text-caption muted">{{ source ? $t('spo.reorderHint') : $t('spo.hint') }}</div>
+          <div class="text-subtitle-1 font-weight-bold">{{ editing ? $t('po.editTitle', { n: editing.number }) : source ? $t('spo.reorderTitle', { n: source.number }) : $t('po.new') }}</div>
+          <div class="text-caption muted">{{ editing ? $t('po.editHint') : source ? $t('spo.reorderHint') : $t('spo.hint') }}</div>
         </div>
         <v-btn icon="mdi-close" variant="text" :aria-label="$t('c.close')" @click="show = false" />
       </div>
@@ -227,14 +296,14 @@ const canSave = computed(() => !missing.value.length);
             <v-row dense>
               <v-col cols="12" md="4">
                 <v-autocomplete
-                  v-model="f.supplier_id" :items="suppliers" item-title="name" item-value="id" :label="$t('po.supplier') + ' *'" :disabled="!!source"
+                  v-model="f.supplier_id" :items="suppliers" item-title="name" item-value="id" :label="$t('po.supplier') + ' *'" :disabled="!!source || !!editing"
                   :hint="supplier ? `${supplier.code || ''} · ${supplier.currency}${supplier.phone ? ` · ${supplier.phone}` : ''}` : $t('spo.pickSupplier')" persistent-hint autofocus
                 />
               </v-col>
               <template v-if="f.supplier_id">
                 <v-col cols="6" md="2"><DateField v-model="f.order_date" :label="$t('c.date')" /></v-col>
                 <v-col cols="6" md="2"><DateField v-model="f.expected_date" :label="$t('po.expected')" /></v-col>
-                <v-col cols="6" md="2"><v-select v-model="f.currency" :items="app.currencies.map((c) => c.code)" :label="$t('c.currency')" @update:model-value="applyRate" /></v-col>
+                <v-col cols="6" md="2"><v-select v-model="f.currency" :disabled="!!editing" :items="app.currencies.map((c) => c.code)" :label="$t('c.currency')" @update:model-value="applyRate" /></v-col>
                 <v-col v-if="f.currency !== 'THB'" cols="6" md="2"><MoneyInput v-model="f.exchange_rate" :decimals="4" :label="$t('pay.rate') + ' *'" :suffix="rateUnit(f.currency)" @update:model-value="f.exchange_rate = $event === null ? null : String($event)" /></v-col>
                 <v-col cols="12" :md="f.currency !== 'THB' ? 12 : 2" class="d-flex align-center"><v-switch v-model="f.is_import" :label="$t('po.isImport')" hide-details density="compact" /></v-col>
               </template>
@@ -323,6 +392,7 @@ const canSave = computed(() => !missing.value.length);
                   <div v-if="l.last_price != null" class="text-caption muted">{{ $t('spo.last') }} <span class="num">{{ cur(l.last_price, l.last_cur || f.currency) }}</span><template v-if="l.last_date"> · {{ date(l.last_date) }}</template>
                     <span v-if="l.last_source" class="src" :class="l.last_source">{{ $t(`spo.src.${l.last_source}`) }}</span>
                     <template v-if="l.last_disc"> · {{ $t('spo.lastDisc', { a: cur(l.last_disc, l.last_cur || f.currency), q: l.last_qty }) }}</template></div>
+                  <div v-if="l.links?.length" class="text-caption text-info"><v-icon icon="mdi-account-clock-outline" size="13" /> {{ $t('sug.forPreorders', { n: l.links.reduce((a, k) => a + k.qty, 0), u: l.unit }) }}</div>
                 </div>
                 <div class="c-code">
                   <div v-if="l.supplier_code" class="code num" :title="$t('spo.supplierCode')"><v-icon icon="mdi-truck-outline" size="13" /> {{ l.supplier_code }}</div>
@@ -339,7 +409,7 @@ const canSave = computed(() => !missing.value.length);
                   />
                 </div>
                 <div class="c-price">
-                  <MoneyInput v-model="l.unit_price" :decimals="decimals" :label="$t('po.unitPrice')" density="compact" hide-details :error="l.unit_price === null || l.unit_price === ''" @update:model-value="l.unit_price = $event === null ? null : String($event)" />
+                  <MoneyInput v-model="l.unit_price" :decimals="decimals" :label="$t('po.unitPrice')" :placeholder="$t('po.noPriceYet')" persistent-placeholder density="compact" hide-details @update:model-value="l.unit_price = $event === null ? null : String($event)" />
                 </div>
                 <div class="c-disc">
                   <MoneyInput v-model="l.discount_amount" :decimals="decimals" :label="$t('spo.discount')" density="compact" :error-messages="discBad(l) ? [$t('spo.discBad')] : []" hide-details="auto" @update:model-value="l.discount_amount = $event === null ? null : String($event)" />
@@ -347,11 +417,12 @@ const canSave = computed(() => !missing.value.length);
                 <div class="c-vat">
                   <MoneyInput v-model="l.tax_rate" :decimals="2" :label="$t('spo.vat')" suffix="%" density="compact" hide-details @update:model-value="l.tax_rate = $event === null ? null : String($event)" />
                 </div>
-                <div class="c-total num">{{ money(calc(l).total) }}</div>
+                <div class="c-total num"><span v-if="noPrice(l)" class="small muted">{{ $t('po.waitPrice') }}</span><template v-else>{{ money(calc(l).total) }}</template></div>
                 <div class="c-x"><v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="remove(k)" /></div>
               </div>
             </div>
 
+            <v-alert v-if="unpricedN" type="info" variant="tonal" density="compact" class="mt-3" icon="mdi-tag-off-outline">{{ $t('po.unpricedNote', { n: unpricedN }) }}</v-alert>
             <div v-if="lines.length" class="foot">
               <v-textarea v-model="f.note" :label="$t('c.note')" rows="2" auto-grow hide-details class="foot-note" />
               <div class="sums">
@@ -361,6 +432,13 @@ const canSave = computed(() => !missing.value.length);
                   <span class="disc-all-f">
                     <v-text-field v-model="discPct" type="number" min="0" max="100" density="compact" hide-details suffix="%" style="max-width: 96px" :aria-label="$t('spo.discPct')" @keydown.enter.prevent="applyDiscPct" />
                     <v-btn size="small" variant="tonal" :disabled="discPct === null || discPct === '' || Number(discPct) < 0 || Number(discPct) > 100" @click="applyDiscPct">{{ $t('spo.discPctBtn') }}</v-btn>
+                  </span>
+                </div>
+                <div class="disc-all">
+                  <span>{{ $t('spo.vatPct') }}</span>
+                  <span class="disc-all-f">
+                    <v-text-field v-model="vatPct" type="number" min="0" max="100" step="0.01" density="compact" hide-details suffix="%" style="max-width: 96px" :aria-label="$t('spo.vatPct')" data-testid="vat-all" @keydown.enter.prevent="applyVatPct" />
+                    <v-btn size="small" variant="tonal" :disabled="vatBad" data-testid="vat-all-btn" @click="applyVatPct">{{ $t('spo.discPctBtn') }}</v-btn>
                   </span>
                 </div>
                 <div v-if="totals.disc"><span>{{ $t('spo.discount') }}</span><span class="num">− {{ money(totals.disc) }}</span></div>
@@ -406,13 +484,15 @@ const canSave = computed(() => !missing.value.length);
 .min-w-0 { min-width: 0; }
 .empty { border: 1px dashed var(--c-border); border-radius: var(--r-sm); padding: var(--sp-4); color: var(--c-muted); font-size: var(--fs-sm, 13px); text-align: center; margin-top: var(--sp-2); }
 .pick-bar { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; padding: var(--sp-3) 0 var(--sp-2); }
+/* ช่องค้นกว้างอย่างน้อย 220px — จอแคบให้สวิตช์ลงบรรทัดใหม่ (เดิมช่องค้นถูกบีบเหลือ ~100px บนมือถือ) */
+.pick-bar > .v-text-field { flex: 1 1 220px; }
 .pick-list { max-height: 300px; overflow: auto; border: 1px solid var(--c-border); border-radius: var(--r-sm); }
 .pick-list .empty { border: 0; margin: 0; }
 .pick { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--c-border); cursor: pointer; outline: none; }
 .pick:last-child { border-bottom: 0; }
 .pick:hover, .pick:focus-visible { background: rgba(var(--v-theme-primary), .05); }
 .pick.on { background: rgba(var(--v-theme-primary), .08); }
-.pick.dis { cursor: default; opacity: .65; }
+.pick.dis { cursor: default; background: var(--c-surface-2, rgba(127,127,127,.06)); } /* อยู่ในใบแล้ว: ไอคอนตะกร้าบอก ไม่ทำให้ตัวจาง (คอนทราสต์) */
 .pick-main { flex: 1; min-width: 0; }
 .pick-meta { text-align: right; flex: 0 0 auto; }
 .pick-qty { flex: 0 0 130px; }

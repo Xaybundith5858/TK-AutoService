@@ -26,4 +26,11 @@ module.exports = [
   require('./022_order_client_ref'),
   require('./023_supplier_refund'),
   require('./024_payment_client_ref'),
+  require('./025_po_unpriced'),
+  require('./026_rfq_quotes'),
+  require('./027_purchase_suggest'),
+  require('./028_receipt_issues'),
+  require('./029_item_serials'),
+  require('./030_repair_flow'),
+  require('./031_technician_work'),
 ];

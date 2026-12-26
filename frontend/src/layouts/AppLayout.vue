@@ -11,10 +11,18 @@ import { setLocale, LOCALES } from '../i18n';
 import api, { setToken } from '../api';
 import GlobalSearch from '../components/GlobalSearch.vue';
 import HelpButton from '../components/help/HelpButton.vue';
+import NotificationBell from '../components/NotificationBell.vue';
 
 const app = useApp();
 const router = useRouter();
 const route = useRoute();
+// key ของหน้า = ที่อยู่ไม่รวม ?tab= → สลับแท็บ (syncQuery เขียน ?tab= ผ่าน router) ไม่สร้างหน้าใหม่ทั้งหน้า
+// เดิมผูก fullPath: กดแท็บรายงาน/การเงิน/สาง = หน้าโหลดใหม่ทั้งหมด ค้าง 2–3 วินาที · ลิงก์ ?tab= ไปหน้าเดิม syncQuery ตามเอง
+const viewKey = computed(() => {
+  const { tab, ...rest } = route.query;
+  const q = new URLSearchParams(Object.entries(rest).flatMap(([k, v]) => (Array.isArray(v) ? v.map((x) => [k, x ?? '']) : [[k, v ?? '']]))).toString();
+  return q ? `${route.path}?${q}` : route.path;
+});
 const { mdAndUp } = useDisplay();
 const { locale, t } = useI18n();
 const drawer = ref(null);
@@ -56,13 +64,15 @@ const groups = [
   ] },
   { title: 'nav.gStock', items: [
     { to: '/products', icon: 'mdi-tag-outline', label: 'nav.products' },
+    { to: '/products/prices', icon: 'mdi-tag-multiple-outline', label: 'nav.prices', perms: ['sales.price_override'] },
+    { to: '/products/warranty', icon: 'mdi-shield-check-outline', label: 'nav.warranty', perms: ['products.manage'] },
     { to: '/stock', icon: 'mdi-warehouse', label: 'nav.stock', perms: ['stock.view'] },
     { to: '/purchases', icon: 'mdi-truck-delivery-outline', label: 'nav.purchases', perms: ['purchase.view'] },
   ] },
   { title: 'nav.gFinance', items: [
     { to: '/finance', icon: 'mdi-wallet-outline', label: 'nav.finance', perms: ['finance.view'] },
     { to: '/reports', icon: 'mdi-chart-box-outline', label: 'nav.reports', perms: ['reports.sales', 'stock.view'] },
-    { to: '/accountant-pack', icon: 'mdi-folder-zip-outline', label: 'nav.accountantPack', perms: ['reports.finance'] },
+    { to: '/accountant-pack', icon: 'mdi-folder-zip-outline', label: 'nav.accountantPack', perms: ['reports.finance'], feature: 'accountant_pack' },
   ] },
   { title: 'nav.gSystem', items: [
     { to: '/master', icon: 'mdi-database-outline', label: 'nav.master', perms: ['products.manage', 'suppliers.manage', 'stock.manage', 'finance.manage', 'purchase.view'] },
@@ -70,13 +80,16 @@ const groups = [
   ] },
 ];
 const allTo = groups.flatMap((g) => g.items.map((i) => i.to));
-const isOn = (to, path) => {
+const SECTION = { '/rfqs': '/purchases' }; // หน้าลูกที่ไม่ได้อยู่ใต้ path ของเมนู (ใบขอราคา → สั่งซื้อ)
+const isOn = (to, p) => {
+  const alias = Object.keys(SECTION).find((x) => p === x || p.startsWith(`${x}/`));
+  const path = alias ? SECTION[alias] + p.slice(alias.length) : p;
   if (to === '/') return path === '/';
   const hit = (x) => x !== '/' && (path === x || path.startsWith(`${x}/`));
   return hit(to) && !allTo.some((x) => x.length > to.length && hit(x));
 };
 const visible = computed(() => groups
-  .map((g) => ({ ...g, items: g.items.filter((i) => !i.perms || app.can(...i.perms)) }))
+  .map((g) => ({ ...g, items: g.items.filter((i) => (!i.perms || app.can(...i.perms)) && (!i.feature || app.feat(i.feature))) }))
   .filter((g) => g.items.length));
 
 const initials = computed(() => (app.user?.full_name || app.user?.username || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase());
@@ -109,7 +122,7 @@ async function changePassword() {
     v-model="drawer" :permanent="mdAndUp" :rail="isRail" width="248" rail-width="72" class="side" :class="{ 'is-rail': isRail }" border="0"
   >
     <template #prepend>
-      <router-link to="/" class="brand" aria-label="TK Offroad">
+      <router-link to="/" class="brand" :aria-label="isRail ? 'TK Offroad' : undefined">
         <span class="tk-logo brand-mark"><img :src="LOGO_SMALL" alt="" width="44" height="44" /></span>
         <div v-if="!isRail" class="brand-txt">
           <div class="brand-name">TK <span class="r">OFFROAD</span></div>
@@ -144,13 +157,14 @@ async function changePassword() {
     </router-link>
     <div class="ml-2 ml-md-4 d-flex align-center ga-3 min-w-0 top-search">
       <GlobalSearch />
-      <v-chip v-if="isTest" color="warning" prepend-icon="mdi-flask-outline">{{ $t('c.testMode') }}</v-chip>
+      <v-chip v-if="isTest" color="warning" prepend-icon="mdi-flask-outline" class="test-chip" :title="$t('c.testMode')"><span class="test-t">{{ $t('c.testMode') }}</span></v-chip>
     </div>
     <v-spacer />
     <div v-if="app.rates.LAK || app.rates.USD" class="rates d-none d-lg-flex">
       <span v-if="app.rates.LAK">1 THB = <b>{{ lak(app.rates.LAK) }}</b> LAK</span>
       <span v-if="app.rates.USD">1 USD = <b>{{ Number(app.rates.USD).toFixed(2) }}</b> THB</span>
     </div>
+    <NotificationBell v-if="app.can('jobs.work', 'jobs.manage', 'jobs.approve', 'stock.manage')" />
     <HelpButton />
     <v-btn
       :icon="isDark ? 'mdi-weather-sunny' : 'mdi-weather-night'" variant="text" size="small"
@@ -158,7 +172,7 @@ async function changePassword() {
     />
     <v-menu>
       <template #activator="{ props }">
-        <v-btn v-bind="props" variant="text" prepend-icon="mdi-translate" class="mx-1 lang-btn" :aria-label="$t('c.language')"><span class="lang-t">{{ LOCALES.find((l) => l.code === locale)?.short }}</span></v-btn>
+        <v-btn v-bind="props" variant="text" prepend-icon="mdi-translate" class="mx-1 lang-btn" :aria-label="`${LOCALES.find((l) => l.code === locale)?.short} ${$t('c.language')}`"><span class="lang-t">{{ LOCALES.find((l) => l.code === locale)?.short }}</span></v-btn>
       </template>
       <v-list density="compact">
         <v-list-item v-for="l in LOCALES" :key="l.code" :title="l.name" :active="l.code === locale" @click="setLocale(l.code)" />
@@ -166,9 +180,9 @@ async function changePassword() {
     </v-menu>
     <v-menu>
       <template #activator="{ props }">
-        <button v-bind="props" type="button" class="user mr-2 mr-sm-4" :aria-label="app.user?.full_name">
-          <span class="avatar">{{ initials }}</span>
-          <span class="d-none d-sm-flex flex-column text-left">
+        <button v-bind="props" type="button" class="user mr-2 mr-sm-4">
+          <span class="avatar" aria-hidden="true">{{ initials }}</span>
+          <span class="user-txt flex-column text-left">
             <b>{{ app.user?.full_name }}</b>
             <small>{{ $t(`role.${app.user?.role}`) }}</small>
           </span>
@@ -184,7 +198,7 @@ async function changePassword() {
   </v-app-bar>
 
   <v-main>
-    <router-view :key="$route.fullPath" />
+    <router-view :key="viewKey" />
   </v-main>
 
   <v-dialog v-model="pw.show" max-width="400">
@@ -204,6 +218,8 @@ async function changePassword() {
 </template>
 
 <style scoped>
+.user-txt { display: flex; }
+@media (max-width: 599px) { .user-txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } } /* มือถือ: ชื่อ+บทบาทยังเป็นชื่อปุ่มให้ screen reader */
 .side { background: var(--c-side) !important; border-right: 1px solid var(--c-side-border) !important; color: var(--c-side-text); }
 .side :deep(.v-navigation-drawer__content) { scrollbar-width: thin; scrollbar-color: var(--c-side-scroll) transparent; }
 .brand:focus-visible, .top-brand:focus-visible { outline: 2px solid var(--c-focus); outline-offset: -2px; border-radius: var(--r-sm); }
@@ -234,18 +250,30 @@ async function changePassword() {
 .top-brand .tk-logo { width: 38px; height: 38px; padding: 2px; }
 .min-w-0 { min-width: 0; }
 .topbar { background: var(--c-bg) !important; border-bottom: 1px solid var(--c-border) !important; }
-.rates { gap: var(--sp-4); font-size: var(--fs-xs); color: var(--c-muted); margin-right: var(--sp-3); font-variant-numeric: tabular-nums; }
+.rates, .test-chip { flex: none; white-space: nowrap; }
+.top-search { flex: 0 1 auto; } /* จอแคบ: ช่องค้นหาหดก่อน ไม่ทับป้าย/เรต */
+.rates { margin-left: var(--sp-3); gap: var(--sp-4); font-size: var(--fs-xs); color: var(--c-muted); margin-right: var(--sp-3); font-variant-numeric: tabular-nums; }
 .rates b { color: var(--c-text); font-weight: 600; }
-.user { display: flex; align-items: center; gap: var(--sp-2); padding: 4px 8px; border-radius: var(--r-sm); }
+.user { flex: none; white-space: nowrap; display: flex; align-items: center; gap: var(--sp-2); padding: 4px 8px; border-radius: var(--r-sm); }
 .user:hover { background: var(--c-hover); }
+/* จอ 320–380px: ปุ่มผู้ใช้เคยเกินขอบขวา 8px → ซ่อนลูกศร ลดระยะ */
+@media (max-width: 380px) { .user { padding: 4px; margin-right: 4px !important; } .user .v-icon { display: none; } .lang-btn { margin-left: 0 !important; margin-right: 0 !important; } }
 .user b { font-size: 13px; font-weight: 600; line-height: 1.2; }
 .user small { font-size: 12px; color: var(--c-muted); line-height: 1.2; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--c-steel-soft); color: var(--c-text); border: 1px solid var(--c-border-strong); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+/* มือถือ: ป้ายชุดทดสอบเหลือไอคอน — ข้อความเคยดันเมนูผู้ใช้หลุดขอบขวา */
+@media (max-width: 599px) {
+  .test-chip { padding: 0; width: 20px; justify-content: center; background: none; }
+  .top-search { gap: 4px !important; }
+  .test-chip :deep(.v-chip__prepend) { margin: 0; }
+  .test-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 /* จอ ≤420px (360): ปุ่มบนแถบไม่ทับกัน — ช่องค้นหาไม่ถูกบีบ, ปุ่มภาษาเหลือไอคอน (UX close-out T5) */
 @media (max-width: 420px) {
   .top-search { flex-shrink: 0; margin-left: 4px !important; }
   .lang-btn { min-width: 40px !important; padding: 0 8px !important; margin: 0 !important; }
-  .lang-btn .lang-t { display: none; }
+  .lang-btn .lang-t, .user .v-icon { display: none; }
+  .user { padding: 4px; margin-right: 4px !important; }
   .lang-btn :deep(.v-btn__prepend) { margin: 0 !important; }
 }
 </style>

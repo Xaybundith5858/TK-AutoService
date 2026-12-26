@@ -17,9 +17,9 @@ const { t } = useI18n();
 const tab = ref('jobs');
 const status = ref(null);
 const overdue = ref(false); // ผ่านวันนัดแล้วแต่ยังไม่จบ
-syncQuery({ status: [status, ['scheduled', 'in_progress', 'completed', 'cancelled']], overdue: [overdue, 'bool'] });
 const from = ref('');
 const to = ref('');
+syncQuery({ status: [status, ['scheduled', 'in_progress', 'completed', 'cancelled']], overdue: [overdue, 'bool'], from, to });
 const params = computed(() => ({ job_type: 'install', status: overdue.value ? undefined : status.value, overdue: overdue.value ? '1' : undefined, from: from.value, to: to.value }));
 const headers = computed(() => [
   { key: 'number', title: t('c.docNo') }, { key: 'scheduled_at', title: t('job.scheduledAt') },
@@ -40,6 +40,13 @@ const stats = computed(() => [
     tone: ['info', 'warning', 'success', 'neutral'][i], endpoint: '/jobs', params: { job_type: 'install', status: st }, filter: { status: st },
   })),
 ]);
+// ป้ายตัวกรองที่ใช้อยู่
+const active = computed(() => [
+  overdue.value && { key: 'overdue', label: t('job.overdue'), clear: () => { overdue.value = false; } },
+  status.value && { key: 'status', label: `${t('c.status')}: ${t(`st.${status.value}`)}`, clear: () => { status.value = null; } },
+  from.value && { key: 'from', label: `${t('c.from')} ${date(from.value)}`, clear: () => { from.value = ''; } },
+  to.value && { key: 'to', label: `${t('c.to')} ${date(to.value)}`, clear: () => { to.value = ''; } },
+].filter(Boolean));
 function pick(i) { overdue.value = !!i?.filter.overdue; status.value = i?.filter.status || null; }
 watch(status, (v) => { if (v) overdue.value = false; });
 // วันที่ตามเวลาลาว (+07:00) · งานที่ยังไม่จบและนัดก่อนวันนี้ = เกินกำหนด
@@ -62,7 +69,7 @@ const lateDays = (j) => {
     </v-tabs>
 
     <StatStrip v-if="tab === 'jobs'" :items="stats" :active="overdue ? 'overdue' : status || ''" @pick="pick" />
-    <ListTable v-if="tab === 'jobs'" endpoint="/jobs" :headers="headers" :params="params" clickable @row="(r) => router.push(`/jobs/${r.id}`)">
+    <ListTable v-if="tab === 'jobs'" endpoint="/jobs" :headers="headers" :params="params" :active="active" clickable @row="(r) => router.push(`/jobs/${r.id}`)">
       <template #filters>
         <v-select
           v-model="status" clearable :label="$t('c.status')" style="max-width: 180px"
@@ -84,7 +91,7 @@ const lateDays = (j) => {
     <ListTable v-else endpoint="/warranties" :headers="wHeaders">
       <template #item.customer="{ item }">{{ item.customer?.name || '–' }}</template>
       <template #item.vehicle="{ item }">{{ veh(item.vehicle) }}</template>
-      <template #item.job="{ item }"><router-link class="link" :to="`/jobs/${item.job_id}`">{{ item.job?.number }}</router-link></template>
+      <template #item.job="{ item }"><router-link class="link tap-link" :to="`/jobs/${item.job_id}`">{{ item.job?.number }}</router-link></template>
       <template #item.start_date="{ item }">{{ date(item.start_date) }}</template>
       <template #item.end_date="{ item }"><span :class="expired(item) ? 'muted' : 'text-success font-weight-medium'">{{ item.end_date ? date(item.end_date) : '' }}<template v-if="item.end_km != null">{{ item.end_date ? ' · ' : '' }}{{ num(item.end_km) }} km</template></span></template>
     </ListTable>

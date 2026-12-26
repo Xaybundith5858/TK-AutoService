@@ -16,6 +16,19 @@ export const OPEN = LANES.map((l) => l.key);
 /** ย้ายกลับไปขั้นก่อนหน้า (แตะพลาดบนแถบขั้นตอน/เมนูการ์ด) → ต้องถามยืนยันก่อน */
 export const isBackward = (from, to) => STEPS.indexOf(to) > -1 && STEPS.indexOf(to) < STEPS.indexOf(from);
 
+/** งานรออะไรอยู่ (server คิดให้: repairFlowService.NEEDS) · hideIn = ขั้นบนกระดานที่บอกเรื่องเดียวกันอยู่แล้ว ไม่ติดป้ายซ้ำบนการ์ด */
+export const NEEDS = [
+  { key: 'pending_quote', tone: 'warning', icon: 'mdi-file-document-edit-outline' },
+  { key: 'pending_approval', tone: 'warning', icon: 'mdi-account-clock-outline', hideIn: 'awaiting_approval' },
+  { key: 'pending_deposit', tone: 'warning', icon: 'mdi-cash-clock' },
+  { key: 'pending_parts', tone: 'info', icon: 'mdi-package-variant', hideIn: 'awaiting_parts' },
+  { key: 'qc_pending', tone: 'warning', icon: 'mdi-shield-search', card: false },
+  { key: 'qc_failed', tone: 'error', icon: 'mdi-shield-alert-outline', card: false },
+  { key: 'ready', tone: 'success', icon: 'mdi-car-key', card: false },
+  { key: 'overdue', tone: 'error', icon: 'mdi-alarm', card: false },
+];
+export const cardNeeds = (j) => NEEDS.filter((x) => x.card !== false && x.hideIn !== j.repair_status && (j.attention || []).includes(x.key));
+
 export const plateOf = (v) => v?.plate || '–';
 export const carOf = (v) => (v ? [v.brand, v.model, v.year].filter(Boolean).join(' ') : '');
 
@@ -30,3 +43,16 @@ export function since(t, from, now = Date.now()) {
 
 /** ตัวอักษรแรกของชื่อช่าง (วงกลมบนการ์ด) */
 export const initial = (name) => (name || '?').trim().charAt(0).toUpperCase();
+
+// ----- หน้างานช่าง (T-1…T-3) -----
+/** งานซ่อมที่ช่างต้องทำ = ค่าแรงที่อนุมัติ ไม่รวมค่ากวดวิเคราะ (ตรงกับ technicianWorkService.tasksOf) */
+export const tasksOf = (j) => (j.estimate_lines || []).filter((l) => l.line_type === 'labor' && l.status === 'approved' && !l.is_diagnosis);
+/** ชั่วโมงที่บันทึกแล้วของบรรทัด (ว่าง = ทั้งงาน) · รวมเป็นจำนวนเต็ม ×100 กันทศนิยมเพี้ยน */
+export const hoursOf = (j, lineId) => (j.notes || []).filter((n) => n.kind === 'hours' && !n.voided_at && (!lineId || n.estimate_line_id === lineId)).reduce((a, n) => a + Math.round(Number(n.hours) * 100), 0) / 100;
+/** ช่างที่กำลังจับเวลารายการนี้ */
+export const runningOn = (j, lineId) => (j.work_logs || []).filter((x) => x.estimate_line_id === lineId && !x.ended_at);
+/** 5,050 วินาที → 01:24:10 */
+export function clock(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((x) => String(x).padStart(2, '0')).join(':');
+}

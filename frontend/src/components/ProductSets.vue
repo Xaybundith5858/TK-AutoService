@@ -57,7 +57,7 @@ defineExpose({ add: () => open(null) });
 <template>
   <div>
     <div class="small muted mb-3">{{ $t('set.hint') }}</div>
-    <ListTable ref="table" endpoint="/product-sets" :headers="headers" :clickable="canWrite" :empty-text="$t('set.empty')" @row="open">
+    <ListTable ref="table" endpoint="/product-sets" :headers="headers" :mobile="{ wide: ['items'] }" :clickable="canWrite" :empty-text="$t('set.empty')" @row="open">
       <template #item.name="{ item }">
         <div class="font-weight-medium">{{ item.name }} <v-chip v-if="!item.is_active">{{ $t('c.inactive') }}</v-chip></div>
         <div class="small muted">{{ [locName(item.category, locale), item.brand?.name].filter(Boolean).join(' · ') }}</div>

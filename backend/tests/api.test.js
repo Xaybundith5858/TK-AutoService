@@ -46,6 +46,8 @@ before(async () => {
   }
   // กฎ D16: ขายติดหนี้/ผ่อนปิดเป็นค่าเริ่มต้น — เทสต์เดิมเรื่องขายเชื่อ/ผ่อนเปิดไว้ก่อน (เทสต์ท้ายไฟล์ตรวจตอนปิด)
   await m.Setting.upsert({ key: 'credit_enabled', value: 'true' });
+  // TD-2: บังคับช่างทดสอบก่อนส่ง QC เป็นค่าเริ่มต้น — เทสต์เดิมเรื่องส่ง QC ปิดไว้ก่อน (ตรวจตอนเปิดใน technician-work.test.js)
+  await m.Setting.upsert({ key: 'tech_test_required', value: 'false' });
   app = require('../src/app');
   const logins = { owner: [env.ADMIN_USERNAME, env.ADMIN_PASSWORD] };
   for (const r of ['manager', 'sales', 'warehouse', 'technician', 'technician2', 'accountant', 'auditor']) logins[r] = [r, env.TEST_PASSWORD];
@@ -89,11 +91,11 @@ test('ข้อมูลหลัก: supplier, สินค้า, ลูกค
   await fail('sales', 'post', '/products', { name: 'no perm' }, 403);
 
   // ระดับราคา/วงเงิน: ฝ่ายขายตั้งไม่ได้ (security SEC-01/05) · ผู้จัดการตั้งได้
-  await fail('sales', 'post', '/customers', { name: 'Garage One', type: 'garage', price_level: 'dealer', phone: '020-555' }, 403, 'PRICE_LEVEL_DENIED');
-  await fail('sales', 'post', '/customers', { name: 'Garage One', type: 'garage', phone: '020-555', credit_limit: 5000000 }, 403, 'CREDIT_TERMS_DENIED');
-  S.cust = await ok('manager', 'post', '/customers', { name: 'Garage One', type: 'garage', price_level: 'dealer', phone: '020-555', credit_limit: 5000000, credit_days: 30 });
+  await fail('sales', 'post', '/customers', { name: 'Garage One', type: 'garage', price_level: 'dealer', phone: '020 5555 0555' }, 403, 'PRICE_LEVEL_DENIED');
+  await fail('sales', 'post', '/customers', { name: 'Garage One', type: 'garage', phone: '020 5555 0555', credit_limit: 5000000 }, 403, 'CREDIT_TERMS_DENIED');
+  S.cust = await ok('manager', 'post', '/customers', { name: 'Garage One', type: 'garage', price_level: 'dealer', phone: '020 5555 0555', credit_limit: 5000000, credit_days: 30 });
   assert.match(S.cust.code, /^CUS-/);
-  S.retail = await ok('sales', 'post', '/customers', { name: 'Retail walk-in', type: 'general', price_level: 'retail', phone: '020-777' });
+  S.retail = await ok('sales', 'post', '/customers', { name: 'Retail walk-in', type: 'general', price_level: 'retail', phone: '020 7777 0777' });
   S.vehicle = await ok('sales', 'post', '/vehicles', { customer_id: S.cust.id, brand: 'Toyota', model: 'Hilux', year: 2022, plate: 'ກກ 1234', vin: 'VIN123' });
 
   // ยังไม่ตั้งเรต → รับเงินสกุลนั้นไม่ได้ (กฎ E3) แต่บาทรับได้เสมอ
@@ -1159,7 +1161,33 @@ test('หน่วยนับจัดการได้ + เพิ่มอ�
   assert.ok(hv.jobs.every((j) => j.vehicle_id === S.vehicle.id) && hv.orders.every((o) => o.vehicle_id === S.vehicle.id));
   await fail('technician', 'get', `/customers/${S.cust.id}/history`, null, 403);
   const vv = await ok('sales', 'get', '/vehicles/value-options');
-  assert.ok(vv.brands.includes('Toyota') && vv.models.Toyota.includes('Hilux'));
+  assert.ok(vv.brands.includes('TOYOTA') && vv.models.TOYOTA.includes('HILUX'));
+});
+
+test('C65 เบอร์ลาว 020+8 / 030+7 · C66 ยี่ห้อ/รุ่น/VIN ตัวพิมพ์ใหญ่ · ค้นหาไม่สนตัวเล็ก/ใหญ่', async () => {
+  for (const phone of ['020-555', '1', '030 1234 5678', '020 1234 567', '040 1234 5678']) {
+    await fail('sales', 'post', '/customers', { name: 'Bad phone', phone }, 400, 'INVALID_PHONE');
+  }
+  const a = await ok('sales', 'post', '/customers', { name: 'Phone 020', phone: '+856 20 5588 7789' });
+  assert.equal(a.phone, '02055887789');
+  const b = await ok('sales', 'post', '/customers', { name: 'Phone 030', phone: '305551234' });
+  assert.equal(b.phone, '0305551234');
+  const n = await ok('sales', 'post', '/customers', { name: 'No phone C65', phone: '' });
+  assert.equal(n.phone, null);
+  await fail('sales', 'put', `/customers/${a.id}`, { name: 'Phone 020', phone: '2055' }, 400, 'INVALID_PHONE');
+  assert.equal((await ok('sales', 'put', `/customers/${a.id}`, { name: 'Phone 020', phone: '030 555 1235' })).phone, '0305551235');
+  assert.ok((await ok('sales', 'get', '/customers', { q: '5551235' })).rows.some((c) => c.id === a.id), 'ค้นด้วยตัวเลขบางส่วน');
+
+  const v = await ok('sales', 'post', '/vehicles', { customer_id: a.id, plate: ' ກຂ6655 ', brand: ' toyota ', model: 'hilux revo', vin: 'mr0abc123' });
+  assert.deepEqual([v.plate, v.brand, v.model, v.vin], ['ກຂ 6655', 'TOYOTA', 'HILUX REVO', 'MR0ABC123'], 'C68 ทะเบียนลาวเว้นวรรค');
+  assert.equal((await ok('sales', 'put', `/vehicles/${v.id}`, { plate: 'ດຈ   0425' })).plate, 'ດຈ 0425');
+  const up = await ok('sales', 'put', `/vehicles/${v.id}`, { brand: 'Isuzu', model: 'd-max' });
+  assert.deepEqual([up.brand, up.model], ['ISUZU', 'D-MAX']);
+  for (const q of ['d-max', 'D-MAX', 'IsUzU', 'mr0abc']) {
+    assert.ok((await ok('sales', 'get', '/vehicles', { q })).rows.some((x) => x.id === v.id), `ค้น "${q}" เจอ`);
+  }
+  const vv = await ok('sales', 'get', '/vehicles/value-options');
+  assert.equal(vv.brands.filter((x) => x.toUpperCase() === 'ISUZU').length, 1, 'ยี่ห้อไม่ซ้ำตามตัวเล็ก/ใหญ่');
 });
 
 test('dashboard summary: KPI = รายงานเดิม, รับเงิน = payment_lines, ช่วงเทียบ, สิทธิ์ตามบทบาท', async () => {
@@ -2146,15 +2174,28 @@ test('ค่าตั้งอุปกรณ์หน้าร้าน: ค่
   const meta = await ok('sales', 'get', '/meta');
   assert.deepEqual(
     ['receipt_print_mode', 'receipt_paper_mm', 'receipt_language', 'receipt_show_fx', 'display_show_account'].map((k) => meta.settings[k]),
-    ['button', '80', 'ui', 'true', 'true'],
+    ['button', 'a4', 'lo', 'true', 'true'], // กฎ D51–D53 (เจ้าของยืนยัน 2026-12-07)
   );
-  assert.deepEqual(meta.hardware.receipt_paper_mm.options, ['80', '58']);
-  assert.equal(meta.hardware.receipt_print_mode.pending, 'PD-4');
+  assert.deepEqual(meta.hardware.receipt_paper_mm.options, ['a4', '80', '58']);
+  assert.ok(Object.values(meta.hardware).every((h) => h.confirmed && !h.pending)); // PD ทุกข้อของค่าตั้งอุปกรณ์ได้คำตอบแล้ว
+  assert.deepEqual([meta.hardware.display_show_account.confirmed, meta.hardware.display_done_seconds.confirmed, meta.settings.display_done_seconds], ['D48', 'D49', '20']); // เจ้าของยืนยัน PD-3/PD-6
   await fail('owner', 'put', '/settings', { receipt_paper_mm: '72' }, 400, 'INVALID_OPTION');
   await fail('manager', 'put', '/settings', { receipt_paper_mm: '58' }, 403);
   const s = await ok('owner', 'put', '/settings', { receipt_paper_mm: '58', receipt_language: 'en', receipt_print_mode: 'auto' });
   assert.deepEqual([s.receipt_paper_mm, s.receipt_language, s.receipt_print_mode, s.shop_name], ['58', 'en', 'auto', (await ok('owner', 'get', '/settings')).shop_name]);
   await ok('owner', 'put', '/settings', { receipt_paper_mm: '80', receipt_language: 'ui', receipt_print_mode: 'button' });
+});
+
+test('ข้อความท้ายบิลขาย (C61): ยังไม่บันทึก = ขอบใจตั้งต้น 3 ภาษา, บันทึกหลายบรรทัดได้, ว่าง = ไม่พิมพ์, ยาวเกิน 300 ไม่รับ, เฉพาะผู้ตั้งค่า', async () => {
+  const meta = await ok('sales', 'get', '/meta');
+  assert.deepEqual(['receipt_footer', 'receipt_footer_th', 'receipt_footer_en'].map((k) => meta.settings[k]), ['ຂອບໃຈທີ່ໃຊ້ບໍລິການ', 'ขอบคุณที่ใช้บริการ', 'Thank you for your business']);
+  await fail('manager', 'put', '/settings', { receipt_footer: 'x' }, 403);
+  await fail('owner', 'put', '/settings', { receipt_footer: 'ກ'.repeat(301) }, 400, 'TOO_LONG');
+  let s = await ok('owner', 'put', '/settings', { receipt_footer: '  ຂອບໃຈ\r\nຮັບປະກັນ 7 ວັນ  ', receipt_footer_th: '', receipt_footer_en: null });
+  assert.deepEqual([s.receipt_footer, s.receipt_footer_th, s.receipt_footer_en], ['ຂອບໃຈ\nຮັບປະກັນ 7 ວັນ', '', '']); // ว่าง = ใช้ข้อความลาว (หน้าจอ)
+  s = await ok('owner', 'put', '/settings', { receipt_footer: '' });
+  assert.equal(s.receipt_footer, ''); // บันทึกว่าง = ไม่พิมพ์ ไม่กลับเป็นค่าตั้งต้น
+  await ok('owner', 'put', '/settings', { receipt_footer: 'ຂອບໃຈທີ່ໃຊ້ບໍລິການ', receipt_footer_th: 'ขอบคุณที่ใช้บริการ', receipt_footer_en: 'Thank you for your business' });
 });
 
 test('งานซ่อม R-1: ใบรับรถ (ไม่มีบิล), ตรวจช่อง, กระดานงาน/สถานะ, สิทธิ์ช่าง, ไม่กระทบเงิน/stock, แยกจากงานติดตั้ง', async () => {
@@ -2165,7 +2206,7 @@ test('งานซ่อม R-1: ใบรับรถ (ไม่มีบิล
   const systems = (await ok('sales', 'get', '/repair-systems?active=1')).rows;
   assert.ok(systems.length >= 7, 'ระบบตั้งต้นตาม R1');
   const engine = systems.find((x) => x.name_en === 'Engine');
-  const other = await ok('sales', 'post', '/customers', { name: 'Repair other', phone: '020-888' });
+  const other = await ok('sales', 'post', '/customers', { name: 'Repair other', phone: '020 8888 0888' });
   const otherCar = await ok('sales', 'post', '/vehicles', { customer_id: other.id, brand: 'Ford', model: 'Ranger', plate: 'ນວ 5521' });
   const tech = await m.User.findOne({ where: { username: 'technician' } });
   const base = { customer_id: S.cust.id, vehicle_id: S.vehicle.id, odometer_in: 85000, symptom: 'ເບຣກມີສຽງ', fuel_level: 2, system_ids: [engine.id] };
@@ -2201,12 +2242,16 @@ test('งานซ่อม R-1: ใบรับรถ (ไม่มีบิล
   await fail('technician2', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' }, 403, 'NOT_ASSIGNED');
   await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'xx' }, 400, 'INVALID_STATUS');
   await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'delivered' }, 409, 'REPAIR_NEEDS_BILL');
+  // C79: ยังไม่มีรายการประเมิน/อะไหล่ที่อนุมัติ → ไปขั้น "รอ…" ไม่ได้
+  await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'awaiting_approval' }, 409, 'NO_PENDING_LINES');
+  await fail('manager', 'post', `/jobs/${j.id}/repair-status`, { status: 'awaiting_parts' }, 409, 'NO_APPROVED_PARTS');
+  const rej = await ok('sales', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'customer_part', description: 'ລາຍການທີ່ລູກຄ້າບໍ່ເອົາ' });
+  await fail('manager', 'post', `/jobs/${j.id}/repair-status`, { status: 'awaiting_parts' }, 409, 'NO_APPROVED_PARTS'); // มีอะไหล่แต่ลูกค้ายังไม่ตอบ
   let r = await ok('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'awaiting_approval' });
   assert.deepEqual([r.repair_status, r.status, r.started_at], ['awaiting_approval', 'in_progress', null]);
   // R-2: เริ่มซ่อมต้องมีคำตอบลูกค้าก่อน (C27) — อะไหล่ลูกค้าเอามา (ไม่เข้าบิล ไม่แตะเงิน) อนุมัติหน้าร้าน
   await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' }, 409, 'APPROVAL_REQUIRED');
   // C42: ลูกค้าปฏิเสธทุกรายการ → มีคำตอบแล้วแต่ยังเริ่มซ่อมไม่ได้
-  const rej = await ok('sales', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'customer_part', description: 'ລາຍການທີ່ລູກຄ້າບໍ່ເອົາ' });
   await ok('sales', 'post', `/jobs/${j.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: [], declined_ids: rej.estimate_lines.map((x) => x.id) });
   await fail('technician', 'post', `/jobs/${j.id}/repair-status`, { status: 'repairing' }, 409, 'NO_APPROVED_WORK');
   const cp = await ok('sales', 'post', `/jobs/${j.id}/estimate-lines`, { line_type: 'customer_part', description: 'ຜ້າເບຣກລູກຄ້າເອົາມາ' });
@@ -2759,7 +2804,7 @@ test('งานซ่อม R-5: ใบตรวจรถฟรี (ไม่ส
   await ok('technician', 'put', `/job-checks/${ins.id}`, { odometer: 120000, results: [
     { id: shocks.id, status: 'critical', note: 'ນ້ຳມັນຊຶມ' }, { id: bush.id, status: 'watch' }, { id: tread.id, status: 'watch', value: '3.5' }, { id: good.id, status: 'good' },
   ] });
-  r = await ok('technician', 'post', `/job-checks/${ins.id}/finish`, {});
+  r = await ok('technician', 'post', `/job-checks/${ins.id}/finish`, { na_reason: 'not_requested' });
   const insDone = r.checks.find((c) => c.id === ins.id);
   assert.deepEqual([insDone.status, insDone.result, insDone.odometer], ['done', null, 120000]);
   assert.equal(res(insDone, 'ໂຊ້ກໜ້າ').note, 'ນ້ຳມັນຊຶມ');
@@ -2886,7 +2931,7 @@ test('งานซ่อม A/B/C/F: ส่งรถคืนไม่ซ่อ�
   const A = await newJob('ກວດຟຣີ A');
   let r = await ok('technician', 'post', `/jobs/${A.id}/checks`, { kind: 'inspection' });
   const insA = draftOf(r, 'inspection');
-  await ok('technician', 'post', `/job-checks/${insA.id}/finish`, { results: [{ id: insA.results[0].id, status: 'good' }] });
+  await ok('technician', 'post', `/job-checks/${insA.id}/finish`, { na_reason: 'not_requested', results: [{ id: insA.results[0].id, status: 'good' }] });
   await fail('technician', 'post', `/jobs/${A.id}/return`, { reason: 'not_wanted' }, 403);
   await fail('sales', 'post', `/jobs/${A.id}/return`, { reason: 'later' }, 400);
   await fail('sales', 'post', `/jobs/${A.id}/return`, { reason: 'other' }, 400, 'REQUIRED');
@@ -3021,7 +3066,7 @@ test('งานซ่อม A/B/C/F: ส่งรถคืนไม่ซ่อ�
   await ok('technician', 'post', `/jobs/${G.id}/repair-status`, { status: 'repairing' });
   r = await ok('technician2', 'post', `/jobs/${G.id}/checks`, { kind: 'qc' });
   const qg = draftOf(r, 'qc');
-  await ok('technician2', 'post', `/job-checks/${qg.id}/finish`, { results: qg.results.map((x, i) => ({ id: x.id, status: i ? 'pass' : 'fail' })) });
+  await ok('technician2', 'post', `/job-checks/${qg.id}/finish`, { results: qg.results.map((x, i) => ({ id: x.id, status: i ? 'pass' : 'fail', ...(i ? {} : { note: 'ຕ້ອງແກ້' }) })) });
   await fail('technician2', 'post', `/job-checks/${qg.id}/rework-done`, {}, 403, 'NOT_ASSIGNED');
   await ok('technician', 'post', `/job-checks/${qg.id}/rework-done`, {});
   // ส่งรถคืนไม่ได้เมื่อมีบิล (มีงานอนุมัติ) · ยังยกเลิกได้ตามเดิม
@@ -3249,4 +3294,668 @@ test('C48: จ่าย supplier ได้ไม่เกินยอด PO − 
   const pre = await mk();
   await ok('accountant', 'post', `/purchase-orders/${pre.id}/pay`, { amount: 1000 });
   await fail('accountant', 'post', `/purchase-orders/${pre.id}/pay`, { amount: 0.01 }, 409, 'OVER_PAYMENT');
+});
+
+test('D44: PO เว้นราคาได้ → รับของไม่ได้จนใส่ราคาครบ · ส่วนลดต้องมีราคา · ราคาซื้อล่าสุดไม่ใช้รายการที่ยังไม่มีราคา', async () => {
+  const p1 = await ok('owner', 'post', '/products', { name: 'D44 Shock A', price_retail: 50000 });
+  const p2 = await ok('owner', 'post', '/products', { name: 'D44 Shock B', price_retail: 50000 });
+  // ส่วนลดในบรรทัดที่ยังไม่มีราคา = ผิด
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p1.id, qty: 2, discount_amount: 10 }] }, 400, 'INVALID_NUMBER');
+  // บรรทัดหนึ่งยังไม่มีราคา อีกบรรทัดมีราคา
+  const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p1.id, qty: 2 }, { product_id: p2.id, qty: 3, unit_price: 100 }] });
+  const a = po.items.find((i) => i.product_id === p1.id);
+  assert.equal(a.unit_price, null);
+  assert.equal(a.line_total, '0.00');
+  assert.equal(po.total_amount, '300.00');
+  // รับของไม่ได้ (ทั้งบรรทัดที่มีราคาก็ไม่ได้) — กันต้นทุน 0 / เจ้าหนี้ 0
+  const b = po.items.find((i) => i.product_id === p2.id);
+  const err = await fail('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: b.id, qty: 3 }] }, 409, 'PO_UNPRICED');
+  assert.deepEqual(err.error.details.po_item_ids, [a.id]);
+  // ราคาซื้อล่าสุดของ p1 ยังว่าง (ไม่เอารายการไม่มีราคามาเป็นราคาล่าสุด)
+  const sp = await ok('manager', 'get', `/suppliers/${S.supThb.id}/products`);
+  const row = (sp.rows || sp).find((r) => (r.variant_id ?? r.product_id ?? r.id) === p1.id);
+  if (row) assert.equal(row.last_purchase_price ?? null, null);
+  // ใส่ราคาแล้วรับได้ ต้นทุนล็อตถูกต้อง
+  await ok('manager', 'put', `/purchase-orders/${po.id}`, { items: [{ product_id: p1.id, qty: 2, unit_price: 250 }, { product_id: p2.id, qty: 3, unit_price: 100 }] });
+  const po2 = await ok('manager', 'get', `/purchase-orders/${po.id}`);
+  assert.equal(po2.total_amount, '800.00');
+  const a2 = po2.items.find((i) => i.product_id === p1.id);
+  await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: a2.id, qty: 2 }] });
+  const lots = await m.sequelize.query('SELECT unit_cost_thb FROM stock_lots WHERE product_id = ?', { replacements: [p1.id], type: m.sequelize.QueryTypes.SELECT });
+  assert.equal(Number(lots[0].unit_cost_thb), 250);
+  // ราคา 0 ที่ตั้งใจ (ของแถม) ยังรับได้
+  const free = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p2.id, qty: 1, unit_price: 0 }] });
+  await ok('manager', 'post', `/purchase-orders/${free.id}/receive`, { items: [{ po_item_id: free.items[0].id, qty: 1 }] });
+});
+
+test('ใบขอราคาที่ส่งให้ผู้ขาย: API ให้ข้อมูลติดต่อผู้ขาย, MPN, supplier_refs, อีเมลร้าน · ไม่มีราคาขาย/ต้นทุน', async () => {
+  await ok('owner', 'put', '/settings', { shop_email: 'shop@example.com' });
+  const st = await ok('owner', 'get', '/settings');
+  assert.equal(st.shop_email, 'shop@example.com');
+  const sup = await ok('owner', 'post', '/suppliers', { name: 'Doc Supplier', currency: 'THB', contact_name: 'Khun A', email: 'a@example.com', phone: '+66 1', address: 'Bangkok' });
+  const p = await ok('owner', 'post', '/products', { name: 'Doc Shock', price_retail: 90000, mpn: 'MG4-1' });
+  const created = await ok('manager', 'post', '/rfqs', { supplier_ids: [sup.id], items: [{ product_id: p.id, qty: 3 }] });
+  const rfq = await ok('manager', 'get', `/rfqs/${created.id}`);
+  const s = rfq.suppliers[0].supplier;
+  assert.deepEqual([s.contact_name, s.email, s.phone, s.address], ['Khun A', 'a@example.com', '+66 1', 'Bangkok']);
+  assert.equal(rfq.items[0].product.mpn, 'MG4-1');
+  assert.ok(rfq.items[0].supplier_refs && sup.id in rfq.items[0].supplier_refs);
+  assert.equal(rfq.items[0].supplier_refs[sup.id].code, null); // ยังไม่มีรหัส supplier → เอกสารแสดง MPN แทน
+  assert.ok(rfq.user && 'phone' in rfq.user);
+  assert.equal(rfq.items[0].product.price_retail, undefined); // ราคาขายไม่ติดไปกับข้อมูลเอกสาร
+});
+
+test('P2 / D47: ใบขอราคา 2 supplier → ใบเสนอราคา → เทียบ (ไม่เลือกให้) → เลือกต่อรายการ → PO ละ supplier · หมดอายุ = เตือน · สิทธิ์', async () => {
+  const pA = await ok('owner', 'post', '/products', { name: 'P2 Bumper', price_retail: 90000 });
+  const pB = await ok('owner', 'post', '/products', { name: 'P2 Winch', price_retail: 90000 });
+  // ต้องมี supplier อย่างน้อย 1 · คลังสร้างไม่ได้
+  await fail('manager', 'post', '/rfqs', { supplier_ids: [], items: [{ product_id: pA.id, qty: 1 }] }, 400, 'NO_SUPPLIERS');
+  await fail('warehouse', 'post', '/rfqs', { supplier_ids: [S.supThb.id], items: [{ product_id: pA.id, qty: 1 }] }, 403);
+  const rfq = await ok('manager', 'post', '/rfqs', { supplier_ids: [S.supThb.id, S.supUsd.id], items: [{ product_id: pA.id, qty: 2 }, { product_id: pB.id, qty: 1 }], note: 'urgent' });
+  assert.match(rfq.number, /^RFQ-\d{4}-\d{5}$/);
+  assert.equal(rfq.items.length, 2);
+  assert.equal(rfq.suppliers.length, 2);
+  const iA = rfq.items.find((i) => i.product_id === pA.id);
+  const iB = rfq.items.find((i) => i.product_id === pB.id);
+  // ใบเสนอ THB: A 1,000 × 2 ส่วนลด 100 VAT 7% · B ไม่เสนอ · ขนส่ง 50
+  await fail('manager', 'post', `/rfqs/${rfq.id}/quotes`, { supplier_id: S.supThb.id, items: [{ rfq_item_id: iA.id }] }, 400, 'NO_PRICES');
+  await fail('manager', 'post', `/rfqs/${rfq.id}/quotes`, { supplier_id: S.supThb.id, items: [{ rfq_item_id: iA.id, discount_amount: 5 }] }, 400, 'INVALID_NUMBER');
+  let r = await ok('manager', 'post', `/rfqs/${rfq.id}/quotes`, {
+    supplier_id: S.supThb.id, quote_ref: 'Q-THB-1', valid_until: today, shipping_amount: 50, lead_days: 3,
+    items: [{ rfq_item_id: iA.id, unit_price: 1000, discount_amount: 100, tax_rate: 7 }, { rfq_item_id: iB.id }],
+  });
+  const qThb = r.quotes.find((q) => q.supplier_id === S.supThb.id);
+  assert.equal(qThb.items_total, '2033.00'); // (2000 − 100) × 1.07
+  assert.equal(qThb.quote_total, '2083.00');
+  // ใบเสนอ USD: A 20 USD/ชิ้น · B 300 USD
+  r = await ok('manager', 'post', `/rfqs/${rfq.id}/quotes`, {
+    supplier_id: S.supUsd.id, currency: 'USD', items: [{ rfq_item_id: iA.id, unit_price: 20 }, { rfq_item_id: iB.id, unit_price: 300 }],
+  });
+  const usdRate = r.compare_rates.USD;
+  const offA = r.items.find((i) => i.id === iA.id).offers;
+  const thbOffer = offA.find((o) => o.supplier_id === S.supThb.id);
+  const usdOffer = offA.find((o) => o.supplier_id === S.supUsd.id);
+  assert.equal(thbOffer.unit_net, '1016.50');
+  assert.equal(thbOffer.unit_net_thb, 101650);
+  assert.equal(usdOffer.unit_net_thb, Math.round(20 * Number(usdRate) * 100));
+  assert.equal([thbOffer, usdOffer].filter((o) => o.lowest).length, 1); // ป้ายถูกสุด 1 ราย
+  assert.equal(r.items.every((i) => i.selected_quote_item_id === null), true); // ไม่เลือกให้อัตโนมัติ
+  // คลังเห็น RFQ แต่ไม่เห็นราคา
+  const wh = await ok('warehouse', 'get', `/rfqs/${rfq.id}`);
+  assert.equal(wh.quotes[0].items[0].unit_price, undefined);
+  assert.equal(wh.items[0].offers[0].unit_net_thb, undefined);
+  // เลือกรายการที่ supplier ไม่ได้เสนอราคาไม่ได้
+  const thbB = r.items.find((i) => i.id === iB.id).offers.find((o) => o.supplier_id === S.supThb.id);
+  await fail('manager', 'put', `/rfqs/${rfq.id}/selection`, { items: [{ rfq_item_id: iB.id, quote_item_id: thbB.quote_item_id }] }, 400, 'QUOTE_UNPRICED');
+  await fail('manager', 'post', `/rfqs/${rfq.id}/create-po`, {}, 400, 'NOTHING_SELECTED');
+  const usdB = r.items.find((i) => i.id === iB.id).offers.find((o) => o.supplier_id === S.supUsd.id);
+  await ok('manager', 'put', `/rfqs/${rfq.id}/selection`, { items: [{ rfq_item_id: iA.id, quote_item_id: thbOffer.quote_item_id }, { rfq_item_id: iB.id, quote_item_id: usdB.quote_item_id }] });
+  // สร้าง PO: 2 ใบ ราคาตามใบเสนอ
+  const out = await ok('manager', 'post', `/rfqs/${rfq.id}/create-po`, {});
+  assert.equal(out.purchase_order_ids.length, 2);
+  assert.equal(out.rfq.status, 'closed');
+  const pos = await Promise.all(out.purchase_order_ids.map((id) => ok('manager', 'get', `/purchase-orders/${id}`)));
+  const poThb = pos.find((p) => p.supplier_id === S.supThb.id);
+  const poUsd = pos.find((p) => p.supplier_id === S.supUsd.id);
+  assert.equal(poThb.total_amount, '2083.00');
+  assert.equal(poThb.shipping_amount, '50.00');
+  assert.equal(poThb.rfq_id, rfq.id);
+  assert.equal(poThb.items[0].quote_item_id, thbOffer.quote_item_id);
+  assert.equal(poUsd.currency, 'USD');
+  assert.equal(poUsd.total_amount, '300.00');
+  // RFQ ปิดแล้ว บันทึกใบเสนอไม่ได้
+  await fail('manager', 'post', `/rfqs/${rfq.id}/quotes`, { supplier_id: S.supThb.id, items: [{ rfq_item_id: iA.id, unit_price: 1 }] }, 409, 'RFQ_LOCKED');
+
+  // ใบเสนอหมดอายุ: เตือน (409) แล้วยืนยันได้ · ยกเลิกใบเสนอที่สั่งแล้วไม่ได้
+  const rfq2 = await ok('manager', 'post', '/rfqs', { supplier_ids: [S.supThb.id], items: [{ product_id: pA.id, qty: 1 }, { product_id: pB.id, qty: 1 }] });
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  const r2 = await ok('manager', 'post', `/rfqs/${rfq2.id}/quotes`, {
+    supplier_id: S.supThb.id, quote_date: yesterday, valid_until: yesterday, shipping_amount: 40,
+    items: rfq2.items.map((i) => ({ rfq_item_id: i.id, unit_price: 500 })),
+  });
+  assert.equal(r2.quotes[0].expired, true);
+  const o1 = r2.items[0].offers[0];
+  const o2 = r2.items[1].offers[0];
+  await ok('manager', 'put', `/rfqs/${rfq2.id}/selection`, { items: [{ rfq_item_id: r2.items[0].id, quote_item_id: o1.quote_item_id }] });
+  const exp = await fail('manager', 'post', `/rfqs/${rfq2.id}/create-po`, {}, 409, 'QUOTE_EXPIRED');
+  assert.equal(exp.error.details.quotes.length, 1);
+  const first = await ok('manager', 'post', `/rfqs/${rfq2.id}/create-po`, { confirm_expired: true });
+  assert.equal(first.rfq.status, 'open'); // ยังเหลืออีกรายการ
+  const po1 = await ok('manager', 'get', `/purchase-orders/${first.purchase_order_ids[0]}`);
+  assert.equal(po1.shipping_amount, '40.00');
+  await fail('manager', 'post', `/rfqs/${rfq2.id}/quotes/${r2.quotes[0].id}/void`, {}, 409, 'QUOTE_ORDERED');
+  // รอบที่ 2 จากใบเสนอเดิม: ไม่คิดค่าขนส่งซ้ำ
+  await ok('manager', 'put', `/rfqs/${rfq2.id}/selection`, { items: [{ rfq_item_id: r2.items[1].id, quote_item_id: o2.quote_item_id }] });
+  const second = await ok('manager', 'post', `/rfqs/${rfq2.id}/create-po`, { confirm_expired: true });
+  const po2 = await ok('manager', 'get', `/purchase-orders/${second.purchase_order_ids[0]}`);
+  assert.equal(po2.shipping_amount, '0.00');
+  assert.equal(second.rfq.status, 'closed');
+
+  // แก้ RFQ: ลบ supplier ที่มีใบเสนอไม่ได้ · ราคาเสนอเดิมคงอยู่ · ยกเลิก RFQ
+  const rfq3 = await ok('manager', 'post', '/rfqs', { supplier_ids: [S.supThb.id, S.supUsd.id], items: [{ product_id: pA.id, qty: 1 }] });
+  await ok('manager', 'post', `/rfqs/${rfq3.id}/quotes`, { supplier_id: S.supThb.id, items: [{ rfq_item_id: rfq3.items[0].id, unit_price: 10 }] });
+  await fail('manager', 'put', `/rfqs/${rfq3.id}`, { supplier_ids: [S.supUsd.id], items: [{ product_id: pA.id, qty: 1 }] }, 409, 'SUPPLIER_HAS_QUOTE');
+  const upd = await ok('manager', 'put', `/rfqs/${rfq3.id}`, { supplier_ids: [S.supThb.id], items: [{ product_id: pA.id, qty: 4 }, { product_id: pB.id, qty: 1 }] });
+  assert.equal(upd.items.length, 2);
+  assert.equal(upd.quotes[0].items.length, 1);
+  const c = await ok('manager', 'post', `/rfqs/${rfq3.id}/cancel`, {});
+  assert.equal(c.status, 'cancelled');
+  const list = await ok('accountant', 'get', '/rfqs');
+  const row = list.rows.find((x) => x.id === rfq.id);
+  assert.equal(Number(row.ordered_count), 2);
+});
+
+test('P3: แนะนำสั่งซื้อ (คงเหลือ + กำลังมา − สั่งจอง เทียบจุดแจ้งเตือน/เป้า) · ผูก PO กับบิลสั่งจอง ไม่เกินค้างส่ง · PO ยกเลิก = ลิงก์ไม่นับ', async () => {
+  const pX = await ok('owner', 'post', '/products', { name: 'P3 Filter', price_retail: 10000, min_stock: 3, target_stock: 10 });
+  const pY = await ok('owner', 'post', '/products', { name: 'P3 Lightbar', price_retail: 90000 });
+  await fail('owner', 'put', `/products/${pX.id}`, { target_stock: -1 }, 400, 'INVALID_NUMBER');
+  // ลูกค้าสั่งจอง Lightbar 2 (ยังไม่ส่ง)
+  const order = await ok('sales', 'post', '/sales-orders', { customer_id: S.cust.id, items: [{ item_type: 'product', product_id: pY.id, qty: 2 }] });
+  const oi = order.items.find((i) => i.product_id === pY.id);
+
+  let s = await ok('manager', 'get', '/purchase-suggestions?q=P3');
+  let rx = s.rows.find((r) => r.product_id === pX.id);
+  let ry = s.rows.find((r) => r.product_id === pY.id);
+  assert.deepEqual([rx.on_hand, rx.incoming, rx.target, rx.suggested, rx.reason], [0, 0, 10, 10, 'out']);
+  assert.deepEqual([ry.preorder_qty, ry.projected, ry.suggested, ry.reason], [2, -2, 2, 'customer']);
+  assert.deepEqual(ry.preorders.map((p) => [p.number, p.outstanding, p.linked]), [[order.number, 2, 0]]);
+  // คลังดูได้ แต่ไม่เห็นราคาซื้อล่าสุด
+  const wh = await ok('warehouse', 'get', '/purchase-suggestions?q=P3');
+  assert.ok(wh.rows.length >= 2 && wh.rows.every((r) => !('last_price' in r)));
+  await fail('sales', 'get', '/purchase-suggestions', undefined, 403);
+
+  // ร่าง PO จากหน้าแนะนำ
+  const d = await ok('manager', 'get', `/purchase-orders/draft?supplier_id=${S.supThb.id}&product_ids=${pX.id},${pY.id}`);
+  assert.deepEqual(d.items.map((i) => i.product_id).sort(), [pX.id, pY.id].sort());
+
+  // PO: Filter 4 · Lightbar 2 ผูกบิล · ผูกสินค้าผิด/เกิน = ไม่ได้
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: pX.id, qty: 1, unit_price: 10, links: [{ order_item_id: oi.id, qty: 1 }] }] }, 400, 'INVALID_LINK');
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: pY.id, qty: 5, unit_price: 10, links: [{ order_item_id: oi.id, qty: 3 }] }] }, 409, 'LINK_OVER');
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: pY.id, qty: 1, unit_price: 10, links: [{ order_item_id: oi.id, qty: 2 }] }] }, 409, 'LINK_OVER_LINE');
+  const po = await ok('manager', 'post', '/purchase-orders', {
+    supplier_id: S.supThb.id, items: [{ product_id: pX.id, qty: 4, unit_price: 10 }, { product_id: pY.id, qty: 2, unit_price: 100, links: [{ order_item_id: oi.id, qty: 2 }] }],
+  });
+  const full = await ok('manager', 'get', `/purchase-orders/${po.id}`);
+  const ly = full.items.find((i) => i.product_id === pY.id).links;
+  assert.deepEqual(ly.map((l) => [l.qty, l.order_item.order.number, l.order_item.order.customer.name]), [[2, order.number, S.cust.name]]);
+  // ผูกครบแล้ว ใบที่ 2 ผูกเพิ่มไม่ได้ (กันสั่งซ้ำ)
+  await fail('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: pY.id, qty: 1, unit_price: 10, links: [{ order_item_id: oi.id, qty: 1 }] }] }, 409, 'LINK_OVER');
+  const ord = await ok('sales', 'get', `/sales-orders/${order.id}`);
+  assert.deepEqual(ord.po_links.map((l) => [l.order_item_id, l.qty, l.number]), [[oi.id, 2, po.number]]);
+
+  // กำลังมา 4 → Filter คาดว่าจะเหลือ 4 > 3 ไม่ต้องสั่ง · Lightbar มา 2 = พอบิลลูกค้า
+  s = await ok('manager', 'get', '/purchase-suggestions?q=P3');
+  assert.equal(s.rows.find((r) => r.product_id === pX.id), undefined);
+  assert.equal(s.rows.find((r) => r.product_id === pY.id), undefined);
+  s = await ok('manager', 'get', '/purchase-suggestions?q=P3&all=1');
+  rx = s.rows.find((r) => r.product_id === pX.id);
+  assert.deepEqual([rx.incoming, rx.projected, rx.suggested], [4, 4, 0]);
+
+  // ยกเลิก PO → กำลังมา/ลิงก์ไม่นับ กลับมาแนะนำ
+  await ok('manager', 'post', `/purchase-orders/${po.id}/cancel`, {});
+  s = await ok('manager', 'get', '/purchase-suggestions?q=P3');
+  ry = s.rows.find((r) => r.product_id === pY.id);
+  assert.deepEqual([ry.incoming, ry.suggested, ry.preorders[0].linked], [0, 2, 0]);
+  assert.equal((await ok('sales', 'get', `/sales-orders/${order.id}`)).po_links.length, 0);
+});
+
+
+test('P4 / D46: รับของ ดี 6 เสีย 2 ปฏิเสธ 1 → สต็อกเข้า 6 เจ้าหนี้ 600 ยังค้าง 4 · ปิดส่วนที่ค้าง → จ่ายได้เท่าที่รับ · ไฟล์แนบใบรับ', async () => {
+  const pZ = await ok('owner', 'post', '/products', { name: 'P4 Shock', price_retail: 90000 });
+  const acc = await ok('owner', 'post', '/finance/accounts', { code: 'P4ACC', name: 'P4 account', type: 'bank', currency: 'THB', opening_balance: 5000 });
+  const po = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: pZ.id, qty: 10, unit_price: 100 }] });
+  const item = po.items[0].id;
+  const before = await qtyOf(pZ.id);
+  // ของเสีย/ปฏิเสธ ต้องบอกเหตุผล · รวมเกินค้างรับไม่ได้
+  await fail('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item, qty: 6, damaged_qty: 2 }] }, 400, 'ISSUE_NOTE_REQUIRED');
+  await fail('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item, qty: 9, damaged_qty: 2, issue_note: 'x' }] }, 409, 'OVER_RECEIPT');
+  let r = await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item, qty: 6, damaged_qty: 2, rejected_qty: 1, issue_note: 'ກ່ອງແຕກ 2, ຜິດລຸ້ນ 1' }] });
+  assert.equal(await qtyOf(pZ.id), before + 6);
+  assert.equal(r.status, 'partial');
+  assert.equal(r.items[0].received_qty, 6);
+  const gr = r.receipts[0];
+  assert.deepEqual(gr.issues.map((x) => [x.damaged_qty, x.rejected_qty, x.note]), [[2, 1, 'ກ່ອງແຕກ 2, ຜິດລຸ້ນ 1']]);
+  const pm = await ok('manager', 'get', `/purchase-orders/${po.id}`);
+  assert.equal(pm.received_amount, '600.00'); // ของเสีย/ปฏิเสธไม่เป็นเจ้าหนี้
+  // บันทึกของเสียอย่างเดียว (ไม่มีของดี) ได้ · สต็อกไม่เปลี่ยน · ค่าใช้จ่ายนำเข้าต้องมีของที่รับ
+  await fail('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item, qty: 0, damaged_qty: 1, issue_note: 'ແຕກ' }], landed_costs: [{ type: 'freight', amount: 10 }] }, 400, 'NO_GOODS_FOR_COST');
+  r = await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item, qty: 0, damaged_qty: 1, issue_note: 'ແຕກອີກ 1' }] });
+  assert.equal(r.status, 'partial');
+  assert.equal(r.receipts.length, 2);
+  assert.equal(await qtyOf(pZ.id), before + 6);
+  // แนะนำสั่งซื้อ: ยังรอ 4
+  let s = await ok('manager', 'get', '/purchase-suggestions?q=P4%20Shock&all=1');
+  assert.equal(s.rows.find((x) => x.product_id === pZ.id).incoming, 4);
+  // จ่ายล่วงหน้าเกินที่รับได้ (ยังไม่ปิด) → 700
+  await ok('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 700, method: 'transfer', account_id: acc.id });
+
+  // ไฟล์แนบใบรับ: PDF ได้ · ไฟล์อื่นไม่ได้
+  const up = (role, buf, name, type) => request(app).post(`/api/goods-receipts/${gr.id}/attachment`).set('Authorization', `Bearer ${tokens[role]}`).attach('file', buf, { filename: name, contentType: type });
+  let res = await up('warehouse', Buffer.from('%PDF-1.4\n%test\n'), 'ໃບສົ່ງຂອງ.pdf', 'application/pdf');
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const att = res.body.receipts.find((x) => x.id === gr.id);
+  assert.match(att.attachment_url, /^\/uploads\//);
+  assert.equal(att.attachment_name, 'ໃບສົ່ງຂອງ.pdf');
+  res = await up('warehouse', Buffer.from('MZ fake exe'), 'x.pdf', 'application/pdf');
+  assert.equal(res.status, 400);
+  res = await up('sales', Buffer.from('%PDF-1.4\n'), 'x.pdf', 'application/pdf');
+  assert.equal(res.status, 403);
+
+  // ปิดส่วนที่ค้าง: ต้องมีเหตุผล · คลังทำไม่ได้ · PO ยังไม่รับเลย = ให้ยกเลิกแทน
+  await fail('manager', 'post', `/purchase-orders/${po.id}/close-remaining`, { note: '' }, 400, 'REASON_REQUIRED');
+  await fail('warehouse', 'post', `/purchase-orders/${po.id}/close-remaining`, { note: 'supplier out of stock' }, 403);
+  const po2 = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: pZ.id, qty: 1, unit_price: 100 }] });
+  await fail('manager', 'post', `/purchase-orders/${po2.id}/close-remaining`, { note: 'no longer needed' }, 409, 'NOTHING_RECEIVED');
+  await ok('manager', 'post', `/purchase-orders/${po2.id}/cancel`, {});
+  r = await ok('manager', 'post', `/purchase-orders/${po.id}/close-remaining`, { note: 'supplier out of stock' });
+  assert.equal(r.status, 'received');
+  assert.equal(r.items[0].closed_qty, 4);
+  assert.equal(r.close_note, 'supplier out of stock');
+  assert.ok(r.closed_at);
+  await fail('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: item, qty: 1 }] }, 409, 'PO_CLOSED');
+  s = await ok('manager', 'get', '/purchase-suggestions?q=P4%20Shock&all=1');
+  assert.equal(s.rows.find((x) => x.product_id === pZ.id).incoming, 0);
+  // จ่ายได้เท่าที่รับจริง 600 → จ่ายเกิน 100 → จ่ายเพิ่มไม่ได้ · รับเงินคืนได้ 100
+  await fail('accountant', 'post', `/purchase-orders/${po.id}/pay`, { amount: 1, method: 'transfer', account_id: acc.id }, 409, 'OVER_PAYMENT');
+  await fail('accountant', 'post', `/purchase-orders/${po.id}/refund`, { amount: 101, method: 'transfer', account_id: acc.id }, 409, 'OVER_REFUND');
+  await ok('accountant', 'post', `/purchase-orders/${po.id}/refund`, { amount: 100, method: 'transfer', account_id: acc.id });
+  const fin = await ok('manager', 'get', `/purchase-orders/${po.id}`);
+  assert.deepEqual([fin.received_amount, fin.paid_amount], ['600.00', '600.00']);
+});
+
+test('P5: Dashboard + รายงานจัดซื้อ — ค้างรับ, ใบรับ, เจ้าหนี้, จ่าย supplier, เทียบราคา 2 supplier · สิทธิ์และการซ่อนเงิน', async () => {
+  const pA = await ok('owner', 'post', '/products', { name: 'P5 Filter', price_retail: 50000 });
+  const sB = await ok('owner', 'post', '/suppliers', { name: 'P5 Second Co', currency: 'THB' });
+  const acc = await ok('owner', 'post', '/finance/accounts', { code: 'P5ACC', name: 'P5 account', type: 'bank', currency: 'THB', opening_balance: 5000 });
+  const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  const poA = await ok('manager', 'post', '/purchase-orders', { supplier_id: S.supThb.id, expected_date: '2026-01-02', items: [{ product_id: pA.id, qty: 10, unit_price: 100 }] });
+  const poB = await ok('manager', 'post', '/purchase-orders', { supplier_id: sB.id, items: [{ product_id: pA.id, qty: 4, unit_price: 80 }] });
+  await ok('warehouse', 'post', `/purchase-orders/${poA.id}/receive`, { items: [{ po_item_id: poA.items[0].id, qty: 4, damaged_qty: 1, issue_note: 'cracked' }] });
+  await ok('warehouse', 'post', `/purchase-orders/${poB.id}/receive`, { items: [{ po_item_id: poB.items[0].id, qty: 4 }] });
+  await ok('accountant', 'post', `/purchase-orders/${poB.id}/pay`, { amount: 100, method: 'transfer', account_id: acc.id });
+
+  // ค้างรับ: PO A ค้าง 6 (ของเสียยังค้าง) มูลค่า 600 เลยกำหนด · คลังไม่เห็นเงิน
+  const out = await ok('manager', 'get', '/reports/po-outstanding?q=P5%20Filter');
+  assert.deepEqual(out.rows.map((r) => [r.po_no, r.left_qty, r.left_amount, r.left_thb, r.overdue]), [[poA.number, 6, '600.00', 60000, true]]);
+  const outW = await ok('warehouse', 'get', '/reports/po-outstanding?q=P5%20Filter');
+  assert.equal(outW.rows[0].left_qty, 6);
+  assert.equal(outW.rows[0].left_amount, undefined);
+  assert.equal(outW.total.left_thb, undefined);
+  await fail('sales', 'get', '/reports/po-outstanding', null, 403);
+
+  // ใบรับ: 2 ใบ ของเสีย 1 · มูลค่า 400 + 320
+  const gr = await ok('manager', 'get', `/reports/goods-receipts?from=${today}&to=${today}`);
+  const mine = gr.rows.filter((r) => [poA.number, poB.number].includes(r.po_no));
+  assert.deepEqual(mine.map((r) => [r.qty, r.damaged, r.goods_thb]).sort((a, b) => a[2] - b[2]), [[4, 0, 32000], [4, 1, 40000]]);
+  assert.ok(gr.issues.some((x) => x.note === 'cracked' && x.damaged_qty === 1));
+  assert.equal((await ok('warehouse', 'get', `/reports/goods-receipts?from=${today}&to=${today}`)).rows[0].goods_thb, undefined);
+
+  // เจ้าหนี้: A ค้างจ่าย 400, B ค้างจ่าย 220 · คลังเข้าไม่ได้
+  const pay = await ok('accountant', 'get', '/reports/payables');
+  const byPo = Object.fromEntries(pay.pos.map((p) => [p.po_no, [p.balance, p.kind]]));
+  assert.deepEqual(byPo[poA.number], ['400.00', 'payable']);
+  assert.deepEqual(byPo[poB.number], ['220.00', 'payable']);
+  assert.equal(pay.rows.find((r) => r.supplier_id === sB.id).payable_thb, 22000);
+  await fail('warehouse', 'get', '/reports/payables', null, 403);
+
+  // จ่าย supplier: มีรายการ 100 ของ B
+  const sp = await ok('accountant', 'get', `/reports/supplier-payments?from=${today}&to=${today}`);
+  assert.ok(sp.rows.some((r) => r.po_no === poB.number && r.amount === '100.00' && r.amount_thb === 10000));
+
+  // เทียบราคา: P5 Filter จาก 2 ราย · B (80) ถูกสุด · A แพงกว่า 25%
+  const cmp = await ok('manager', 'get', '/reports/supplier-compare?q=P5%20Filter');
+  const pr = cmp.products.find((p) => p.product_id === pA.id);
+  assert.deepEqual(pr.suppliers.map((s) => [s.supplier_id, s.last_cost, s.lowest, s.diff_bp]), [[sB.id, 8000, true, 0], [S.supThb.id, 10000, false, 2500]]);
+  await fail('warehouse', 'get', '/reports/supplier-compare', null, 403);
+
+  // Dashboard: คลังเห็นจำนวน ไม่เห็นเงิน · ผู้จัดการเห็นเงิน
+  const dw = await ok('warehouse', 'get', '/purchase-dashboard');
+  assert.equal(dw.money, undefined);
+  assert.ok(dw.open.overdue >= 1);
+  assert.ok(dw.overdue.some((o) => o.po_no === poA.number && o.left_qty === 6));
+  const dm = await ok('manager', 'get', '/purchase-dashboard');
+  assert.ok(dm.money.payable_thb >= 62000);
+  assert.equal(dm.money.trend.length, 6);
+  await fail('sales', 'get', '/purchase-dashboard', null, 403);
+  await fail('manager', 'get', '/reports/goods-receipts?from=2026-12-01&to=2026-01-01', null, 400);
+});
+
+test('P5: รายงานจัดซื้อกับ PO ดอลลาร์/กีบ — ≈ บาทคิดด้วยเรตของเอกสาร (USD ×, LAK ÷)', async () => {
+  const p = await ok('owner', 'post', '/products', { name: 'P5 FX Lamp', price_retail: 50000 });
+  const sU = await ok('owner', 'post', '/suppliers', { name: 'P5 USD Co', currency: 'USD' });
+  const sL = await ok('owner', 'post', '/suppliers', { name: 'P5 LAK Co', currency: 'LAK' });
+  // USD: 10 × 2.00 เรต 35 บาท/ดอลลาร์ · รับ 4 ที่เรต 35 → ค่าของ 280 บาท
+  const poU = await ok('manager', 'post', '/purchase-orders', { supplier_id: sU.id, currency: 'USD', exchange_rate: 35, items: [{ product_id: p.id, qty: 10, unit_price: 2 }] });
+  await ok('manager', 'post', `/purchase-orders/${poU.id}/receive`, { exchange_rate: 35, items: [{ po_item_id: poU.items[0].id, qty: 4 }] });
+  // LAK: 5 × 60,000 กีบ เรต 600 กีบ/บาท · รับ 2 → 120,000 กีบ = 200 บาท
+  const poL = await ok('manager', 'post', '/purchase-orders', { supplier_id: sL.id, currency: 'LAK', exchange_rate: 600, items: [{ product_id: p.id, qty: 5, unit_price: 60000 }] });
+  await ok('manager', 'post', `/purchase-orders/${poL.id}/receive`, { exchange_rate: 600, items: [{ po_item_id: poL.items[0].id, qty: 2 }] });
+
+  // ค้างรับ: USD 6 × 2 = 12.00 USD ≈ 420 บาท · LAK 3 × 60,000 = 180,000 กีบ ≈ 300 บาท
+  const out = await ok('manager', 'get', '/reports/po-outstanding?q=P5%20FX');
+  const o = Object.fromEntries(out.rows.map((r) => [r.currency, [r.left_qty, r.left_amount, r.left_thb]]));
+  assert.deepEqual(o.USD, [6, '12.00', 42000]);
+  assert.deepEqual(o.LAK, [3, '180000.00', 30000]);
+  assert.equal(out.total.left_thb, 72000);
+
+  // ใบรับ: ค่าของเป็นบาทตามเรตใบรับ
+  const gr = await ok('manager', 'get', '/reports/goods-receipts');
+  const g = Object.fromEntries(gr.rows.filter((r) => [poU.number, poL.number].includes(r.po_no)).map((r) => [r.currency, r.goods_thb]));
+  assert.deepEqual(g, { USD: 28000, LAK: 20000 });
+
+  // หนี้ผู้ขาย: ยอดสกุลเดิม + ≈ บาท แยกต่อสกุล
+  const pay = await ok('accountant', 'get', '/reports/payables');
+  const rU = pay.rows.find((r) => r.supplier_id === sU.id);
+  const rL = pay.rows.find((r) => r.supplier_id === sL.id);
+  assert.deepEqual([rU.currency, rU.payable, rU.payable_thb], ['USD', '8.00', 28000]);
+  assert.deepEqual([rL.currency, rL.payable, rL.payable_thb], ['LAK', '120000.00', 20000]);
+
+  // เทียบราคา: ต้นทุน/หน่วยเป็นบาท USD 70 < LAK 100 → USD ถูกสุด แพงกว่า 42.86%
+  const cmp = await ok('manager', 'get', '/reports/supplier-compare?q=P5%20FX');
+  const pr = cmp.products.find((x) => x.product_id === p.id);
+  assert.deepEqual(pr.suppliers.map((s) => [s.supplier_id, s.last_cost, s.lowest, s.diff_bp]), [[sU.id, 7000, true, 0], [sL.id, 10000, false, 4286]]);
+});
+
+test('C57: PO จากใบขอราคาผูกบิลสั่งจองให้เอง (เก่าสุดก่อน ไม่เกินที่สั่ง) · เทียบราคาผู้ขายรวมใบเสนอที่ยังไม่ซื้อ (ไม่ใช้ตัดสินถูกสุด)', async () => {
+  const pZ = await ok('owner', 'post', '/products', { name: 'C57 Snorkel', price_retail: 90000 });
+  const supB = await ok('owner', 'post', '/suppliers', { name: 'C57 Quote Co', currency: 'THB' });
+  const o1 = await ok('sales', 'post', '/sales-orders', { customer_id: S.cust.id, items: [{ item_type: 'product', product_id: pZ.id, qty: 2 }] });
+  const o2 = await ok('sales', 'post', '/sales-orders', { customer_id: S.cust.id, items: [{ item_type: 'product', product_id: pZ.id, qty: 3 }] });
+  // RFQ 4 ชิ้น → ใบเสนอ A 100 → เลือก → PO
+  const rfq = await ok('manager', 'post', '/rfqs', { supplier_ids: [S.supThb.id], items: [{ product_id: pZ.id, qty: 4 }] });
+  let r = await ok('manager', 'post', `/rfqs/${rfq.id}/quotes`, { supplier_id: S.supThb.id, items: [{ rfq_item_id: rfq.items[0].id, unit_price: 100 }] });
+  const offer = r.items[0].offers[0];
+  await ok('manager', 'put', `/rfqs/${rfq.id}/selection`, { items: [{ rfq_item_id: rfq.items[0].id, quote_item_id: offer.quote_item_id }] });
+  const out = await ok('manager', 'post', `/rfqs/${rfq.id}/create-po`, {});
+  const po = await ok('manager', 'get', `/purchase-orders/${out.purchase_order_ids[0]}`);
+  // บิลเก่าก่อน: o1 ได้ 2 (ครบ), o2 ได้ 2 (จาก 3) — รวม = จำนวนที่สั่ง 4
+  assert.deepEqual(po.items[0].links.map((k) => [k.order_item_id, k.qty]), [[o1.items[0].id, 2], [o2.items[0].id, 2]]);
+  const s = await ok('manager', 'get', '/purchase-suggestions?q=C57&all=1');
+  assert.deepEqual(s.rows.find((x) => x.product_id === pZ.id).preorders.map((p) => [p.number, p.outstanding, p.linked]), [[o1.number, 2, 2], [o2.number, 3, 2]]);
+
+  // รับของ 100/ชิ้น → ใบขอราคาใหม่ ผู้ขาย B เสนอ 90 + VAT 10% ยังไม่ซื้อ
+  await ok('manager', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 4 }] });
+  const rfq2 = await ok('manager', 'post', '/rfqs', { supplier_ids: [supB.id], items: [{ product_id: pZ.id, qty: 10 }] });
+  await ok('manager', 'post', `/rfqs/${rfq2.id}/quotes`, { supplier_id: supB.id, items: [{ rfq_item_id: rfq2.items[0].id, unit_price: 90, tax_rate: 10 }] });
+  const cmp = await ok('manager', 'get', '/reports/supplier-compare?q=C57');
+  const p = cmp.products.find((x) => x.product_id === pZ.id);
+  assert.ok(p, 'ซื้อจริง 1 ราย + ใบเสนอ 1 ราย = 2 ผู้ขาย ผ่านตัวกรอง ≥ 2');
+  assert.deepEqual(p.suppliers.map((x) => [x.supplier_id, x.last_cost, x.lowest]), [[S.supThb.id, 10000, true]]); // ป้ายถูกสุดจากที่ซื้อจริงเท่านั้น
+  // ใบเสนอ A ที่ซื้อแล้วไม่ขึ้น · B 90 × 1.10 = 99.00 ≈ ฿99 ถูกกว่าที่เคยซื้อ 1%
+  assert.deepEqual(p.quotes.map((q) => [q.supplier_id, q.rfq_id, q.unit_net, q.unit_cost, q.diff_bp, q.expired]), [[supB.id, rfq2.id, '99.00', 9900, -100, false]]);
+  assert.ok(cmp.total.quotes >= 1);
+  const noQ = await ok('manager', 'get', '/reports/supplier-compare?q=C57&quotes=0');
+  assert.equal(noQ.products.find((x) => x.product_id === pZ.id), undefined); // ไม่รวมใบเสนอ → เหลือ 1 ผู้ขาย ไม่ผ่านตัวกรอง
+  await fail('warehouse', 'get', '/reports/supplier-compare', undefined, 403);
+  // ยกเลิกใบขอราคา → ใบเสนอไม่ขึ้นแล้ว
+  await ok('manager', 'post', `/rfqs/${rfq2.id}/cancel`, {});
+  const after = await ok('manager', 'get', '/reports/supplier-compare?q=C57&multi=0');
+  assert.deepEqual(after.products.find((x) => x.product_id === pZ.id).quotes, []);
+});
+
+test('จอลูกค้า: รูป QR คงที่ของบัญชีธนาคาร (settings account_qr_<id>) — ธนาคารเท่านั้น, finance.manage, ตรวจเนื้อไฟล์, รายชื่อบัญชีส่ง qr_image', async () => {
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d3a0b70000000049454e44ae426082', 'hex');
+  const accs = (await ok('owner', 'get', '/finance/accounts')).rows;
+  const bank = accs.find((a) => a.type === 'bank' && a.is_active);
+  const cashAcc = accs.find((a) => a.type === 'cash');
+  const up = (role, accId, buf, name, type) => request(app).post(`/api/finance/accounts/${accId}/qr`).set('Authorization', `Bearer ${tokens[role]}`).attach('file', buf, { filename: name, contentType: type });
+  let r = await up('owner', bank.id, png, 'qr.png', 'image/png');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const url = r.body.data?.qr_image ?? r.body.qr_image;
+  assert.match(url, /^\/uploads\/.+\.png$/);
+  const opts = await ok('sales', 'get', '/finance/accounts/options');
+  assert.equal(opts.find((a) => a.id === bank.id).qr_image, url);
+  assert.equal(opts.find((a) => a.id === cashAcc.id).qr_image, null);
+  // บัญชีเงินสดตั้ง QR ไม่ได้ · พนักงานขายตั้งไม่ได้ · ไฟล์ที่ไม่ใช่รูปจริงถูกปฏิเสธ
+  assert.equal((await up('owner', cashAcc.id, png, 'qr.png', 'image/png')).status, 400);
+  assert.equal((await up('sales', bank.id, png, 'qr.png', 'image/png')).status, 403);
+  assert.equal((await up('owner', bank.id, Buffer.from('not an image at all'), 'qr.png', 'image/png')).status, 400);
+  assert.equal((await ok('owner', 'get', '/finance/accounts')).rows.find((a) => a.id === bank.id).qr_image, url); // ไฟล์เสียไม่ทับรูปเดิม
+  await ok('owner', 'delete', `/finance/accounts/${bank.id}/qr`);
+  assert.equal((await ok('sales', 'get', '/finance/accounts/options')).find((a) => a.id === bank.id).qr_image, null);
+});
+
+test('ประเภทบิลในรายการบิล (C58): ขาย / สั่งจอง / งานซ่อม / งานติดตั้ง — คิดจากข้อมูลเดิม อ่านอย่างเดียว, กรองด้วย kind', async () => {
+  const cust = await ok('sales', 'post', '/customers', { name: 'C58 kind', phone: '020 5858 5858', type: 'general', price_level: 'retail' });
+  const p = await ok('owner', 'post', '/products', { name: 'C58 lamp', price_retail: 100000 });
+  const po = await ok('owner', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p.id, qty: 3, unit_price: '100' }] });
+  await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 3 }] });
+  const items = [{ item_type: 'product', product_id: p.id, qty: 1 }];
+  const sale = await ok('sales', 'post', '/sales-orders', { customer_id: cust.id, items, payments: cashThb(100000), deliver_now: true });
+  const pre = await ok('sales', 'post', '/sales-orders', { customer_id: cust.id, items, deliver_now: false, payments: cashThb(50000) });
+  // สั่งจองแล้วมารับทีหลัง ยังเป็นสั่งจอง (ใบส่งของสร้างหลังบิล)
+  await new Promise((r) => setTimeout(r, 6000));
+  await ok('sales', 'post', `/sales-orders/${pre.id}/deliver`, { payments: cashThb(50000) });
+  const all = (await ok('owner', 'get', '/sales-orders?limit=200')).rows;
+  const kindOf = (id) => all.find((o) => o.id === id)?.bill_kind;
+  assert.deepEqual([kindOf(sale.id), kindOf(pre.id)], ['sale', 'preorder']);
+  assert.ok(all.every((o) => ['sale', 'preorder', 'repair', 'install'].includes(o.bill_kind)));
+  assert.ok(all.some((o) => o.bill_kind === 'repair')); // บิลของงานซ่อมจากเทสต์ก่อนหน้า
+  let total = 0;
+  for (const k of ['sale', 'preorder', 'repair', 'install']) {
+    const r = await ok('owner', 'get', `/sales-orders?limit=200&kind=${k}`);
+    assert.ok(r.rows.every((o) => o.bill_kind === k), k);
+    total += r.count;
+  }
+  assert.equal(total, (await ok('owner', 'get', '/sales-orders?limit=1')).count);
+  await fail('owner', 'get', '/sales-orders?kind=bogus', undefined, 400);
+});
+
+test('เลข serial ต่อชิ้น (C62): หมวดเปิด track_serial → ใส่ได้หลังส่งของ ≤ จำนวนส่ง−คืน, ซ้ำบิลอื่นไม่ได้, คืนของต้องเลือกเลข, เลขที่คืนขายใหม่ได้, ค้นหาได้', async () => {
+  const cat = await ok('owner', 'post', '/categories', { name: 'C62 ກ້ອງ', sku_prefix: 'C62SN', track_serial: true });
+  assert.equal(cat.track_serial, true);
+  const p = await ok('owner', 'post', '/products', { name: 'C62 dashcam', category_id: cat.id, price_retail: 100000, warranty_months: 12 });
+  const plain = await ok('owner', 'post', '/products', { name: 'C62 plain', price_retail: 100000 });
+  const po = await ok('owner', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p.id, qty: 5, unit_price: '100' }, { product_id: plain.id, qty: 1, unit_price: '100' }] });
+  await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: po.items.map((x) => ({ po_item_id: x.id, qty: x.qty })) });
+
+  // ขาย 2 ตัว ส่งเลย: ยังไม่ใส่เลข = บิลบอกขาด 2 (ไม่บังคับตอนขาย)
+  const sale = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 2 }, { item_type: 'product', product_id: plain.id, qty: 1 }], payments: cashThb(300000), deliver_now: true });
+  const line = sale.items.find((x) => x.product_id === p.id);
+  const pl = sale.items.find((x) => x.product_id === plain.id);
+  assert.deepEqual([line.track_serial, line.serial_need, line.serial_count, pl.track_serial, sale.serials_missing], [true, 2, 0, false, 2]);
+
+  await fail('sales', 'put', `/sales-order-items/${pl.id}/serials`, { serials: ['X1'] }, 409, 'SERIAL_NOT_TRACKED');
+  await fail('sales', 'put', `/sales-order-items/${line.id}/serials`, { serials: ['A1', 'B2', 'C3'] }, 400, 'TOO_MANY_SERIALS');
+  await fail('sales', 'put', `/sales-order-items/${line.id}/serials`, { serials: ['sn-1', 'SN-1'] }, 400, 'DUPLICATE_SERIAL');
+  await fail('sales', 'put', `/sales-order-items/${line.id}/serials`, { serials: ['x'.repeat(81)] }, 400, 'TOO_LONG');
+  await fail('technician', 'put', `/sales-order-items/${line.id}/serials`, { serials: ['SN-1'] }, 403);
+  let o = await ok('sales', 'put', `/sales-order-items/${line.id}/serials`, { serials: ['  SN-0001 ', 'SN-0002', ''] });
+  let l = o.items.find((x) => x.id === line.id);
+  assert.deepEqual(l.serials.map((s) => s.serial), ['SN-0001', 'SN-0002']);
+  assert.equal(o.serials_missing, 0);
+  // แก้พิมพ์ผิด: แทนรายการเดิม
+  o = await ok('sales', 'put', `/sales-order-items/${line.id}/serials`, { serials: ['SN-0001', 'SN-0003'] });
+  assert.deepEqual(o.items.find((x) => x.id === line.id).serials.map((s) => s.serial), ['SN-0001', 'SN-0003']);
+
+  // บิลอื่นใช้เลขเดียวกันไม่ได้ · สั่งจองยังไม่ส่ง = ใส่ไม่ได้
+  const sale2 = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 1 }], payments: cashThb(100000), deliver_now: true });
+  const line2 = sale2.items[0];
+  const e = await fail('sales', 'put', `/sales-order-items/${line2.id}/serials`, { serials: ['sn-0003'] }, 409, 'SERIAL_TAKEN');
+  assert.equal(e.error.details.number, sale.number);
+  const pre = await ok('sales', 'post', '/sales-orders', { items: [{ item_type: 'product', product_id: p.id, qty: 1 }], deliver_now: false, payments: cashThb(50000) });
+  await fail('sales', 'put', `/sales-order-items/${pre.items[0].id}/serials`, { serials: ['SN-9'] }, 409, 'NOT_DELIVERED');
+
+  // คืน 1 ตัว: ต้องเลือกเลข · เลือกเลขที่ไม่อยู่ในบรรทัด = ผิด
+  const ret = (serials) => ({ items: [{ order_item_id: line.id, qty: 1, ...(serials ? { serials } : {}) }], refund_method: 'cash' });
+  await fail('sales', 'post', `/sales-orders/${sale.id}/return`, ret(), 400, 'SERIALS_REQUIRED');
+  await fail('sales', 'post', `/sales-orders/${sale.id}/return`, ret(['SN-NOPE']), 400, 'INVALID_SERIAL');
+  o = await ok('sales', 'post', `/sales-orders/${sale.id}/return`, ret(['sn-0003']));
+  l = o.items.find((x) => x.id === line.id);
+  assert.deepEqual(l.serials.map((s) => [s.serial, s.status]), [['SN-0001', 'sold'], ['SN-0003', 'returned']]);
+  assert.deepEqual([l.serial_need, l.serial_count, o.serials_missing], [1, 1, 0]);
+  // เลขที่คืนแล้วขายใหม่ได้
+  const o2 = await ok('sales', 'put', `/sales-order-items/${line2.id}/serials`, { serials: ['SN-0003'] });
+  assert.equal(o2.serials_missing, 0);
+
+  // ค้นหา: เลขบางส่วน · ล่าสุดก่อน · บอกบิล ลูกค้า ประกัน · ไม่ส่งเบอร์โทร
+  const s = (await ok('sales', 'get', '/serials?q=0003')).rows;
+  assert.deepEqual(s.map((r) => [r.serial, r.status, r.order.number]), [['SN-0003', 'sold', sale2.number], ['SN-0003', 'returned', sale.number]]);
+  assert.equal(s[0].order_item.warranty_months, 12);
+  assert.equal(s[0].order.customer?.phone, undefined);
+  assert.deepEqual((await ok('sales', 'get', '/serials?q=0')).rows, []); // สั้นกว่า 2 ตัว
+  await fail('technician', 'get', '/serials?q=SN', undefined, 403);
+});
+
+test('S/N ในงานซ่อม (C62): ใส่ได้หลังเบิก ≤ จำนวนเบิก (ช่างในงาน/คลัง/ผู้จัดการ), คืน/ใช้น้อยกว่าเลข = ลบเลขก่อน, ปิดบิล+ส่งรถเลขตามไป, ยกเลิกงานลบเลข', async () => {
+  await ok('owner', 'put', '/settings', { qc_mode: 'off' });
+  const cat = await ok('owner', 'post', '/categories', { name: 'C62R ກ້ອງ', sku_prefix: 'C62RS', track_serial: true });
+  const p = await ok('owner', 'post', '/products', { name: 'C62R dashcam', category_id: cat.id, price_retail: 100000 });
+  const po = await ok('owner', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: p.id, qty: 4, unit_price: '100' }] });
+  await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 4 }] });
+  const tech = await m.User.findOne({ where: { username: 'technician' } });
+  const newJob = async (qty) => {
+    const job = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: await freshCar(), odometer_in: 1000, symptom: 'C62R', technician_ids: [tech.id] });
+    let r = await ok('manager', 'post', `/jobs/${job.id}/estimate-lines`, { line_type: 'part', product_id: p.id, qty });
+    r = await ok('manager', 'post', `/jobs/${job.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: r.estimate_lines.map((x) => x.id) });
+    await ok('technician', 'post', `/jobs/${job.id}/repair-status`, { status: 'repairing' });
+    return { job, r, line: r.estimate_lines[0] };
+  };
+  const { job, r, line } = await newJob(2);
+  const sn = (role, serials, j = job, l = line) => call(role, 'put', `/jobs/${j.id}/serials`, { estimate_line_id: l.id, serials });
+  const put = (role, serials) => ok(role, 'put', `/jobs/${job.id}/serials`, { estimate_line_id: line.id, serials });
+  const err = (role, serials, status, code) => fail(role, 'put', `/jobs/${job.id}/serials`, { estimate_line_id: line.id, serials }, status, code);
+
+  // ยังไม่เบิก = ใส่ไม่ได้ · หน้างานรู้ว่าหมวดนี้ต้องใส่เลข
+  let j = await ok('technician', 'get', `/jobs/${job.id}`);
+  assert.equal(j.estimate_lines[0].product.category.track_serial, true);
+  await err('technician', ['R-1'], 409, 'NOT_DELIVERED');
+  await ok('technician', 'post', `/jobs/${job.id}/part-issues`, { estimate_line_id: line.id, qty: 1 });
+  await err('technician', ['R-1', 'R-2'], 400, 'TOO_MANY_SERIALS');
+  await err('sales', ['R-1'], 403); // ฝ่ายขายเบิกไม่ได้ = ใส่เลขที่หน้างานไม่ได้
+  await err('technician2', ['R-1'], 403, 'NOT_ASSIGNED');
+  j = await put('technician', ['R-1']);
+  assert.deepEqual(j.order.items.find((x) => x.id === line.order_item_id).serials.map((s) => s.serial), ['R-1']);
+  assert.equal(j.order.items[0].unit_price_thb, undefined, 'ช่างยังไม่เห็นราคา');
+  await ok('technician', 'post', `/jobs/${job.id}/part-issues`, { estimate_line_id: line.id, qty: 1 });
+  await put('warehouse', ['R-1', 'R-2']);
+  let o = await ok('owner', 'get', `/sales-orders/${r.order_id}`);
+  assert.deepEqual([o.items[0].serial_need, o.items[0].serial_count, o.serials_missing], [2, 2, 0]);
+  // หน้าบิลก็ใส่ได้ (นับตามที่เบิก) · เลขซ้ำกับบิลอื่นไม่ได้เหมือนกัน
+  await fail('sales', 'put', `/sales-order-items/${line.order_item_id}/serials`, { serials: ['R-1', 'R-2', 'R-3'] }, 400, 'TOO_MANY_SERIALS');
+
+  // คืน 1 ชิ้นขณะมี 2 เลข → ต้องลบเลขก่อน · ปิดบิลใช้ 1 ก็เช่นกัน
+  await fail('technician', 'post', `/jobs/${job.id}/part-issues`, { estimate_line_id: line.id, qty: -1 }, 409, 'SERIALS_OVER');
+  await fail('manager', 'post', `/jobs/${job.id}/repair-close`, { lines: [{ id: line.id, used_qty: 1 }] }, 409, 'SERIALS_OVER');
+  await put('technician', ['R-1']);
+  await ok('technician', 'post', `/jobs/${job.id}/part-issues`, { estimate_line_id: line.id, qty: -1 });
+  await ok('manager', 'post', `/jobs/${job.id}/repair-close`, {});
+  o = await ok('owner', 'get', `/sales-orders/${r.order_id}`);
+  await ok('sales', 'post', `/sales-orders/${r.order_id}/pay`, { lines: cashThb(o.balance_thb) });
+  await ok('sales', 'post', `/jobs/${job.id}/handover`, {});
+  o = await ok('owner', 'get', `/sales-orders/${r.order_id}`);
+  assert.deepEqual([o.items[0].delivered_qty, o.items[0].serials.map((s) => s.serial), o.serials_missing], [1, ['R-1'], 0]);
+  await fail('technician', 'put', `/jobs/${job.id}/serials`, { estimate_line_id: line.id, serials: [] }, 409, 'JOB_CLOSED'); // ส่งรถแล้ว แก้ที่หน้าบิล
+
+  // ยกเลิกงาน: อะไหล่กลับคลัง → เลขหาย ใช้กับบิลอื่นได้
+  const b = await newJob(1);
+  await ok('technician', 'post', `/jobs/${b.job.id}/part-issues`, { estimate_line_id: b.line.id, qty: 1 });
+  assert.equal((await sn('technician', ['R-1'], b.job, b.line)).status, 409, 'R-1 อยู่กับงานแรกแล้ว');
+  await ok('technician', 'put', `/jobs/${b.job.id}/serials`, { estimate_line_id: b.line.id, serials: ['R-9'] });
+  await ok('manager', 'post', `/jobs/${b.job.id}/cancel`, {});
+  assert.deepEqual((await ok('sales', 'get', '/serials?q=R-9')).rows, []);
+  await ok('owner', 'put', '/settings', { qc_mode: 'all' });
+});
+
+test('ตั้งราคาขายหลายรายการ (C63): สตางค์, ช่องว่าง = ไม่เปลี่ยน, ทั้งชุดหรือไม่เลย, ต้องมีสิทธิ์ราคา, บันทึกการใช้งาน, กรองยังไม่มีราคา/ตามใบรับ', async () => {
+  const a = await ok('owner', 'post', '/products', { name: 'C63 shock A', price_retail: 0 });
+  const b = await ok('owner', 'post', '/products', { name: 'C63 shock B', price_retail: 120000, price_wholesale: 100000 });
+  const po = await ok('owner', 'post', '/purchase-orders', { supplier_id: S.supThb.id, items: [{ product_id: a.id, qty: 2, unit_price: '530.37' }] });
+  await ok('warehouse', 'post', `/purchase-orders/${po.id}/receive`, { items: [{ po_item_id: po.items[0].id, qty: 2 }] });
+  const grId = (await m.GoodsReceipt.findOne({ where: { po_id: po.id } })).id;
+
+  // กรอง: ยังไม่มีราคาปลีก / สินค้าในใบรับ
+  let list = await ok('owner', 'get', '/products?no_price=1&q=C63%20shock&limit=50');
+  assert.deepEqual(list.rows.map((r) => r.id), [a.id]);
+  list = await ok('owner', 'get', `/products?receipt_id=${grId}&limit=50`);
+  assert.deepEqual(list.rows.map((r) => r.id), [a.id]);
+  assert.equal(list.rows[0].cost_price, 53037, 'ต้นทุนล่าสุดจากใบรับ (สตางค์)');
+
+  // สิทธิ์: คลังมี products.manage แต่ไม่มีสิทธิ์ราคา · ฝ่ายขายไม่มีทั้งคู่
+  await fail('warehouse', 'post', '/products/prices', { items: [{ id: a.id, price_retail: 75000 }] }, 403);
+  await fail('sales', 'post', '/products/prices', { items: [{ id: a.id, price_retail: 75000 }] }, 403);
+  // ผิดตัวเดียว = ไม่บันทึกทั้งชุด
+  await fail('manager', 'post', '/products/prices', { items: [{ id: a.id, price_retail: 75000 }, { id: b.id, price_retail: 12.5 }] }, 400);
+  await fail('manager', 'post', '/products/prices', { items: [{ id: a.id, price_retail: 75000 }, { id: 99999999, price_retail: 1 }] }, 404);
+  await fail('manager', 'post', '/products/prices', { items: [{ id: a.id, price_retail: 1 }, { id: a.id, price_retail: 2 }] }, 400, 'DUPLICATE_ITEM');
+  await fail('manager', 'post', '/products/prices', { items: [] }, 400, 'NO_ITEMS');
+  assert.equal((await ok('owner', 'get', `/products/${a.id}`)).price_retail, 0);
+
+  // บันทึก: A ตั้ง 3 ราคา · B แก้แค่ตัวแทน (ปลีก/ส่งไม่ส่ง = เดิม) · ค่าเดิม = ไม่นับ
+  const res = await ok('manager', 'post', '/products/prices', { items: [
+    { id: a.id, price_retail: 75000, price_wholesale: 70000, price_dealer: '65000' },
+    { id: b.id, price_retail: null, price_wholesale: '', price_dealer: 90000 },
+  ] });
+  assert.deepEqual(res, { updated: 2, unchanged: 0 });
+  const pa = await ok('owner', 'get', `/products/${a.id}`);
+  assert.deepEqual([pa.price_retail, pa.price_wholesale, pa.price_dealer], [75000, 70000, 65000]);
+  const pb = await ok('owner', 'get', `/products/${b.id}`);
+  assert.deepEqual([pb.price_retail, pb.price_wholesale, pb.price_dealer], [120000, 100000, 90000]);
+  assert.deepEqual(await ok('owner', 'post', '/products/prices', { items: [{ id: a.id, price_retail: 75000 }] }), { updated: 0, unchanged: 1 });
+  const log = await m.AuditLog.findOne({ where: { entity: 'products', entity_id: b.id }, order: [['id', 'DESC']] });
+  const d = typeof log.detail === 'string' ? JSON.parse(log.detail) : log.detail;
+  assert.deepEqual(d, { before: { price_dealer: 0 }, after: { price_dealer: 90000 }, source: 'price_grid' });
+  // % ราคาส่ง/ตัวแทนต่ำกว่าปลีก (ค่าตั้งต้นตัวช่วย): 0–90 ทศนิยม 1 · ว่าง = 0 · ผิด = ไม่บันทึก
+  let st = await ok('owner', 'put', '/settings', { price_wholesale_off_pct: '10', price_dealer_off_pct: 12.5 });
+  assert.deepEqual([st.price_wholesale_off_pct, st.price_dealer_off_pct], [10, 12.5]);
+  await fail('owner', 'put', '/settings', { price_dealer_off_pct: '95' }, 400, 'INVALID_NUMBER');
+  await fail('owner', 'put', '/settings', { price_dealer_off_pct: '-5' }, 400, 'INVALID_NUMBER');
+  await fail('owner', 'put', '/settings', { price_dealer_off_pct: '1.25' }, 400, 'INVALID_NUMBER');
+  await fail('manager', 'put', '/settings', { price_dealer_off_pct: '5' }, 403);
+  st = await ok('owner', 'put', '/settings', { price_wholesale_off_pct: '', price_dealer_off_pct: null });
+  assert.deepEqual([st.price_wholesale_off_pct, st.price_dealer_off_pct], [0, 0]);
+  // ไม่มีราคาแล้ว = ไม่อยู่ในตัวกรอง
+  list = await ok('owner', 'get', '/products?no_price=1&q=C63%20shock&limit=50');
+  assert.equal(list.rows.length, 0);
+});
+
+test('ตั้งประกันหลายรายการ (C69): เดือน/กม./เงื่อนไข, ช่องว่าง = ไม่เปลี่ยน, ทั้งชุดหรือไม่เลย, สิทธิ์ products.manage, บันทึกการใช้งาน, กรองยังไม่มีประกัน', async () => {
+  const a = await ok('owner', 'post', '/products', { name: 'C69 tyre A' });
+  const b = await ok('owner', 'post', '/products', { name: 'C69 tyre B', warranty_months: 6, warranty_terms: 'old terms' });
+  let list = await ok('owner', 'get', '/products?no_warranty=1&q=C69%20tyre&limit=50');
+  assert.deepEqual(list.rows.map((r) => r.id), [a.id]);
+
+  // สิทธิ์: ฝ่ายขายไม่มี products.manage · คลังมี (เท่าแก้สินค้าทีละตัว)
+  await fail('sales', 'post', '/products/warranty', { items: [{ id: a.id, warranty_months: 12 }] }, 403);
+  // ผิดตัวเดียว = ไม่บันทึกทั้งชุด
+  await fail('warehouse', 'post', '/products/warranty', { items: [{ id: a.id, warranty_months: 12 }, { id: b.id, warranty_months: 1.5 }] }, 400);
+  await fail('warehouse', 'post', '/products/warranty', { items: [{ id: a.id, warranty_months: 12 }, { id: b.id, warranty_months: 601 }] }, 400);
+  await fail('warehouse', 'post', '/products/warranty', { items: [{ id: a.id, warranty_terms: 'x'.repeat(256) }] }, 400, 'TOO_LONG');
+  await fail('warehouse', 'post', '/products/warranty', { items: [{ id: a.id, warranty_km: 1 }, { id: a.id, warranty_km: 2 }] }, 400, 'DUPLICATE_ITEM');
+  await fail('warehouse', 'post', '/products/warranty', { items: [{ id: a.id, warranty_km: 1 }, { id: 99999999, warranty_km: 1 }] }, 404);
+  assert.equal((await ok('owner', 'get', `/products/${a.id}`)).warranty_months, 0);
+
+  // บันทึก: A ตั้งครบ · B แก้กม. + ล้างเงื่อนไข (เดือนไม่ส่ง = เดิม) · ค่าเดิม = ไม่นับ
+  const res = await ok('warehouse', 'post', '/products/warranty', { items: [
+    { id: a.id, warranty_months: '12', warranty_km: 20000, warranty_terms: '  ບໍ່ຮັບປະກັນຢາງແຕກ  ' },
+    { id: b.id, warranty_months: '', warranty_km: 5000, warranty_terms: '' },
+  ] });
+  assert.deepEqual(res, { updated: 2, unchanged: 0 });
+  const pa = await ok('owner', 'get', `/products/${a.id}`);
+  assert.deepEqual([pa.warranty_months, pa.warranty_km, pa.warranty_terms], [12, 20000, 'ບໍ່ຮັບປະກັນຢາງແຕກ']);
+  const pb = await ok('owner', 'get', `/products/${b.id}`);
+  assert.deepEqual([pb.warranty_months, pb.warranty_km, pb.warranty_terms], [6, 5000, null]);
+  assert.deepEqual(await ok('warehouse', 'post', '/products/warranty', { items: [{ id: a.id, warranty_months: 12 }] }), { updated: 0, unchanged: 1 });
+  const log = await m.AuditLog.findOne({ where: { entity: 'products', entity_id: b.id }, order: [['id', 'DESC']] });
+  const d = typeof log.detail === 'string' ? JSON.parse(log.detail) : log.detail;
+  assert.deepEqual(d, { before: { warranty_km: 0, warranty_terms: 'old terms' }, after: { warranty_km: 5000, warranty_terms: null }, source: 'warranty_grid' });
+  list = await ok('owner', 'get', '/products?no_warranty=1&q=C69%20tyre&limit=50');
+  assert.deepEqual(list.rows, []);
+});
+
+test('สวิตช์ฟังก์ชัน (C64): ค่าเริ่ม = ปิด, เปิด/ปิดได้, ชื่อผิด/ค่าผิดไม่บันทึกเลย, ทุกบทบาทอ่านได้', async () => {
+  const FEATS = ['rfq', 'purchase_insights', 'all_reports', 'accountant_pack', 'commission', 'inspection', 'customer_display'];
+  await m.Setting.destroy({ where: { key: FEATS.map((k) => `feature_${k}`) } });
+  let st = await ok('owner', 'get', '/settings');
+  assert.deepEqual(st.features, Object.fromEntries(FEATS.map((k) => [k, false])));
+  st = await ok('owner', 'put', '/settings', { features: { rfq: true, commission: true } });
+  assert.equal(st.features.rfq, true); assert.equal(st.features.commission, true); assert.equal(st.features.inspection, false);
+  // ชื่อที่ไม่รู้จัก/ค่าไม่ใช่ true-false → ปฏิเสธทั้งชุด (rfq ไม่ถูกปิด)
+  await fail('owner', 'put', '/settings', { features: { rfq: false, nope: true } }, 400, 'INVALID_OPTION');
+  await fail('owner', 'put', '/settings', { features: { rfq: 'false' } }, 400, 'INVALID_VALUE');
+  await fail('owner', 'put', '/settings', { features: [true] }, 400, 'INVALID_VALUE');
+  await fail('manager', 'put', '/settings', { features: { rfq: false } }, 403);
+  assert.equal((await ok('technician', 'get', '/settings')).features.rfq, true);
+  st = await ok('owner', 'put', '/settings', { features: { rfq: false, commission: false } });
+  assert.equal(st.features.rfq, false);
 });

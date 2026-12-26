@@ -48,12 +48,13 @@ defineExpose({ reload: load });
 .st-btn.on { border-color: var(--c-text); box-shadow: inset 0 0 0 1px var(--c-text); }
 .st-btn:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
 .st-txt { display: flex; flex-direction: column; min-width: 0; }
-/* มือถือ: การ์ดเตี้ยลง ให้เห็นรายการเร็วขึ้น (เดิม 6 การ์ดกินจอเต็มหน้า) */
+/* มือถือ: แถวเดียวเลื่อนข้าง (UX A1) — เห็นรายการตั้งแต่จอแรก แทน 3 แถว 2 คอลัมน์ */
 @media (max-width: 600px) {
-  .stat-strip { gap: var(--sp-2); grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .st-btn { padding: var(--sp-2) var(--sp-3); gap: var(--sp-2); min-height: 56px; }
+  .stat-strip { display: flex; gap: var(--sp-2); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; margin-inline: calc(-1 * var(--sp-4)); padding: 0 var(--sp-4) 2px; }
+  .stat-strip::-webkit-scrollbar { display: none; }
+  .st-btn { flex: 0 0 auto; scroll-snap-align: start; padding: var(--sp-2) var(--sp-3); gap: var(--sp-2); min-height: 52px; max-width: 70vw; }
   .st-btn .ic-tile { width: 28px; height: 28px; border-radius: 8px; }
   .st-btn .stat-value { font-size: var(--fs-md); }
-  .st-btn .stat-label { line-height: 1.35; }
+  .st-btn .stat-label { line-height: 1.35; white-space: nowrap; }
 }
 </style>

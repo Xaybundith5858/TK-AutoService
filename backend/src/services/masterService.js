@@ -1,4 +1,6 @@
 // ข้อมูลหลัก: ผู้ใช้, ตั้งค่า, เรต, หมวด, ยี่ห้อ, สินค้า, บริการ, supplier, ลูกค้า, รถ, คลัง
+const { normalizeLaoPhone } = require('../utils/laoPhone');
+const { formatPlate } = require('../utils/plate');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const env = require('../config/env');
@@ -95,22 +97,41 @@ const staffOptions = (query) => m.User.findAll({
 
 // ---------- settings & rates ----------
 const { HW_SETTINGS, HW_KEYS } = require('../config/hardware');
-const { REPAIR_MONEY_KEYS } = require('./commonService');
-const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', 'qc_mode', 'qc_self_check', ...REPAIR_MONEY_KEYS];
+const { REPAIR_MONEY_KEYS, FOOTER_KEYS } = require('./commonService');
+const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_email', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', 'qc_mode', 'qc_self_check', 'parts_flow', 'tech_test_required', ...REPAIR_MONEY_KEYS, ...FOOTER_KEYS, ...common.PRICE_TIER_KEYS];
 async function updateSettings(data, actor) {
   for (const k of SETTING_KEYS) {
     if (data[k] === undefined) continue;
     let value = String(data[k]);
     // งานซ่อม (RQ-5, RQ-6): ยอดเงินเป็นสตางค์จำนวนเต็ม ว่าง = 0
     if (REPAIR_MONEY_KEYS.includes(k)) value = String(data[k] === '' || data[k] === null ? 0 : money.int(data[k], k, 0, 1e10));
+    if (FOOTER_KEYS.includes(k)) {
+      value = (data[k] === null ? '' : String(data[k])).replace(/\r\n/g, '\n').trim();
+      if (value.length > 300) throw bad('TOO_LONG', `${k} must be at most 300 characters`, { field: k });
+    }
+    if (common.PRICE_TIER_KEYS.includes(k)) { // % ต่ำกว่าราคาปลีก 0–90 ทศนิยม 1 ตำแหน่ง · ว่าง = 0
+      const sv = data[k] === null || data[k] === '' ? '0' : String(data[k]).trim();
+      if (!/^\d{1,2}(\.\d)?$/.test(sv) || Number(sv) > 90) throw bad('INVALID_NUMBER', `${k} must be 0-90`, { field: k });
+      value = String(Number(sv));
+    }
+    if (k === 'parts_flow') value = common.oneOf(data[k], ['direct', 'request'], k);
     if (k === 'qc_mode') value = common.oneOf(data[k], ['all', 'systems', 'off'], k);
-    if (k === 'vat_enabled' || k === 'credit_enabled' || k === 'qc_self_check') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
+    if (k === 'vat_enabled' || k === 'credit_enabled' || k === 'qc_self_check' || k === 'tech_test_required') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
     if (k === 'vat_rate') {
       const n = Number(data[k]);
       if (!(n >= 0 && n <= 100)) throw bad('INVALID_NUMBER', 'vat_rate must be 0-100');
       value = String(n);
     }
     await m.Setting.upsert({ key: k, value });
+  }
+  // สวิตช์ฟังก์ชัน (C64): { features: { rfq: true, ... } } รับเฉพาะชื่อที่รู้จัก ค่า true/false
+  if (data.features !== undefined) {
+    if (!data.features || typeof data.features !== 'object' || Array.isArray(data.features)) throw bad('INVALID_VALUE', 'features must be an object', { field: 'features' });
+    for (const [k, v] of Object.entries(data.features)) {
+      if (!common.FEATURES.includes(k)) throw bad('INVALID_OPTION', `unknown feature ${k}`, { field: 'features' });
+      if (typeof v !== 'boolean') throw bad('INVALID_VALUE', `features.${k} must be true/false`, { field: 'features' });
+    }
+    for (const [k, v] of Object.entries(data.features)) await m.Setting.upsert({ key: `feature_${k}`, value: v ? 'true' : 'false' });
   }
   // ค่าตั้งอุปกรณ์หน้าร้าน: รับเฉพาะตัวเลือกที่กำหนดใน config/hardware.js
   for (const k of HW_KEYS) {
@@ -119,7 +140,7 @@ async function updateSettings(data, actor) {
     if (!HW_SETTINGS[k].options.includes(value)) throw bad('INVALID_OPTION', `${k} must be one of ${HW_SETTINGS[k].options.join(', ')}`, { field: k });
     await m.Setting.upsert({ key: k, value });
   }
-  await common.audit(actor, 'update', 'settings', null, pick(data, [...SETTING_KEYS, ...HW_KEYS]));
+  await common.audit(actor, 'update', 'settings', null, pick(data, [...SETTING_KEYS, ...HW_KEYS, 'features']));
   return common.getSettings();
 }
 
@@ -245,7 +266,7 @@ const satangFields = (row, keys) => {
 };
 
 const categories = crud(m.Category, {
-  fields: ['name', 'name_th', 'name_en', 'spec_schema', 'sku_prefix', 'is_active'], order: [['id', 'ASC']],
+  fields: ['name', 'name_th', 'name_en', 'spec_schema', 'sku_prefix', 'track_serial', 'is_active'], order: [['id', 'ASC']],
   clean: (row) => {
     // prefix ของ SKU: ตัวใหญ่/ตัวเลข 2–6 ตัว ไม่ซ้ำหมวดอื่น (unique ในฐาน) · เปลี่ยนแล้วมีผลกับสินค้าใหม่เท่านั้น SKU เดิมคงเดิม
     if (row.sku_prefix !== undefined && row.sku_prefix !== null) {
@@ -316,6 +337,23 @@ const checkItems = crud(m.CheckItem, {
     return row;
   },
 });
+// T-2/T-3: รายการปัญหาที่ช่างแตะเลือก (ปัญหาต้องมีระบบงานซ่อม) · เหตุผลที่ทดสอบไม่ผ่าน (ไม่ผูกระบบ)
+const repairProblems = crud(m.RepairProblem, {
+  fields: ['kind', 'repair_system_id', 'name', 'name_th', 'name_en', 'sort', 'is_active'],
+  required: ['name'], search: ['name', 'name_th', 'name_en'], order: [['kind', 'ASC'], ['repair_system_id', 'ASC'], ['sort', 'ASC'], ['id', 'ASC']],
+  include: [{ model: m.RepairSystem, as: 'system', attributes: ['id', 'name', 'name_th', 'name_en'] }],
+  clean: (row, isCreate) => {
+    if (isCreate || row.kind !== undefined) common.oneOf(row.kind, ['problem', 'test_fail'], 'kind');
+    for (const k of ['name', 'name_th', 'name_en']) if (typeof row[k] === 'string') row[k] = row[k].trim().slice(0, 150) || null;
+    if (row.repair_system_id) row.repair_system_id = money.int(row.repair_system_id, 'repair_system_id', 1);
+    else if (row.repair_system_id !== undefined || isCreate) row.repair_system_id = null;
+    if (row.kind === 'problem' && !row.repair_system_id) throw bad('REQUIRED', 'Choose the repair system', { field: 'repair_system_id' });
+    if (row.kind === 'test_fail') row.repair_system_id = null;
+    if (row.sort != null) row.sort = money.int(row.sort, 'sort', 0, 9999);
+    else if (isCreate) row.sort = 0;
+    return row;
+  },
+});
 const suppliers = crud(m.Supplier, {
   fields: ['code', 'name', 'contact_name', 'phone', 'email', 'address', 'country', 'currency', 'note', 'is_active'],
   search: ['name', 'code', 'phone'], codePrefix: 'SUP',
@@ -327,6 +365,11 @@ const customerCrud = crud(m.Customer, {
   clean: (row) => {
     if (row.type) common.oneOf(row.type, ['general', 'regular', 'dealer', 'garage', 'wholesale'], 'type');
     if (row.price_level) common.oneOf(row.price_level, ['retail', 'wholesale', 'dealer'], 'price_level');
+    if (row.phone !== undefined) {
+      const phone = normalizeLaoPhone(row.phone);
+      if (phone === undefined) throw bad('INVALID_PHONE', 'Phone must be 20 + 8 digits or 30 + 7 digits (Laos)', { field: 'phone' });
+      row.phone = phone;
+    }
     return satangFields(row, ['credit_limit', 'credit_days']);
   },
 });
@@ -363,6 +406,9 @@ const vehicles = crud(m.Vehicle, {
     if (isCreate && !row.customer_id) throw bad('REQUIRED', 'customer_id is required', { field: 'customer_id' });
     if (isCreate && !row.plate && !row.vin) throw bad('REQUIRED', 'plate or vin is required', { field: 'plate' });
     if (row.year != null) row.year = money.int(row.year, 'year', 1900);
+    // ยี่ห้อ/รุ่น/VIN เก็บตัวพิมพ์ใหญ่เสมอ (กฎ C66) · ค้นหาไม่สนตัวเล็ก/ใหญ่ (collation utf8mb4_unicode_ci)
+    for (const k of ['brand', 'model', 'vin']) if (typeof row[k] === 'string') row[k] = row[k].trim().toUpperCase() || null;
+    if (typeof row.plate === 'string') row.plate = formatPlate(row.plate) || null; // C68 ດຈ0425 → ດຈ 0425
     return row;
   },
 });
@@ -374,7 +420,7 @@ const financeCategories = crud(m.FinanceCategory, {
 
 // ---------- products ----------
 const PRODUCT_FIELDS = ['barcode', 'name', 'category_id', 'brand_id', 'default_supplier_id', 'model', 'mpn', 'supplier_sku', 'unit', 'specs', 'description',
-  'cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock', 'warranty_months', 'warranty_km', 'warranty_terms', 'is_stocked', 'is_active'];
+  'cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock', 'target_stock', 'warranty_months', 'warranty_km', 'warranty_terms', 'is_stocked', 'is_active'];
 const productInclude = [
   { model: m.Category, as: 'category', attributes: ['id', 'name', 'name_th', 'name_en', 'spec_schema'] },
   { model: m.Brand, as: 'brand', attributes: ['id', 'name'] },
@@ -453,6 +499,7 @@ function prepProduct(data, isCreate) {
     if (row[k] != null && String(row[k]).length > max) throw bad('TOO_LONG', `${k} is too long`, { field: k });
   }
   satangFields(row, ['cost_price', 'price_retail', 'price_wholesale', 'price_dealer', 'min_stock']);
+  if (row.target_stock !== undefined) row.target_stock = row.target_stock === null || row.target_stock === '' ? null : money.int(row.target_stock, 'target_stock', 0, 1000000);
   if (row.warranty_months != null) row.warranty_months = money.int(row.warranty_months, 'warranty_months', 0, 600);
   if (row.warranty_km != null) row.warranty_km = money.int(row.warranty_km, 'warranty_km', 0, 10000000);
   if (row.specs !== undefined && (row.specs === null || typeof row.specs !== 'object' || Array.isArray(row.specs))) throw bad('INVALID_VALUE', 'specs must be an object');
@@ -488,6 +535,12 @@ async function listProducts(query) {
   if (query.category_id) where.category_id = query.category_id;
   if (query.brand_id) where.brand_id = query.brand_id;
   if (query.active === '1') where.is_active = true;
+  if (query.no_price === '1') where.price_retail = 0; // ตั้งราคาขาย: ยังไม่มีราคาปลีก
+  if (query.no_warranty === '1') Object.assign(where, { warranty_months: 0, warranty_km: 0 }); // ตั้งประกัน (C69): ยังไม่มีประกัน
+  if (query.receipt_id) { // ตั้งราคาขาย: สินค้าในใบรับนี้
+    const rid = money.int(query.receipt_id, 'receipt_id', 1);
+    (where[Op.and] ||= []).push({ id: { [Op.in]: m.sequelize.literal(`(SELECT product_id FROM goods_receipt_items WHERE receipt_id = ${rid})`) } });
+  }
   if (query.fit_make || query.fit_position) {
     (where[Op.and] ||= []).push(fitsVehicleWhere({ make: query.fit_make, model: query.fit_model, year: query.fit_year, position: query.fit_position }));
   }
@@ -554,6 +607,82 @@ async function updateProduct(id, data, actor) {
     await common.audit(actor, 'update', 'products', p.id, detail, t);
   });
   return getProduct(id);
+}
+
+/**
+ * ตั้งราคาขายหลายรายการในครั้งเดียว (กฎ C63): ปลีก/ส่ง/ตัวแทน เป็นสตางค์ · ช่องที่ไม่ส่ง = ไม่เปลี่ยน
+ * ทั้งชุดใน transaction เดียว · บันทึกการใช้งานต่อสินค้า (ก่อน/หลัง) · ต้องมี products.manage + sales.price_override (เช็กที่ route)
+ */
+const PRICE_KEYS = ['price_retail', 'price_wholesale', 'price_dealer'];
+async function updatePrices(data, actor) {
+  const items = Array.isArray(data?.items) ? data.items : [];
+  if (!items.length) throw bad('NO_ITEMS', 'items is required');
+  if (items.length > 500) throw bad('TOO_MANY_ITEMS', 'at most 500 products per save');
+  const rows = items.map((it, i) => {
+    const id = money.int(it?.id, `items[${i}].id`, 1);
+    const patch = {};
+    for (const k of PRICE_KEYS) if (it[k] !== undefined && it[k] !== null && it[k] !== '') patch[k] = money.int(it[k], `items[${i}].${k}`, 0);
+    return { id, patch };
+  });
+  if (new Set(rows.map((r) => r.id)).size !== rows.length) throw bad('DUPLICATE_ITEM', 'a product appears twice');
+  return tx(null, async (t) => {
+    const found = await m.Product.findAll({ where: { id: { [Op.in]: rows.map((r) => r.id) } }, transaction: t, lock: t.LOCK.UPDATE });
+    const byId = new Map(found.map((p) => [p.id, p]));
+    let updated = 0;
+    for (const r of rows) {
+      const p = byId.get(r.id);
+      if (!p) throw notFound('Product');
+      const changed = PRICE_KEYS.filter((k) => r.patch[k] !== undefined && r.patch[k] !== p[k]);
+      if (!changed.length) continue;
+      common.assertPriceEdit(actor, p, r.patch);
+      const before = pick(p.toJSON(), changed);
+      await p.update(pick(r.patch, changed), { transaction: t });
+      await common.audit(actor, 'update', 'products', p.id, { before, after: pick(r.patch, changed), source: 'price_grid' }, t);
+      updated += 1;
+    }
+    return { updated, unchanged: rows.length - updated };
+  });
+}
+
+/**
+ * ตั้งประกันสินค้าหลายรายการ (กฎ C69): เดือน / กม. / เงื่อนไข · ช่องที่ไม่ส่ง = ไม่เปลี่ยน · เงื่อนไข '' = ล้าง
+ * transaction เดียว ผิดตัวเดียวไม่บันทึกเลย · บันทึกการใช้งานต่อสินค้า source warranty_grid · สิทธิ์ products.manage (เท่าแก้สินค้าทีละตัว)
+ * ประกันใหม่ใช้กับบิลใหม่ บิลเก่าเก็บค่าที่คัดลอกไว้แล้ว (C17)
+ */
+const WARRANTY_KEYS = ['warranty_months', 'warranty_km', 'warranty_terms'];
+async function updateWarranty(data, actor) {
+  const items = Array.isArray(data?.items) ? data.items : [];
+  if (!items.length) throw bad('NO_ITEMS', 'items is required');
+  if (items.length > 500) throw bad('TOO_MANY_ITEMS', 'at most 500 products per save');
+  const rows = items.map((it, i) => {
+    const id = money.int(it?.id, `items[${i}].id`, 1);
+    const patch = {};
+    if (it.warranty_months !== undefined && it.warranty_months !== null && it.warranty_months !== '') patch.warranty_months = money.int(it.warranty_months, `items[${i}].warranty_months`, 0, 600);
+    if (it.warranty_km !== undefined && it.warranty_km !== null && it.warranty_km !== '') patch.warranty_km = money.int(it.warranty_km, `items[${i}].warranty_km`, 0, 10000000);
+    if (it.warranty_terms !== undefined && it.warranty_terms !== null) {
+      const s = String(it.warranty_terms).trim();
+      if (s.length > 255) throw bad('TOO_LONG', 'warranty_terms is at most 255 characters', { field: `items[${i}].warranty_terms` });
+      patch.warranty_terms = s || null;
+    }
+    return { id, patch };
+  });
+  if (new Set(rows.map((r) => r.id)).size !== rows.length) throw bad('DUPLICATE_ITEM', 'a product appears twice');
+  return tx(null, async (t) => {
+    const found = await m.Product.findAll({ where: { id: { [Op.in]: rows.map((r) => r.id) } }, transaction: t, lock: t.LOCK.UPDATE });
+    const byId = new Map(found.map((p) => [p.id, p]));
+    let updated = 0;
+    for (const r of rows) {
+      const p = byId.get(r.id);
+      if (!p) throw notFound('Product');
+      const changed = WARRANTY_KEYS.filter((k) => r.patch[k] !== undefined && r.patch[k] !== (p[k] ?? (k === 'warranty_terms' ? null : 0)));
+      if (!changed.length) continue;
+      const before = pick(p.toJSON(), changed);
+      await p.update(pick(r.patch, changed), { transaction: t });
+      await common.audit(actor, 'update', 'products', p.id, { before, after: pick(r.patch, changed), source: 'warranty_grid' }, t);
+      updated += 1;
+    }
+    return { updated, unchanged: rows.length - updated };
+  });
 }
 
 /** ค่าที่ใช้แล้วสำหรับเลือกรถ: ยี่ห้อ → รุ่น จาก fitment ของสินค้า + รถลูกค้า */
@@ -630,13 +759,15 @@ async function customerHistory(id, query = {}) {
 /** ค่าที่เคยใช้ของรถ (ยี่ห้อ, รุ่น, สี) ให้เลือกแทนพิมพ์ใหม่ */
 async function vehicleValueOptions() {
   const rows = await m.Vehicle.findAll({ attributes: ['brand', 'model', 'color'], raw: true });
+  // ยี่ห้อ/รุ่น: ตัวพิมพ์ใหญ่ (C66) — ข้อมูลเก่าที่พิมพ์เล็กรวมกับตัวใหญ่ ไม่ขึ้นซ้ำ · สีคงตามที่พิมพ์
+  const norm = (k, v) => { const x = String(v || '').trim(); return k === 'color' ? x : x.toUpperCase(); };
   const top = (k) => {
     const n = new Map();
-    for (const r of rows) { const v = String(r[k] || '').trim(); if (v) n.set(v, (n.get(v) || 0) + 1); }
+    for (const r of rows) { const v = norm(k, r[k]); if (v) n.set(v, (n.get(v) || 0) + 1); }
     return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v]) => v);
   };
   const models = {};
-  for (const r of rows) if (r.brand && r.model) (models[r.brand.trim()] ||= new Set()).add(r.model.trim());
+  for (const r of rows) if (r.brand && r.model) (models[norm('brand', r.brand)] ||= new Set()).add(norm('model', r.model));
   return { brands: top('brand'), models: Object.fromEntries(Object.entries(models).map(([b, s]) => [b, [...s].sort()])), colors: top('color') };
 }
 
@@ -650,6 +781,6 @@ async function getCustomer(id) {
 module.exports = {
   login, publicUser, createUser, updateUser, changeOwnPassword, listUsers, staffOptions,
   updateSettings, setRate, listRates, currentRates, listCurrencies, updateCurrency,
-  categories, units, repairSystems, depositRules, checkItems, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
-  listProducts, getProduct, createProduct, updateProduct, fitmentOptions, prepFitments, saveFitments, addProductImage, removeProductImage, getCustomer, customerHistory, vehicleValueOptions,
+  categories, units, repairSystems, depositRules, checkItems, repairProblems, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
+  listProducts, getProduct, createProduct, updateProduct, updatePrices, updateWarranty, fitmentOptions, prepFitments, saveFitments, addProductImage, removeProductImage, getCustomer, customerHistory, vehicleValueOptions,
 };

@@ -4,9 +4,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { thb } from '../utils/format';
+import { thb, date } from '../utils/format';
+import { useI18n } from 'vue-i18n';
 
 const app = useApp();
+const { t } = useI18n();
 const router = useRouter();
 const open = ref(false);
 const q = ref('');
@@ -20,6 +22,12 @@ const SOURCES = [
     map: (r) => ({ title: r.name, sub: [r.sku, r.brand].filter(Boolean).join(' · '), to: { name: 'products', query: { q: r.sku } } }) },
   { key: 'orders', icon: 'mdi-receipt-text-outline', tone: 'tone-navy', endpoint: '/sales-orders', can: () => app.can('sales.view'),
     map: (r) => ({ title: r.number, sub: r.customer?.name || '', right: thb(r.total_thb), to: { name: 'order', params: { id: r.id } } }) },
+  // เลข S/N (C62): เจอบิล ลูกค้า วันขาย · คืนแล้วบอกด้วย
+  { key: 'serials', icon: 'mdi-barcode', tone: 'tone-warning', endpoint: '/serials', can: () => app.can('sales.view'),
+    map: (r) => ({
+      title: r.serial, to: { name: 'order', params: { id: r.order_id } }, right: r.order?.number,
+      sub: [r.order_item?.description, r.order?.customer?.name, r.status === 'returned' ? t('sn.returned') : t('sn.soldOn', { d: date(r.createdAt) })].filter(Boolean).join(' · '),
+    }) },
   { key: 'customers', icon: 'mdi-account-outline', tone: 'tone-success', endpoint: '/customers', can: () => app.can('customers.manage', 'sales.view', 'jobs.view', 'finance.view'),
     map: (r) => ({ title: r.name, sub: [r.code, r.phone].filter(Boolean).join(' · '), to: { name: 'customer', params: { id: r.id } } }) },
   { key: 'jobs', icon: 'mdi-wrench-outline', tone: 'tone-violet', endpoint: '/jobs', can: () => app.can('jobs.view', 'jobs.work'),
@@ -74,10 +82,10 @@ defineExpose({ show });
 </script>
 
 <template>
-  <button type="button" class="gs-trigger" :aria-label="$t('gs.placeholder')" @click="show">
+  <button type="button" class="gs-trigger" @click="show">
     <v-icon icon="mdi-magnify" size="18" />
     <span class="gs-ph">{{ $t('gs.placeholder') }}</span>
-    <kbd class="kbd">Ctrl K</kbd>
+    <kbd class="kbd" aria-hidden="true">Ctrl K</kbd>
   </button>
 
   <v-dialog v-model="open" max-width="620" :scrollable="false" location="top" :persistent="false" class="gs-dialog dlg-view">
@@ -109,11 +117,11 @@ defineExpose({ show });
 </template>
 
 <style scoped>
-.gs-trigger { display: flex; align-items: center; gap: var(--sp-2); height: 38px; width: min(380px, 40vw); padding: 0 var(--sp-3); border-radius: var(--r-sm); background: var(--c-surface-2); border: 1px solid var(--c-border); color: var(--c-faint); font-size: var(--fs-sm); }
+.gs-trigger { display: flex; align-items: center; gap: var(--sp-2); height: 38px; width: min(380px, 40vw); min-width: 38px; flex-shrink: 1; padding: 0 var(--sp-3); border-radius: var(--r-sm); background: var(--c-surface-2); border: 1px solid var(--c-border); color: var(--c-faint); font-size: var(--fs-sm); }
 .gs-trigger:hover { border-color: var(--c-border-strong); }
 .gs-trigger:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
-.gs-ph { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kbd { font-size: 12px; border: 1px solid var(--c-border-strong); border-radius: 4px; padding: 0 5px; color: var(--c-faint); font-family: inherit; white-space: nowrap; }
+.gs-ph { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.kbd { flex: none; font-size: 12px; border: 1px solid var(--c-border-strong); border-radius: 4px; padding: 0 5px; color: var(--c-faint); font-family: inherit; white-space: nowrap; }
 .gs-panel { margin-top: 10vh; background: var(--c-surface); border: 1px solid var(--c-border-strong); border-radius: var(--r-md); box-shadow: var(--shadow-overlay); overflow: hidden; }
 .gs-input { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-4); height: 56px; border-bottom: 1px solid var(--c-border); }
 .gs-input input { flex: 1; outline: none; font-size: var(--fs-md); color: var(--c-text); background: transparent; }
@@ -127,5 +135,6 @@ defineExpose({ show });
 .gs-text small { font-size: 12px; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gs-right { font-weight: 600; font-size: var(--fs-sm); }
 .ic-tile { width: 32px; height: 32px; }
-@media (max-width: 700px) { .gs-ph, .gs-trigger .kbd { display: none; } .gs-trigger { width: 38px; justify-content: center; padding: 0; } }
+/* มือถือ: ข้อความซ่อนด้วยตา แต่ยังเป็นชื่อปุ่มให้ screen reader (ชื่อ = ข้อความที่เห็นบนจอคอม — axe label-in-name) */
+@media (max-width: 700px) { .gs-ph { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } .gs-trigger .kbd { display: none; } .gs-trigger { width: 38px; justify-content: center; padding: 0; } }
 </style>

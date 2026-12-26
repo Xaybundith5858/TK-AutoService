@@ -20,7 +20,8 @@ const arts = {};
 for (const m of ['start', 'sales', 'install', 'repair', 'stock', 'finance', 'system']) for (const a of (await import(fe(`help/content/${m}.js`))).default) arts[a.id] = a;
 
 const IDX = { lo: 0, th: 1, en: 2 };
-const t = (k, lc) => (dict[k] ? dict[k][IDX[lc]] : k);
+// ป้ายที่มีช่องแทนค่า เช่น "ขั้นต่อไป: {s}" → "ขั้นต่อไป: …" (เหมือน HelpArticle.vue)
+const t = (k, lc) => (dict[k] ? dict[k][IDX[lc]].replace(/\{mm\}/g, '80').replace(/\{\w+\}/g, '…') : k);
 const L = (v, lc) => help.L(v, lc);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const rich = (v, lc) => esc(L(v, lc))

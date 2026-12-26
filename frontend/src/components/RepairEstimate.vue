@@ -1,14 +1,18 @@
 <script setup>
 // ใบประเมินราคางานซ่อม (R-2): บรรทัดค่าแรง/อะไหล่/อะไหล่ลูกค้า → ส่ง WhatsApp → บันทึกคำตอบลูกค้า → รายการที่อนุมัติเข้าบิล
 // ช่างเห็นรายการแต่ไม่เห็นราคา (server ตัดช่องราคาออก) · ราคาจริงคิดที่ server หน้าจอคำนวณเพื่อแสดงตัวอย่าง
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, nextTick } from 'vue';
+import PartRequestList from './PartRequestList.vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
 import MoneyInput from './MoneyInput.vue';
 import ProductPicker from './ProductPicker.vue';
 import PrintDoc from './PrintDoc.vue';
+import DocLangToggle from './DocLangToggle.vue';
+import { useDocLang } from '../utils/docLang';
 import DocShare from './DocShare.vue';
+import SendMenu from './SendMenu.vue';
 import { thb, date, dateTime, num, locName } from '../utils/format';
 import { plateOf, carOf } from '../utils/repair';
 
@@ -47,25 +51,74 @@ const busy = ref(false);
 
 // ----- เบิก/คืนอะไหล่ (R-3 · RQ-8 ตัด stock ตอนเบิก · RQ-10 ช่างที่รับงาน/คลัง/ผู้จัดการ) -----
 const canIssue = computed(() => app.can('jobs.approve') || app.can('stock.manage') || (app.can('jobs.work') && (props.job.technicians || []).some((x) => x.user_id === app.user?.id)));
+// W-3 โหมดขอเบิก: คลัง/ผู้จัดการหยิบเข้าออกเอง ช่างส่งคำขอ
+const storeMode = computed(() => app.settings?.parts_flow === 'request');
+const isStore = app.can('jobs.approve') || app.can('stock.manage');
+const canTake = computed(() => canIssue.value && (!storeMode.value || isStore));
+const canAsk = computed(() => canIssue.value && storeMode.value && !isStore);
+const waiting = (l) => (props.job.part_requests || []).filter((r) => r.estimate_line_id === l.id && r.status === 'requested').reduce((a, r) => a + r.qty, 0);
+const requestRows = computed(() => (props.job.part_requests || []).map((r) => {
+  const l = (props.job.estimate_lines || []).find((x) => x.id === r.estimate_line_id);
+  return { ...r, name: l?.description || '–', sku: l?.product?.sku, on_hand: r.status === 'requested' ? props.job.parts_on_hand?.[r.product_id] : null };
+}));
+const partState = (l) => (l.part_status === 'issued' && (l.issued_qty || 0) < l.qty ? 'partly_issued' : l.part_status); // เบิก 1/2 ไม่ใช่ "เบิกแล้ว"
+const PART_TONE = { requested: 'warning', partly_issued: 'warning', issued: 'success', partially_returned: 'info', returned: 'neutral', consumed: 'neutral' };
 const issuable = (l) => l.line_type === 'part' && l.status === 'approved';
 const onHand = (l) => props.job.parts_on_hand?.[l.product_id];
 const warehouses = ref([]);
 const jobWarehouse = computed(() => props.job.part_issues?.[0]?.warehouse_id || null);
 const iss = ref({ show: false });
 async function openIssue(l, dir) {
-  if (dir > 0 && !jobWarehouse.value && !warehouses.value.length) {
+  if (dir === 1 && !jobWarehouse.value && !warehouses.value.length) {
     try { warehouses.value = (await api.get('/warehouses', { active: 1 })).rows; } catch (e) { app.fail(e); }
   }
-  const max = dir > 0 ? l.qty - (l.issued_qty || 0) : (l.issued_qty || 0);
-  iss.value = { show: true, line: l, dir, max, qty: String(Math.min(1, max) || ''), warehouse_id: jobWarehouse.value || [...warehouses.value].sort((a, b) => a.id - b.id)[0]?.id || null };
+  const max = dir > 0 ? l.qty - (l.issued_qty || 0) - waiting(l) : (l.issued_qty || 0);
+  iss.value = { show: true, line: l, dir, max, qty: String((dir === -1 ? Math.min(1, max) : Math.min(max, onHand(l) || max)) || ''), warehouse_id: jobWarehouse.value || [...warehouses.value].sort((a, b) => a.id - b.id)[0]?.id || null };
 }
 const issQtyOk = computed(() => /^\d+$/.test(iss.value.qty || '') && Number(iss.value.qty) >= 1 && Number(iss.value.qty) <= iss.value.max);
 function saveIssue() {
   const x = iss.value;
   const n = Number(x.qty);
+  if (x.dir === 2) { // ขอเบิก (คลังได้รับแจ้ง)
+    run(() => api.post(`/jobs/${props.job.id}/part-requests`, { estimate_line_id: x.line.id, qty: n }), t('pr.sent', { d: x.line.description, n })).then((ok) => { if (ok) iss.value.show = false; });
+    return;
+  }
   run(() => api.post(`/jobs/${props.job.id}/part-issues`, { estimate_line_id: x.line.id, qty: x.dir * n, warehouse_id: x.dir > 0 ? x.warehouse_id || undefined : undefined }),
     t(x.dir > 0 ? 'rc.issuedOk' : 'rc.returnedOk', { d: x.line.description, n })).then((ok) => { if (ok) iss.value.show = false; });
 }
+
+// ----- เลข S/N ต่อชิ้น (C62): อะไหล่หมวดที่เปิด track_serial · ใส่ได้หลังเบิก ไม่เกินจำนวนที่เบิก (ปิดบิลแล้ว = จำนวนที่ใช้) -----
+const tracks = (l) => issuable(l) && !!l.product?.category?.track_serial && !!l.order_item_id;
+const itemOf = (l) => (props.job.order?.items || []).find((x) => x.id === l.order_item_id);
+const snSold = (l) => (itemOf(l)?.serials || []).filter((s) => s.status === 'sold');
+const snNeed = (l) => (props.job.closed_at ? (l.used_qty ?? l.issued_qty ?? 0) : (l.issued_qty || 0));
+const snLeft = (l) => Math.max(snNeed(l) - snSold(l).length, 0);
+const snText = (l) => snSold(l).map((s) => s.serial).join(', ');
+// ส่งรถแล้ว server ไม่รับที่หน้างาน (JOB_CLOSED) → แก้ที่หน้าบิล
+const canSerial = computed(() => canIssue.value && !['delivered', 'cancelled'].includes(props.job.repair_status));
+const sn = ref({ show: false });
+const snBox = ref([]);
+function openSerials(l) {
+  const have = snSold(l).map((s) => s.serial);
+  sn.value = { show: true, line: l, list: Array.from({ length: Math.max(snNeed(l), have.length) }, (_, k) => have[k] || '') };
+  nextTick(() => { const k = sn.value.list.findIndex((v) => !v); snBox.value[k < 0 ? 0 : k]?.focus(); });
+}
+function saveSerials() {
+  run(() => api.put(`/jobs/${props.job.id}/serials`, { estimate_line_id: sn.value.line.id, serials: sn.value.list })).then((ok) => { if (ok) sn.value.show = false; });
+}
+// เครื่องยิงบาร์โค้ดส่ง Enter ท้ายเลข → ไปช่องถัดไป · ช่องสุดท้าย = บันทึก
+function snEnter(k) {
+  if (k < sn.value.list.length - 1) snBox.value[k + 1]?.focus();
+  else saveSerials();
+}
+// คืนอะไหล่จนเหลือน้อยกว่าจำนวนเลข → ต้องลบเลขของชิ้นที่คืนก่อน (server ตอบ SERIALS_OVER)
+const issSnBlock = computed(() => {
+  const x = iss.value;
+  if (!x.show || x.dir > 0 || !tracks(x.line)) return null;
+  const n = snSold(x.line).length;
+  const m = (x.line.issued_qty || 0) - (Number(x.qty) || 0);
+  return n > m ? { n, m: Math.max(m, 0) } : null;
+});
 
 // ประวัติเบิก/คืน: server เก็บแถวละล็อต — รวมแถวของการกดครั้งเดียวกัน (บรรทัด+ทิศ+ผู้ทำ+เวลาเดียวกัน) ให้อ่านเป็นรายการเดียว
 const issueHistory = computed(() => {
@@ -121,7 +174,9 @@ function pickService(id) {
   f.value.warranty_km = f.value.is_diagnosis ? 0 : s.warranty_km || 0;
   if (f.value.pricing === 'hourly' && !f.value.qty) f.value.qty = '1';
 }
-function pickProduct(p) { f.value.product = p; f.value.description = ''; f.value.unit_price_thb = null; }
+// ราคาตั้งของลูกค้าคนนี้ (ระดับราคา, ไม่มี = ปลีก) — เหมือน server: ระดับนั้นไม่มีราคาใช้ปลีก · ไม่มีราคาเลย = ว่าง + เตือน
+const listPrice = (p) => { const v = p?.['price_' + (props.job.customer?.price_level || 'retail')]; return v > 0 ? v : (p?.price_retail > 0 ? p.price_retail : null); };
+function pickProduct(p) { f.value.product = p; f.value.description = ''; f.value.unit_price_thb = listPrice(p); }
 function setType(v) {
   if (!v) return;
   const { id, claim, warranty_id } = f.value;
@@ -177,6 +232,11 @@ const waPhone = computed(() => {
   if (p.startsWith('0')) p = `856${p.slice(1)}`; // เบอร์ลาวขึ้นต้น 0 → รหัสประเทศ 856
   return p;
 });
+// เมนู ສົ່ງ / ພິມ: ใบเสนอราคา PDF (เห็นราคาเท่านั้น) + ข้อความ WhatsApp
+const sendItems = computed(() => [
+  ...(showPrice ? [{ icon: 'mdi-file-document-outline', title: t('est.printQuote'), testid: 'est-quote', onClick: openQuote }] : []),
+  { icon: 'mdi-whatsapp', title: t('est.whatsapp'), subtitle: waPhone.value ? '' : t('est.noPhone'), disabled: !waPhone.value, testid: 'est-wa', onClick: sendWhatsApp },
+]);
 function sendWhatsApp() {
   const shop = app.settings?.shop_name || '';
   const rows = pending.value.map((l, i) => `${i + 1}. ${l.description}${l.is_diagnosis ? ` (${t('est.diag')})` : ''}${l.line_type === 'customer_part' ? ` (${t('est.type.customer_part')})` : ` — ฿${thb(l.line_total_thb)}`}${l.is_diagnosis && l.scope ? `\n   ${t('est.scope')}: ${l.scope}` : ''}`);
@@ -187,29 +247,33 @@ function sendWhatsApp() {
 
 // ----- ใบเสนอราคา A4 (รายการที่รอลูกค้าตอบ) — พิมพ์ / บันทึก PDF ส่งลูกค้า · หน้าจอเท่านั้น ใช้ยอดจาก server -----
 const printDoc = ref(null);
+const { docLang, docPick, dt } = useDocLang(); // ภาษาเอกสาร (กฎ D53)
+let lastPrint = null; // เปลี่ยนภาษาในหน้าต่างพิมพ์ → สร้างเอกสารใหม่
+watch(docLang, () => { if (printDoc.value && lastPrint) lastPrint(); });
 const doPrint = () => window.print();
 const quoteText = computed(() => [app.settings?.shop_name, `${t('doc.quotation')} ${props.job.number} · ${t('c.total')} ฿${thb(sum('pending'))}`, t('est.waAsk')].filter(Boolean).join('\n'));
 function openQuote() {
+  lastPrint = () => openQuote();
   const x = props.job;
   const rows = pending.value.map((l, k) => {
     const own = l.line_type === 'customer_part';
-    const tag = l.is_diagnosis ? ` (${t('est.diag')})` : own ? ` (${t('est.type.customer_part')})` : '';
+    const tag = l.is_diagnosis ? ` (${dt('est.diag')})` : own ? ` (${dt('est.type.customer_part')})` : '';
     return {
-      no: k + 1, description: `${l.description}${tag}${l.is_diagnosis && l.scope ? `\n${t('est.scope')}: ${l.scope}` : ''}`,
-      qty: l.pricing === 'hourly' ? `${l.qty} ${t('est.h')}` : num(l.qty),
+      no: k + 1, description: `${l.description}${tag}${l.is_diagnosis && l.scope ? `\n${dt('est.scope')}: ${l.scope}` : ''}`,
+      qty: l.pricing === 'hourly' ? `${l.qty} ${dt('est.h')}` : num(l.qty),
       price: own ? '–' : thb(l.unit_price_thb), discount: l.discount_thb ? thb(l.discount_thb) : '', total: own ? '–' : thb(l.line_total_thb),
     };
   });
   printDoc.value = {
-    title: t('doc.quotation'), number: x.number,
-    party: { label: t('doc.signCustomer'), name: x.customer?.name, lines: [x.customer?.phone, [plateOf(x.vehicle), carOf(x.vehicle)].filter(Boolean).join(' · ')] },
-    meta: [[t('c.date'), date(new Date())], [t('rp.odometerIn'), x.odometer_in != null ? `${num(x.odometer_in)} km` : '']],
-    columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'description', title: t('c.item') }, { key: 'qty', title: t('c.qty'), align: 'r' },
-      { key: 'price', title: t('est.unitPrice'), align: 'r' }, ...(rows.some((r) => r.discount) ? [{ key: 'discount', title: t('c.discount'), align: 'r' }] : []), { key: 'total', title: t('c.amount'), align: 'r' }],
+    title: dt('doc.quotation'), number: x.number,
+    party: { label: dt('doc.signCustomer'), name: x.customer?.name, lines: [x.customer?.phone, [plateOf(x.vehicle), carOf(x.vehicle)].filter(Boolean).join(' · ')] },
+    meta: [[dt('c.date'), date(new Date())], [dt('rp.odometerIn'), x.odometer_in != null ? `${num(x.odometer_in)} km` : '']],
+    columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'description', title: dt('c.item') }, { key: 'qty', title: dt('c.qty'), align: 'r' },
+      { key: 'price', title: dt('est.unitPrice'), align: 'r' }, ...(rows.some((r) => r.discount) ? [{ key: 'discount', title: dt('c.discount'), align: 'r' }] : []), { key: 'total', title: dt('c.amount'), align: 'r' }],
     rows,
-    totals: [[t('c.total'), `฿${thb(sum('pending'))}`, true]],
-    note: [`${t('rp.symptom')}: ${x.symptom || ''}`, t('est.waAsk')].join('\n'),
-    signatures: [t('doc.signCustomer'), t('rc.signShop')],
+    totals: [[dt('c.total'), `฿${thb(sum('pending'))}`, true]],
+    note: [`${dt('rp.symptom')}: ${x.symptom || ''}`, dt('est.waAsk')].join('\n'),
+    signatures: [dt('doc.signCustomer'), dt('rc.signShop')],
   };
 }
 
@@ -220,6 +284,7 @@ function openAnswer() {
 }
 const setAll = (v) => { for (const k of Object.keys(a.value.decision)) a.value.decision[k] = v; };
 const aApproved = computed(() => pending.value.filter((l) => a.value.decision?.[l.id]).reduce((s, l) => s + (l.line_total_thb || 0), 0));
+const aZero = computed(() => pending.value.filter((l) => a.value.decision?.[l.id] && l.line_type !== 'customer_part' && !l.warranty_id && !l.line_total_thb).length); // ลืมใส่ราคา: เตือน ไม่บล็อก (ทำฟรีได้)
 const aDeclined = computed(() => pending.value.filter((l) => !a.value.decision?.[l.id]).reduce((s, l) => s + (l.line_total_thb || 0), 0));
 const limitOn = computed(() => meta.value.extra_auto_approve_thb > 0 && (props.job.approvals || []).length > 0);
 const channels = computed(() => ['in_store', 'whatsapp', ...(limitOn.value ? ['within_limit'] : [])]);
@@ -239,21 +304,29 @@ function saveAnswer() {
   const url = `/jobs/${props.job.id}/estimate-approvals`;
   run(() => (x.file ? api.upload(url, x.file, { data: JSON.stringify(data) }) : api.post(url, data)), t('est.saved')).then((ok) => { if (ok) a.value.show = false; });
 }
+defineExpose({ openAdd, openAnswer }); // ปุ่มหลักหัวหน้างานเรียกหน้าต่างเดียวกัน
 </script>
 
 <template>
   <section class="card card-pad">
-    <div class="d-flex align-center ga-2 flex-wrap mb-3">
+    <div class="sec-head d-flex align-center ga-2 flex-wrap mb-3">
       <div class="section-title mb-0">{{ $t('est.title') }}</div>
       <v-spacer />
-      <v-btn v-if="manage && open" variant="text" color="primary" prepend-icon="mdi-stethoscope" @click="openAddDiagnosis">{{ $t('est.addDiag') }}</v-btn>
-      <v-btn v-if="manage && open" variant="text" color="primary" prepend-icon="mdi-plus" @click="openAdd">{{ $t('est.addLine') }}</v-btn>
-      <v-btn
-        v-if="manage && open && pending.length" variant="outlined" prepend-icon="mdi-whatsapp" :disabled="!waPhone"
-        :title="waPhone ? $t('est.waHint') : $t('est.noPhone')" @click="sendWhatsApp"
-      >{{ $t('est.whatsapp') }}</v-btn>
-      <v-btn v-if="manage && open && pending.length && showPrice" variant="outlined" prepend-icon="mdi-file-document-outline" @click="openQuote">{{ $t('est.printQuote') }}</v-btn>
-      <v-btn v-if="manage && open && pending.length" variant="flat" color="primary" prepend-icon="mdi-check-decagram-outline" @click="openAnswer">{{ $t('est.record') }}</v-btn>
+      <!-- ลำดับตามความสำคัญ: เพิ่มรายการ (ค่ากวดวิเคราะอยู่ใน ▾) · ส่ง/พิมพ์รวมเมนูเดียว · ปุ่มหลัก = บันทึกคำตอบลูกค้า -->
+      <v-btn-group v-if="manage && open" variant="outlined" divided density="comfortable" class="add-split">
+        <v-btn prepend-icon="mdi-plus" data-testid="est-add" @click="openAdd">{{ $t('est.addLine') }}</v-btn>
+        <v-menu location="bottom end">
+          <template #activator="{ props: mp }">
+            <v-btn v-bind="mp" icon="mdi-menu-down" size="small" :aria-label="$t('c.moreOptions')" data-testid="est-add-more" />
+          </template>
+          <v-list density="compact">
+            <v-list-item prepend-icon="mdi-plus" :title="$t('est.addLine')" @click="openAdd" />
+            <v-list-item prepend-icon="mdi-stethoscope" :title="$t('est.addDiag')" data-testid="est-add-diag" @click="openAddDiagnosis" />
+          </v-list>
+        </v-menu>
+      </v-btn-group>
+      <SendMenu v-if="manage && open && pending.length" testid="est-send" :items="sendItems" />
+      <v-btn v-if="manage && open && pending.length" class="sec-main" variant="tonal" color="primary" prepend-icon="mdi-check-decagram-outline" @click="openAnswer">{{ $t('est.record') }}</v-btn>
     </div>
 
     <div v-if="!lines.length" class="empty muted">{{ $t('est.empty') }}</div>
@@ -263,8 +336,8 @@ function saveAnswer() {
         <div v-for="l in rows" :key="l.id" class="line" :class="{ declined: l.status === 'declined' }">
           <span class="ic-tile" :class="l.line_type === 'customer_part' ? 'tone-violet' : l.line_type === 'part' ? 'tone-info' : 'tone-primary'"><v-icon :icon="TYPE_ICON[l.line_type]" /></span>
           <div class="min0">
-            <div class="font-weight-medium ell">{{ l.description }}</div>
-            <div class="small muted ell">
+            <div class="font-weight-medium wrap">{{ l.description }}</div>
+            <div class="small muted wrap meta">
               <span v-if="l.warranty_id" class="claim" :title="claimOf(l) ? warrantyLabel(claimOf(l)) : ''">{{ $t('rc.claimTag') }}<template v-if="claimOf(l)?.job"> {{ claimOf(l).job.number }}</template></span>
               <span v-if="l.is_diagnosis" class="claim diag">{{ $t('est.diag') }}</span>
               {{ $t(`est.type.${l.line_type}`) }}<template v-if="l.product?.sku"> · {{ l.product.sku }}</template>
@@ -281,10 +354,19 @@ function saveAnswer() {
               <span class="bar" :aria-label="$t('rc.issued', { a: l.issued_qty || 0, b: l.qty })"><span :style="{ width: `${Math.min(100, ((l.issued_qty || 0) / l.qty) * 100)}%` }" :class="{ full: (l.issued_qty || 0) >= l.qty }" /></span>
               <span class="small" :class="(l.issued_qty || 0) >= l.qty ? 'text-success' : 'muted'">{{ $t('rc.issued', { a: l.issued_qty || 0, b: l.qty }) }}</span>
               <span v-if="onHand(l) != null && open" class="small muted">· {{ $t('rc.onHand', { n: num(onHand(l)) }) }}</span>
-              <template v-if="canIssue && open">
-                <v-btn v-if="(l.issued_qty || 0) < l.qty" size="small" variant="tonal" color="primary" prepend-icon="mdi-tray-arrow-up" class="ml-1" @click="openIssue(l, 1)">{{ $t('rc.issue') }}</v-btn>
+              <span v-if="l.part_status" class="chip sm" :class="`tone-${PART_TONE[partState(l)]}`" data-testid="part-status">{{ $t(`pr.st.${partState(l)}`) }}</span>
+              <v-btn v-if="canAsk && open && (l.issued_qty || 0) + waiting(l) < l.qty" size="small" variant="tonal" color="primary" prepend-icon="mdi-hand-extended-outline" class="ml-1" @click="openIssue(l, 2)">{{ $t('pr.ask') }}</v-btn>
+              <template v-if="canTake && open">
+                <v-btn v-if="(l.issued_qty || 0) + waiting(l) < l.qty" size="small" variant="tonal" color="primary" prepend-icon="mdi-tray-arrow-up" class="ml-1" @click="openIssue(l, 1)">{{ $t('rc.issue') }}</v-btn>
                 <v-btn v-if="l.issued_qty > 0" size="small" variant="text" prepend-icon="mdi-tray-arrow-down" @click="openIssue(l, -1)">{{ $t('rc.return') }}</v-btn>
               </template>            </div>
+            <div v-if="tracks(l) && (snNeed(l) || snSold(l).length)" class="sn-row small" data-testid="sn-row">
+              <v-icon icon="mdi-barcode" size="14" class="muted" />
+              <span v-if="snText(l)" class="num">{{ $t('sn.label') }}: {{ snText(l) }}</span>
+              <span v-if="snLeft(l)" class="sn-miss">{{ $t('sn.missing', { n: snLeft(l) }) }}</span>
+              <v-btn v-if="canSerial && snNeed(l)" size="x-small" variant="tonal" :color="snLeft(l) ? 'warning' : undefined" class="sn-btn" @click="openSerials(l)">{{ snText(l) ? $t('sn.edit') : $t('sn.add') }}</v-btn>
+              <router-link v-else-if="job.repair_status === 'delivered' && job.order_id && showPrice" :to="`/orders/${job.order_id}`" class="muted tap-link">{{ $t('sn.billAfter') }}</router-link>
+            </div>
           </div>
           <span class="chip" :class="`tone-${STATUS_TONE[l.status]}`">{{ $t(`est.status.${l.status}`) }}</span>
           <span v-if="showPrice" class="amt">
@@ -307,6 +389,12 @@ function saveAnswer() {
       </div>
       <div v-if="job.closed_at" class="small muted mt-2"><v-icon icon="mdi-lock-outline" size="14" /> {{ $t('rc.billClosedHint') }}</div>
       <div v-else-if="manage && lines.some((l) => l.status !== 'pending')" class="small muted mt-2">{{ $t('est.lockedHint') }}</div>
+    </template>
+
+    <template v-if="requestRows.length">
+      <div class="section-title mt-5 mb-1">{{ $t('pr.title') }}</div>
+      <div v-if="canAsk && !job.closed_at" class="small muted">{{ $t('pr.returnHint') }}</div>
+      <PartRequestList :rows="requestRows" @changed="(x) => emit('changed', x)" />
     </template>
 
     <template v-if="(job.part_issues || []).length">
@@ -385,7 +473,7 @@ function saveAnswer() {
               <div class="span2">
                 <ProductPicker v-if="!f.product" @pick="pickProduct" />
                 <div v-else class="picked">
-                  <div class="min0"><div class="font-weight-medium ell">{{ f.product.name }}</div><div class="small muted">{{ f.product.sku }}<template v-if="f.product.stock_qty != null"> · {{ $t('est.inStock', { n: f.product.stock_qty }) }}</template></div></div>
+                  <div class="min0"><div class="font-weight-medium wrap">{{ f.product.name }}</div><div class="small muted">{{ f.product.sku }}<template v-if="f.product.stock_qty != null"> · {{ $t('est.inStock', { n: f.product.stock_qty }) }}</template></div></div>
                   <v-btn v-if="!f.id" icon="mdi-close" size="small" variant="text" :aria-label="$t('c.delete')" @click="f.product = null" />
                 </div>
               </div>
@@ -401,7 +489,7 @@ function saveAnswer() {
             />
             <MoneyInput
               v-if="f.line_type !== 'customer_part' && !f.claim" v-model="f.unit_price_thb" satang suffix="THB" :label="hourly ? $t('est.rate') : $t('est.unitPrice')"
-              :hint="f.line_type === 'part' ? $t('est.priceAuto') : hourly && !(f.unit_price_thb > 0) && !(meta.hourly_rate_thb > 0) ? $t('est.rateNotSet') : ''" persistent-hint
+              :hint="f.line_type === 'part' ? (!f.product ? '' : listPrice(f.product) == null ? $t('est.noListPrice') : $t('est.priceAuto')) : hourly && !(f.unit_price_thb > 0) && !(meta.hourly_rate_thb > 0) ? $t('est.rateNotSet') : ''" persistent-hint
             />
             <MoneyInput v-if="f.line_type !== 'customer_part' && !f.claim" v-model="f.discount_thb" satang suffix="THB" :label="$t('c.discount')" />
             <template v-if="f.line_type === 'labor' && !f.claim && !f.is_diagnosis">
@@ -423,26 +511,50 @@ function saveAnswer() {
     <!-- เบิก / คืนอะไหล่ -->
     <v-dialog v-model="iss.show" max-width="440" persistent>
       <v-card v-if="iss.show">
-        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ iss.dir > 0 ? $t('rc.issueTitle') : $t('rc.returnTitle') }}</v-card-title>
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ iss.dir === 2 ? $t('pr.askTitle') : iss.dir > 0 ? $t('rc.issueTitle') : $t('rc.returnTitle') }}</v-card-title>
         <v-card-text class="px-5">
           <div class="picked mb-4">
             <div class="min0">
-              <div class="font-weight-medium ell">{{ iss.line.description }}</div>
+              <div class="font-weight-medium wrap">{{ iss.line.description }}</div>
               <div class="small muted">{{ iss.line.product?.sku }} · {{ $t('rc.issued', { a: iss.line.issued_qty || 0, b: iss.line.qty }) }}<template v-if="onHand(iss.line) != null"> · {{ $t('rc.onHand', { n: num(onHand(iss.line)) }) }}</template></div>
             </div>
           </div>
           <v-select
-            v-if="iss.dir > 0 && !jobWarehouse && warehouses.length > 1" v-model="iss.warehouse_id" :items="warehouses" item-title="name" item-value="id" :label="$t('rc.warehouse')" class="mb-2"
+            v-if="iss.dir === 1 && !jobWarehouse && warehouses.length > 1" v-model="iss.warehouse_id" :items="warehouses" item-title="name" item-value="id" :label="$t('rc.warehouse')" class="mb-2"
           />
           <v-text-field
             v-model="iss.qty" :label="`${$t('c.qty')} *`" inputmode="numeric" autofocus
             :hint="iss.dir > 0 ? $t('rc.maxIssue', { n: iss.max, a: iss.line.qty }) : $t('rc.maxReturn', { n: iss.max })" persistent-hint
-            :error-messages="iss.qty !== '' && !issQtyOk ? [' '] : []" @keydown.enter="issQtyOk && !busy && saveIssue()"
+            :error-messages="iss.qty !== '' && !issQtyOk ? [' '] : []" @keydown.enter="issQtyOk && !busy && !issSnBlock && saveIssue()"
           />
+          <div v-if="issSnBlock" class="alert-soft mt-3" data-testid="sn-return-first">
+            <v-icon icon="mdi-barcode" size="16" />
+            <span class="flex-grow-1">{{ $t('sn.returnFirst', issSnBlock) }}</span>
+            <v-btn size="small" variant="tonal" color="warning" @click="iss.show = false; openSerials(iss.line)">{{ $t('sn.edit') }}</v-btn>
+          </div>
         </v-card-text>
         <v-card-actions class="px-5 pb-4">
           <v-spacer /><v-btn variant="text" @click="iss.show = false">{{ $t('c.cancel') }}</v-btn>
-          <v-btn variant="flat" color="primary" :disabled="!issQtyOk" :loading="busy" @click="saveIssue">{{ iss.dir > 0 ? $t('rc.issue') : $t('rc.return') }}</v-btn>
+          <v-btn variant="flat" color="primary" :disabled="!issQtyOk || !!issSnBlock" :loading="busy" @click="saveIssue">{{ iss.dir === 2 ? $t('pr.ask') : iss.dir > 0 ? $t('rc.issue') : $t('rc.return') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- เลข S/N ต่อชิ้น (C62) -->
+    <v-dialog v-model="sn.show" max-width="480">
+      <v-card v-if="sn.show">
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('sn.title') }}</v-card-title>
+        <v-card-subtitle class="px-5 wrap">{{ sn.line.description }} · {{ sn.line.product?.sku }}</v-card-subtitle>
+        <v-card-text class="px-5">
+          <div class="small muted mb-3">{{ $t('sn.hint') }}</div>
+          <v-text-field
+            v-for="(v, k) in sn.list" :key="k" :ref="(el) => { snBox[k] = el; }" v-model="sn.list[k]" :label="$t('sn.piece', { n: k + 1 })"
+            prepend-inner-icon="mdi-barcode-scan" maxlength="80" class="num" :data-testid="`sn-input-${k}`" data-enter-own @keydown.enter.prevent="snEnter(k)"
+          />
+        </v-card-text>
+        <v-card-actions class="px-5 pb-4">
+          <v-spacer /><v-btn variant="text" @click="sn.show = false">{{ $t('c.cancel') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" @click="saveSerials">{{ $t('c.save') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -458,7 +570,7 @@ function saveAnswer() {
             <v-btn size="small" variant="text" @click="setAll(false)">{{ $t('est.declineAll') }}</v-btn>
           </div>
           <div v-for="l in pending" :key="l.id" class="ans">
-            <div class="min0"><div class="font-weight-medium ell">{{ l.description }}</div><div class="small muted">{{ $t(`est.type.${l.line_type}`) }} · {{ qtyText(l) }}</div></div>
+            <div class="min0"><div class="font-weight-medium wrap">{{ l.description }}</div><div class="small muted">{{ $t(`est.type.${l.line_type}`) }} · {{ qtyText(l) }}</div></div>
             <span class="amt">{{ l.line_type === 'customer_part' ? '–' : `฿${thb(l.line_total_thb)}` }}</span>
             <v-btn-toggle v-model="a.decision[l.id]" mandatory divided variant="outlined" density="compact">
               <v-btn :value="true" color="success" size="small">{{ $t('est.status.approved') }}</v-btn>
@@ -469,6 +581,7 @@ function saveAnswer() {
             <div><span class="muted">{{ $t('est.sumApproved') }}</span><b class="num">฿{{ thb(aApproved) }}</b></div>
             <div><span class="muted">{{ $t('est.sumDeclined') }}</span><span class="num muted">฿{{ thb(aDeclined) }}</span></div>
           </div>
+          <div v-if="aZero" class="alert-soft zero mt-3" role="alert" data-testid="zero-price"><v-icon icon="mdi-alert-outline" size="18" />{{ $t('est.zeroPrice', { n: aZero }) }}</div>
 
           <div class="lbl mt-4">{{ $t('est.channel') }}</div>
           <v-radio-group v-model="a.channel" inline hide-details density="compact" color="primary">
@@ -496,10 +609,12 @@ function saveAnswer() {
 
     <v-dialog :model-value="!!printDoc" max-width="900" class="dlg-view" @update:model-value="(v) => { if (!v) printDoc = null; }">
       <v-card v-if="printDoc">
-        <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" /></v-card-text>
+        <v-card-text class="pa-4"><PrintDoc v-bind="printDoc" :locale="docLang" /></v-card-text>
         <v-card-actions class="px-5 pb-4 no-print">
-          <DocShare :doc="printDoc" :phone="job.customer?.phone || ''" :text="quoteText" />
-          <v-spacer /><v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
+          <DocLangToggle :model-value="docLang" @update:model-value="docPick = $event" />
+          <v-spacer />
+          <DocShare :doc="printDoc" :phone="job.customer?.phone || ''" :to="job.customer?.name || ''" :text="quoteText" />
+          <v-btn variant="text" @click="printDoc = null">{{ $t('c.close') }}</v-btn>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-printer-outline" @click="doPrint">{{ $t('c.print') }}</v-btn>
         </v-card-actions>
       </v-card>
@@ -525,6 +640,8 @@ function saveAnswer() {
 .form > * { align-self: start; }
 .span2 { grid-column: span 2; }
 .types { flex-wrap: wrap; height: auto !important; }
+.types :deep(.v-btn) { height: 40px; }
+.alert-soft.zero { color: var(--c-warning); background: var(--c-warning-soft); font-size: var(--fs-sm); }
 .picked { display: flex; align-items: center; gap: var(--sp-2); border: 1px solid var(--c-border); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
 .alert-soft { display: flex; gap: var(--sp-2); align-items: center; font-size: var(--fs-xs); color: var(--c-muted); background: var(--c-hover); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
 .total { font-size: var(--fs-md); }
@@ -540,11 +657,18 @@ function saveAnswer() {
 .claim-box { border: 1px solid var(--c-border); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
 .claim.diag { background: var(--c-info-soft); color: var(--c-info); }
 .wrap { white-space: normal; overflow-wrap: anywhere; }
+.sn-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; overflow-wrap: anywhere; }
+.sn-miss { color: var(--c-warning); font-weight: 600; }
+@media (max-width: 700px) { .sn-btn { min-height: 40px; } } /* ปุ่มมือถือ ≥ 40px */
 @media (max-width: 600px) {
-  .line { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .line .chip { grid-column: 2; justify-self: start; }
-  .line .amt { grid-column: 3; grid-row: 1; }
-  .line .acts { grid-column: 3; }
+  /* มือถือ: ชื่อ+รายละเอียดเต็มความกว้าง (เดิมถูกบีบเหลือ ~150px ตัดชื่อ) · สถานะ | ยอด แถวล่าง · ปุ่มแก้/ลบ ใต้สุด */
+  .line { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: var(--sp-2); align-items: start; }
+  .line .min0 { grid-column: 2 / -1; }
+  .line .meta { white-space: normal; overflow-wrap: anywhere; }
+  .line .chip { grid-column: 2; grid-row: 2; justify-self: start; align-self: center; }
+  .line .amt { grid-column: 3; grid-row: 2; align-self: center; min-width: 0; }
+  .line .acts { grid-column: 2 / -1; grid-row: 3; }
+  .line .acts:empty { display: none; }
   .ans { grid-template-columns: minmax(0, 1fr) auto; }
   .ans .v-btn-group { grid-column: span 2; }
   .form { grid-template-columns: minmax(0, 1fr); } .span2 { grid-column: auto; }

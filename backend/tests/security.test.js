@@ -79,7 +79,7 @@ before(async () => {
   await ok('accountant', 'post', '/rates', { currency: 'LAK', rate: 600 });
   S.wh = (await ok('owner', 'get', '/warehouses')).rows[0];
   S.wh2 = await ok('owner', 'post', '/warehouses', { code: 'WH2', name: 'Second' });
-  S.cust = await ok('sales', 'post', '/customers', { name: 'Sec Customer', phone: '020-111' });
+  S.cust = await ok('sales', 'post', '/customers', { name: 'Sec Customer', phone: '020 1111 0111' });
   S.car = await ok('sales', 'post', '/vehicles', { customer_id: S.cust.id, brand: 'Toyota', model: 'Vigo', plate: 'SEC 1' });
   S.p = await ok('owner', 'post', '/products', { name: 'Sec Part', price_retail: 100000, price_dealer: 60000, cost_price: 50000 });
   S.p2 = await ok('owner', 'post', '/products', { name: 'Sec Race', price_retail: 50000 });
@@ -212,13 +212,13 @@ test('D: แก้ราคา/ส่วนลด/ยอดจ่ายใน re
   const line = (await q('SELECT exchange_rate, amount_thb FROM payment_lines WHERE currency = "USD" ORDER BY id DESC LIMIT 1'))[0];
   rec('D-PAY-05', 'Money tamper', 'USD line uses shop rate 33.5 not client rate', 'amount_thb 3350', line, Number(line.amount_thb) === 3350 || Number(line.amount_thb) === 33.5);
   // SEC-01 ระดับราคาลูกค้า: ฝ่ายขายตั้ง dealer ไม่ได้ · ผู้จัดการตั้งได้และบิลได้ราคาตัวแทน
-  await probe('D-LEVEL-01', 'Money tamper', 'sales creates customer with price_level=dealer', 'sales', 'post', '/customers', { name: 'Sec Dealer by sales', phone: '020-9', price_level: 'dealer' }, 403, 'PRICE_LEVEL_DENIED');
+  await probe('D-LEVEL-01', 'Money tamper', 'sales creates customer with price_level=dealer', 'sales', 'post', '/customers', { name: 'Sec Dealer by sales', phone: '020 9999 0009', price_level: 'dealer' }, 403, 'PRICE_LEVEL_DENIED');
   await probe('D-LEVEL-02', 'Money tamper', 'sales changes existing customer to wholesale', 'sales', 'put', `/customers/${S.cust.id}`, { price_level: 'wholesale' }, 403, 'PRICE_LEVEL_DENIED');
   await probe('D-LEVEL-03', 'Money tamper', 'sales edits customer name sending same retail level (no false block)', 'sales', 'put', `/customers/${S.cust.id}`, { name: 'Sec Customer', price_level: 'retail', credit_limit: 0, credit_days: 0 }, 200);
-  const dealer = await probe('D-LEVEL-04', 'Money tamper', 'manager creates dealer customer (authorized)', 'manager', 'post', '/customers', { name: 'Sec Dealer by manager', phone: '020-8', price_level: 'dealer' }, 200);
+  const dealer = await probe('D-LEVEL-04', 'Money tamper', 'manager creates dealer customer (authorized)', 'manager', 'post', '/customers', { name: 'Sec Dealer by manager', phone: '020 8888 0008', price_level: 'dealer' }, 200);
   res = await call('sales', 'post', '/sales-orders', { customer_id: dealer.body.id, items: [{ item_type: 'product', product_id: S.p.id, qty: 1 }] });
   rec('D-LEVEL-05', 'Money tamper', 'sales bills approved dealer at dealer price 600', 'total 60000', `${res.status} total ${res.body.total_thb}`, res.status === 200 && res.body.total_thb === 60000);
-  await probe('D-LEVEL-06', 'Money tamper', 'sales edits dealer customer phone, level unchanged', 'sales', 'put', `/customers/${dealer.body.id}`, { phone: '020-7', price_level: 'dealer' }, 200);
+  await probe('D-LEVEL-06', 'Money tamper', 'sales edits dealer customer phone, level unchanged', 'sales', 'put', `/customers/${dealer.body.id}`, { phone: '020 7777 0007', price_level: 'dealer' }, 200);
   // SEC-05 วงเงินเครดิต
   await probe('D-CREDIT-01', 'Money tamper', 'sales raises customer credit_limit', 'sales', 'put', `/customers/${S.cust.id}`, { credit_limit: 99999999, credit_days: 365 }, 403, 'CREDIT_TERMS_DENIED');
   await probe('D-CREDIT-02', 'Money tamper', 'sales creates customer with credit_days', 'sales', 'post', '/customers', { name: 'Sec Credit', credit_days: 30 }, 403, 'CREDIT_TERMS_DENIED');
@@ -377,7 +377,7 @@ test('H: SQLi / input แปลก / ช่องทาง error', async () => {
   const err = await call('owner', 'get', '/stock/movements?from=2026-99-99');
   rec('H-ERR-01', 'Error handling', 'error body hides stack / SQL', 'no stack/SQL', short(err.body), !/SELECT|at Object|node_modules/.test(JSON.stringify(err.body)));
   // XSS ที่เก็บในฐาน: ชื่อลูกค้า <script> เก็บได้ แต่หน้าจอต้อง escape (Vue {{ }}) · API ไม่แปลง
-  const x = await ok('sales', 'post', '/customers', { name: '<img src=x onerror=alert(1)>', phone: '1' });
+  const x = await ok('sales', 'post', '/customers', { name: '<img src=x onerror=alert(1)>', phone: '020 1111 0002' });
   rec('H-XSS-01', 'XSS', 'stored script text kept as data (frontend escapes)', 'stored as text', x.name, x.name.startsWith('<img'), 'frontend renders with {{ }} / v-html only on static help');
 });
 

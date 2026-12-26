@@ -28,12 +28,15 @@ const routes = [
       page('customers', 'customers', () => import('./views/CustomersView.vue'), CUSTOMER_READ),
       page('customers/:id', 'customer', () => import('./views/CustomerDetailView.vue'), CUSTOMER_READ, true),
       page('products', 'products', () => import('./views/ProductsView.vue')),
+      page('products/prices', 'prices', () => import('./views/PriceGridView.vue'), ['sales.price_override']), // ตั้งราคาขายหลายรายการ (C63)
+      page('products/warranty', 'warranty-grid', () => import('./views/WarrantyGridView.vue'), ['products.manage']), // ตั้งประกันหลายรายการ (C69)
       page('stock', 'stock', () => import('./views/StockView.vue'), ['stock.view']),
       page('purchases', 'purchases', () => import('./views/PurchasesView.vue'), ['purchase.view']),
       page('purchases/:id', 'purchase', () => import('./views/PurchaseDetailView.vue'), ['purchase.view'], true),
+      page('rfqs/:id', 'rfq', () => import('./views/RfqDetailView.vue'), ['purchase.view'], true),
       page('finance', 'finance', () => import('./views/FinanceView.vue'), ['finance.view']),
       page('accountant-pack', 'accountant-pack', () => import('./views/AccountantPackView.vue'), ['reports.finance']),
-      page('reports', 'reports', () => import('./views/ReportsView.vue'), ['reports.sales', 'stock.view']),
+      page('reports', 'reports', () => import('./views/ReportsView.vue'), ['reports.sales', 'stock.view', 'purchase.view']),
       page('master', 'master', () => import('./views/MasterView.vue'), ['products.manage', 'suppliers.manage', 'stock.manage', 'finance.manage', 'purchase.view']),
       // ศูนย์ช่วยเหลือ (แทนคู่มือเดิม /manual) — ทุกบทบาทเปิดได้ เนื้อหาใน src/help/
       page('help', 'help', () => import('./views/HelpCenterView.vue')),
@@ -48,7 +51,16 @@ const routes = [
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 
-const router = createRouter({ history: createWebHistory(), routes });
+// เปลี่ยนหน้า = เริ่มบนสุด (เดิมค้างตำแหน่งเลื่อนของหน้าก่อน เช่น กด ຕັ້ງລາຄາຂາຍ ท้ายใบรับ แล้วไปโผล่กลางรายการ)
+// ย้อนกลับ = ตำแหน่งเดิม · หน้าเดิมเปลี่ยนแค่ ?tab= / ตัวกรอง = ไม่เลื่อน
+// ข้อมูลโหลดทีหลัง: รอให้หน้ายาวพอก่อนเลื่อนกลับ (สูงสุด ~2 วินาที)
+const waitTall = (saved) => new Promise((done) => {
+  let n = 0;
+  const tick = () => (document.documentElement.scrollHeight >= saved.top + innerHeight || n++ > 40 ? done(saved) : setTimeout(tick, 50));
+  tick();
+});
+const scrollBehavior = (to, from, saved) => (saved ? waitTall(saved) : to.path === from.path ? false : { top: 0 });
+const router = createRouter({ history: createWebHistory(), routes, scrollBehavior });
 
 router.beforeEach((to) => {
   const app = useApp();

@@ -1,8 +1,8 @@
 // จัดซื้อ: PO → รับสินค้า (ครบ/บางส่วน) + ค่าใช้จ่ายนำเข้า → ล็อต FIFO → จ่าย supplier → คืน supplier
 const {
-  Op, tx, Product, Supplier, Warehouse, User, StockLot, StockMovement, PartNumber, SupplierProductCode, SupplierVariantSetting, ProductImage,
+  Op, tx, sequelize, Product, Supplier, Warehouse, User, StockLot, StockMovement, PartNumber, SupplierProductCode, SupplierVariantSetting, ProductImage,
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost,
-  SupplierPayment, SupplierReturn, SupplierReturnItem,
+  SupplierPayment, SupplierReturn, SupplierReturnItem, Rfq, PoItemLink, SalesOrderItem, SalesOrder, Customer, GoodsReceiptIssue,
 } = require('../models');
 const { bad, conflict, notFound } = require('../utils/errors');
 const money = require('../utils/money');
@@ -37,9 +37,12 @@ async function parsePoItems(items, supplier, t) {
     const p = await Product.findByPk(product_id, { transaction: t, include: [{ model: PartNumber, as: 'part_numbers', attributes: ['type', 'part_no', 'is_primary'] }] });
     if (!p) throw bad('INVALID_PRODUCT', `Product ${product_id} not found`);
     const qty = money.int(it.qty, f('qty'), 1, 100000);
-    const unit_price = money.amount(it.unit_price, f('unit_price'), { allowZero: true });
-    const gross = money.dec(unit_price).mul(qty);
+    // ราคาว่าง = ยังไม่ได้ราคาจาก supplier (D44): ยอดบรรทัด 0, ห้ามมีส่วนลด, รับของไม่ได้จนใส่ราคา · 0 = ตั้งใจ (ของแถม)
+    const unpriced = it.unit_price == null || it.unit_price === '';
+    const unit_price = unpriced ? null : money.amount(it.unit_price, f('unit_price'), { allowZero: true });
+    const gross = unpriced ? money.dec(0) : money.dec(unit_price).mul(qty);
     const discount_amount = it.discount_amount == null || it.discount_amount === '' ? '0.00' : money.amount(it.discount_amount, f('discount_amount'), { allowZero: true });
+    if (unpriced && money.dec(discount_amount).gt(0)) throw bad('INVALID_NUMBER', `${f('discount_amount')} needs a unit price`, { field: f('discount_amount') });
     if (money.dec(discount_amount).gt(gross)) throw bad('INVALID_NUMBER', `${f('discount_amount')} is more than the line amount`, { field: f('discount_amount') });
     let tax_rate = '0';
     if (it.tax_rate != null && it.tax_rate !== '') {
@@ -95,7 +98,7 @@ async function refreshLastPrice(supplierId, variantId, t) {
   const st = await SupplierVariantSetting.findOne({ where: { supplier_id: supplierId, variant_id: variantId }, transaction: t });
   const unit = st?.purchase_unit || p?.unit || null;
   const poInc = () => ({ model: PurchaseOrder, as: 'po', where: { supplier_id: supplierId, status: { [Op.ne]: 'cancelled' } }, attributes: ['id', 'order_date', 'currency', 'exchange_rate'] });
-  const itemWhere = { product_id: variantId, purchase_unit: unit };
+  const itemWhere = { product_id: variantId, purchase_unit: unit, unit_price: { [Op.ne]: null } }; // รายการที่ยังไม่มีราคาไม่ใช่ราคาซื้อล่าสุด
   const gri = await GoodsReceiptItem.findOne({
     where: { product_id: variantId }, transaction: t,
     include: [
@@ -166,6 +169,7 @@ function createPO(data, user, t0) {
     }, { transaction: t });
     await PurchaseOrderItem.bulkCreate(items.map((it) => ({ ...dbRow(it), po_id: po.id })), { transaction: t });
     await rememberMappings(supplier, items, t);
+    await require('./purchaseSuggestService').linkItems(po.id, data.items, user, t); // P3: ผูกบิลสั่งจอง
     await common.audit(user, 'create', 'purchase_order', po.id, { number, total, shipping_amount, supplier_charge_amount, currency, ...(data.reorder_of ? { reorder_of: data.reorder_of } : {}) }, t);
     return po.id;
   });
@@ -255,17 +259,29 @@ function receive(poId, data, user, t0) {
     if (!Array.isArray(data.items) || data.items.length === 0) throw bad('NO_ITEMS', 'At least one item is required');
 
     const poItems = await PurchaseOrderItem.findAll({ where: { po_id: po.id }, transaction: t, lock: t.LOCK.UPDATE });
+    // D44: ต้นทุนล็อต/เจ้าหนี้มาจากราคาใน PO → ทุกรายการต้องมีราคาก่อนรับ (ค่าขนส่งกระจายตามมูลค่าทั้งใบด้วย)
+    const unpricedItems = poItems.filter((x) => x.unit_price === null);
+    if (unpricedItems.length) throw conflict('PO_UNPRICED', `Enter prices for ${unpricedItems.length} item(s) before receiving`, { po_item_ids: unpricedItems.map((x) => x.id) });
     const byId = new Map(poItems.map((x) => [x.id, x]));
     const lines = [];
+    const issues = []; // P4 (D46): ของเสีย/ปฏิเสธ ไม่เข้าสต็อก ไม่เป็นเจ้าหนี้ ยังค้างใน PO
     const seen = new Set();
     for (const [i, it] of data.items.entries()) {
       const poItem = byId.get(Number(it.po_item_id));
       if (!poItem) throw bad('INVALID_PO_ITEM', `items[${i}].po_item_id not in this PO`);
       if (seen.has(poItem.id)) throw bad('DUPLICATE_ITEM', 'PO item appears twice');
       seen.add(poItem.id);
-      const qty = money.int(it.qty, `items[${i}].qty`, 1);
-      const open = poItem.qty - poItem.received_qty;
-      if (qty > open) throw conflict('OVER_RECEIPT', `Receiving ${qty} but only ${open} outstanding`, { po_item_id: poItem.id, open });
+      const damaged = it.damaged_qty == null || it.damaged_qty === '' ? 0 : money.int(it.damaged_qty, `items[${i}].damaged_qty`, 0);
+      const rejected = it.rejected_qty == null || it.rejected_qty === '' ? 0 : money.int(it.rejected_qty, `items[${i}].rejected_qty`, 0);
+      const qty = money.int(it.qty ?? 0, `items[${i}].qty`, damaged + rejected > 0 ? 0 : 1);
+      const open = poItem.qty - poItem.received_qty - poItem.closed_qty;
+      if (qty + damaged + rejected > open) throw conflict('OVER_RECEIPT', `Receiving ${qty + damaged + rejected} but only ${open} outstanding`, { po_item_id: poItem.id, open });
+      const issueNote = it.issue_note == null ? '' : String(it.issue_note).trim().slice(0, 255);
+      if (damaged + rejected > 0) {
+        if (!issueNote) throw bad('ISSUE_NOTE_REQUIRED', `items[${i}]: say what was wrong with the damaged/rejected goods`, { field: 'issue_note', po_item_id: poItem.id });
+        issues.push({ poItem, damaged, rejected, note: issueNote });
+      }
+      if (qty === 0) continue;
       // มูลค่าสุทธิของจำนวนที่รับ (หลังส่วนลด + VAT ซื้อ) สกุล PO · stock เข้า = qty หน่วยซื้อ × ตัวคูณ
       const foreign = valueBetween(poItem, poItem.received_qty, poItem.received_qty + qty);
       const stock_qty = qty * (poItem.conversion_factor || 1);
@@ -279,7 +295,7 @@ function receive(poId, data, user, t0) {
     const itemsTotal = poItems.reduce((a, x) => a.add(x.line_total), money.dec(0));
     const receivingQty = new Map(lines.map((l) => [l.poItem.id, l.qty]));
     const receivedAfter = poItems.reduce((a, x) => a.add(lineValue(x, x.received_qty + (receivingQty.get(x.id) || 0))), money.dec(0));
-    const complete = poItems.every((x) => x.received_qty + (receivingQty.get(x.id) || 0) >= x.qty);
+    const complete = lines.length > 0 && poItems.every((x) => x.received_qty + x.closed_qty + (receivingQty.get(x.id) || 0) >= x.qty);
     const allocatedBefore = (await GoodsReceipt.sum('shipping_amount', { where: { po_id: po.id }, transaction: t })) || 0;
     const shipping_amount = shippingShare(po.shipping_amount, itemsTotal, receivedAfter, allocatedBefore, complete);
     const shipping_thb = money.toBase(shipping_amount, po.currency, exchange_rate);
@@ -289,6 +305,7 @@ function receive(poId, data, user, t0) {
     const charge_thb = money.toBase(charge_amount, po.currency, exchange_rate);
 
     const costs = await parseLanded(data.landed_costs, receipt_date, t);
+    if (!lines.length && costs.length) throw bad('NO_GOODS_FOR_COST', 'Landed costs need at least one received item');
     const landedTotal = shipping_thb + charge_thb + costs.reduce((a, c) => a + c.amount_thb, 0);
     const goods_amount = lines.reduce((a, l) => a.add(l.foreign), money.dec(0)).toFixed(2);
     const shares = money.allocate(landedTotal, lines.map((l) => l.goods_thb));
@@ -317,16 +334,41 @@ function receive(poId, data, user, t0) {
       await Product.update({ cost_price: unit_cost_thb }, { where: { id: l.poItem.product_id }, transaction: t });
       receivedForeign = receivedForeign.add(l.foreign);
     }
+    if (issues.length) await GoodsReceiptIssue.bulkCreate(issues.map((x) => ({ receipt_id: receipt.id, po_item_id: x.poItem.id, product_id: x.poItem.product_id, damaged_qty: x.damaged, rejected_qty: x.rejected, note: x.note })), { transaction: t });
     await saveLanded(receipt, costs, user, t);
     for (const pid of new Set(lines.map((l) => l.poItem.product_id))) await refreshLastPrice(po.supplier_id, pid, t);
 
-    const allIn = poItems.every((x) => x.received_qty >= x.qty);
+    const allIn = poItems.every((x) => x.received_qty + x.closed_qty >= x.qty);
+    const anyIn = poItems.some((x) => x.received_qty > 0);
     await po.update({
       received_amount: money.dec(po.received_amount).add(receivedForeign).add(shipping_amount).add(charge_amount).toFixed(2),
-      status: allIn ? 'received' : 'partial',
+      status: allIn ? 'received' : anyIn ? 'partial' : po.status,
     }, { transaction: t });
-    await common.audit(user, 'create', 'goods_receipt', receipt.id, { number, po: po.number }, t);
+    await common.audit(user, 'create', 'goods_receipt', receipt.id, { number, po: po.number, ...(issues.length ? { issues: issues.map((x) => ({ po_item_id: x.poItem.id, damaged: x.damaged, rejected: x.rejected })) } : {}) }, t);
     return receipt.id;
+  });
+}
+
+/**
+ * ปิดส่วนที่ค้าง (P4, กฎ D46/C55): ไม่รอ supplier ส่งของที่เหลือ (รวมของเสีย/ปฏิเสธที่ยังไม่ส่งแทน)
+ * ต้องรับของแล้วอย่างน้อย 1 ครั้ง (ยังไม่รับเลย = ยกเลิก PO) · ต้องใส่เหตุผล · PO เป็น "รับแล้ว" · จ่ายได้เท่าที่รับจริง
+ */
+function closeRemaining(poId, data, user) {
+  return tx(null, async (t) => {
+    const po = await lockPO(poId, t);
+    if (po.status === 'ordered') throw conflict('NOTHING_RECEIVED', 'Nothing received yet — cancel the PO instead');
+    if (po.status !== 'partial') throw conflict('PO_CLOSED', `PO is ${po.status}`);
+    const note = data?.note == null ? '' : String(data.note).trim();
+    if (note.length < 3) throw bad('REASON_REQUIRED', 'Give a reason for closing the outstanding quantity', { field: 'note' });
+    const items = await PurchaseOrderItem.findAll({ where: { po_id: po.id }, transaction: t, lock: t.LOCK.UPDATE });
+    const closed = [];
+    for (const it of items) {
+      const left = it.qty - it.received_qty - it.closed_qty;
+      if (left > 0) { await it.update({ closed_qty: it.closed_qty + left }, { transaction: t }); closed.push({ po_item_id: it.id, qty: left }); }
+    }
+    await po.update({ status: 'received', closed_at: new Date(), closed_by: user.id, close_note: note.slice(0, 255) }, { transaction: t });
+    await common.audit(user, 'close_remaining', 'purchase_order', po.id, { number: po.number, note, closed }, t);
+    return po.id;
   });
 }
 
@@ -417,7 +459,8 @@ function payInner(poId, data, user, client_ref) {
     if (po.status === 'cancelled') throw conflict('PO_CLOSED', 'PO is cancelled');
     const amount = money.amount(data.amount, 'amount');
     const paid = money.dec(po.paid_amount).add(amount);
-    const cap = money.dec(po.total_amount).minus(await returnedValue(po.id, t));
+    // ปิดส่วนที่ค้างแล้ว (P4) → จ่ายได้เท่าที่รับจริง (รวมค่าขนส่ง/ค่าใช้จ่ายที่กระจายแล้ว, หักคืนแล้ว) กฎ C55
+    const cap = po.closed_at ? money.dec(po.received_amount) : money.dec(po.total_amount).minus(await returnedValue(po.id, t));
     if (paid.gt(cap)) {
       const remaining = cap.minus(po.paid_amount);
       throw conflict('OVER_PAYMENT', 'Payment exceeds PO total less returned goods', { remaining: (remaining.gt(0) ? remaining : money.dec(0)).toFixed(2) });
@@ -556,9 +599,15 @@ async function getPO(id) {
     include: [
       { model: Supplier, as: 'supplier' },
       { model: User, as: 'user', attributes: ['id', 'full_name'] },
-      { model: PurchaseOrderItem, as: 'items', include: [{ model: Product, as: 'product', attributes: productAttr, include: [{ model: ProductImage, as: 'images', attributes: ['id', 'path'] }] }] },
+      { model: Rfq, as: 'rfq', attributes: ['id', 'number'] },
+      { model: PurchaseOrderItem, as: 'items', include: [
+        { model: Product, as: 'product', attributes: productAttr, include: [{ model: ProductImage, as: 'images', attributes: ['id', 'path'] }] },
+        { model: PoItemLink, as: 'links', attributes: ['id', 'order_item_id', 'qty'], include: [{ model: SalesOrderItem, as: 'order_item', attributes: ['id', 'qty', 'delivered_qty'],
+          include: [{ model: SalesOrder, as: 'order', attributes: ['id', 'number', 'status'], include: [{ model: Customer, as: 'customer', attributes: ['id', 'name'] }] }] }] },
+      ] },
       { model: GoodsReceipt, as: 'receipts', include: [
         { model: GoodsReceiptItem, as: 'items', include: [{ model: Product, as: 'product', attributes: productAttr }] },
+        { model: GoodsReceiptIssue, as: 'issues', include: [{ model: Product, as: 'product', attributes: productAttr }] },
         { model: LandedCost, as: 'landed_costs' },
         { model: Warehouse, as: 'warehouse', attributes: ['id', 'name'] },
       ] },
@@ -585,8 +634,20 @@ async function listPO(query) {
   const { rows, count } = await PurchaseOrder.findAndCountAll({
     where, limit, offset, order: [['id', 'DESC']],
     include: [{ model: Supplier, as: 'supplier', attributes: ['id', 'code', 'name'] }],
+    // D44: จำนวนรายการที่ยังไม่มีราคา (แสดงป้ายในรายการ PO)
+    attributes: { include: [[sequelize.literal('(SELECT COUNT(*) FROM purchase_order_items poi WHERE poi.po_id = `PurchaseOrder`.`id` AND poi.unit_price IS NULL)'), 'unpriced_count']] },
   });
   return { rows, count, page, limit };
 }
 
-module.exports = { shippingShare, lineValue, refreshLastPrice, addItems, createPO, updatePO, cancelPO, receive, addLandedCosts, pay, voidPayment, refund, returnToSupplier, getPO, listPO, LANDED_TYPES };
+/** แนบรูป/PDF กับใบรับ (P4) — ไฟล์ใหม่แทนไฟล์เดิม · คืน path ไฟล์เดิมให้ controller ลบ */
+async function setReceiptFile(receiptId, url, name, user) {
+  const r = await GoodsReceipt.findByPk(receiptId);
+  if (!r) throw notFound('Goods receipt');
+  const old = r.attachment_url;
+  await r.update({ attachment_url: url, attachment_name: name ? String(name).slice(0, 191) : null });
+  await common.audit(user, 'attach', 'goods_receipt', r.id, { number: r.number, file: name || null });
+  return { po_id: r.po_id, old };
+}
+
+module.exports = { shippingShare, lineValue, refreshLastPrice, addItems, createPO, updatePO, cancelPO, closeRemaining, setReceiptFile, receive, addLandedCosts, pay, voidPayment, refund, returnToSupplier, getPO, listPO, LANDED_TYPES };

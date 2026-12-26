@@ -34,7 +34,8 @@ function searchCustomers(q) {
   }, 250);
 }
 const custTitle = (c) => (c ? `${c.name}${c.phone ? ` · ${c.phone}` : ''}` : '');
-function onCustCreated(c) { customers.value = [c, ...customers.value]; customer.value = c; }
+// ลูกค้าใหม่ในใบรับรถ: งานซ่อมต้องมีรถ → เปิดหน้าต่างเพิ่มรถให้เลย (C67)
+function onCustCreated(c) { customers.value = [c, ...customers.value]; customer.value = c; carDlg.value = true; }
 const vehicles = ref([]);
 const vehicleId = ref(null);
 const carDlg = ref(false);
@@ -256,6 +257,7 @@ async function save() {
 <style scoped>
 .sys-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .sys-chips { flex: 1 1 auto; min-width: 0; }
+.sys-chips :deep(.v-slide-group__container) { mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); } /* ขอบขวาจาง = บอกว่าเลื่อนดูต่อได้ */
 .sys-more { flex: 0 0 auto; }
 .grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
 .form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-3); }

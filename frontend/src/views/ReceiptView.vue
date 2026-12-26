@@ -10,16 +10,19 @@ import { useApp } from '../stores/app';
 import { thb, cur, dateTime, rateLabel } from '../utils/format';
 import D from '../utils/decimal';
 import { hwConfig } from '../utils/hwConfig';
+import { footerText } from '../utils/docLang';
 import { LOGO_RECEIPT } from '../utils/brand';
+import { usePrintWindow } from '../utils/printWindow';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const route = useRoute();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const app = useApp();
 const canPrint = app.can('sales.manage', 'sales.pay');
 // ค่าตั้งอุปกรณ์ (หน้าตั้งค่า › ร้าน): ขนาดกระดาษ, ภาษาใบเสร็จ, แสดงยอดเทียบสกุลอื่น
 const hw = computed(() => hwConfig(app.settings));
 /** คำบนใบเสร็จ: ใช้ภาษาที่ตั้งไว้สำหรับใบเสร็จ (ไม่ตั้ง = ภาษาที่ใช้อยู่) · แถบปุ่มด้านบนยังเป็นภาษาของพนักงาน */
+const footer = computed(() => footerText(app.settings, hw.value.receiptLocale || locale.value)); // ข้อความท้ายบิล (C61) แทนคำขอบใจที่เขียนตายตัว
 const rt = (k, p = {}) => (hw.value.receiptLocale ? t(k, p, { locale: hw.value.receiptLocale }) : t(k, p));
 
 const o = ref(null);
@@ -45,6 +48,7 @@ const fx = computed(() => {
 const qtyText = (i) => `${i.qty}${i.product?.unit ? ` ${i.product.unit}` : ''}`;
 
 // ขนาดกระดาษใบเสร็จใช้เฉพาะหน้านี้ (แบบพิมพ์ A4 ของระบบตั้ง @page A4 ไว้ทั้งแอป)
+const printWin = usePrintWindow();
 let pageStyle;
 onMounted(async () => {
   pageStyle = document.createElement('style');
@@ -55,7 +59,7 @@ onMounted(async () => {
     o.value = await api.get(`/sales-orders/${props.id}`);
     if (o.value.status === 'cancelled') error.value = t('rc.cancelled');
   } catch (e) { error.value = app.errText(e); return; }
-  if (route.query.auto && canPrint && !error.value) doPrint();
+  if (route.query.auto && canPrint && !error.value) { printWin.enable(); doPrint(); } // เปิดจากปุ่มพิมพ์ → พิมพ์เสร็จแล้วปิดหน้าต่างเอง
 });
 onBeforeUnmount(() => pageStyle?.remove());
 
@@ -105,6 +109,7 @@ async function doPrint() {
       <div v-for="i in o.items" :key="i.id" class="item">
         <div class="name">{{ i.description }}</div>
         <div v-if="i.product?.sku" class="sku">{{ i.product.sku }}</div>
+        <div v-if="(i.serials || []).some((x) => x.status === 'sold')" class="sku" data-testid="rc-sn">S/N: {{ i.serials.filter((x) => x.status === 'sold').map((x) => x.serial).join(', ') }}</div>
         <div class="kv"><span>{{ qtyText(i) }} × {{ thb(i.unit_price_thb) }}</span><span>{{ thb(i.line_total_thb) }}</span></div>
         <div v-if="Number(i.discount_thb)" class="kv sub"><span>{{ rt('c.discount') }}</span><span>-{{ thb(i.discount_thb) }}</span></div>
       </div>
@@ -130,8 +135,10 @@ async function doPrint() {
       </template>
       <div v-if="Number(o.balance_thb)" class="kv"><span>{{ rt('rc.balance') }}</span><span>{{ thb(o.balance_thb) }}</span></div>
 
-      <div class="hr" />
-      <div class="c thanks">{{ rt('rc.thanks') }}</div>
+      <template v-if="footer">
+        <div class="hr" />
+        <div class="c thanks" data-testid="rc-footer">{{ footer }}</div>
+      </template>
     </div>
   </div>
 </template>
@@ -159,7 +166,7 @@ async function doPrint() {
 .rc .name { font-weight: 600; overflow-wrap: anywhere; }
 .rc .sku { font-size: 10px; }
 .rc .total { font-size: 15px; font-weight: 700; }
-.rc .thanks { margin-top: 1mm; }
+.rc .thanks { margin-top: 1mm; white-space: pre-line; overflow-wrap: anywhere; }
 @media print {
   .rc-page { padding: 0; background: #fff; min-height: 0; }
   .no-print { display: none !important; }
