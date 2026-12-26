@@ -214,14 +214,14 @@ const SHOTS = [
     await pair('tech-work', [home, repair]);
     await page.getByTestId('tw-finding').click(); await settle(page);
     await page.getByTestId('problem-picks').getByRole('button').first().click();
-    await page.getByTestId('finding-dlg').getByRole('button', { name: 'ເຝົ້າເບິ່ງ' }).click();
+    await page.getByTestId('urg-recommended').click();
     const finding = await snap(page, '', [{ at: '[data-testid=problem-picks]', n: 1 }, { at: '[data-testid=finding-send]', n: 2 }], P);
     await go(page, `/repairs/${G.id}`);
     await page.getByTestId('tw-main').click(); await settle(page);
     const cards = page.getByTestId('tw-test');
-    await cards.nth(0).locator('.pf').nth(1).click(); await cards.nth(0).locator('.pick').first().click();
+    await cards.nth(0).locator('.pf').nth(1).click(); await cards.nth(0).locator('.pt').first().click();
     await cards.nth(1).locator('.pf').first().click();
-    const test = await snap(page, '', [{ at: '[data-testid=tw-test] .two', n: 3 }, { at: '[data-testid=tw-test] .picks', n: 4 }, { at: '[data-testid=tw-main]', n: 5 }], P);
+    const test = await snap(page, '', [{ at: '[data-testid=tw-test] .two', n: 3 }, { at: '[data-testid=tw-test] .pt-grid', n: 4 }, { at: '[data-testid=tw-main]', n: 5 }], P);
     await pair('tech-report-test', [finding, test]);
   }, { width: 390, height: 844, scale: 2 }],
   ['finance', 'owner', async (page) => {

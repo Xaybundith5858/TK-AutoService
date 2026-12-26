@@ -62,10 +62,12 @@ test('whole job by tapping: inspect, report, start, timer, parts, test fail, fix
   // พบปัญหา: ไม่พิมพ์เลย
   await p.getByTestId('tw-finding').click();
   const dlg = p.getByTestId('finding-dlg');
-  await expect(dlg.getByRole('button', { name: 'Brakes' })).toHaveAttribute('aria-pressed', 'true'); // ระบบของงานเลือกไว้ให้
+  await expect(dlg.getByTestId('finding-system')).toContainText('Brakes'); // ระบบของงานเลือกไว้ให้
   await expect(dlg.getByTestId('finding-send')).toBeDisabled();
   await dlg.getByRole('button', { name: 'Brake pads worn' }).click();
-  await dlg.getByRole('button', { name: 'Critical' }).click();
+  await dlg.getByTestId('urg-critical').click();
+  await expect(dlg.getByTestId('finding-send')).toBeDisabled(); // ห้ามขับต้องมีเหตุผล
+  await dlg.getByRole('button', { name: 'Brakes do not hold' }).click();
   await dlg.locator('input[type=file]').setInputFiles(PNG);
   await dlg.locator('.pp-search input').fill(D.part.name);
   await p.locator('.pp-item', { hasText: D.part.name }).click();
@@ -154,7 +156,7 @@ test('lost connection and double taps: nothing is saved twice', async ({ browser
   await p.getByTestId('tw-finding').click();
   const dlg = p.getByTestId('finding-dlg');
   await dlg.getByRole('button', { name: 'Brake noise' }).click();
-  await dlg.getByRole('button', { name: 'Watch' }).click();
+  await dlg.getByTestId('urg-normal').click();
   await dlg.getByTestId('finding-send').click();
   await expect(dlg.getByTestId('finding-send')).toBeEnabled();
   await expect(dlg).toBeVisible(); // ข้อมูลที่เลือกยังอยู่
@@ -215,7 +217,10 @@ test('owner adds a problem and turns the test off in settings; the technician se
     const job = await newJob(request, { lines: [{ line_type: 'labor', description: 'One task', qty: 1, unit_price_thb: 1000 }] });
     const p = await open(browser, `/repairs/${job.id}`);
     await p.getByTestId('tw-finding').click();
-    await expect(p.getByTestId('problem-picks')).toContainText(name);
+    await p.getByTestId('pick-all').click(); // รายการใหม่อยู่ในรายการทั้งหมด ค้นเจอ
+    await p.getByTestId('pick-search').locator('input').fill(name);
+    await expect(p.getByTestId('pick-list').locator('.pt-row')).toHaveCount(1);
+    await p.getByTestId('pick-done').click();
     await p.getByTestId('finding-dlg').getByRole('button', { name: 'Cancel' }).click();
     await p.getByTestId('tw-tasks').getByRole('button', { name: 'Start', exact: true }).click();
     await p.getByTestId('tw-now').getByRole('button', { name: 'Done' }).click();
@@ -231,7 +236,7 @@ for (const [width, height, locale, theme] of [[360, 740, 'lo', 'dark'], [390, 84
     const w = (i, action) => api(request, 'POST', `/jobs/${job.id}/work`, { action, estimate_line_id: job.lines[i].id }, 'technician');
     await w(0, 'start'); await w(0, 'done'); await w(1, 'start');
     const list = (await api(request, 'GET', '/repair-problems?limit=500')).rows.filter((x) => x.repair_system_id === D.brake.id);
-    for (let i = 0; i < 4; i += 1) await api(request, 'POST', `/jobs/${job.id}/notes`, { kind: 'finding', repair_system_id: D.brake.id, problem_ids: list.slice(0, i + 1).map((x) => x.id), severity: i % 2 ? 'watch' : 'critical' }, 'technician');
+    for (let i = 0; i < 4; i += 1) await api(request, 'POST', `/jobs/${job.id}/notes`, { kind: 'finding', repair_system_id: D.brake.id, problem_ids: list.slice(0, i + 1).map((x) => x.id), severity: i % 2 ? 'normal' : 'critical', severity_reason: 'Brakes do not hold' }, 'technician');
     const p = await open(browser, `/repairs/${job.id}`, { width, height, locale, theme });
     const tag = `${width}-${locale}-${theme}`;
     const axe = async (name) => {

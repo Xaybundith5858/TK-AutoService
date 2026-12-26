@@ -43,7 +43,7 @@ function action(j) {
   if (j.qc_state === 'fail') return { k: 1, icon: 'mdi-wrench', label: 'home.goFix' };
   if (j.repair_status === 'repairing' && !j.qc_requested_at && !['draft', 'fixed', 'pass'].includes(j.qc_state)) return { k: 2, icon: 'mdi-wrench', label: 'home.goOn' };
   if (j.can_start) return { k: 3, icon: 'mdi-play', label: 'tw.startRepair' };
-  if (j.repair_status === 'inspecting' && !(j.attention || []).some((x) => ['pending_quote', 'pending_approval', 'pending_deposit'].includes(x))) return { k: 4, icon: 'mdi-clipboard-check-outline', label: 'ck.startIns' };
+  if (j.repair_status === 'inspecting' && !(j.attention || []).some((x) => ['pending_quote', 'pending_approval', 'pending_deposit'].includes(x))) return { k: 4, icon: 'mdi-clipboard-check-outline', label: app.feat('inspection') ? 'ck.startIns' : 'home.goInspect' };
   return null;
 }
 const todo = computed(() => repairs.value.filter(action).sort((a, b) => action(a).k - action(b).k));

@@ -41,6 +41,7 @@ async function initDb({ reset = false } = {}) {
   // R-5 (RQ-16): รายการใบตรวจรถ + QC ตั้งต้น (ใส่เฉพาะเมื่อยังไม่มี · ต้องมีระบบงานซ่อมก่อน)
   await require('../migrations/020_repair_checks').up(m.sequelize);
   await require('../migrations/031_technician_work').seedProblems(m.sequelize); // รายการปัญหาตั้งต้น (TD-3)
+  await require('../migrations/032_finding_urgency').seedUnsafe(m.sequelize); // เหตุผลห้ามขับตั้งต้น (C86)
   await m.Warehouse.findOrCreate({ where: { code: 'MAIN' }, defaults: { name: 'ສາງຫຼັກ (ໜ້າຮ້ານ)' } });
   // บัญชีเงินตั้งต้น 6 บัญชี (ฐานทดสอบที่ล้างใหม่ ไม่รัน migration ซ้ำจึงต้องสร้างที่นี่) แล้วผูกแถว ledger ที่ยังไม่มีบัญชี
   const accounts = require('../migrations/004_financial_accounts');

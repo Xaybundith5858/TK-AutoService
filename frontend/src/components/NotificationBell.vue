@@ -41,7 +41,9 @@ async function open(n) {
   if (!n.read_at) read({ ids: [n.id] });
   router.push(n.type === 'parts_requested' && app.can('stock.manage') ? '/stock?tab=requests' : `/repairs/${n.job_id}`);
 }
-const text = (n) => (te(`nt.${n.type}`) ? t(`nt.${n.type}`, n.data || {}) : n.type);
+const unsafe = (n) => n.type === 'finding' && n.data?.severity === 'critical'; // ห้ามขับ
+const icon = (n) => (unsafe(n) ? ['mdi-car-off', 'error'] : ICON[n.type] || ['mdi-bell-outline', 'neutral']);
+const text = (n) => (unsafe(n) ? t('nt.findingUnsafe') : te(`nt.${n.type}`) ? t(`nt.${n.type}`, n.data || {}) : n.type);
 const sub = (n) => [n.data?.part ? `${n.data.part} × ${n.data.qty}` : '', n.data?.text || ''].filter(Boolean).join(' · ');
 const badge = computed(() => (unread.value > 99 ? '99+' : String(unread.value)));
 let timer;
@@ -69,7 +71,7 @@ watch(show, (v) => { if (v) load(); });
       <div v-else-if="!rows.length" class="nt-empty muted">{{ $t('nt.empty') }}</div>
       <div class="nt-rows">
         <button v-for="n in rows" :key="n.id" type="button" class="nt-row" :class="{ new: !n.read_at }" @click="open(n)">
-          <span class="ic-tile" :class="`tone-${ICON[n.type]?.[1] || 'neutral'}`"><v-icon :icon="ICON[n.type]?.[0] || 'mdi-bell-outline'" size="18" /></span>
+          <span class="ic-tile" :class="`tone-${icon(n)[1]}`"><v-icon :icon="icon(n)[0]" size="18" /></span>
           <span class="nt-txt">
             <span class="nt-t"><b>{{ n.data?.car || n.data?.number }}</b> {{ text(n) }}</span>
             <span v-if="sub(n)" class="nt-s">{{ sub(n) }}</span>

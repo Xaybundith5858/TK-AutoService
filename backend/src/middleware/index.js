@@ -41,14 +41,17 @@ const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res))
 // ---------- upload รูป ----------
 const EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
 fs.mkdirSync(env.UPLOAD_DIR, { recursive: true });
-const multerUpload = multer({
+const imageUpload = (files) => multer({
   storage: multer.diskStorage({
     destination: env.UPLOAD_DIR,
     filename: (req, file, cb) => cb(null, `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${EXT[file.mimetype]}`),
   }),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: { fileSize: 5 * 1024 * 1024, files },
   fileFilter: (req, file, cb) => (EXT[file.mimetype] ? cb(null, true) : cb(bad('INVALID_FILE', 'Only JPG, PNG or WEBP images are allowed'))),
-}).single('file');
+});
+const multerUpload = imageUpload(1).single('file');
+const MAX_PHOTOS = 6; // รูปต่อหนึ่งปัญหา (C88)
+const multerMany = imageUpload(MAX_PHOTOS).array('file', MAX_PHOTOS);
 
 // ตรวจเนื้อไฟล์จริง (magic bytes) ไม่เชื่อ mimetype ที่ client บอก (security SEC-12) — ไม่ตรง = ลบไฟล์ + 400
 const MAGIC = {
@@ -69,6 +72,22 @@ function upload(req, res, next) {
       }
       return next();
     } catch (e) { return next(e); }
+  });
+}
+
+/** หลายรูปในช่อง file · ตรวจทุกไฟล์ ผิดไฟล์เดียว = ลบทั้งชุด */
+function uploadMany(req, res, next) {
+  multerMany(req, res, async (err) => {
+    if (err || !req.files?.length) return next(err);
+    try {
+      for (const f of req.files) {
+        const fh = await fs.promises.open(f.path, 'r');
+        const buf = Buffer.alloc(12);
+        try { await fh.read(buf, 0, 12, 0); } finally { await fh.close(); }
+        if (!MAGIC[f.mimetype]?.(buf)) throw bad('INVALID_FILE', 'File content is not a JPG, PNG or WEBP image');
+      }
+      return next();
+    } catch (e) { req.files.forEach((f) => removeUpload(f.path)); return next(e); }
   });
 }
 
@@ -172,4 +191,4 @@ const hideContacts = (req, data) => (CUSTOMER_READ.some((p) => req.can(p)) ? dat
  */
 const hideJob = (req, data) => hideContacts(req, hideCost(req, hidePrices(req, data)));
 
-module.exports = { auth, need, needAll, h, upload, uploadDoc, uploadUrl, removeUpload, notFoundHandler, errorHandler, hideCost, hidePrices, hideJob, hideContacts, CUSTOMER_READ };
+module.exports = { auth, need, needAll, h, upload, uploadMany, uploadDoc, uploadUrl, removeUpload, notFoundHandler, errorHandler, hideCost, hidePrices, hideJob, hideContacts, CUSTOMER_READ };

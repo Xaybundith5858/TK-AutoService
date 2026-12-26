@@ -520,23 +520,31 @@ const JobPartRequest = def('JobPartRequest', 'job_part_requests', {
   returned_qty: qty(), returned_by: fk(), returned_at: { type: T.DATE, allowNull: true },
   handled_by: fk(), handled_at: { type: T.DATE, allowNull: true }, reason: str(255), // ไม่จ่าย / ยกเลิกคำขอ
 }, { indexes: [{ fields: ['job_id'] }, { fields: ['status'] }, { fields: ['estimate_line_id'] }] });
+// C85: ความด่วน 4 ระดับ (คำแนะนำ เช่น เฝ้าดู แยกไปที่ advice)
+const URGENCY = ['normal', 'recommended', 'urgent', 'critical'];
 // W-2 บันทึกของช่างระหว่างซ่อม (เพิ่มอย่างเดียว ยกเลิก = voided_at): work โน้ต · finding พบเพิ่ม · hours ชั่วโมงจริงต่อค่าแรง
 const JobNote = def('JobNote', 'job_notes', {
   job_id: fk(false), kind: { type: T.ENUM('work', 'finding', 'hours'), allowNull: false }, text: str(1000),
   estimate_line_id: fk(), hours: { type: T.DECIMAL(6, 2), allowNull: true, get() { const v = this.getDataValue('hours'); return v == null ? null : Number(v); } },
   user_id: fk(), voided_at: { type: T.DATE, allowNull: true }, voided_by: fk(),
   // T-2 (finding): ระบบ / ความด่วน / รูป / อะไหล่ที่ควรใช้ · client_ref กันส่งซ้ำเมื่อเน็ตหลุด
-  repair_system_id: fk(), severity: { type: T.ENUM('watch', 'critical'), allowNull: true }, photo_path: str(255),
+  repair_system_id: fk(), severity: { type: T.ENUM(...URGENCY), allowNull: true }, photo_path: str(255), // photo_path = รูปแรก (ของเดิม) · รูปทั้งหมดอยู่ใน photos
   product_id: fk(), product_qty: { type: T.INTEGER, allowNull: true }, client_ref: { type: T.STRING(40), allowNull: true, unique: true },
+  severity_reason: str(255), advice: { type: T.ENUM('monitor', 'inspect', 'repair', 'replace'), allowNull: true },
+  locations: { type: T.JSON }, observed: str(500), photos: { type: T.JSON },
 }, { indexes: [{ fields: ['job_id'] }] });
+// C87 ประวัติความด่วน เพิ่มอย่างเดียว: แถวแรก = ตอนแจ้ง (from ว่าง)
+const JobNoteUrgency = def('JobNoteUrgency', 'job_note_urgency', {
+  note_id: fk(false), from_level: { type: T.ENUM(...URGENCY), allowNull: true }, to_level: { type: T.ENUM(...URGENCY), allowNull: false }, reason: str(255), user_id: fk(),
+}, { updatedAt: false, indexes: [{ fields: ['note_id'] }] });
 // T-1 จับเวลาต่อรายการซ่อม · ended_at ว่าง = กำลังทำ · note_id = บันทึกชั่วโมงที่ลงให้ · needs_hours = เกิน 12 ชม. ช่างต้องใส่เอง
 const JobWorkLog = def('JobWorkLog', 'job_work_logs', {
   job_id: fk(false), estimate_line_id: fk(false), user_id: fk(false), started_at: { type: T.DATE, allowNull: false }, ended_at: { type: T.DATE, allowNull: true },
   note_id: fk(), needs_hours: bool(false),
 }, { indexes: [{ fields: ['job_id'] }, { fields: ['user_id', 'ended_at'] }] });
-// T-2/T-3 รายการให้ช่างแตะเลือก: problem = ปัญหาต่อระบบงานซ่อม · test_fail = เหตุผลที่ทดสอบไม่ผ่าน
+// T-2/T-3 รายการให้ช่างแตะเลือก: problem = ปัญหาต่อระบบงานซ่อม · test_fail = เหตุผลที่ทดสอบไม่ผ่าน · unsafe = เหตุผลที่ห้ามขับ
 const RepairProblem = def('RepairProblem', 'repair_problems', {
-  kind: { type: T.ENUM('problem', 'test_fail'), allowNull: false }, repair_system_id: fk(), name: str(150, false), name_th: str(150), name_en: str(150), sort: qty(), is_active: bool(),
+  kind: { type: T.ENUM('problem', 'test_fail', 'unsafe'), allowNull: false }, repair_system_id: fk(), name: str(150, false), name_th: str(150), name_en: str(150), sort: qty(), is_active: bool(),
 }, { indexes: [{ fields: ['kind', 'is_active'] }] });
 // W-1 แจ้งเตือนในระบบ 1 แถวต่อผู้รับ · data ไม่มีราคา/เบอร์ลูกค้า
 const Notification = def('Notification', 'notifications', {
@@ -791,6 +799,8 @@ link(JobPartRequest, User, 'handled_by', 'handler');
 link(JobNote, JobOrder, 'job_id', 'job', 'notes');
 link(JobNote, User, 'user_id', 'user');
 link(JobNote, Product, 'product_id', 'product');
+link(JobNoteUrgency, JobNote, 'note_id', 'note', 'urgency_log');
+link(JobNoteUrgency, User, 'user_id', 'user');
 link(JobWorkLog, User, 'user_id', 'user');
 link(RepairProblem, RepairSystem, 'repair_system_id', 'system');
 link(Notification, User, 'actor_id', 'actor');
@@ -904,7 +914,7 @@ module.exports = {
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
   Rfq, RfqItem, RfqSupplier, SupplierQuote, SupplierQuoteItem, PoItemLink, GoodsReceiptIssue,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem, ItemSerial,
-  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue, JobPartRequest, JobNote, JobWorkLog, RepairProblem, Notification,
+  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue, JobPartRequest, JobNote, JobNoteUrgency, URGENCY, JobWorkLog, RepairProblem, Notification,
   CheckItem, JobCheck, JobCheckResult, CHECK_STATUSES,
   FinanceCategory, FinanceEntry, CashTransaction, FinancialAccount, AccountTransfer,
 };

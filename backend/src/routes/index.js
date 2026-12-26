@@ -1,7 +1,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const env = require('../config/env');
-const { auth, need, needAll, h, upload, uploadDoc } = require('../middleware');
+const { auth, need, needAll, h, upload, uploadMany, uploadDoc } = require('../middleware');
 const mc = require('../controllers/masterController');
 const oc = require('../controllers/operationController');
 
@@ -203,9 +203,10 @@ r.post('/job-check-results/:id/estimate', need('jobs.manage'), h(oc.checkResultT
 // W-1…W-3 (docs/auto-repair/WORKFLOW_AUDIT_2026-12.md): สิทธิ์ละเอียด (ช่างในงาน) ตรวจใน service
 r.post('/jobs/:id/qc-request', need('jobs.work', 'jobs.approve'), h(oc.requestQc));
 r.get('/jobs/:id/history', need(...JOB_READ), h(oc.jobHistory));
-r.post('/jobs/:id/notes', need('jobs.work', 'jobs.approve'), upload, h(oc.addJobNote));
+r.post('/jobs/:id/notes', need('jobs.work', 'jobs.approve'), uploadMany, h(oc.addJobNote));
 r.post('/jobs/:id/work', need('jobs.work', 'jobs.approve'), h(oc.jobWork)); // T-1 เริ่ม/พัก/แล้ว
 r.post('/jobs/:id/test', need('jobs.work', 'jobs.approve'), h(oc.jobTest)); // T-3 ทดสอบหลังซ่อม
+r.post('/job-notes/:id/urgency', need('jobs.work', 'jobs.approve'), h(oc.setNoteUrgency));
 r.post('/job-notes/:id/void', need('jobs.work', 'jobs.approve'), h(oc.voidJobNote));
 r.post('/job-notes/:id/estimate', need('jobs.manage'), h(oc.jobNoteToEstimate));
 r.get('/part-requests', need('stock.manage', 'jobs.approve'), h(oc.partRequestQueue));

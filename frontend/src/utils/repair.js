@@ -56,3 +56,16 @@ export function clock(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
   return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((x) => String(x).padStart(2, '0')).join(':');
 }
+
+// ----- ปัญหาที่ช่างแจ้ง (C85–C88) · ค่าตรงกับ backend/src/models URGENCY และ repairFlowService LOCATIONS -----
+export const URGENCY = [
+  { key: 'normal', tone: 'success', icon: 'mdi-shield-check-outline' },
+  { key: 'recommended', tone: 'info', icon: 'mdi-wrench-clock' },
+  { key: 'urgent', tone: 'warning', icon: 'mdi-clock-alert-outline' },
+  { key: 'critical', tone: 'error', icon: 'mdi-car-off' },
+];
+export const urgencyOf = (key) => URGENCY.find((u) => u.key === key);
+export const ADVICE = ['monitor', 'inspect', 'repair', 'replace'];
+export const LOCATIONS = ['front_left', 'front_right', 'rear_left', 'rear_right', 'engine_bay', 'underbody', 'cabin', 'body'];
+/** เหตุผลที่แตะเลือก + ที่พิมพ์เอง → ข้อความเดียว */
+export const reasonOf = (v, reasons) => [...(v.picks || []).map((id) => reasons.find((r) => r.id === id)?.name), (v.text || '').trim()].filter(Boolean).join(', ').slice(0, 255);

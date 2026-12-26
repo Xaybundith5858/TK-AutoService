@@ -100,7 +100,7 @@ test('technician logs hours and a finding, sends to QC; close suggests the logge
   await expect(log).toContainText('1.75 h logged');
   await log.getByRole('button', { name: 'Report a problem' }).click();
   const find = tech.getByTestId('finding-dlg');
-  await find.getByRole('button', { name: 'Watch' }).click();
+  await find.getByTestId('urg-normal').click();
   await find.getByTestId('finding-more').click();
   await find.locator('textarea').first().fill(`Seal leaks ${stamp}`);
   await find.getByTestId('finding-send').click();

@@ -6,6 +6,7 @@ import api from '../api';
 import { useApp } from '../stores/app';
 import { dateTime } from '../utils/format';
 import FindingDialog from './FindingDialog.vue';
+import FindingDetails from './FindingDetails.vue';
 
 const props = defineProps({ job: { type: Object, required: true } });
 const emit = defineEmits(['changed']);
@@ -64,10 +65,9 @@ const toEstimate = (n) => run(() => api.post(`/job-notes/${n.id}/estimate`), t('
       <div class="min0">
         <div class="jn-t">
           <template v-if="n.kind === 'hours'"><b class="tn">{{ n.hours }} {{ $t('est.h') }}</b> · {{ lineName(n.estimate_line_id) }}<template v-if="n.text"> — {{ n.text }}</template></template>
-          <template v-else><b v-if="n.kind === 'finding'">{{ $t('jn.kind.finding') }}: </b>{{ n.text }}<span v-if="n.severity" class="chip ml-2" :class="n.severity === 'critical' ? 'tone-error' : 'tone-warning'">{{ $t(`ck.st.${n.severity}`) }}</span></template>
+          <template v-else><b v-if="n.kind === 'finding'">{{ $t('jn.kind.finding') }}: </b>{{ n.text }}</template>
         </div>
-        <div v-if="n.product" class="small muted">{{ $t('tw.suggestPart') }}: {{ n.product.name }} × {{ n.product_qty }}</div>
-        <a v-if="n.photo_path" :href="n.photo_path" target="_blank" rel="noopener"><img class="jn-pic" :src="n.photo_path" :alt="$t('tw.photo')" loading="lazy"></a>
+        <FindingDetails v-if="n.kind === 'finding'" :note="n" :can-change="canWrite && !n.voided_at" @changed="emit('changed', $event)" />
         <div class="small muted">{{ n.user?.full_name || '–' }} · {{ dateTime(n.created_at || n.createdAt) }}<template v-if="n.voided_at"> · {{ $t('jn.voided') }}</template></div>
       </div>
       <div class="jn-act">
@@ -108,7 +108,6 @@ const toEstimate = (n) => run(() => api.post(`/job-notes/${n.id}/estimate`), t('
 .jn { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); align-items: start; padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); }
 .jn-t { font-size: var(--fs-sm); overflow-wrap: anywhere; white-space: pre-line; }
 .jn.off .jn-t { text-decoration: line-through; color: var(--c-muted); }
-.jn-pic { width: 96px; height: 72px; object-fit: cover; border-radius: var(--r-sm); margin-top: var(--sp-1); display: block; }
 .jn-btns { display: flex; gap: var(--sp-2); }
 .jn-act { display: flex; align-items: center; gap: var(--sp-1); }
 @media (max-width: 700px) {

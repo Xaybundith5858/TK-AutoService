@@ -1,115 +1,139 @@
 <script setup>
-// ช่างพบปัญหา (T-2, C83): แตะเลือก ระบบ → ปัญหา → ความด่วน + รูป + อะไหล่ที่ควรใช้ · ไม่ต้องพิมพ์ ไม่มีราคา ฝ่ายขายได้รับแจ้งเพื่อเสนอราคา
-// รายการปัญหาจาก ຂໍ້ມູນຫຼັກ › ບັນຫາທີ່ພົບ · client_ref เดิมจนกว่าจะส่งสำเร็จ → เน็ตหลุดแล้วกดซ้ำไม่ได้สองใบ
-import { ref, computed } from 'vue';
+// ช่างพบปัญหา (T-2, C83 · C85–C88): ระบบ → ปัญหา → ความด่วน 4 ระดับ + ตำแหน่ง / คำแนะนำ / รูปหลายใบ / อะไหล่ · แตะเป็นหลัก ไม่มีราคา ฝ่ายขายได้รับแจ้งเพื่อเสนอราคา
+// รายการจาก ຂໍ້ມູນຫຼັກ › ບັນຫາທີ່ພົບ · client_ref เดิมจนกว่าจะส่งสำเร็จ → เน็ตหลุดแล้วกดซ้ำไม่ได้สองใบ
+import { ref, computed, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
 import { locName, newRef } from '../utils/format';
-import { plateOf, carOf } from '../utils/repair';
+import { plateOf, carOf, reasonOf, LOCATIONS, ADVICE } from '../utils/repair';
 import { shrinkPhoto } from '../utils/photo';
 import ProductPicker from './ProductPicker.vue';
+import PickTiles from './PickTiles.vue';
+import UrgencyPick from './UrgencyPick.vue';
 
 const props = defineProps({ job: { type: Object, required: true } });
 const emit = defineEmits(['changed']);
 const app = useApp();
 const { t, locale } = useI18n();
+const MAX_PHOTOS = 6; // ตรงกับ backend/src/middleware MAX_PHOTOS
 const show = ref(false);
 const busy = ref(false);
+const over = ref(false); // เลือกรูปเกินเพดาน
 const loading = ref(false);
 const loadError = ref('');
 const systems = ref([]);
-const problems = ref([]);
-const f = ref({});
-const q = ref('');
+const rows = ref([]);
+const f = ref({ problems: [], photos: [], urgency: {} });
 
 async function load() {
   loading.value = true; loadError.value = '';
   try {
     const [s, p] = await Promise.all([api.get('/repair-systems', { active: 1, limit: 100 }), api.get('/repair-problems', { active: 1, limit: 500 })]);
-    systems.value = s.rows.filter((x) => x.is_active); problems.value = p.rows.filter((x) => x.kind === 'problem' && x.is_active);
+    systems.value = s.rows.filter((x) => x.is_active); rows.value = p.rows.filter((x) => x.is_active);
   } catch (e) { loadError.value = app.errText(e); } finally { loading.value = false; }
 }
 function open() {
-  dropPhoto();
+  dropPhotos();
   const mine = props.job.system_ids || [];
-  f.value = { ref: newRef(), system: mine.length === 1 ? mine[0] : null, problems: [], severity: null, product: null, qty: 1, text: '', more: false, file: null, url: '' };
-  q.value = ''; show.value = true;
+  f.value = { ref: newRef(), system: mine.length === 1 ? mine[0] : null, problems: [], urgency: { severity: null, picks: [], text: '' }, locations: [], advice: null, product: null, qty: 1, observed: '', text: '', more: false, photos: [] };
+  over.value = false; show.value = true;
   load();
 }
 defineExpose({ open });
 
+const sysName = (id) => locName(systems.value.find((s) => s.id === id), locale.value) || '';
 // ระบบของงานนี้ขึ้นก่อน
-const sysList = computed(() => { const mine = new Set(props.job.system_ids || []); return [...systems.value].sort((a, b) => mine.has(b.id) - mine.has(a.id)); });
-const ofSystem = computed(() => problems.value.filter((x) => x.repair_system_id === f.value.system));
-const MANY = 14; // รายการยาวเกินนี้ = มีช่องค้น
-const shown = computed(() => { const s = q.value.trim().toLowerCase(); return s ? ofSystem.value.filter((x) => [x.name, x.name_th, x.name_en].some((v) => (v || '').toLowerCase().includes(s))) : ofSystem.value; });
-function pickSystem(id) { if (f.value.system !== id) { f.value.system = id; f.value.problems = []; q.value = ''; } }
-function toggle(id) { const l = f.value.problems; const i = l.indexOf(id); if (i < 0) l.push(id); else l.splice(i, 1); }
-const valid = computed(() => !!f.value.severity && (f.value.problems?.length > 0 || !!f.value.text?.trim()));
-const missing = computed(() => (!(f.value.problems?.length || f.value.text?.trim()) ? t('tw.needProblem') : !f.value.severity ? t('tw.needSeverity') : ''));
+const sysList = computed(() => { const mine = new Set(props.job.system_ids || []); return [...systems.value].sort((a, b) => mine.has(b.id) - mine.has(a.id)).map((s) => ({ value: s.id, title: locName(s, locale.value) })); });
+// ยังไม่เลือกระบบ = เลือกจากทุกระบบได้ (ค้นหา) แล้วระบบตั้งตามปัญหาแรกให้เอง
+const problems = computed(() => {
+  const all = rows.value.filter((x) => x.kind === 'problem' && systems.value.some((s) => s.id === x.repair_system_id));
+  if (f.value.system) return all.filter((x) => x.repair_system_id === f.value.system);
+  const order = sysList.value.map((s) => s.value);
+  return all.sort((a, b) => order.indexOf(a.repair_system_id) - order.indexOf(b.repair_system_id));
+});
+const unsafe = computed(() => rows.value.filter((x) => x.kind === 'unsafe'));
+const pickSystem = (id) => { f.value.system = id; f.value.problems = []; };
+const onPick = (x) => { if (!f.value.system) f.value.system = x.repair_system_id; };
+const opts = (list, key) => list.map((x) => ({ value: x, title: t(`${key}.${x}`) }));
 
-function dropPhoto() { if (f.value.url) URL.revokeObjectURL(f.value.url); f.value.url = ''; f.value.file = null; }
-function photo(e) {
-  const file = e.target.files?.[0]; e.target.value = '';
-  if (!file) return;
-  dropPhoto(); f.value.file = file; f.value.url = URL.createObjectURL(file);
+const hasProblem = computed(() => f.value.problems.length > 0 || !!f.value.text?.trim() || !!f.value.observed?.trim());
+const reason = computed(() => reasonOf(f.value.urgency, unsafe.value));
+const missing = computed(() => (!hasProblem.value ? t('tw.needProblem') : !f.value.urgency.severity ? t('tw.needSeverity') : f.value.urgency.severity === 'critical' && !reason.value ? t('urg.needReason') : ''));
+const valid = computed(() => !missing.value);
+
+function dropPhotos() { f.value.photos.forEach((p) => URL.revokeObjectURL(p.url)); f.value.photos = []; }
+onBeforeUnmount(dropPhotos);
+function addPhotos(e) {
+  const files = [...(e.target.files || [])]; e.target.value = '';
+  const room = MAX_PHOTOS - f.value.photos.length;
+  over.value = files.length > room;
+  f.value.photos.push(...files.slice(0, room).map((file) => ({ file, url: URL.createObjectURL(file) })));
 }
+function removePhoto(i) { URL.revokeObjectURL(f.value.photos[i].url); f.value.photos.splice(i, 1); }
 async function send() {
   if (!valid.value || busy.value) return;
   const x = f.value;
-  const body = { kind: 'finding', client_ref: x.ref, severity: x.severity, repair_system_id: x.system || undefined, problem_ids: x.problems, text: x.text.trim() || undefined, ...(x.product ? { product_id: x.product.id, product_qty: x.qty } : {}) };
+  const body = {
+    kind: 'finding', client_ref: x.ref, severity: x.urgency.severity, severity_reason: x.urgency.severity === 'critical' ? reason.value : undefined,
+    repair_system_id: x.system || undefined, problem_ids: x.problems, locations: x.locations, advice: x.advice || undefined,
+    observed: x.observed.trim() || undefined, text: x.text.trim() || undefined, ...(x.product ? { product_id: x.product.id, product_qty: x.qty } : {}),
+  };
   busy.value = true;
   try {
-    const job = x.file ? await api.upload(`/jobs/${props.job.id}/notes`, await shrinkPhoto(x.file), { data: JSON.stringify(body) }) : await api.post(`/jobs/${props.job.id}/notes`, body);
-    show.value = false; dropPhoto(); emit('changed', job); app.ok(t('jn.findingOk'));
+    const url = `/jobs/${props.job.id}/notes`;
+    const job = x.photos.length ? await api.upload(url, await Promise.all(x.photos.map((p) => shrinkPhoto(p.file))), { data: JSON.stringify(body) }) : await api.post(url, body);
+    show.value = false; dropPhotos(); emit('changed', job); app.ok(t('jn.findingOk'));
   } catch (e) { app.fail(e); } finally { busy.value = false; }
 }
 </script>
 
 <template>
-  <v-dialog v-model="show" max-width="620" :fullscreen="$vuetify.display.smAndDown" scrollable>
+  <v-dialog v-model="show" max-width="1000" :fullscreen="$vuetify.display.smAndDown" scrollable persistent>
     <v-card data-testid="finding-dlg">
       <v-card-title class="fd-h">{{ $t('jn.add.finding') }}<div class="muted sub">{{ plateOf(job.vehicle) }} · {{ carOf(job.vehicle) }}</div></v-card-title>
       <v-card-text class="fd-b">
-        <v-alert v-if="loadError" type="error" variant="tonal">{{ loadError }}<template #append><v-btn variant="text" @click="load">{{ $t('c.retry') }}</v-btn></template></v-alert>
-        <v-skeleton-loader v-else-if="loading && !systems.length" type="list-item-two-line, list-item-two-line" />
-        <template v-else>
-          <div role="group" :aria-label="$t('tw.system')">
-            <div class="lb">{{ $t('tw.system') }}</div>
-            <div class="picks"><button v-for="s in sysList" :key="s.id" type="button" class="pick" :class="{ on: f.system === s.id }" :aria-pressed="f.system === s.id" @click="pickSystem(s.id)">{{ locName(s, locale) }}</button></div>
-          </div>
-          <div v-if="f.system" role="group" :aria-label="$t('tw.problem')">
-            <div class="lb">{{ $t('tw.problem') }}</div>
-            <v-text-field v-if="ofSystem.length > MANY" v-model="q" :label="$t('c.search')" prepend-inner-icon="mdi-magnify" hide-details class="mb-2" />
-            <div class="picks" data-testid="problem-picks"><button v-for="p in shown" :key="p.id" type="button" class="pick" :class="{ on: f.problems.includes(p.id) }" :aria-pressed="f.problems.includes(p.id)" @click="toggle(p.id)"><v-icon v-if="f.problems.includes(p.id)" icon="mdi-check" size="18" />{{ locName(p, locale) }}</button></div>
-            <div v-if="!ofSystem.length" class="muted sub">{{ $t('tw.noProblems') }}</div>
-          </div>
-        </template>
-        <div role="group" :aria-label="$t('tw.severity')">
-          <div class="lb">{{ $t('tw.severity') }}</div>
+        <div class="col">
+          <div v-if="job.symptom" class="said"><span class="muted sub">{{ $t('rp.symptom') }}</span><div>{{ job.symptom }}</div></div>
+          <v-alert v-if="loadError" type="error" variant="tonal">{{ loadError }}<template #append><v-btn variant="text" @click="load">{{ $t('c.retry') }}</v-btn></template></v-alert>
+          <v-skeleton-loader v-else-if="loading && !systems.length" type="list-item-two-line, list-item-two-line" />
+          <template v-else>
+            <v-select :model-value="f.system" :items="sysList" :label="$t('tw.system')" :placeholder="$t('fd.anySystem')" persistent-placeholder clearable hide-details data-testid="finding-system" @update:model-value="pickSystem" />
+            <div data-testid="problem-picks">
+              <div class="lb">{{ $t('tw.problem') }} *</div>
+              <PickTiles v-model="f.problems" :items="problems" :label="$t('tw.problem')" :group-of="(x) => sysName(x.repair_system_id)" @pick="onPick" />
+              <div v-if="!problems.length" class="muted sub">{{ $t('tw.noProblems') }}</div>
+            </div>
+          </template>
           <div class="two">
-            <button type="button" class="sev tone-warning" :class="{ on: f.severity === 'watch' }" :aria-pressed="f.severity === 'watch'" @click="f.severity = 'watch'"><v-icon icon="mdi-eye-outline" />{{ $t('ck.st.watch') }}</button>
-            <button type="button" class="sev tone-error" :class="{ on: f.severity === 'critical' }" :aria-pressed="f.severity === 'critical'" @click="f.severity = 'critical'"><v-icon icon="mdi-alert" />{{ $t('ck.st.critical') }}</button>
+            <v-select v-model="f.locations" :items="opts(LOCATIONS, 'loc')" :label="$t('fd.location')" multiple hide-details data-testid="finding-location"><template #selection="{ item, index }"><span v-if="!index" class="one">{{ item.title }}<template v-if="f.locations.length > 1"> +{{ f.locations.length - 1 }}</template></span></template></v-select>
+            <v-select v-model="f.advice" :items="opts(ADVICE, 'adv')" :label="$t('fd.advice')" clearable hide-details data-testid="finding-advice" />
           </div>
         </div>
-        <div class="ph">
-          <img v-if="f.url" :src="f.url" :alt="$t('tw.photo')">
-          <v-btn tag="label" variant="tonal" height="48" prepend-icon="mdi-camera" class="ph-btn">{{ f.url ? $t('tw.photoAgain') : $t('tw.photo') }}<input type="file" accept="image/jpeg,image/png,image/webp" class="vh" @change="photo"></v-btn>
-        </div>
-        <div>
-          <div v-if="f.product" class="part">
-            <div class="min0"><div>{{ f.product.name }}</div><div class="muted sub">{{ $t('tw.suggestPart') }} · {{ $t('sale.inStock', { n: f.product.stock_qty ?? 0 }) }}</div></div>
-            <div class="stp"><v-btn icon="mdi-minus" size="44" variant="tonal" :disabled="f.qty <= 1" :aria-label="$t('tw.less')" @click="f.qty -= 1" /><b>{{ f.qty }}</b><v-btn icon="mdi-plus" size="44" variant="tonal" :aria-label="$t('tw.plus')" @click="f.qty += 1" /></div>
-            <v-btn icon="mdi-close" size="44" variant="text" :aria-label="$t('c.delete')" @click="f.product = null" />
+        <div class="col">
+          <div><div class="lb">{{ $t('tw.severity') }} *</div><UrgencyPick v-model="f.urgency" :reasons="unsafe" /></div>
+          <div class="ph">
+            <div v-for="(p, i) in f.photos" :key="p.url" class="th"><img :src="p.url" :alt="`${$t('fd.photo')} ${i + 1}`"><v-btn icon="mdi-close" size="32" variant="flat" class="x" :aria-label="`${$t('c.delete')} ${i + 1}`" @click="removePhoto(i)" /></div>
+            <v-btn v-if="f.photos.length < MAX_PHOTOS" tag="label" variant="tonal" height="56" prepend-icon="mdi-camera" class="ph-btn">{{ $t('tw.photo') }}<template v-if="f.photos.length"> {{ f.photos.length }}/{{ MAX_PHOTOS }}</template><input type="file" accept="image/jpeg,image/png,image/webp" multiple class="vh" data-testid="finding-photos" @change="addPhotos"></v-btn>
+            <div v-if="over" class="sub text-error" role="alert">{{ $t('fd.maxPhotos', { n: MAX_PHOTOS }) }}</div>
           </div>
-          <ProductPicker v-else :label="$t('tw.suggestPartOpt')" hide-details @pick="(p) => { f.product = p; f.qty = 1; }" />
+          <div>
+            <div v-if="f.product" class="part">
+              <div class="min0"><div>{{ f.product.name }}</div><div class="muted sub">{{ $t('tw.suggestPart') }} · {{ $t('sale.inStock', { n: f.product.stock_qty ?? 0 }) }}</div></div>
+              <div class="stp"><v-btn icon="mdi-minus" size="44" variant="tonal" :disabled="f.qty <= 1" :aria-label="$t('tw.less')" @click="f.qty -= 1" /><b>{{ f.qty }}</b><v-btn icon="mdi-plus" size="44" variant="tonal" :aria-label="$t('tw.plus')" @click="f.qty += 1" /></div>
+              <v-btn icon="mdi-close" size="44" variant="text" :aria-label="$t('c.delete')" @click="f.product = null" />
+            </div>
+            <ProductPicker v-else :label="$t('tw.suggestPartOpt')" hide-details @pick="(p) => { f.product = p; f.qty = 1; }" />
+          </div>
+          <template v-if="f.more">
+            <v-textarea v-model="f.observed" :label="$t('fd.observed')" rows="2" auto-grow maxlength="500" hide-details data-testid="finding-observed" />
+            <v-textarea v-model="f.text" :label="$t('fd.description')" rows="2" auto-grow maxlength="800" hide-details data-testid="finding-text" />
+          </template>
+          <v-btn v-else variant="text" prepend-icon="mdi-pencil-outline" height="44" class="align-self-start" data-testid="finding-more" @click="f.more = true">{{ $t('tw.writeMore') }}</v-btn>
         </div>
-        <v-textarea v-if="f.more" v-model="f.text" :label="$t('tw.writeMore')" rows="2" auto-grow maxlength="800" hide-details data-testid="finding-text" />
-        <v-btn v-else variant="text" prepend-icon="mdi-pencil-outline" height="44" class="align-self-start" data-testid="finding-more" @click="f.more = true">{{ $t('tw.writeMore') }}</v-btn>
       </v-card-text>
       <v-card-actions class="fd-f">
-        <div class="muted sub hint">{{ missing || $t('tw.noCharge') }}</div>
+        <div class="muted sub hint" data-testid="finding-missing">{{ missing || $t('tw.noCharge') }}</div>
         <v-btn variant="text" height="48" @click="show = false">{{ $t('c.cancel') }}</v-btn>
         <v-btn variant="flat" color="primary" height="48" prepend-icon="mdi-send" :disabled="!valid" :loading="busy" data-testid="finding-send" @click="send">{{ $t('tw.sendFinding') }}</v-btn>
       </v-card-actions>
@@ -118,19 +142,19 @@ async function send() {
 </template>
 
 <style scoped>
-.fd-h { padding: var(--sp-4) var(--sp-4) var(--sp-2); font-size: var(--fs-lg); white-space: normal; }
-.fd-b { display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-2) var(--sp-4) var(--sp-4) !important; }
+.fd-h { padding: var(--sp-4) var(--sp-4) var(--sp-2); font-size: var(--fs-lg); white-space: normal; border-bottom: 1px solid var(--c-border); }
+.fd-b { display: grid; gap: var(--sp-4); padding: var(--sp-4) !important; align-items: start; align-content: start; }
+.col { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+@media (min-width: 960px) { .fd-b { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-6); } }
 .sub { font-size: var(--fs-xs); font-weight: 400; }
+.said { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--c-surface-2); overflow-wrap: anywhere; }
 .lb { font-weight: 700; margin-bottom: var(--sp-2); }
-.picks { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.pick { min-height: 44px; padding: 0 14px; border-radius: var(--r-sm); background: var(--c-surface-3); display: inline-flex; align-items: center; gap: 6px; text-align: left; }
-.pick.on { background: var(--c-select-bg); color: var(--c-select-on); font-weight: 700; }
-.pick:focus-visible, .sev:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
-.two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
-.sev { min-height: 52px; border-radius: var(--r-sm); display: flex; align-items: center; justify-content: center; gap: var(--sp-2); font-weight: 700; border: 2px solid transparent; }
-.sev.on { border-color: currentColor; }
-.ph { display: flex; gap: var(--sp-3); align-items: center; }
-.ph img { width: 96px; height: 72px; object-fit: cover; border-radius: var(--r-sm); }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ph { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.th { position: relative; }
+.th img { width: 88px; height: 72px; object-fit: cover; border-radius: var(--r-sm); display: block; }
+.x { position: absolute; top: 2px; right: 2px; }
 .ph-btn:focus-within { outline: 2px solid var(--c-focus); outline-offset: 2px; }
 .part { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--sp-2); align-items: center; }
 .min0 { min-width: 0; overflow-wrap: anywhere; }

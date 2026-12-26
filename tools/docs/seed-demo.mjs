@@ -235,7 +235,7 @@ const rF = await approvedRepair(cars[2], custs[2], 'ໂຊ້ກໜ້າຮົ�
 await work(rF.id, rF.labor[0], 'start'); await work(rF.id, rF.labor[0], 'done');
 await post('technician', `/jobs/${rF.id}/notes`, { kind: 'hours', estimate_line_id: rF.labor[0].id, hours: '0.5' });
 const problems = (await get('technician', '/repair-problems?active=1&limit=500')).rows.filter((p) => p.kind === 'problem' && p.repair_system_id === sys('Suspension'));
-await post('technician', `/jobs/${rF.id}/notes`, { kind: 'finding', repair_system_id: sys('Suspension'), problem_ids: [problems[1].id], severity: 'watch' });
+await post('technician', `/jobs/${rF.id}/notes`, { kind: 'finding', repair_system_id: sys('Suspension'), problem_ids: [problems[1].id], severity: 'normal', advice: 'monitor' });
 await work(rF.id, rF.labor[1], 'start');
 
 // ---------- stock + finance ----------

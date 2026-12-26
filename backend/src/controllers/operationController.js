@@ -174,15 +174,20 @@ module.exports = {
   // W-1…W-3: ส่ง QC, บันทึกของช่าง, ประวัติ, ขอเบิก/จ่าย
   requestQc: async (req) => hideJob(req, await jobs.get(await flow.requestQc(id(req), req.user), req.user)),
   addJobNote: async (req) => {
-    // มีรูป = multipart: ช่อง data เป็น JSON + file (T-2)
+    // มีรูป = multipart: ช่อง data เป็น JSON + file ได้หลายรูป (T-2, C88)
     let data = req.body;
+    let saved;
+    const files = req.files || [];
+    const drop = () => files.forEach((f) => removeUpload(f.path));
     try {
       if (typeof req.body.data === 'string') { try { data = JSON.parse(req.body.data); } catch { throw bad('INVALID_VALUE', 'data must be JSON'); } }
-      const out = await flow.addNote(id(req), data, req.user, req.file ? uploadUrl(req.file) : null);
-      if (out.duplicate && req.file) removeUpload(req.file.path); // ส่งซ้ำ: ใช้รูปชุดแรก
-      return hideJob(req, await jobs.get(out.job_id, req.user));
-    } catch (e) { if (req.file) removeUpload(req.file.path); throw e; }
+      const out = await flow.addNote(id(req), data, req.user, files.map(uploadUrl));
+      if (out.duplicate) drop(); // ส่งซ้ำ: ใช้รูปชุดแรก
+      saved = out.job_id;
+    } catch (e) { drop(); throw e; }
+    return hideJob(req, await jobs.get(saved, req.user)); // บันทึกแล้ว: อ่านพลาดก็ไม่ลบรูป
   },
+  setNoteUrgency: async (req) => hideJob(req, await jobs.get(await flow.setUrgency(id(req), req.body, req.user), req.user)),
   jobWork: async (req) => hideJob(req, await jobs.get(await techWork.work(id(req), req.body, req.user), req.user)),
   jobTest: async (req) => hideJob(req, await jobs.get(await techWork.test(id(req), req.body, req.user), req.user)),
   voidJobNote: async (req) => hideJob(req, await jobs.get(await flow.voidNote(id(req), req.user), req.user)),

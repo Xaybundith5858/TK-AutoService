@@ -18,6 +18,7 @@ import RepairChecks from '../components/RepairChecks.vue';
 import RepairPhotos from '../components/RepairPhotos.vue';
 import RepairProgress from '../components/RepairProgress.vue';
 import TechWork from '../components/TechWork.vue';
+import UnsafeBanner from '../components/UnsafeBanner.vue';
 import { shrinkPhoto } from '../utils/photo';
 import PaymentLines from '../components/PaymentLines.vue';
 import AccountSelect from '../components/AccountSelect.vue';
@@ -471,6 +472,7 @@ async function removePhoto(p) {
       </PageHeader>
 
       <!-- ขั้นตอนแบบ timeline (เจ้าของเลือกแบบ B 2026-12-08): วงกลมไอคอนเดียวกับกระดาน · ผ่านแล้ว = เขียว ✓ · ปัจจุบัน = วงแดง · เวลาเฉพาะขั้นที่ระบบเก็บไว้ -->
+      <UnsafeBanner v-if="j.repair_status !== 'cancelled' || j.returned_at" :job="j" class="mb-4" />
       <div class="timeline mb-4" role="list" data-testid="repair-timeline">
         <button
           v-for="(s, i) in STEPS" :key="s" type="button" role="listitem" class="tl-step"
@@ -710,6 +712,7 @@ async function removePhoto(p) {
         <v-card v-if="ho.show">
           <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('rc.handoverTitle') }} · {{ plateOf(j.vehicle) }}</v-card-title>
           <v-card-text class="px-5 d-flex flex-column ga-3">
+            <UnsafeBanner :job="j" />
             <div class="cl-sum mt-0">
               <div class="sum-row"><span class="muted">{{ $t('rc.finalTotal') }} · {{ j.order?.number }}</span><span class="tn">฿{{ thb((j.order?.total_thb || 0) - (j.order?.returned_thb || 0)) }}</span></div>
               <div class="sum-row"><span class="muted">{{ $t('rc.paid') }}</span><span class="tn">฿{{ thb(j.order?.paid_thb || 0) }}</span></div>
@@ -792,6 +795,7 @@ async function removePhoto(p) {
         <v-card v-if="rt.show">
           <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5 text-wrap">{{ $t('ret.title') }} · {{ j.number }} · {{ plateOf(j.vehicle) }}</v-card-title>
           <v-card-text class="px-5 d-flex flex-column ga-3">
+            <UnsafeBanner :job="j" />
             <div class="small muted">{{ $t('ret.hint') }}</div>
             <v-radio-group v-model="rt.reason" hide-details density="compact" :label="`${$t('ret.reasonLabel')} *`">
               <v-radio v-for="x in RETURN_REASONS" :key="x" :value="x" :label="$t(`ret.reason.${x}`)" color="primary" />
@@ -846,10 +850,10 @@ async function removePhoto(p) {
                 </v-btn-toggle>
               </div>
               <div class="span2">
-                <div class="lbl">{{ $t('rp.systems') }}</div>
-                <v-chip-group v-model="edit.system_ids" multiple filter column color="primary">
-                  <v-chip v-for="s in systems.filter((x) => x.is_active || edit.system_ids.includes(x.id))" :key="s.id" :value="s.id" variant="outlined" size="small">{{ locName(s, locale) }}</v-chip>
-                </v-chip-group>
+                <!-- รายการมาจากข้อมูล เพิ่มได้ไม่จำกัด: ช่องเลือกแถวเดียว ไม่ใช่ปุ่มเรียงหลายบรรทัด -->
+                <v-select v-model="edit.system_ids" :items="systems.filter((x) => x.is_active || edit.system_ids.includes(x.id)).map((x) => ({ value: x.id, title: locName(x, locale) }))" :label="$t('rp.systems')" multiple hide-details data-testid="edit-systems">
+                  <template #selection="{ item, index }"><span v-if="index < 2">{{ index ? ', ' : '' }}{{ item.title }}<template v-if="index === 1 && edit.system_ids.length > 2"> +{{ edit.system_ids.length - 2 }}</template></span></template>
+                </v-select>
               </div>
               <v-textarea v-model="edit.symptom" :label="`${$t('rp.symptom')} *`" rows="3" auto-grow class="span2" maxlength="2000" />
               <v-text-field v-model="edit.belongings" :label="$t('rp.belongings')" maxlength="255" />

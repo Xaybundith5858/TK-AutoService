@@ -115,7 +115,7 @@ export default [
     when: T('ຕັ້ງແຕ່ໄດ້ຮັບງານ ຈົນສົ່ງໃຫ້ QC.', 'ตั้งแต่ได้รับงานจนส่งให้ QC', 'From getting the job until it goes to QC.'),
     steps: [
       T('ເປີດ [[nav.dashboard]] → ກົດປຸ່ມໃຫຍ່ຂອງລົດທີ່ຕ້ອງເຮັດ.', 'เปิด [[nav.dashboard]] → กดปุ่มใหญ่ของรถที่ต้องทำ', 'Open [[nav.dashboard]] and press the big button of the car to work on.'),
-      T('ພົບບັນຫາ: ກົດ [[tw.finding]] → ເລືອກລະບົບ, ບັນຫາ, ຄວາມດ່ວນ, ຖ່າຍຮູບ → [[tw.sendFinding]].', 'พบปัญหา: กด [[tw.finding]] → เลือกระบบ ปัญหา ความด่วน ถ่ายรูป → [[tw.sendFinding]]', 'Found a problem: [[tw.finding]] → choose system, problem, urgency, take a photo → [[tw.sendFinding]].'),
+      T('ພົບບັນຫາ: ກົດ [[tw.finding]] → ເລືອກບັນຫາ (ຫຼາຍລາຍການໃຫ້ກົດຄົ້ນຫາ), ຄວາມດ່ວນ, ຖ່າຍຮູບໄດ້ 6 ຮູບ → [[tw.sendFinding]].', 'พบปัญหา: กด [[tw.finding]] → เลือกปัญหา (ถ้ามีเยอะให้กดค้นหา) ความด่วน ถ่ายรูปได้ 6 รูป → [[tw.sendFinding]]', 'Found a problem: [[tw.finding]] → choose the problem (use search for long lists) and urgency, add up to 6 photos → [[tw.sendFinding]].'),
       T('ລູກຄ້າອະນຸມັດແລ້ວ ກົດ [[tw.startRepair]]. ແຕ່ລະລາຍການກົດ [[tw.start]] / [[tw.pause]] / [[tw.done]] ລະບົບນັບຊົ່ວໂມງໃຫ້.', 'ลูกค้าอนุมัติแล้ว กด [[tw.startRepair]] แต่ละรายการกด [[tw.start]] / [[tw.pause]] / [[tw.done]] ระบบนับชั่วโมงให้', 'Once approved press [[tw.startRepair]]. Use [[tw.start]] / [[tw.pause]] / [[tw.done]] per task; hours are counted for you.'),
       T('ແລ້ວທຸກລາຍການ ກົດ [[tw.goTest]] → ເລືອກຜ່ານ ຫຼື ບໍ່ຜ່ານ ພ້ອມເຫດຜົນ → [[tw.sendQc]].', 'เสร็จทุกรายการ กด [[tw.goTest]] → เลือกผ่านหรือไม่ผ่านพร้อมเหตุผล → [[tw.sendQc]]', 'When all tasks are done press [[tw.goTest]] → pass or fail with a reason → [[tw.sendQc]].'),
     ],
@@ -135,6 +135,7 @@ export default [
     ],
     rules: [
       T('ຊ່າງຄົນໜຶ່ງຈັບເວລາໄດ້ເທື່ອລະລາຍການ. ລືມກົດຢຸດເກີນ 12 ຊົ່ວໂມງ ລະບົບບໍ່ນັບໃຫ້ ຕ້ອງໃສ່ຊົ່ວໂມງເອງ.', 'ช่างหนึ่งคนจับเวลาได้ทีละรายการ ลืมกดหยุดเกิน 12 ชั่วโมง ระบบไม่นับให้ ต้องใส่ชั่วโมงเอง', 'One running timer per technician. A timer over 12 hours is not counted; enter the hours yourself.'),
+      T('ຄວາມດ່ວນ 4 ລະດັບ: [[urg.normal]], [[urg.recommended]], [[urg.urgent]], [[urg.critical]]. ຫ້າມຂັບຕ້ອງບອກເຫດຜົນ ແລະ ຄຳເຕືອນຈະຂຶ້ນຈົນກວ່າຈະແກ້ແລ້ວ. ກົດປ້າຍຄວາມດ່ວນເພື່ອປ່ຽນ ຫຼື ເບິ່ງປະຫວັດ.', 'ความด่วน 4 ระดับ: [[urg.normal]], [[urg.recommended]], [[urg.urgent]], [[urg.critical]] ห้ามใช้งานต้องบอกเหตุผล และคำเตือนจะขึ้นจนกว่าจะแก้แล้ว กดป้ายความด่วนเพื่อเปลี่ยนหรือดูประวัติ', 'Four urgency levels: [[urg.normal]], [[urg.recommended]], [[urg.urgent]], [[urg.critical]]. Critical needs a reason and the warning stays until it is fixed. Press the urgency label to change it or see its history.'),
       T('ແຈ້ງບັນຫາບໍ່ຄິດເງິນລູກຄ້າ ຈົນກວ່າຝ່າຍຂາຍໃສ່ລາຄາ ແລະ ລູກຄ້າອະນຸມັດ.', 'แจ้งปัญหาไม่คิดเงินลูกค้า จนกว่าฝ่ายขายใส่ราคาและลูกค้าอนุมัติ', 'A reported problem costs nothing until sales prices it and the customer approves.'),
       T('ແກ້ລາຍການບັນຫາທີ່ ຂໍ້ມູນຫຼັກ › [[m.repairProblems]]. ປິດການທົດສອບໄດ້ທີ່ ຕັ້ງຄ່າ › ງານສ້ອມ.', 'แก้รายการปัญหาที่ ข้อมูลหลัก › [[m.repairProblems]] ปิดการทดสอบได้ที่ ตั้งค่า › งานซ่อม', 'Edit the list in Master data › [[m.repairProblems]]. The test can be turned off in Settings › Repairs.'),
     ],

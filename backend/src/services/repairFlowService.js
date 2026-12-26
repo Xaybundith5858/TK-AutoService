@@ -1,7 +1,7 @@
 // งานซ่อม W-1/W-2: ป้าย "รออะไรอยู่" บนกระดาน/Dashboard, ส่ง QC, บันทึกของช่างระหว่างซ่อม, ประวัติทั้งหมดของงาน
 const Decimal = require('decimal.js');
 const {
-  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobCheck, JobNote, JobPartRequest, JobWorkLog, RepairProblem, RepairSystem, Product, Notification, AuditLog, User,
+  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobCheck, JobNote, JobNoteUrgency, URGENCY, JobPartRequest, JobWorkLog, RepairProblem, RepairSystem, Product, Notification, AuditLog, User,
 } = require('../models');
 const { bad, conflict, notFound, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
@@ -12,6 +12,7 @@ const { notifyJob } = require('./notificationService');
 // ลำดับ = ลำดับที่แสดงบนกระดานและ Dashboard
 const NEEDS = ['pending_quote', 'pending_approval', 'pending_deposit', 'pending_parts', 'qc_pending', 'qc_failed', 'ready', 'overdue'];
 const NOTE_KINDS = ['work', 'finding', 'hours'];
+const LOCATIONS = ['front_left', 'front_right', 'rear_left', 'rear_right', 'engine_bay', 'underbody', 'cabin', 'body']; // ตำแหน่งบนตัวรถ
 
 const techIds = async (job, t) => (await JobTechnician.findAll({ where: { job_id: job.id }, attributes: ['user_id'], raw: true, transaction: t })).map((x) => x.user_id);
 const groupBy = (rows, key) => { const m = new Map(); for (const r of rows) { if (!m.has(r[key])) m.set(r[key], []); m.get(r[key]).push(r); } return m; };
@@ -22,11 +23,13 @@ async function attention(rows, qcStates) {
   const out = new Map();
   if (!jobs.length) return out;
   const where = { job_id: { [Op.in]: jobs.map((j) => j.id) } };
-  const [lines, checks, reqs] = await Promise.all([
+  const [lines, checks, reqs, found] = await Promise.all([
     JobEstimateLine.findAll({ where, attributes: ['job_id', 'status', 'is_diagnosis'], raw: true }),
     JobCheck.findAll({ where: { ...where, status: 'done', kind: { [Op.in]: ['inspection', 'diagnosis'] } }, attributes: ['job_id', 'kind'], raw: true }),
     JobPartRequest.findAll({ where: { ...where, status: 'requested' }, attributes: ['job_id'], raw: true }),
+    JobNote.findAll({ where: { ...where, kind: 'finding', voided_at: null, estimate_line_id: null }, attributes: ['job_id'], raw: true }),
   ]);
+  const F = groupBy(found, 'job_id'); // ช่างแจ้งปัญหาแล้ว ยังไม่เข้าใบเสนอราคา (ร้านที่ไม่ใช้ใบตรวจ)
   const L = groupBy(lines, 'job_id'); const C = groupBy(checks, 'job_id'); const R = groupBy(reqs, 'job_id');
   const now = Date.now();
   const estimate = require('./repairEstimateService');
@@ -39,7 +42,7 @@ async function attention(rows, qcStates) {
     if (j.closed_at) need.add('ready');
     else {
       // ตรวจเสร็จแล้วแต่ยังไม่มีรายการซ่อมในใบเสนอราคา · มีค่ากวดวิเคราะที่อนุมัติ = รอผลกวดวิเคราะก่อน
-      if (!j.started_at && !work.length && (diag.some((l) => l.status === 'approved') ? done.has('diagnosis') : done.size > 0 && !diag.some((l) => l.status === 'pending'))) need.add('pending_quote');
+      if (!j.started_at && !work.length && (diag.some((l) => l.status === 'approved') ? done.has('diagnosis') : (done.size > 0 || F.has(j.id)) && !diag.some((l) => l.status === 'pending'))) need.add('pending_quote');
       if (ls.some((l) => l.status === 'pending')) need.add('pending_approval');
       if (!j.started_at && !j.deposit_waived_at && work.some((l) => l.status === 'approved') && (await estimate.depositInfo(j)).short_thb > 0) need.add('pending_deposit');
       if (j.repair_status === 'awaiting_parts' || R.has(j.id)) need.add('pending_parts');
@@ -122,7 +125,7 @@ async function requestQcIn(job, user, t) {
  * work = โน้ตการซ่อม · finding = พบปัญหาเพิ่ม → แจ้งฝ่ายขายไปเสนอราคา · hours = ชั่วโมงจริงของค่าแรงที่ลูกค้าอนุมัติ
  * เช่น ช่าง ก 1.25 ชม. + ช่าง ข 0.5 ชม. → ตอนปิดบิลขึ้นให้ 1.75 ชม. (คิดเงินไม่เกินที่อนุมัติ RQ-9)
  */
-function addNote(jobId, data, user, photo = null) {
+function addNote(jobId, data, user, photos = []) {
   return tx(null, async (t) => {
     const client_ref = data.client_ref ? String(data.client_ref).slice(0, 40) : null;
     const job = await lockOpen(jobId, t);
@@ -136,7 +139,8 @@ function addNote(jobId, data, user, photo = null) {
     let text = String(data.text ?? '').trim().slice(0, 1000) || null;
     const picked = kind === 'finding' ? await findingFields(data, t) : {};
     if (picked.label) text = [picked.label, text].filter(Boolean).join(' — ').slice(0, 1000);
-    const row = { job_id: job.id, kind, text, user_id: user.id, client_ref, photo_path: photo, ...picked.row };
+    const row = { job_id: job.id, kind, text, user_id: user.id, client_ref, photo_path: photos[0] || null, photos: photos.length ? photos : null, ...picked.row };
+    if (!text && row.observed) text = row.text = row.observed;
     if (kind === 'hours') {
       if (!job.started_at) throw conflict('NOT_STARTED', 'Start the repair first');
       const line = await JobEstimateLine.findOne({ where: { id: money.int(data.estimate_line_id, 'estimate_line_id', 1), job_id: job.id, line_type: 'labor', status: 'approved' }, transaction: t });
@@ -148,6 +152,7 @@ function addNote(jobId, data, user, photo = null) {
       await JobWorkLog.update({ needs_hours: false }, { where: { job_id: job.id, estimate_line_id: line.id, user_id: user.id }, transaction: t }); // ใส่เองแทนเวลาที่ลืมกดหยุดแล้ว
     } else if (!text) throw bad('REQUIRED', 'text is required', { field: 'text' });
     const note = await JobNote.create(row, { transaction: t });
+    if (row.severity) await JobNoteUrgency.create({ note_id: note.id, to_level: row.severity, reason: row.severity_reason || null, user_id: user.id }, { transaction: t });
     await common.audit(user, `note_${kind}`, 'job_order', job.id, { id: note.id, note: text, ...(row.hours ? { hours: Number(row.hours), line: row.estimate_line_id } : {}) }, t);
     if (kind === 'finding') await notifyJob(job, 'finding', { roles: ['sales', 'manager'], data: { text: text.slice(0, 120), severity: row.severity || null } }, user, t);
     return { job_id: job.id, duplicate: false };
@@ -157,7 +162,13 @@ function addNote(jobId, data, user, photo = null) {
 async function findingFields(data, t) {
   const row = {};
   let label = '';
-  if (data.severity) row.severity = common.oneOf(data.severity, ['watch', 'critical'], 'severity');
+  if (data.severity) Object.assign(row, urgencyFields(data));
+  if (data.advice) row.advice = common.oneOf(data.advice, ['monitor', 'inspect', 'repair', 'replace'], 'advice');
+  if (data.locations?.length) {
+    if (!Array.isArray(data.locations)) throw bad('INVALID_VALUE', 'locations must be a list', { field: 'locations' });
+    row.locations = [...new Set(data.locations)].map((x) => common.oneOf(x, LOCATIONS, 'locations'));
+  }
+  row.observed = String(data.observed ?? '').trim().slice(0, 500) || null;
   if (data.repair_system_id) {
     const s = await RepairSystem.findOne({ where: { id: money.int(data.repair_system_id, 'repair_system_id', 1), is_active: true }, transaction: t });
     if (!s) throw bad('INVALID_VALUE', 'Unknown repair system', { field: 'repair_system_id' });
@@ -169,13 +180,49 @@ async function findingFields(data, t) {
     const found = await RepairProblem.findAll({ where: { id: { [Op.in]: ids }, kind: 'problem', is_active: true, repair_system_id: row.repair_system_id || 0 }, order: [['sort', 'ASC'], ['id', 'ASC']], transaction: t });
     if (found.length !== ids.length) throw bad('INVALID_VALUE', 'Unknown problem for this system', { field: 'problem_ids' });
     label = `${label}: ${found.map((p) => p.name).join(', ')}`;
-  } else if (!String(data.text ?? '').trim()) label = ''; // เลือกแต่ระบบ ไม่บอกปัญหา = ยังไม่ครบ
+  } else if (!String(data.text ?? '').trim() && !row.observed) label = ''; // เลือกแต่ระบบ ไม่บอกปัญหา = ยังไม่ครบ
   if (data.product_id) {
     const p = await Product.findOne({ where: { id: money.int(data.product_id, 'product_id', 1), is_active: true }, transaction: t });
     if (!p) throw bad('INVALID_PRODUCT', 'Product not found', { field: 'product_id' });
     Object.assign(row, { product_id: p.id, product_qty: money.int(data.product_qty ?? 1, 'product_qty', 1, 1000) });
   }
   return { row, label };
+}
+
+/** C86: ห้ามขับ ต้องบอกเหตุผลเสมอ */
+function urgencyFields(data) {
+  const severity = common.oneOf(data.severity, URGENCY, 'severity');
+  const reason = String(data.severity_reason ?? '').trim().slice(0, 255) || null;
+  if (severity === 'critical' && !reason) throw bad('REQUIRED', 'Say why the car must not be driven', { field: 'severity_reason' });
+  return { severity, severity_reason: severity === 'critical' ? reason : null };
+}
+
+/** C87: เปลี่ยนความด่วน (ช่างในงาน / ผู้จัดการ) · เข้าหรือออกจาก "ห้ามขับ" ต้องมีเหตุผล · ประวัติเพิ่มอย่างเดียว ไม่แตะราคา/การอนุมัติ */
+function setUrgency(noteId, data, user) {
+  return tx(null, async (t) => {
+    const { job, note } = await lockNote(noteId, t);
+    await assertHandsOn(job, user, t);
+    if (note.kind !== 'finding') throw conflict('NOT_A_FINDING', 'Only problems have an urgency');
+    const next = urgencyFields(data);
+    const reason = String(data.severity_reason ?? '').trim().slice(0, 255) || null;
+    if (next.severity === note.severity && next.severity_reason === note.severity_reason) return job.id; // กดซ้ำ
+    if (note.severity === 'critical' && !reason) throw bad('REQUIRED', 'Say why the car is safe now', { field: 'severity_reason' });
+    const from = note.severity;
+    await note.update(next, { transaction: t });
+    await JobNoteUrgency.create({ note_id: note.id, from_level: from, to_level: next.severity, reason, user_id: user.id }, { transaction: t });
+    await common.audit(user, 'note_urgency', 'job_order', job.id, { id: note.id, note: note.text, from, to: next.severity, reason }, t);
+    if (next.severity === 'critical' && from !== 'critical') await notifyJob(job, 'finding', { roles: ['sales', 'manager'], data: { text: note.text.slice(0, 120), severity: 'critical' } }, user, t);
+    return job.id;
+  });
+}
+
+/** ปัญหา "ห้ามขับ" ที่ยังไม่ปลอดภัย: พ้นได้เมื่อรายการซ่อมที่ผูกไว้ลูกค้าอนุมัติแล้วและทำเสร็จ/QC ผ่าน หรือช่าง/ผู้จัดการลดระดับพร้อมเหตุผล */
+function unsafeOf(notes, lines, qcPass) {
+  return notes.filter((n) => {
+    if (n.kind !== 'finding' || n.voided_at || n.severity !== 'critical') return false;
+    const l = n.estimate_line_id && lines.find((x) => x.id === n.estimate_line_id);
+    return !(l && l.status === 'approved' && (l.work_done_at || qcPass));
+  }).map((n) => ({ note_id: n.id, text: n.text, reason: n.severity_reason }));
 }
 
 async function lockNote(noteId, t) {
@@ -212,7 +259,8 @@ async function noteToEstimate(noteId, user) {
   });
 }
 
-const notesOf = (jobId) => JobNote.findAll({ where: { job_id: jobId }, order: [['id', 'ASC']], include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }, { model: Product, as: 'product', attributes: ['id', 'sku', 'name'] }] });
+const notesOf = (jobId) => JobNote.findAll({ where: { job_id: jobId }, order: [['id', 'ASC']], include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }, { model: Product, as: 'product', attributes: ['id', 'sku', 'name'] },
+  { model: JobNoteUrgency, as: 'urgency_log', separate: true, order: [['id', 'ASC']], include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] }] });
 
 /** ชั่วโมงที่ช่างบันทึกต่อบรรทัด → Map(line_id → Decimal) */
 async function loggedHours(jobId, t) {
@@ -253,4 +301,4 @@ async function onPaid(order, user, t) {
   await notifyJob(job, 'deposit_paid', { user_ids: await techIds(job, t) }, user, t);
 }
 
-module.exports = { NEEDS, attention, dashboard, requestQc, addNote, voidNote, noteToEstimate, notesOf, loggedHours, history, onPaid, techIds, lockOpen, assertHandsOn, requestQcIn };
+module.exports = { NEEDS, attention, dashboard, requestQc, addNote, setUrgency, unsafeOf, voidNote, noteToEstimate, notesOf, loggedHours, history, onPaid, techIds, lockOpen, assertHandsOn, requestQcIn };

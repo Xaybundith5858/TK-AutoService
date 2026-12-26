@@ -62,7 +62,7 @@ export default {
   upload: (url, file, fields = {}) => {
     const fd = new FormData();
     for (const [k, v] of Object.entries(fields)) fd.append(k, v);
-    fd.append('file', file);
+    for (const f of [].concat(file)) fd.append('file', f); // ไฟล์เดียวหรือหลายไฟล์
     return request('POST', url, fd, true);
   },
 };

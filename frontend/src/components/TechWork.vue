@@ -5,10 +5,13 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { num, locName } from '../utils/format';
-import { plateOf, carOf, tasksOf, hoursOf, runningOn, clock } from '../utils/repair';
+import { num, locName, dateTime } from '../utils/format';
+import { plateOf, carOf, tasksOf, hoursOf, runningOn, clock, reasonOf } from '../utils/repair';
 import RepairChecks from './RepairChecks.vue';
 import FindingDialog from './FindingDialog.vue';
+import FindingDetails from './FindingDetails.vue';
+import UnsafeBanner from './UnsafeBanner.vue';
+import PickTiles from './PickTiles.vue';
 
 const props = defineProps({ job: { type: Object, required: true }, systems: { type: Array, default: () => [] }, startBlock: { type: String, default: '' }, uploading: { type: String, default: '' } });
 const emit = defineEmits(['changed', 'photo', 'full']);
@@ -71,6 +74,8 @@ const main = computed(() => {
   if (stage.value === 'inspect' || stage.value === 'wait') {
     if (answered.value) return { icon: 'mdi-wrench', label: t('tw.startRepair'), off: !!props.startBlock, why: props.startBlock, go: () => move('repairing') };
     if (stage.value === 'inspect' && app.feat('inspection') && !inspected.value) return { icon: 'mdi-clipboard-check-outline', label: checks.value.length ? t('ck.continue') : t('ck.startIns'), go: () => checkRef.value?.openCheck('inspection') };
+    // ร้านไม่ใช้ใบตรวจ: ขั้นตรวจ = แจ้งปัญหาที่พบให้ฝ่ายขาย
+    if (reportFirst.value) return { icon: 'mdi-alert-circle-outline', label: t('tw.finding'), why: t('tw.inspectHint'), go: () => findRef.value.open() };
     return null;
   }
   if (stage.value === 'qc') return null;
@@ -118,6 +123,7 @@ async function savePart() {
 const findRef = ref(null);
 const findings = computed(() => (j.value.notes || []).filter((n) => n.kind === 'finding' && !n.voided_at).slice().reverse());
 const allFind = ref(false);
+const reportFirst = computed(() => stage.value === 'inspect' && !app.feat('inspection') && !findings.value.length);
 const findState = (n) => { const l = n.estimate_line_id && lines.value.find((x) => x.id === n.estimate_line_id); return l ? { pending: ['warning', 'tw.f.pending'], approved: ['success', 'tw.f.approved'], declined: ['neutral', 'tw.f.declined'] }[l.status] : ['neutral', 'tw.f.sent']; };
 
 // ----- ทดสอบ -----
@@ -125,12 +131,11 @@ const reasons = ref([]);
 const res = ref({});
 const testItems = computed(() => (tasks.value.length ? tasks.value : lines.value.filter((l) => l.status === 'approved' && !l.is_diagnosis)));
 async function openTest() {
-  res.value = Object.fromEntries(testItems.value.map((l) => [l.id, { status: null, picks: [], other: false, text: '' }]));
+  res.value = Object.fromEntries(testItems.value.map((l) => [l.id, { status: null, picks: [], text: '' }]));
   testing.value = true; window.scrollTo({ top: 0 });
   if (!reasons.value.length) try { reasons.value = (await api.get('/repair-problems', { active: 1, limit: 500 })).rows.filter((x) => x.kind === 'test_fail' && x.is_active); } catch (e) { app.fail(e); }
 }
-const noteFor = (r) => [...r.picks, r.other ? r.text.trim() : ''].filter(Boolean).join(', ').slice(0, 255);
-function pickReason(r, name) { const i = r.picks.indexOf(name); if (i < 0) r.picks.push(name); else r.picks.splice(i, 1); }
+const noteFor = (r) => reasonOf(r, reasons.value);
 const testMain = computed(() => {
   const all = testItems.value.map((l) => res.value[l.id]);
   if (all.some((r) => !r)) return null;
@@ -146,6 +151,13 @@ async function saveTest() {
   const bad = results.some((r) => r.status === 'fail');
   if (await run('main', () => api.post(`/jobs/${j.value.id}/test`, { round: test.value.round + 1, results }), bad ? t('tw.testFailSaved') : qc.value.required ? t('ck.sentQc') : t('ck.saved'))) { testing.value = false; window.scrollTo({ top: 0 }); }
 }
+const info = computed(() => [
+  !['inspect', 'wait'].includes(stage.value) && [t('rp.symptom'), j.value.symptom || '–'],
+  [t('rp.checkedIn'), dateTime(j.value.scheduled_at)],
+  j.value.promised_at && [t('rp.promisedAt'), dateTime(j.value.promised_at)],
+  [t('job.technicians'), (j.value.technicians || []).map((x) => x.user?.full_name).filter(Boolean).join(', ') || '–'],
+  j.value.belongings && [t('rp.belongings'), j.value.belongings],
+].filter(Boolean));
 // รูป: ชุดตามขั้น (ก่อน / ระหว่าง / หลังซ่อม)
 const photoKind = computed(() => (!j.value.started_at ? 'before' : stage.value === 'repair' ? 'during' : 'after'));
 const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === photoKind.value));
@@ -158,10 +170,13 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
       <div class="min0"><h1 class="plate">{{ plateOf(j.vehicle) }}</h1><div class="muted sm">{{ carOf(j.vehicle) }}<template v-if="j.odometer_in != null"> · {{ num(j.odometer_in) }} km</template> · <span class="nw">{{ j.number }}</span></div></div>
       <v-btn variant="text" height="44" prepend-icon="mdi-information-outline" data-testid="tw-full" @click="$emit('full')">{{ $t('tw.details') }}</v-btn>
     </header>
+    <div class="all">
     <ol class="bar" :aria-label="$t('tw.steps')">
       <li v-for="(s, i) in STAGES" :key="s" :class="{ done: i < at || finished, cur: i === at && !finished }" :aria-current="i === at ? 'step' : undefined"><i /><span>{{ $t(`tw.s.${s}`) }}</span></li>
     </ol>
 
+    <UnsafeBanner :job="j" class="mt-3" />
+    </div>
     <div class="cols">
     <div class="col">
     <div v-if="fix.length && stage !== 'qc'" class="card pad bad" data-testid="tw-fix">
@@ -180,7 +195,11 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
         <h2 class="lb">{{ $t('rp.symptom') }}</h2><div class="pre">{{ j.symptom || '–' }}</div>
         <div v-if="sysNames.length" class="chips"><span v-for="n in sysNames" :key="n" class="chip tone-neutral">{{ n }}</span></div>
       </section>
-      <section v-if="stage === 'wait' || inspected" class="card pad ln" data-testid="tw-wait">
+      <section class="card pad" data-testid="tw-info">
+        <h2 class="lb">{{ $t('tw.carInfo') }}</h2>
+        <dl class="info"><template v-for="[k, v] in info" :key="k"><dt>{{ k }}</dt><dd class="pre">{{ v }}</dd></template></dl>
+      </section>
+      <section v-if="stage === 'wait' || inspected || findings.length" class="card pad ln" data-testid="tw-wait">
         <v-icon :icon="answered && !startBlock ? 'mdi-check-circle-outline' : 'mdi-account-clock-outline'" :class="answered && !startBlock ? 'text-success' : 'text-warning'" />
         <div class="gr">{{ answered ? (startBlock || $t('tw.canStart')) : lines.some((l) => l.status === 'pending') ? $t('tw.waitCustomer') : $t('tw.waitQuote') }}</div>
       </section>
@@ -224,19 +243,25 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
             <button type="button" class="pf" :class="{ 'on tone-error': res[l.id].status === 'fail' }" :aria-pressed="res[l.id].status === 'fail'" @click="res[l.id].status = 'fail'"><v-icon icon="mdi-close" />{{ $t('ck.st.fail') }}</button>
           </div>
           <template v-if="res[l.id].status === 'fail'">
-            <div class="picks"><button v-for="r in reasons" :key="r.id" type="button" class="pick" :class="{ on: res[l.id].picks.includes(r.name) }" :aria-pressed="res[l.id].picks.includes(r.name)" @click="pickReason(res[l.id], r.name)">{{ locName(r, locale) }}</button><button type="button" class="pick" :class="{ on: res[l.id].other }" :aria-pressed="res[l.id].other" @click="res[l.id].other = !res[l.id].other">{{ $t('tw.other') }}</button></div>
-            <v-text-field v-if="res[l.id].other" v-model="res[l.id].text" :label="$t('c.reason')" maxlength="200" hide-details class="mt-3" />
+            <PickTiles v-model="res[l.id].picks" :items="reasons" :label="$t('tw.needReason')" class="mt-3" />
+            <v-text-field v-model="res[l.id].text" :label="$t('urg.otherReason')" maxlength="150" hide-details class="mt-2" />
           </template>
         </template>
       </section>
     </template>
 
     <!-- ສົ່ງແລ້ວ -->
-    <section v-else class="card pad sent" data-testid="tw-sent">
+    <template v-else>
+    <section class="card pad sent" data-testid="tw-sent">
       <v-icon :icon="finished ? 'mdi-check-circle-outline' : 'mdi-shield-search'" size="40" :class="finished ? 'text-success' : 'text-info'" />
       <b>{{ finished ? $t(qc.state === 'pass' ? 'tw.qcPass' : 'tw.allDone') : $t('tw.waitQc') }}</b>
       <div class="muted sm">{{ $t('tw.nothingToDo') }}</div>
     </section>
+    <section v-if="tasks.length" class="card pad" data-testid="tw-done-list">
+      <div class="ln hd"><h2 class="lb gr">{{ $t('tw.tasks') }}</h2><span class="sm muted">{{ $t('tw.doneOf', { n: tasks.length - left, m: tasks.length }) }}</span></div>
+      <div v-for="l in tasks" :key="l.id" class="ln item"><v-icon :icon="l.work_done_at ? 'mdi-check-circle' : 'mdi-circle-outline'" :class="l.work_done_at ? 'text-success' : 'muted'" /><div class="gr">{{ l.description }}</div><span v-if="hoursOf(j, l.id)" class="muted nw">{{ hoursOf(j, l.id) }} {{ $t('est.h') }}</span></div>
+    </section>
+    </template>
 
     </div>
     <aside class="col">
@@ -253,28 +278,31 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
         </div>
       </section>
     <section v-if="findings.length" class="card pad" data-testid="tw-findings">
-      <h2 class="lb">{{ $t('tw.found') }}</h2>
-      <div v-for="n in allFind ? findings : findings.slice(0, 3)" :key="n.id" class="ln item">
-        <a v-if="n.photo_path" :href="n.photo_path" target="_blank" rel="noopener"><img class="pic sq" :src="n.photo_path" :alt="$t('tw.photo')" loading="lazy"></a>
-        <v-icon v-else :icon="n.severity === 'critical' ? 'mdi-alert' : 'mdi-alert-circle-outline'" :class="n.severity === 'critical' ? 'text-error' : 'text-warning'" />
-        <div class="gr">{{ n.text }}<div v-if="n.product" class="sm muted">{{ n.product.name }} × {{ n.product_qty }}</div></div>
-        <span class="chip" :class="`tone-${findState(n)[0]}`">{{ $t(findState(n)[1]) }}</span>
+      <h2 class="lb">{{ $t('tw.found') }} <span class="muted">({{ findings.length }})</span></h2>
+      <div v-for="n in allFind ? findings : findings.slice(0, 3)" :key="n.id" class="item">
+        <div class="ln top"><div class="gr">{{ n.text }}</div><span class="chip" :class="`tone-${findState(n)[0]}`">{{ $t(findState(n)[1]) }}</span></div>
+        <FindingDetails :note="n" can-change @changed="$emit('changed', $event)" />
       </div>
       <v-btn v-if="findings.length > 3" variant="text" height="44" @click="allFind = !allFind">{{ allFind ? $t('jn.less') : $t('jn.more', { n: findings.length - 3 }) }}</v-btn>
     </section>
-    <section v-if="pics.length" class="card pad" data-testid="tw-photos">
+    <section class="card pad" :class="{ wide: !pics.length }" data-testid="tw-photos">
       <h2 class="lb">{{ $t({ before: 'rp.photosBefore', during: 'rp.photosDuring', after: 'rp.photosAfter' }[photoKind]) }} <span class="muted">({{ pics.length }})</span></h2>
-      <div class="pics"><a v-for="p in pics" :key="p.id" :href="p.path" target="_blank" rel="noopener"><img class="pic" :src="p.path" :alt="$t('tw.photo')" loading="lazy"></a></div>
+      <div v-if="pics.length" class="pics"><a v-for="p in pics" :key="p.id" :href="p.path" target="_blank" rel="noopener"><img class="pic" :src="p.path" :alt="$t('tw.photo')" loading="lazy"></a></div>
+      <div v-else class="muted sm">{{ $t('job.noPhoto') }}</div>
+    </section>
+    <section v-if="stage !== 'inspect' && stage !== 'wait'" class="card pad" data-testid="tw-info">
+      <h2 class="lb">{{ $t('tw.carInfo') }}</h2>
+      <dl class="info"><template v-for="[k, v] in info" :key="k"><dt>{{ k }}</dt><dd class="pre">{{ v }}</dd></template></dl>
     </section>
     <div v-if="stage !== 'inspect' && hoursOf(j)" class="total"><span class="muted">{{ $t('tw.total') }}</span><b>{{ hoursOf(j) }} {{ $t('est.h') }}</b></div>
     </aside>
     </div>
 
     <footer v-if="stage !== 'qc'" class="ft">
-      <div class="two">
+      <div class="two" :class="{ solo: reportFirst }">
         <v-btn tag="label" variant="tonal" height="48" prepend-icon="mdi-camera" :loading="!!uploading" class="cam">{{ $t('tw.photo') }}<input type="file" accept="image/jpeg,image/png,image/webp" multiple class="vh" data-testid="tw-camera" @change="$emit('photo', photoKind, $event)"></v-btn>
         <v-btn v-if="stage === 'test'" variant="tonal" height="48" prepend-icon="mdi-arrow-left" @click="testing = false">{{ $t('tw.backRepair') }}</v-btn>
-        <v-btn v-else variant="tonal" color="warning" height="48" prepend-icon="mdi-alert-circle-outline" data-testid="tw-finding" @click="findRef.open()">{{ $t('tw.finding') }}</v-btn>
+        <v-btn v-else-if="!reportFirst" variant="tonal" color="warning" height="48" prepend-icon="mdi-alert-circle-outline" data-testid="tw-finding" @click="findRef.open()">{{ $t('tw.finding') }}</v-btn>
       </div>
       <v-btn v-if="main" block variant="flat" color="primary" height="52" :prepend-icon="main.off ? 'mdi-lock-outline' : main.icon" :disabled="main.off" :loading="busy === 'main' || (!!next && busy === `start${next.id}`)" class="mainb" data-testid="tw-main" @click="main.go()">{{ main.label }}</v-btn>
       <div v-if="main?.why" class="muted sm why">{{ main.why }}</div>
@@ -300,15 +328,19 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
 </template>
 
 <style scoped>
-.tw { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-md); }
+.tw { --pp: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-md); min-height: calc(100dvh - var(--v-layout-top, 64px) - 2 * var(--pp)); }
 .cols, .col { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
-.col:empty { display: none; }
+@media (min-width: 961px) { .tw { --pp: var(--sp-6); } }
+@media (max-width: 1099px) { .wide { display: none; } }
+/* จอกว้าง: เต็มพื้นที่ ซ้าย = งานที่ต้องทำ · ขวา = ปุ่มทำงาน + ข้อมูลรถ (ไม่มีแถบลอยกลางจอ) */
 @media (min-width: 1100px) {
-  .tw { max-width: 1120px; }
-  .cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sp-4); align-items: start; }
-  .cols:not(:has(> aside > *)) { grid-template-columns: minmax(0, 720px); justify-content: center; }
-  .ft { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ft .why { grid-column: 2; }
+  .tw { display: grid; grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr); grid-template-rows: auto auto auto 1fr; gap: var(--sp-4); align-items: start; min-height: 0; }
+  .tw-top, .all { grid-column: 1 / -1; }
+  .cols { display: contents; }
+  .cols > .col:first-child { grid-column: 1; grid-row: 3 / span 2; }
+  .cols > aside { grid-column: 2; grid-row: 4; }
+  .tw:not(:has(> .ft)) .cols > aside { grid-row: 3 / span 2; }
+  .tw .ft { grid-column: 2; grid-row: 3; position: static; margin: 0; padding: var(--sp-4); border: 1px solid var(--c-border); border-radius: var(--r-md); box-shadow: none; }
 }
 .tw-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); }
 .plate { font-size: var(--fs-lg); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
@@ -334,7 +366,7 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
 .item:last-child { padding-bottom: 0; }
 .tm { font-size: 36px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
-.now .two, .two + .picks, .pad > b + .two { margin-top: var(--sp-3); }
+.now .two, .pad > b + .two { margin-top: var(--sp-3); }
 .chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); }
 .chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; flex: none; }
 .nw { white-space: nowrap; }
@@ -352,9 +384,13 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
 .sent { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-2); padding: var(--sp-8) var(--sp-4); }
 .pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: var(--sp-2); }
 .pic { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r-sm); display: block; }
-.pic.sq { width: 56px; aspect-ratio: 1; }
 .total { display: flex; justify-content: space-between; padding: 0 var(--sp-1); }
-.ft { position: sticky; bottom: 0; z-index: 2; display: grid; gap: var(--sp-2); margin: 0 calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)); padding: var(--sp-3) var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-bottom)); background: var(--c-surface); border-top: 1px solid var(--c-border); box-shadow: var(--shadow-raise); }
+.two.solo { grid-template-columns: minmax(0, 1fr); }
+.top { align-items: flex-start; }
+.info { display: grid; grid-template-columns: minmax(96px, auto) minmax(0, 1fr); gap: var(--sp-2) var(--sp-4); margin: 0; }
+.info dt { color: var(--c-muted); }
+.info dd { margin: 0; overflow-wrap: anywhere; }
+.ft { position: sticky; bottom: 0; z-index: 2; display: grid; gap: var(--sp-2); margin: auto calc(-1 * var(--pp)) calc(-1 * var(--pp)); padding: var(--sp-3) var(--pp) calc(var(--sp-4) + env(safe-area-inset-bottom)); background: var(--c-surface); border-top: 1px solid var(--c-border); box-shadow: var(--shadow-raise); }
 .why { text-align: center; }
 .dt { white-space: normal; padding: var(--sp-4) var(--sp-5) var(--sp-2); }
 .stp { display: flex; align-items: center; justify-content: center; gap: var(--sp-5); }

@@ -337,18 +337,18 @@ const checkItems = crud(m.CheckItem, {
     return row;
   },
 });
-// T-2/T-3: รายการปัญหาที่ช่างแตะเลือก (ปัญหาต้องมีระบบงานซ่อม) · เหตุผลที่ทดสอบไม่ผ่าน (ไม่ผูกระบบ)
+// T-2/T-3: รายการปัญหาที่ช่างแตะเลือก (ปัญหาต้องมีระบบงานซ่อม) · เหตุผลที่ทดสอบไม่ผ่าน / ห้ามขับ (ไม่ผูกระบบ)
 const repairProblems = crud(m.RepairProblem, {
   fields: ['kind', 'repair_system_id', 'name', 'name_th', 'name_en', 'sort', 'is_active'],
   required: ['name'], search: ['name', 'name_th', 'name_en'], order: [['kind', 'ASC'], ['repair_system_id', 'ASC'], ['sort', 'ASC'], ['id', 'ASC']],
   include: [{ model: m.RepairSystem, as: 'system', attributes: ['id', 'name', 'name_th', 'name_en'] }],
   clean: (row, isCreate) => {
-    if (isCreate || row.kind !== undefined) common.oneOf(row.kind, ['problem', 'test_fail'], 'kind');
+    if (isCreate || row.kind !== undefined) common.oneOf(row.kind, ['problem', 'test_fail', 'unsafe'], 'kind');
     for (const k of ['name', 'name_th', 'name_en']) if (typeof row[k] === 'string') row[k] = row[k].trim().slice(0, 150) || null;
     if (row.repair_system_id) row.repair_system_id = money.int(row.repair_system_id, 'repair_system_id', 1);
     else if (row.repair_system_id !== undefined || isCreate) row.repair_system_id = null;
     if (row.kind === 'problem' && !row.repair_system_id) throw bad('REQUIRED', 'Choose the repair system', { field: 'repair_system_id' });
-    if (row.kind === 'test_fail') row.repair_system_id = null;
+    if (row.kind && row.kind !== 'problem') row.repair_system_id = null;
     if (row.sort != null) row.sort = money.int(row.sort, 'sort', 0, 9999);
     else if (isCreate) row.sort = 0;
     return row;

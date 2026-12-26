@@ -439,6 +439,7 @@ async function get(id, user) {
     job.setDataValue('server_time', new Date());
     job.setDataValue('attention', (await flow.attention([job], states)).get(job.id) || []);
     job.setDataValue('notes', notes);
+    job.setDataValue('unsafe', flow.unsafeOf(notes, job.estimate_lines, c.qc?.state === 'pass'));
     job.setDataValue('part_requests', reqs);
     for (const l of job.estimate_lines) l.setDataValue('part_status', parts.lineStatus(l, job.part_issues, reqs, !!job.closed_at));
   }

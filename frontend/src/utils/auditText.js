@@ -29,6 +29,7 @@ export function auditDetail(item, t, te) {
   if (d.order || d.po) out.push(`${t('au.ref')} ${d.order || d.po}`);
   if (item.entity === 'pickup_deadline') out.push(`${t('au.e.pickup_deadline')}: ${d.from || '–'} → ${d.to || '–'}`);
   else if (item.action === 'repair_status' && d.to) { const st = (x) => (te(`rp.st.${x}`) ? t(`rp.st.${x}`) : x); out.push(`${st(d.from)} → ${st(d.to)}`); }
+  else if (item.action === 'note_urgency') out.push(`${d.from ? `${t(`urg.${d.from}`)} → ` : ''}${t(`urg.${d.to}`)}`);
   else if (d.from && d.to) out.push(`${d.from} → ${d.to}`);
   // งานซ่อม W-1…W-3: ชนิดใบตรวจ + ผล, ชั่วโมง, ขอเบิก
   if (item.action.startsWith('check_') && d.kind) out.push([t(`jh.kind.${d.kind}`), d.result ? t(`ck.st.${d.result}`) : ''].filter(Boolean).join(': '));

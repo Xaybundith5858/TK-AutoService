@@ -194,7 +194,7 @@ test('finding by tapping: system + problems + urgency + photo + part; same send 
   const all = (await ok('technician', 'get', '/repair-problems?limit=500')).rows;
   assert.ok(all.filter((x) => x.kind === 'problem').length >= 30 && all.some((x) => x.kind === 'test_fail'));
   const brake = all.filter((x) => x.system?.name_en === 'Brakes'); const engine = all.find((x) => x.system?.name_en === 'Engine');
-  const data = { kind: 'finding', client_ref: 'ref-1', repair_system_id: brake[0].repair_system_id, problem_ids: [brake[0].id, brake[1].id], severity: 'critical', product_id: S.part.id, product_qty: 2 };
+  const data = { kind: 'finding', client_ref: 'ref-1', repair_system_id: brake[0].repair_system_id, problem_ids: [brake[0].id, brake[1].id], severity: 'critical', severity_reason: 'Brakes do not hold', product_id: S.part.id, product_qty: 2 };
   const send = (d) => request(app).post(`/api/jobs/${j.id}/notes`).set('Authorization', `Bearer ${tk.technician}`).field('data', JSON.stringify(d)).attach('file', PNG, { filename: 'a.png', contentType: 'image/png' });
   const a = await send(data); assert.equal(a.status, 200, JSON.stringify(a.body));
   const b = await send(data); assert.equal(b.status, 200);
@@ -208,6 +208,88 @@ test('finding by tapping: system + problems + urgency + photo + part; same send 
   const add = r.estimate_lines.slice(-2);
   assert.deepEqual(add.map((l) => [l.line_type, l.status, l.qty]), [['labor', 'pending', 1], ['part', 'pending', 2]]);
   assert.equal(r.order.total_thb, 130000);
+});
+
+const finding = (id, d, role = 'technician') => call(role, 'post', `/jobs/${id}/notes`, { kind: 'finding', text: 'Leak', ...d });
+const lastF = (r) => r.body.notes.filter((x) => x.kind === 'finding').at(-1);
+test('urgency: four levels, monitor is advice only, critical needs a reason, fields are checked and stored', async () => {
+  const j = await started();
+  const bill = (await ok('sales', 'get', `/jobs/${j.id}`)).order.total_thb;
+  for (const severity of ['normal', 'recommended', 'urgent']) {
+    const r = await finding(j.id, { severity, advice: 'monitor', locations: ['front_left', 'underbody', 'front_left'], observed: 'Oil on the arm' });
+    assert.equal(r.status, 200); const f = lastF(r);
+    assert.deepEqual([f.severity, f.severity_reason, f.advice, f.locations, f.observed], [severity, null, 'monitor', ['front_left', 'underbody'], 'Oil on the arm']);
+    assert.deepEqual(r.body.unsafe, []);
+  }
+  await fail('technician', 'post', `/jobs/${j.id}/notes`, { kind: 'finding', text: 'x', severity: 'critical' }, 400, 'REQUIRED');
+  await fail('technician', 'post', `/jobs/${j.id}/notes`, { kind: 'finding', text: 'x', severity: 'critical', severity_reason: '   ' }, 400, 'REQUIRED');
+  for (const d of [{ severity: 'watch' }, { severity: 'monitor' }, { severity: 'urgent', advice: 'sell' }, { severity: 'urgent', locations: ['moon'] }, { severity: 'urgent', locations: 'front_left' }]) await fail('technician', 'post', `/jobs/${j.id}/notes`, { kind: 'finding', text: 'x', ...d }, 400);
+  const c = await finding(j.id, { severity: 'critical', severity_reason: 'Brakes do not hold' });
+  assert.deepEqual(c.body.unsafe.map((x) => x.reason), ['Brakes do not hold']);
+  assert.equal((await finding(j.id, { text: undefined, severity: 'normal', observed: 'Only seen' })).body.notes.at(-1).text, 'Only seen');
+  const after2 = await ok('sales', 'get', `/jobs/${j.id}`);
+  assert.equal(after2.order.total_thb, bill); assert.equal(after2.estimate_lines.length, 2); // ไม่อนุมัติ/ไม่เพิ่มรายการเอง
+  const n1 = (await ok('manager', 'get', '/notifications')).rows.find((x) => x.job_id === j.id && x.data.severity === 'critical'); assert.ok(n1);
+});
+
+test('urgency history keeps who, when, from and to; leaving critical needs a reason; roles are enforced', async () => {
+  const j = await started({ techs: [S.t1] });
+  const f = lastF(await finding(j.id, { severity: 'recommended' }));
+  const url = `/job-notes/${f.id}/urgency`;
+  await fail('sales', 'post', url, { severity: 'normal' }, 403);
+  await fail('technician2', 'post', url, { severity: 'normal' }, 403, 'NOT_ASSIGNED');
+  await fail('technician', 'post', url, { severity: 'critical' }, 400, 'REQUIRED');
+  await fail('technician', 'post', url, {}, 400);
+  await ok('technician', 'post', url, { severity: 'critical', severity_reason: 'Wheel loose' });
+  await ok('technician', 'post', url, { severity: 'critical', severity_reason: 'Wheel loose' }); // กดซ้ำ
+  await fail('manager', 'post', url, { severity: 'normal' }, 400, 'REQUIRED');
+  const r = await ok('manager', 'post', url, { severity: 'normal', severity_reason: 'Tightened and tested' });
+  const n1 = r.notes.find((x) => x.id === f.id);
+  assert.deepEqual(n1.urgency_log.map((h) => [h.from_level, h.to_level, h.reason]), [[null, 'recommended', null], ['recommended', 'critical', 'Wheel loose'], ['critical', 'normal', 'Tightened and tested']]);
+  assert.equal(new Set(n1.urgency_log.map((h) => h.user.id)).size, 2); assert.ok(n1.urgency_log.every((h) => h.created_at || h.createdAt));
+  assert.deepEqual([n1.severity, n1.severity_reason, r.unsafe.length], ['normal', null, 0]);
+  await ok('technician', 'post', `/job-notes/${f.id}/void`);
+  await fail('technician', 'post', url, { severity: 'urgent' }, 409, 'NOTE_VOIDED');
+});
+
+test('unsafe warning stays until the approved repair is done; a declined repair keeps it', async () => {
+  for (const approve of [true, false]) {
+    const j = await started();
+    const f = lastF(await finding(j.id, { severity: 'critical', severity_reason: 'Fuel leak' }));
+    let r = await ok('sales', 'post', `/job-notes/${f.id}/estimate`, {});
+    const line = r.estimate_lines.at(-1);
+    assert.equal(r.unsafe.length, 1);
+    r = await ok('sales', 'post', `/jobs/${j.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: approve ? [line.id] : [], declined_ids: approve ? [] : [line.id] });
+    assert.equal(r.unsafe.length, 1);
+    if (approve) { await work(j.id, line.id, 'start'); assert.equal((await work(j.id, line.id, 'done')).unsafe.length, 0); }
+  }
+});
+
+test('several photos: all kept in order, more than 6 or one fake file saves nothing', async () => {
+  const j = await started();
+  const files = () => fs.readdirSync(process.env.UPLOAD_DIR).length;
+  const send = (n1, extra) => { const r = request(app).post(`/api/jobs/${j.id}/notes`).set('Authorization', `Bearer ${tk.technician}`).field('data', JSON.stringify({ kind: 'finding', text: 'x', severity: 'urgent' })); for (let i = 0; i < n1; i += 1) r.attach('file', PNG, { filename: `${i}.png`, contentType: 'image/png' }); if (extra) r.attach('file', extra, { filename: 'z.png', contentType: 'image/png' }); return r; };
+  const start = files(); const notes = await count('job_notes');
+  const r = await send(3); assert.equal(r.status, 200, JSON.stringify(r.body));
+  const f = lastF(r); assert.equal(f.photos.length, 3); assert.equal(f.photo_path, f.photos[0]); assert.equal(files(), start + 3);
+  assert.equal((await send(7)).status, 400); assert.equal((await send(2, Buffer.from('<script>not an image</script>'))).status, 400);
+  await new Promise((res) => { setTimeout(res, 200); });
+  assert.equal(files(), start + 3); assert.equal(await count('job_notes'), notes + 1);
+});
+
+test('migration 032 turns the old watch level into normal + monitor, writes first history rows and can run twice', async () => {
+  const mig = require('../src/migrations/032_finding_urgency');
+  const j = await started(); const f = lastF(await finding(j.id, { severity: 'normal' }));
+  const before = await count('job_notes');
+  await q2('DROP TABLE job_note_urgency'); await q2("DELETE FROM repair_problems WHERE kind='unsafe'"); await q2("ALTER TABLE repair_problems MODIFY kind ENUM('problem','test_fail') NOT NULL");
+  await q2("UPDATE job_notes SET severity = NULL WHERE severity IN ('normal','recommended','urgent')"); await q2("ALTER TABLE job_notes MODIFY severity ENUM('watch','critical') NULL");
+  for (const c of ['severity_reason', 'advice', 'locations', 'observed', 'photos']) await q2(`ALTER TABLE job_notes DROP COLUMN ${c}`);
+  await q2(`UPDATE job_notes SET severity='watch' WHERE id=${f.id}`);
+  await mig.up(m.sequelize); await mig.up(m.sequelize);
+  const [row] = await q(`SELECT severity, advice FROM job_notes WHERE id=${f.id}`);
+  assert.deepEqual(row, { severity: 'normal', advice: 'monitor' });
+  assert.equal(await count('job_notes'), before); assert.equal(await count('job_note_urgency', `note_id=${f.id}`), 1);
+  assert.equal(await count('repair_problems', "kind='unsafe'"), 6);
 });
 
 test('during photos, and the problem list is managed in master data', async () => {
