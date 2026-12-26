@@ -210,7 +210,7 @@ test('finding by tapping: system + problems + urgency + photo + part; same send 
   assert.equal(r.order.total_thb, 130000);
 });
 
-const finding = (id, d, role = 'technician') => call(role, 'post', `/jobs/${id}/notes`, { kind: 'finding', text: 'Leak', ...d });
+const finding = (id, d, role = 'technician') => call(role, 'post', `/jobs/${id}/notes`, { kind: 'finding', text: 'Leak', allow_same: true, ...d });
 const lastF = (r) => r.body.notes.filter((x) => x.kind === 'finding').at(-1);
 test('urgency: four levels, monitor is advice only, critical needs a reason, fields are checked and stored', async () => {
   const j = await started();
@@ -342,4 +342,49 @@ test('migration 031 on a database without it adds everything, keeps rows and can
   assert.equal(await count('repair_problems'), seeded); assert.ok(seeded > 30); assert.equal(await count('job_notes'), before);
   const cols = (await q('SHOW COLUMNS FROM job_estimate_lines')).map((c) => c.Field);
   assert.ok(cols.includes('work_done_at')); assert.match((await q("SHOW COLUMNS FROM job_checks LIKE 'kind'"))[0].Type, /test/);
+});
+
+test('C91 ปัญหาเดียวกันแจ้งซ้ำ: เตือนก่อน ไม่บันทึก ไม่แจ้งฝ่ายขายซ้ำ · คนละตำแหน่ง/ยืนยันแล้ว/ลบแล้ว/ซ่อมเสร็จแล้ว = แจ้งได้', async () => {
+  const j = await started();
+  const all = (await ok('technician', 'get', '/repair-problems?limit=500')).rows.filter((x) => x.kind === 'problem');
+  const [a, b, c] = all.filter((x) => x.system?.name_en === 'Brakes');
+  const other = all.find((x) => x.system?.name_en === 'Engine');
+  const body = (ids, d = {}) => ({ kind: 'finding', repair_system_id: a.repair_system_id, problem_ids: ids, severity: 'normal', ...d });
+  const url = `/jobs/${j.id}/notes`;
+  const dup = async (d) => (await fail('technician', 'post', url, d, 409, 'SAME_FINDING')).error.details;
+  const first = lastF(await call('technician', 'post', url, body([a.id, b.id], { locations: ['front_left'] })));
+  const bell = await count('notifications'); const files = () => fs.readdirSync(process.env.UPLOAD_DIR).length; const had = files();
+  const d = await dup(body([b.id]));
+  assert.deepEqual([d.note_id, d.text, !!d.by, !!d.at], [first.id, first.text, true, true]);
+  await dup(body([c.id, a.id], { locations: ['front_left', 'rear_left'] }));
+  const up = await request(app).post(`/api${url}`).set('Authorization', `Bearer ${tk.technician}`).field('data', JSON.stringify(body([a.id]))).attach('file', PNG, { filename: 'a.png', contentType: 'image/png' });
+  assert.deepEqual([up.status, up.body.error.code, files()], [409, 'SAME_FINDING', had]); // รูปไม่ค้างในเครื่อง
+  assert.equal(await count('notifications'), bell);
+  await ok('technician', 'post', url, body([c.id])); // ปัญหาอื่นของระบบเดียวกัน
+  await ok('technician', 'post', url, body([a.id], { locations: ['rear_right'] })); // คนละล้อ
+  await ok('technician', 'post', url, body([other.id], { repair_system_id: other.repair_system_id }));
+  await ok('technician', 'post', url, body([b.id], { allow_same: true }));
+  // พิมพ์เอง: ข้อความตรงกันเท่านั้น
+  const text = (x) => ({ kind: 'finding', text: x, severity: 'normal' });
+  await ok('technician', 'post', url, text('Oil  leak'));
+  await dup(text(' oil leak '));
+  await ok('technician', 'post', url, text('Oil leak at gearbox'));
+  // ลบแล้วแจ้งใหม่ได้ · เข้าใบเสนอราคาแล้วลบไม่ได้
+  const k = await started();
+  const url2 = `/jobs/${k.id}/notes`;
+  const n1 = lastF(await call('technician', 'post', url2, body([a.id])));
+  await ok('technician', 'post', `/job-notes/${n1.id}/void`, {});
+  const n2 = lastF(await call('technician', 'post', url2, body([a.id])));
+  const est = await ok('sales', 'post', `/job-notes/${n2.id}/estimate`, {});
+  await fail('technician', 'post', `/job-notes/${n2.id}/void`, {}, 409, 'ALREADY_IN_ESTIMATE');
+  await fail('technician', 'post', url2, body([a.id]), 409, 'SAME_FINDING');
+  // ฝ่ายขายเอาออกจากใบเสนอราคาแล้ว = ลบเรื่องได้
+  const n3 = lastF(await call('technician', 'post', url2, body([b.id])));
+  const est3 = await ok('sales', 'post', `/job-notes/${n3.id}/estimate`, {});
+  await ok('sales', 'delete', `/jobs/${k.id}/estimate-lines/${est3.estimate_lines.at(-1).id}`);
+  await ok('technician', 'post', `/job-notes/${n3.id}/void`, {});
+  // ซ่อมเสร็จแล้วอาการกลับมา = แจ้งใหม่ได้
+  const line = est.estimate_lines.at(-1);
+  await m.JobEstimateLine.update({ work_done_at: new Date() }, { where: { id: line.id } });
+  await ok('technician', 'post', url2, body([a.id]));
 });

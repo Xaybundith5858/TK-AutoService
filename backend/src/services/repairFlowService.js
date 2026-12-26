@@ -152,6 +152,10 @@ function addNote(jobId, data, user, photos = []) {
       Object.assign(row, { estimate_line_id: line.id, hours: h.toFixed(2) });
       await JobWorkLog.update({ needs_hours: false }, { where: { job_id: job.id, estimate_line_id: line.id, user_id: user.id }, transaction: t }); // ใส่เองแทนเวลาที่ลืมกดหยุดแล้ว
     } else if (!text) throw bad('REQUIRED', 'text is required', { field: 'text' });
+    if (kind === 'finding' && data.allow_same !== true) {
+      const same = await sameFinding(job, row, picked.names, t);
+      if (same) throw conflict('SAME_FINDING', 'This problem is already reported on this job', { note_id: same.id, text: same.text, by: same.user?.full_name || null, at: same.createdAt || same.created_at });
+    }
     const note = await JobNote.create(row, { transaction: t });
     if (picked.parts?.length) await JobNotePart.bulkCreate(picked.parts.map((p) => ({ ...p, note_id: note.id })), { transaction: t });
     if (row.severity) await JobNoteUrgency.create({ note_id: note.id, to_level: row.severity, reason: row.severity_reason || null, user_id: user.id }, { transaction: t });
@@ -160,10 +164,31 @@ function addNote(jobId, data, user, photos = []) {
     return { job_id: job.id, duplicate: false };
   });
 }
+/**
+ * C91: ปัญหาเดียวกันแจ้งในงานนี้แล้วหรือยัง (กันเสนอราคาซ้ำ) → เตือนก่อน ยืนยันแล้วส่งเป็นคนละเรื่องได้ (allow_same)
+ * เหมือนกัน = ระบบเดียวกัน มีปัญหาซ้ำอย่างน้อยหนึ่งข้อ และไม่ได้บอกคนละตำแหน่ง · พิมพ์เอง = ข้อความตรงกัน
+ * ไม่นับ: ยกเลิกแล้ว หรือซ่อมเสร็จแล้ว (อาการกลับมาใหม่แจ้งได้)
+ */
+async function sameFinding(job, row, names, t) {
+  const old = await JobNote.findAll({ where: { job_id: job.id, kind: 'finding', voided_at: null }, order: [['id', 'DESC']], include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }], transaction: t });
+  if (!old.length) return null;
+  const fixed = new Set((await JobEstimateLine.findAll({ where: { job_id: job.id, work_done_at: { [Op.ne]: null } }, attributes: ['id'], raw: true, transaction: t })).map((l) => l.id));
+  const flat = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  // ข้อความที่เก็บ = "ระบบ: ปัญหา 1, ปัญหา 2 — รายละเอียด"
+  const has = (text, name) => `, ${flat(text).replace(/^[^:]*: /, '').split(' — ')[0]}, `.includes(`, ${flat(name)}, `);
+  return old.find((n) => {
+    if (n.estimate_line_id && fixed.has(n.estimate_line_id)) return false;
+    if (n.locations?.length && row.locations?.length && !n.locations.some((x) => row.locations.includes(x))) return false;
+    if (names?.length) return n.repair_system_id === row.repair_system_id && names.some((x) => has(n.text, x));
+    return flat(n.text) === flat(row.text);
+  }) || null;
+}
+
 /** T-2: พบปัญหาแบบแตะเลือก — ระบบ + ปัญหา (จากข้อมูลหลัก) + ความด่วน + อะไหล่ที่ควรใช้ · ไม่มีราคา ไม่จองของ */
 async function findingFields(data, t) {
   const row = {};
   let label = '';
+  let names = [];
   if (data.severity) Object.assign(row, urgencyFields(data));
   if (data.advice) row.advice = common.oneOf(data.advice, ['monitor', 'inspect', 'repair', 'replace'], 'advice');
   if (data.locations?.length) {
@@ -181,11 +206,12 @@ async function findingFields(data, t) {
   if (ids.length) {
     const found = await RepairProblem.findAll({ where: { id: { [Op.in]: ids }, kind: 'problem', is_active: true, repair_system_id: row.repair_system_id || 0 }, order: [['sort', 'ASC'], ['id', 'ASC']], transaction: t });
     if (found.length !== ids.length) throw bad('INVALID_VALUE', 'Unknown problem for this system', { field: 'problem_ids' });
-    label = `${label}: ${found.map((p) => p.name).join(', ')}`;
+    names = found.map((p) => p.name);
+    label = `${label}: ${names.join(', ')}`;
   } else if (!String(data.text ?? '').trim() && !row.observed) label = ''; // เลือกแต่ระบบ ไม่บอกปัญหา = ยังไม่ครบ
   const parts = await suggestedParts(data, t);
   if (parts.length) Object.assign(row, { product_id: parts[0].product_id, product_qty: parts[0].qty });
-  return { row, label, parts };
+  return { row, label, names, parts };
 }
 
 /** C89: อะไหล่ที่ควรใช้หลายรายการ parts: [{product_id, qty}] · ตัวเดิมซ้ำ = รวมจำนวน · product_id เดี่ยว (แบบเดิม) ยังรับ */
@@ -252,6 +278,7 @@ function voidNote(noteId, user) {
   return tx(null, async (t) => {
     const { job, note } = await lockNote(noteId, t);
     if (note.user_id !== user.id && !can(user.role, 'jobs.approve')) throw forbidden('FORBIDDEN', 'Only the writer or a manager can cancel this note');
+    if (note.kind === 'finding' && note.estimate_line_id && await JobEstimateLine.count({ where: { id: note.estimate_line_id }, transaction: t })) throw conflict('ALREADY_IN_ESTIMATE', 'Remove it from the estimate instead'); // ใบเสนอราคาอ้างถึงอยู่
     await note.update({ voided_at: new Date(), voided_by: user.id }, { transaction: t });
     await common.audit(user, 'note_void', 'job_order', job.id, { id: note.id, note: note.text, ...(note.hours ? { hours: note.hours } : {}) }, t);
     return job.id;

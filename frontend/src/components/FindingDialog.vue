@@ -5,7 +5,7 @@ import { ref, computed, nextTick, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
-import { locName, newRef } from '../utils/format';
+import { locName, newRef, dateTime } from '../utils/format';
 import { plateOf, carOf, reasonOf, LOCATIONS, ADVICE } from '../utils/repair';
 import { shrinkPhoto } from '../utils/photo';
 import ProductPicker from './ProductPicker.vue';
@@ -83,20 +83,23 @@ function addPhotos(e) {
   f.value.photos.push(...files.slice(0, room).map((file) => ({ file, url: URL.createObjectURL(file) })));
 }
 function removePhoto(i) { URL.revokeObjectURL(f.value.photos[i].url); f.value.photos.splice(i, 1); }
-async function send() {
+async function send(again = false) {
   if (!valid.value || busy.value) return;
   const x = f.value;
   const body = {
     kind: 'finding', client_ref: x.ref, severity: x.urgency.severity, severity_reason: x.urgency.severity === 'critical' ? reason.value : undefined,
     repair_system_id: x.system || undefined, problem_ids: x.problems, locations: x.locations, advice: x.advice || undefined,
-    observed: x.observed.trim() || undefined, text: x.text.trim() || undefined, parts: x.parts.map((p) => ({ product_id: p.product.id, qty: p.qty })),
+    observed: x.observed.trim() || undefined, text: x.text.trim() || undefined, parts: x.parts.map((p) => ({ product_id: p.product.id, qty: p.qty })), allow_same: again === true || undefined,
   };
+  let same = null;
   busy.value = true;
   try {
     const url = `/jobs/${props.job.id}/notes`;
     const job = x.photos.length ? await api.upload(url, await Promise.all(x.photos.map((p) => shrinkPhoto(p.file))), { data: JSON.stringify(body) }) : await api.post(url, body);
     show.value = false; dropPhotos(); emit('changed', job); app.ok(t('jn.findingOk'));
-  } catch (e) { app.fail(e); } finally { busy.value = false; }
+  } catch (e) { if (e.code === 'SAME_FINDING') same = e.details; else app.fail(e); } finally { busy.value = false; }
+  // เรื่องเดียวกันแจ้งแล้ว (C91): ถามก่อน · ไม่ส่ง = กลับมาที่ฟอร์ม ข้อมูลยังอยู่
+  if (same && await app.confirm(t('fd.sameTitle'), t('fd.sameText', { d: same.text, by: same.by || '–', at: dateTime(same.at) }), false, { ok: t('fd.sameSend'), cancel: t('fd.sameStop') })) send(true);
 }
 </script>
 
@@ -153,7 +156,7 @@ async function send() {
       <v-card-actions class="fd-f">
         <div class="muted sub hint" data-testid="finding-missing">{{ missing || $t('tw.noCharge') }}</div>
         <v-btn variant="text" height="48" @click="show = false">{{ $t('c.cancel') }}</v-btn>
-        <v-btn variant="flat" color="primary" height="48" prepend-icon="mdi-send" :disabled="!valid" :loading="busy" data-testid="finding-send" @click="send">{{ $t('tw.sendFinding') }}</v-btn>
+        <v-btn variant="flat" color="primary" height="48" prepend-icon="mdi-send" :disabled="!valid" :loading="busy" data-testid="finding-send" @click="send()">{{ $t('tw.sendFinding') }}</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>

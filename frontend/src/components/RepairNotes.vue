@@ -75,7 +75,7 @@ const toEstimate = (n) => run(() => api.post(`/job-notes/${n.id}/estimate`), t('
           <span v-if="n.estimate_line_id" class="small text-success"><v-icon icon="mdi-check" size="14" /> {{ $t('ck.inEstimate') }}</span>
           <v-btn v-else-if="open && app.can('jobs.manage')" variant="text" size="small" color="primary" prepend-icon="mdi-plus" :loading="busy" @click="toEstimate(n)">{{ $t('ck.toEstimate') }}</v-btn>
         </template>
-        <v-btn v-if="open && !n.voided_at && !(n.kind === 'finding' && n.estimate_line_id) && (approve || n.user_id === app.user.id)" icon="mdi-close" size="small" variant="text" :aria-label="$t('jn.voidTitle')" :title="$t('jn.voidTitle')" @click="voidNote(n)" />
+        <v-btn v-if="open && !n.voided_at && !(n.kind === 'finding' && lineName(n.estimate_line_id)) && (approve || n.user_id === app.user.id)" icon="mdi-close" size="small" variant="text" :aria-label="$t('jn.voidTitle')" :title="$t('jn.voidTitle')" @click="voidNote(n)" />
       </div>
     </div>
     <v-btn v-if="notes.length > LIMIT" variant="text" size="small" color="primary" class="mt-1" @click="all = !all">{{ all ? $t('jn.less') : $t('jn.more', { n: notes.length - LIMIT }) }}</v-btn>

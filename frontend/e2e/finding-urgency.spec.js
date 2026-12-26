@@ -51,11 +51,11 @@ test('all four levels are saved from the form; monitor is advice; nothing is app
   const job = await newJob(request);
   const before = await api(request, 'GET', `/jobs/${job.id}`);
   const p = await open(browser, `/repairs/${job.id}`);
-  for (const level of ['normal', 'recommended', 'urgent', 'critical']) {
+  for (const [i, level] of ['normal', 'recommended', 'urgent', 'critical'].entries()) {
     const d = await openForm(p);
     await expect(d).toContainText('Front shocks leak'); // อาการที่ลูกค้าแจ้ง
     await expect(d.getByTestId('finding-missing')).toHaveText('Choose a problem');
-    await d.getByTestId('problem-picks').locator('.pt').first().click();
+    await d.getByTestId('problem-picks').locator('.pt').nth(i).click();
     await expect(d.getByTestId('finding-missing')).toHaveText('Choose the urgency');
     await d.getByTestId(`urg-${level}`).click();
     await expect(d.locator('.u[aria-pressed="true"]')).toHaveCount(1);
@@ -215,4 +215,37 @@ test('shop without inspection sheets: home and job page say the same, reporting 
     await expect(p.getByTestId('tech-todo').locator('article', { hasText: job.plate })).toHaveCount(0);
     expect((await api(request, 'GET', `/jobs/${job.id}`)).attention).toContain('pending_quote');
   } finally { await feats(true); }
+});
+
+test('same problem twice: asks first; not sending keeps the form; a wrong report can be deleted until it is in the estimate', async ({ browser, request }) => {
+  const job = await newJob(request);
+  const p = await open(browser, `/repairs/${job.id}`, { width: 360, height: 740 });
+  const fill = async () => { const d = await openForm(p); await d.getByTestId('problem-picks').locator('.pt').first().click(); await d.getByTestId('urg-normal').click(); await d.getByTestId('finding-send').click(); return d; };
+  const list = p.getByTestId('tw-findings').locator('.item');
+  await fill();
+  await expect(list).toHaveCount(1);
+  const d = await fill();
+  await expect(p.getByText('Already reported')).toBeVisible();
+  await shot(p, 'same-ask');
+  await p.getByTestId('confirm-no').click();
+  await expect(d.getByTestId('finding-send')).toBeEnabled(); // ฟอร์มยังอยู่
+  expect(await notesOf(request, job.id)).toHaveLength(1);
+  await d.getByTestId('finding-send').click();
+  await p.getByTestId('confirm-yes').click();
+  await expect(list).toHaveCount(2);
+  await shot(p, 'same-list');
+  await fits(p);
+  expect((await new AxeBuilder({ page: p }).include('[data-testid=tw-findings]').analyze()).violations.map((v) => v.id)).toEqual([]);
+  // ลบเรื่องที่ซ้ำ: ถามก่อน
+  await list.first().getByRole('button', { name: /^Delete this report/ }).click();
+  await p.getByTestId('confirm-no').click();
+  await expect(list).toHaveCount(2);
+  await list.first().getByRole('button', { name: /^Delete this report/ }).click();
+  await p.getByTestId('confirm-yes').click();
+  await expect(list).toHaveCount(1);
+  const left = (await notesOf(request, job.id)).filter((n) => !n.voided_at);
+  await api(request, 'POST', `/job-notes/${left[0].id}/estimate`, {}, 'sales');
+  await p.reload();
+  await expect(list).toHaveCount(1);
+  await expect(p.getByRole('button', { name: /^Delete this report/ })).toHaveCount(0);
 });

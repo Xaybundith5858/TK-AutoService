@@ -123,6 +123,11 @@ async function savePart() {
 const findRef = ref(null);
 const findings = computed(() => (j.value.notes || []).filter((n) => n.kind === 'finding' && !n.voided_at).slice().reverse());
 const allFind = ref(false);
+// แจ้งผิด/ซ้ำ: คนแจ้งลบเองได้จนกว่าฝ่ายขายเอาเข้าใบเสนอราคา (เงื่อนไขเดียวกับ backend voidNote) · ประวัติยังอยู่
+const canDrop = (n) => !j.value.closed_at && !(j.value.estimate_lines || []).some((l) => l.id === n.estimate_line_id) && (n.user_id === me || app.can('jobs.approve'));
+async function drop(n) {
+  if (await app.confirm(t('fd.dropTitle'), n.text, true, { ok: t('c.delete') })) run('drop', () => api.post(`/job-notes/${n.id}/void`), t('fd.dropped'));
+}
 const reportFirst = computed(() => stage.value === 'inspect' && !app.feat('inspection') && !findings.value.length);
 const findState = (n) => { const l = n.estimate_line_id && lines.value.find((x) => x.id === n.estimate_line_id); return l ? { pending: ['warning', 'tw.f.pending'], approved: ['success', 'tw.f.approved'], declined: ['neutral', 'tw.f.declined'] }[l.status] : ['neutral', 'tw.f.sent']; };
 
@@ -281,7 +286,7 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
     <section v-if="findings.length" class="card pad" data-testid="tw-findings">
       <h2 class="lb">{{ $t('tw.found') }} <span class="muted">({{ findings.length }})</span></h2>
       <div v-for="n in allFind ? findings : findings.slice(0, 3)" :key="n.id" class="item">
-        <div class="ln top"><div class="gr">{{ n.text }}</div><span class="chip" :class="`tone-${findState(n)[0]}`">{{ $t(findState(n)[1]) }}</span></div>
+        <div class="ln top"><div class="gr">{{ n.text }}</div><span class="chip" :class="`tone-${findState(n)[0]}`">{{ $t(findState(n)[1]) }}</span><v-btn v-if="canDrop(n)" icon="mdi-close" size="40" variant="text" class="drop" :aria-label="`${$t('fd.drop')}: ${n.text}`" :title="$t('fd.drop')" @click="drop(n)" /></div>
         <FindingDetails :note="n" can-change @changed="$emit('changed', $event)" />
       </div>
       <v-btn v-if="findings.length > 3" variant="text" height="44" @click="allFind = !allFind">{{ allFind ? $t('jn.less') : $t('jn.more', { n: findings.length - 3 }) }}</v-btn>
@@ -367,6 +372,7 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
 .item { padding: var(--sp-3) 0; border-top: 1px solid var(--c-border); }
 .lb + .item { border-top: 0; padding-top: var(--sp-1); }
 .item:last-child { padding-bottom: 0; }
+.drop { margin: -8px -8px -8px 0; flex: none; }
 .tm { font-size: 36px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
 .now .two, .pad > b + .two { margin-top: var(--sp-3); }

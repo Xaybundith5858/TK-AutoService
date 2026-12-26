@@ -247,7 +247,7 @@ for (const [width, height, locale, theme] of [[360, 740, 'lo', 'dark'], [390, 84
     const w = (i, action) => api(request, 'POST', `/jobs/${job.id}/work`, { action, estimate_line_id: job.lines[i].id }, 'technician');
     await w(0, 'start'); await w(0, 'done'); await w(1, 'start');
     const list = (await api(request, 'GET', '/repair-problems?limit=500')).rows.filter((x) => x.repair_system_id === D.brake.id);
-    for (let i = 0; i < 4; i += 1) await api(request, 'POST', `/jobs/${job.id}/notes`, { kind: 'finding', repair_system_id: D.brake.id, problem_ids: list.slice(0, i + 1).map((x) => x.id), severity: i % 2 ? 'normal' : 'critical', severity_reason: 'Brakes do not hold' }, 'technician');
+    for (let i = 0; i < 4; i += 1) await api(request, 'POST', `/jobs/${job.id}/notes`, { kind: 'finding', allow_same: true, repair_system_id: D.brake.id, problem_ids: list.slice(0, i + 1).map((x) => x.id), severity: i % 2 ? 'normal' : 'critical', severity_reason: 'Brakes do not hold' }, 'technician');
     const p = await open(browser, `/repairs/${job.id}`, { width, height, locale, theme });
     const tag = `${width}-${locale}-${theme}`;
     const axe = async (name) => {
