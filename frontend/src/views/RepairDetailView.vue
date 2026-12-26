@@ -441,7 +441,7 @@ async function removePhoto(p) {
   <div class="page">
     <div v-if="loading" class="muted">…</div>
     <div v-else-if="error" class="card card-pad"><div class="text-error">{{ error }}</div><v-btn to="/repairs" variant="outlined" prepend-icon="mdi-arrow-left" min-height="40" class="mt-3" data-testid="job-err-back">{{ $t('c.back') }}</v-btn></div>
-    <TechWork v-else-if="j && isTech && !full" :job="j" :systems="systems" :start-block="startBlock" :uploading="uploading" @changed="onChanged" @photo="upload" @full="full = true" />
+    <TechWork v-else-if="j && isTech && !full" :job="j" :systems="systems" :start-block="startBlock" :uploading="uploading" @changed="onChanged" @photo="upload" @remove-photo="removePhoto" @full="full = true" />
     <template v-else-if="j">
       <PageHeader :title="`${j.number} · ${plateOf(j.vehicle)}`" back="/repairs">
         <template #subtitle>

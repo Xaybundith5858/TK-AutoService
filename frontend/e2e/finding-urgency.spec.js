@@ -133,6 +133,40 @@ test('photos: add several, remove one, limit of six, wrong file is refused and t
   expect(await notesOf(request, job.id)).toHaveLength(1);
 });
 
+for (const [width, height, locale, theme] of [[360, 740, 'lo', 'dark'], [1366, 768, 'lo', 'light']]) {
+  test(`several parts: search again, same part adds up, remove one; ten parts scroll in their own box; all reach the estimate at ${width}px`, async ({ browser, request }) => {
+    test.setTimeout(90_000);
+    const made = [];
+    for (let i = 1; i <= 10; i += 1) made.push(await api(request, 'POST', '/products', { name: `E2E NP${width}${stamp} ອາໄຫຼ່ຊື່ຍາວ Toyota Fortuner front ${String(i).padStart(2, '0')}`, price_retail: 10000 }));
+    const job = await newJob(request);
+    const p = await open(browser, `/repairs/${job.id}`, { width, height, locale, theme });
+    const d = await openForm(p); const box = d.getByTestId('finding-parts');
+    const pick = async (x) => { await box.locator('.pp-search input').fill(x.sku); await p.locator('.pp-item', { hasText: x.name }).click(); };
+    await d.getByTestId('problem-picks').locator('.pt').first().click(); await d.getByTestId('urg-urgent').click();
+    for (const x of made.slice(0, 3)) await pick(x);
+    await expect(box.locator('.part')).toHaveCount(3);
+    await pick(made[0]); await expect(box.locator('.part')).toHaveCount(3); await expect(box.locator('.part').first().locator('b')).toHaveText('2');
+    await box.locator('.part').nth(1).locator('.stp .v-btn').last().click(); await expect(box.locator('.part').nth(1).locator('b')).toHaveText('2');
+    await shot(p, `parts3-${width}`);
+    const h3 = await box.evaluate((e) => e.offsetHeight);
+    for (const x of made.slice(3)) await pick(x);
+    await expect(box.locator('.part')).toHaveCount(10); await expect(box.locator('.part').last()).toBeInViewport();
+    expect((await box.evaluate((e) => e.offsetHeight)) - h3).toBeLessThanOrEqual(40);
+    await box.locator('.part').last().locator('.v-btn').last().click(); await expect(box.locator('.part')).toHaveCount(9);
+    await fits(p); await shot(p, `parts9-${width}`);
+    expect((await new AxeBuilder({ page: p }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations.map((x) => `${x.id} ${x.nodes[0].target}`)).toEqual([]);
+    await d.getByTestId('finding-send').click(); await expect(d).toBeHidden();
+    const [n] = await notesOf(request, job.id);
+    expect(n.parts.map((x) => [x.product_id, x.qty])).toEqual(made.slice(0, 9).map((x, i) => [x.id, i < 2 ? 2 : 1]));
+    const list = p.getByTestId('finding-part-list'); await expect(list).toContainText('(9)'); await expect(list.getByText('•')).toHaveCount(3);
+    await list.getByRole('button').click(); await expect(list.getByText('•')).toHaveCount(9); await fits(p);
+    const s = await open(browser, `/repairs/${job.id}`, { role: 'sales', width: 1366, height: 900 });
+    await expect(s.getByTestId('finding-part-list')).toContainText(made[0].name);
+    const r = await api(request, 'POST', `/job-notes/${n.id}/estimate`, {}, 'sales');
+    expect(r.estimate_lines.filter((l) => l.line_type === 'part' && l.status === 'pending')).toHaveLength(9);
+  });
+}
+
 for (const [width, height, locale, theme] of [[360, 740, 'lo', 'dark'], [390, 844, 'lo', 'light'], [820, 1180, 'th', 'light'], [1366, 768, 'lo', 'dark'], [1904, 900, 'lo', 'light']]) {
   test(`50 problems and 21 systems do not grow the form; page is full width and passes axe at ${width}px`, async ({ browser, request }) => {
     test.setTimeout(120_000); // axe 3 รอบ + ภาพ

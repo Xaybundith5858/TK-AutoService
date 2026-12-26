@@ -105,6 +105,17 @@ test('whole job by tapping: inspect, report, start, timer, parts, test fail, fix
   expect(before - await stock(request)).toBe(1);
   await p.getByTestId('tw-camera').setInputFiles(PNG);
   await expect(p.getByTestId('tw-photos')).toContainText('Photos during repair');
+  // ถ่ายผิด: ลบได้จากหน้าช่าง ถามก่อนเสมอ
+  const pics = p.getByTestId('tw-photos').locator('.pw');
+  await expect(pics).toHaveCount(1);
+  await pics.getByRole('button', { name: /^Delete/ }).click();
+  await p.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(pics).toHaveCount(1);
+  await pics.getByRole('button', { name: /^Delete/ }).click();
+  await p.getByRole('dialog').getByRole('button', { name: /Confirm|Delete|OK/ }).click();
+  await expect(pics).toHaveCount(0);
+  await p.getByTestId('tw-camera').setInputFiles(PNG);
+  await expect(pics).toHaveCount(1);
   await p.getByTestId('tw-now').getByRole('button', { name: 'Done' }).click();
 
   // ทดสอบไม่ผ่าน → กลับมาแก้ → ผ่าน → QC

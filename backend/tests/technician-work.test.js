@@ -277,6 +277,34 @@ test('several photos: all kept in order, more than 6 or one fake file saves noth
   assert.equal(files(), start + 3); assert.equal(await count('job_notes'), notes + 1);
 });
 
+test('several suggested parts: kept in order, same part adds up, wrong ones save nothing, all go to the estimate and no stock moves', async () => {
+  const j = await started();
+  const mk = (name) => ok('manager', 'post', '/products', { name, price_retail: 10000 });
+  const oil = await mk('Oil'); const filter = await mk('Filter');
+  const notes = await count('job_notes'); const rows = await count('job_note_parts');
+  for (const parts of ['x', [{ product_id: 999999, qty: 1 }], [{ product_id: oil.id, qty: 0 }], [{ product_id: oil.id, qty: 1.5 }], [{ product_id: oil.id, qty: 600 }, { product_id: oil.id, qty: 600 }], [{}], [null], Array.from({ length: 31 }, () => ({ product_id: oil.id, qty: 1 }))]) {
+    const r = await finding(j.id, { severity: 'urgent', parts }); assert.equal(r.status, 400, JSON.stringify(parts).slice(0, 80));
+  }
+  assert.deepEqual([await count('job_notes'), await count('job_note_parts')], [notes, rows]);
+  const r = await finding(j.id, { severity: 'urgent', parts: [{ product_id: oil.id, qty: 4 }, { product_id: filter.id }, { product_id: S.part.id, qty: 2 }, { product_id: oil.id, qty: 1 }] });
+  assert.equal(r.status, 200, JSON.stringify(r.body)); const f = lastF(r);
+  assert.deepEqual(f.parts.map((p) => [p.product.name, p.qty]), [['Oil', 5], ['Filter', 1], ['Pad', 2]]);
+  assert.equal(/price|cost/.test(JSON.stringify(f.parts)), false); // ช่างไม่เห็นราคา
+  const moves = await count('stock_movements'); const bill = (await ok('sales', 'get', `/jobs/${j.id}`)).order.total_thb;
+  const e = await ok('sales', 'post', `/job-notes/${f.id}/estimate`, {});
+  assert.deepEqual(e.estimate_lines.slice(-4).map((l) => [l.line_type, l.product_id, l.qty, l.status]), [['labor', null, 1, 'pending'], ['part', oil.id, 5, 'pending'], ['part', filter.id, 1, 'pending'], ['part', S.part.id, 2, 'pending']]);
+  assert.deepEqual([e.order.total_thb, await count('stock_movements')], [bill, moves]);
+  await fail('sales', 'post', `/job-notes/${f.id}/estimate`, {}, 409, 'ALREADY_IN_ESTIMATE');
+  assert.equal(lastF(await finding(j.id, { severity: 'normal' })).parts.length, 0);
+});
+
+test('migration 033 copies the single part of old reports and can run twice', async () => {
+  const mig = require('../src/migrations/033_note_parts');
+  const j = await started(); const f = lastF(await finding(j.id, { severity: 'normal', product_id: S.part.id, product_qty: 3 }));
+  await q2('DROP TABLE job_note_parts'); await mig.up(m.sequelize); await mig.up(m.sequelize);
+  assert.deepEqual(await q(`SELECT product_id, qty FROM job_note_parts WHERE note_id=${f.id}`), [{ product_id: S.part.id, qty: 3 }]);
+});
+
 test('migration 032 turns the old watch level into normal + monitor, writes first history rows and can run twice', async () => {
   const mig = require('../src/migrations/032_finding_urgency');
   const j = await started(); const f = lastF(await finding(j.id, { severity: 'normal' }));

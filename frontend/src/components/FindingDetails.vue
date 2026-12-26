@@ -16,8 +16,9 @@ const photos = computed(() => (props.note.photos?.length ? props.note.photos : p
 const meta = computed(() => [
   props.note.advice && `${t('fd.advice')}: ${t(`adv.${props.note.advice}`)}`,
   props.note.locations?.length && `${t('fd.location')}: ${props.note.locations.map((x) => t(`loc.${x}`)).join(', ')}`,
-  props.note.product && `${t('tw.suggestPart')}: ${props.note.product.name} × ${props.note.product_qty}`,
 ].filter(Boolean));
+const parts = computed(() => props.note.parts || []);
+const allParts = ref(false);
 const show = ref(false);
 const busy = ref(false);
 const u = ref({});
@@ -45,6 +46,11 @@ async function save() {
     <div v-if="note.severity_reason" class="small text-error">{{ note.severity_reason }}</div>
     <div v-if="note.observed && note.observed !== note.text" class="small">{{ $t('fd.observed') }}: {{ note.observed }}</div>
     <div v-for="m in meta" :key="m" class="small muted">{{ m }}</div>
+    <div v-if="parts.length" class="small" data-testid="finding-part-list">
+      <div class="muted">{{ $t('tw.suggestPart') }} ({{ parts.length }})</div>
+      <div v-for="p in allParts ? parts : parts.slice(0, 3)" :key="p.id">• {{ p.product?.name || '–' }} × {{ p.qty }}</div>
+      <v-btn v-if="parts.length > 3" variant="text" height="40" class="px-2" @click="allParts = !allParts">{{ allParts ? $t('jn.less') : $t('jn.more', { n: parts.length - 3 }) }}</v-btn>
+    </div>
     <div v-if="photos.length" class="ph"><a v-for="(p, i) in photos" :key="p" :href="p" target="_blank" rel="noopener"><img :src="p" :alt="`${$t('fd.photo')} ${i + 1}`" loading="lazy"></a></div>
 
     <v-dialog v-model="show" max-width="560" :fullscreen="$vuetify.display.xs" scrollable>

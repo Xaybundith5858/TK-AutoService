@@ -1,7 +1,7 @@
 // งานซ่อม W-1/W-2: ป้าย "รออะไรอยู่" บนกระดาน/Dashboard, ส่ง QC, บันทึกของช่างระหว่างซ่อม, ประวัติทั้งหมดของงาน
 const Decimal = require('decimal.js');
 const {
-  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobCheck, JobNote, JobNoteUrgency, URGENCY, JobPartRequest, JobWorkLog, RepairProblem, RepairSystem, Product, Notification, AuditLog, User,
+  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobCheck, JobNote, JobNotePart, JobNoteUrgency, URGENCY, JobPartRequest, JobWorkLog, RepairProblem, RepairSystem, Product, Notification, AuditLog, User,
 } = require('../models');
 const { bad, conflict, notFound, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
@@ -12,6 +12,7 @@ const { notifyJob } = require('./notificationService');
 // ลำดับ = ลำดับที่แสดงบนกระดานและ Dashboard
 const NEEDS = ['pending_quote', 'pending_approval', 'pending_deposit', 'pending_parts', 'qc_pending', 'qc_failed', 'ready', 'overdue'];
 const NOTE_KINDS = ['work', 'finding', 'hours'];
+const MAX_PARTS = 30; // อะไหล่ต่อปัญหา (C89)
 const LOCATIONS = ['front_left', 'front_right', 'rear_left', 'rear_right', 'engine_bay', 'underbody', 'cabin', 'body']; // ตำแหน่งบนตัวรถ
 
 const techIds = async (job, t) => (await JobTechnician.findAll({ where: { job_id: job.id }, attributes: ['user_id'], raw: true, transaction: t })).map((x) => x.user_id);
@@ -152,6 +153,7 @@ function addNote(jobId, data, user, photos = []) {
       await JobWorkLog.update({ needs_hours: false }, { where: { job_id: job.id, estimate_line_id: line.id, user_id: user.id }, transaction: t }); // ใส่เองแทนเวลาที่ลืมกดหยุดแล้ว
     } else if (!text) throw bad('REQUIRED', 'text is required', { field: 'text' });
     const note = await JobNote.create(row, { transaction: t });
+    if (picked.parts?.length) await JobNotePart.bulkCreate(picked.parts.map((p) => ({ ...p, note_id: note.id })), { transaction: t });
     if (row.severity) await JobNoteUrgency.create({ note_id: note.id, to_level: row.severity, reason: row.severity_reason || null, user_id: user.id }, { transaction: t });
     await common.audit(user, `note_${kind}`, 'job_order', job.id, { id: note.id, note: text, ...(row.hours ? { hours: Number(row.hours), line: row.estimate_line_id } : {}) }, t);
     if (kind === 'finding') await notifyJob(job, 'finding', { roles: ['sales', 'manager'], data: { text: text.slice(0, 120), severity: row.severity || null } }, user, t);
@@ -181,12 +183,23 @@ async function findingFields(data, t) {
     if (found.length !== ids.length) throw bad('INVALID_VALUE', 'Unknown problem for this system', { field: 'problem_ids' });
     label = `${label}: ${found.map((p) => p.name).join(', ')}`;
   } else if (!String(data.text ?? '').trim() && !row.observed) label = ''; // เลือกแต่ระบบ ไม่บอกปัญหา = ยังไม่ครบ
-  if (data.product_id) {
-    const p = await Product.findOne({ where: { id: money.int(data.product_id, 'product_id', 1), is_active: true }, transaction: t });
-    if (!p) throw bad('INVALID_PRODUCT', 'Product not found', { field: 'product_id' });
-    Object.assign(row, { product_id: p.id, product_qty: money.int(data.product_qty ?? 1, 'product_qty', 1, 1000) });
+  const parts = await suggestedParts(data, t);
+  if (parts.length) Object.assign(row, { product_id: parts[0].product_id, product_qty: parts[0].qty });
+  return { row, label, parts };
+}
+
+/** C89: อะไหล่ที่ควรใช้หลายรายการ parts: [{product_id, qty}] · ตัวเดิมซ้ำ = รวมจำนวน · product_id เดี่ยว (แบบเดิม) ยังรับ */
+async function suggestedParts(data, t) {
+  const list = data.parts ?? (data.product_id ? [{ product_id: data.product_id, qty: data.product_qty }] : []);
+  if (!Array.isArray(list)) throw bad('INVALID_VALUE', 'parts must be a list', { field: 'parts' });
+  if (list.length > MAX_PARTS) throw bad('INVALID_VALUE', `Up to ${MAX_PARTS} parts`, { field: 'parts' });
+  const qty = new Map();
+  for (const x of list) {
+    const id = money.int(x?.product_id, 'product_id', 1);
+    qty.set(id, money.int((qty.get(id) || 0) + money.int(x.qty ?? 1, 'qty', 1, 1000), 'qty', 1, 1000));
   }
-  return { row, label };
+  if (qty.size && await Product.count({ where: { id: { [Op.in]: [...qty.keys()] }, is_active: true }, transaction: t }) !== qty.size) throw bad('INVALID_PRODUCT', 'Product not found', { field: 'parts' });
+  return [...qty].map(([product_id, n]) => ({ product_id, qty: n }));
 }
 
 /** C86: ห้ามขับ ต้องบอกเหตุผลเสมอ */
@@ -252,14 +265,17 @@ async function noteToEstimate(noteId, user) {
     if (note.kind !== 'finding') throw conflict('NOT_A_FINDING', 'Only extra findings can be added');
     if (note.estimate_line_id) throw conflict('ALREADY_IN_ESTIMATE', 'This finding is already in the estimate');
     const lineId = await require('./repairEstimateService').addLineIn(job, { line_type: 'labor', pricing: 'flat', description: note.text.slice(0, 255), qty: 1, unit_price_thb: 0 }, user, {}, t);
-    // ช่างเสนออะไหล่ไว้ → เพิ่มบรรทัดอะไหล่ราคาตั้งให้ด้วย (ฝ่ายขายแก้/ลบได้ก่อนลูกค้าตอบ)
-    if (note.product_id) await require('./repairEstimateService').addLineIn(job, { line_type: 'part', product_id: note.product_id, qty: note.product_qty || 1 }, user, {}, t);
+    // ช่างเสนออะไหล่ไว้ → เพิ่มบรรทัดอะไหล่ราคาตั้งให้ครบทุกรายการ (ฝ่ายขายแก้/ลบได้ก่อนลูกค้าตอบ)
+    for (const p of await JobNotePart.findAll({ where: { note_id: note.id }, order: [['id', 'ASC']], transaction: t })) {
+      await require('./repairEstimateService').addLineIn(job, { line_type: 'part', product_id: p.product_id, qty: p.qty }, user, {}, t);
+    }
     await note.update({ estimate_line_id: lineId }, { transaction: t });
     return job.id;
   });
 }
 
 const notesOf = (jobId) => JobNote.findAll({ where: { job_id: jobId }, order: [['id', 'ASC']], include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }, { model: Product, as: 'product', attributes: ['id', 'sku', 'name'] },
+  { model: JobNotePart, as: 'parts', separate: true, attributes: ['id', 'note_id', 'product_id', 'qty'], order: [['id', 'ASC']], include: [{ model: Product, as: 'product', attributes: ['id', 'sku', 'name'] }] },
   { model: JobNoteUrgency, as: 'urgency_log', separate: true, order: [['id', 'ASC']], include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] }] });
 
 /** ชั่วโมงที่ช่างบันทึกต่อบรรทัด → Map(line_id → Decimal) */

@@ -34,4 +34,5 @@ module.exports = [
   require('./030_repair_flow'),
   require('./031_technician_work'),
   require('./032_finding_urgency'),
+  require('./033_note_parts'),
 ];

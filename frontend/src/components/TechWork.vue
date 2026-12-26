@@ -14,7 +14,7 @@ import UnsafeBanner from './UnsafeBanner.vue';
 import PickTiles from './PickTiles.vue';
 
 const props = defineProps({ job: { type: Object, required: true }, systems: { type: Array, default: () => [] }, startBlock: { type: String, default: '' }, uploading: { type: String, default: '' } });
-const emit = defineEmits(['changed', 'photo', 'full']);
+const emit = defineEmits(['changed', 'photo', 'remove-photo', 'full']);
 const app = useApp();
 const { t, locale } = useI18n();
 const j = computed(() => props.job);
@@ -160,6 +160,7 @@ const info = computed(() => [
 ].filter(Boolean));
 // รูป: ชุดตามขั้น (ก่อน / ระหว่าง / หลังซ่อม)
 const photoKind = computed(() => (!j.value.started_at ? 'before' : stage.value === 'repair' ? 'during' : 'after'));
+const canRemovePic = computed(() => !j.value.closed_at && !['completed', 'cancelled'].includes(j.value.status)); // เงื่อนไขเดียวกับ backend removePhoto
 const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === photoKind.value));
 </script>
 
@@ -287,7 +288,9 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
     </section>
     <section class="card pad" :class="{ wide: !pics.length }" data-testid="tw-photos">
       <h2 class="lb">{{ $t({ before: 'rp.photosBefore', during: 'rp.photosDuring', after: 'rp.photosAfter' }[photoKind]) }} <span class="muted">({{ pics.length }})</span></h2>
-      <div v-if="pics.length" class="pics"><a v-for="p in pics" :key="p.id" :href="p.path" target="_blank" rel="noopener"><img class="pic" :src="p.path" :alt="$t('tw.photo')" loading="lazy"></a></div>
+      <div v-if="pics.length" class="pics">
+        <div v-for="(p, i) in pics" :key="p.id" class="pw"><a :href="p.path" target="_blank" rel="noopener"><img class="pic" :src="p.path" :alt="`${$t('fd.photo')} ${i + 1}`" loading="lazy"></a><v-btn v-if="canRemovePic" icon="mdi-close" size="40" variant="flat" class="pw-x" :aria-label="`${$t('c.delete')}: ${$t('fd.photo')} ${i + 1}`" @click="$emit('remove-photo', p)" /></div>
+      </div>
       <div v-else class="muted sm">{{ $t('job.noPhoto') }}</div>
     </section>
     <section v-if="stage !== 'inspect' && stage !== 'wait'" class="card pad" data-testid="tw-info">
@@ -382,7 +385,9 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
 .pick.on { background: var(--c-select-bg); color: var(--c-select-on); font-weight: 700; }
 .pf:focus-visible, .pick:focus-visible, .hrs:focus-visible, .cam:focus-within { outline: 2px solid var(--c-focus); outline-offset: 2px; }
 .sent { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-2); padding: var(--sp-8) var(--sp-4); }
-.pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: var(--sp-2); }
+.pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--sp-2); }
+.pw { position: relative; }
+.pw-x { position: absolute; top: 4px; right: 4px; }
 .pic { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r-sm); display: block; }
 .total { display: flex; justify-content: space-between; padding: 0 var(--sp-1); }
 .two.solo { grid-template-columns: minmax(0, 1fr); }

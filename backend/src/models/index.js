@@ -533,6 +533,10 @@ const JobNote = def('JobNote', 'job_notes', {
   severity_reason: str(255), advice: { type: T.ENUM('monitor', 'inspect', 'repair', 'replace'), allowNull: true },
   locations: { type: T.JSON }, observed: str(500), photos: { type: T.JSON },
 }, { indexes: [{ fields: ['job_id'] }] });
+// C89 อะไหล่ที่ควรใช้ 1 แถวต่อสินค้า · job_notes.product_id/product_qty = รายการแรก (ของเดิม)
+const JobNotePart = def('JobNotePart', 'job_note_parts', {
+  note_id: fk(false), product_id: fk(false), qty: { type: T.INTEGER, allowNull: false },
+}, { updatedAt: false, indexes: [{ unique: true, fields: ['note_id', 'product_id'] }, { fields: ['product_id'] }] });
 // C87 ประวัติความด่วน เพิ่มอย่างเดียว: แถวแรก = ตอนแจ้ง (from ว่าง)
 const JobNoteUrgency = def('JobNoteUrgency', 'job_note_urgency', {
   note_id: fk(false), from_level: { type: T.ENUM(...URGENCY), allowNull: true }, to_level: { type: T.ENUM(...URGENCY), allowNull: false }, reason: str(255), user_id: fk(),
@@ -799,6 +803,8 @@ link(JobPartRequest, User, 'handled_by', 'handler');
 link(JobNote, JobOrder, 'job_id', 'job', 'notes');
 link(JobNote, User, 'user_id', 'user');
 link(JobNote, Product, 'product_id', 'product');
+link(JobNotePart, JobNote, 'note_id', 'note', 'parts');
+link(JobNotePart, Product, 'product_id', 'product');
 link(JobNoteUrgency, JobNote, 'note_id', 'note', 'urgency_log');
 link(JobNoteUrgency, User, 'user_id', 'user');
 link(JobWorkLog, User, 'user_id', 'user');
@@ -914,7 +920,7 @@ module.exports = {
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
   Rfq, RfqItem, RfqSupplier, SupplierQuote, SupplierQuoteItem, PoItemLink, GoodsReceiptIssue,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem, ItemSerial,
-  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue, JobPartRequest, JobNote, JobNoteUrgency, URGENCY, JobWorkLog, RepairProblem, Notification,
+  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue, JobPartRequest, JobNote, JobNotePart, JobNoteUrgency, URGENCY, JobWorkLog, RepairProblem, Notification,
   CheckItem, JobCheck, JobCheckResult, CHECK_STATUSES,
   FinanceCategory, FinanceEntry, CashTransaction, FinancialAccount, AccountTransfer,
 };

@@ -1,7 +1,7 @@
 <script setup>
 // ช่างพบปัญหา (T-2, C83 · C85–C88): ระบบ → ปัญหา → ความด่วน 4 ระดับ + ตำแหน่ง / คำแนะนำ / รูปหลายใบ / อะไหล่ · แตะเป็นหลัก ไม่มีราคา ฝ่ายขายได้รับแจ้งเพื่อเสนอราคา
 // รายการจาก ຂໍ້ມູນຫຼັກ › ບັນຫາທີ່ພົບ · client_ref เดิมจนกว่าจะส่งสำเร็จ → เน็ตหลุดแล้วกดซ้ำไม่ได้สองใบ
-import { ref, computed, onBeforeUnmount } from 'vue';
+import { ref, computed, nextTick, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
@@ -16,6 +16,7 @@ const props = defineProps({ job: { type: Object, required: true } });
 const emit = defineEmits(['changed']);
 const app = useApp();
 const { t, locale } = useI18n();
+const MAX_PARTS = 30; // ตรงกับ repairFlowService MAX_PARTS (C89)
 const MAX_PHOTOS = 6; // ตรงกับ backend/src/middleware MAX_PHOTOS
 const show = ref(false);
 const busy = ref(false);
@@ -24,7 +25,8 @@ const loading = ref(false);
 const loadError = ref('');
 const systems = ref([]);
 const rows = ref([]);
-const f = ref({ problems: [], photos: [], urgency: {} });
+const f = ref({ problems: [], photos: [], parts: [], urgency: {} });
+const partList = ref(null);
 
 async function load() {
   loading.value = true; loadError.value = '';
@@ -36,7 +38,7 @@ async function load() {
 function open() {
   dropPhotos();
   const mine = props.job.system_ids || [];
-  f.value = { ref: newRef(), system: mine.length === 1 ? mine[0] : null, problems: [], urgency: { severity: null, picks: [], text: '' }, locations: [], advice: null, product: null, qty: 1, observed: '', text: '', more: false, photos: [] };
+  f.value = { ref: newRef(), system: mine.length === 1 ? mine[0] : null, problems: [], urgency: { severity: null, picks: [], text: '' }, locations: [], advice: null, parts: [], observed: '', text: '', more: false, photos: [] };
   over.value = false; show.value = true;
   load();
 }
@@ -56,6 +58,16 @@ const unsafe = computed(() => rows.value.filter((x) => x.kind === 'unsafe'));
 const pickSystem = (id) => { f.value.system = id; f.value.problems = []; };
 const onPick = (x) => { if (!f.value.system) f.value.system = x.repair_system_id; };
 const opts = (list, key) => list.map((x) => ({ value: x, title: t(`${key}.${x}`) }));
+
+// อะไหล่ที่ควรใช้หลายรายการ (C89) · เลือกตัวเดิมซ้ำ = เพิ่มจำนวน ไม่เพิ่มแถว
+async function addPart(p) {
+  let i = f.value.parts.findIndex((x) => x.product.id === p.id);
+  if (i >= 0) f.value.parts[i].qty = Math.min(1000, f.value.parts[i].qty + 1);
+  else i = f.value.parts.push({ product: p, qty: 1 }) - 1;
+  await nextTick();
+  const box = partList.value; const row = box?.children[i];
+  if (row) box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight; // เห็นตัวที่เพิ่งเลือกเสมอ
+}
 
 const hasProblem = computed(() => f.value.problems.length > 0 || !!f.value.text?.trim() || !!f.value.observed?.trim());
 const reason = computed(() => reasonOf(f.value.urgency, unsafe.value));
@@ -77,7 +89,7 @@ async function send() {
   const body = {
     kind: 'finding', client_ref: x.ref, severity: x.urgency.severity, severity_reason: x.urgency.severity === 'critical' ? reason.value : undefined,
     repair_system_id: x.system || undefined, problem_ids: x.problems, locations: x.locations, advice: x.advice || undefined,
-    observed: x.observed.trim() || undefined, text: x.text.trim() || undefined, ...(x.product ? { product_id: x.product.id, product_qty: x.qty } : {}),
+    observed: x.observed.trim() || undefined, text: x.text.trim() || undefined, parts: x.parts.map((p) => ({ product_id: p.product.id, qty: p.qty })),
   };
   busy.value = true;
   try {
@@ -117,19 +129,25 @@ async function send() {
             <v-btn v-if="f.photos.length < MAX_PHOTOS" tag="label" variant="tonal" height="56" prepend-icon="mdi-camera" class="ph-btn">{{ $t('tw.photo') }}<template v-if="f.photos.length"> {{ f.photos.length }}/{{ MAX_PHOTOS }}</template><input type="file" accept="image/jpeg,image/png,image/webp" multiple class="vh" data-testid="finding-photos" @change="addPhotos"></v-btn>
             <div v-if="over" class="sub text-error" role="alert">{{ $t('fd.maxPhotos', { n: MAX_PHOTOS }) }}</div>
           </div>
-          <div>
-            <div v-if="f.product" class="part">
-              <div class="min0"><div>{{ f.product.name }}</div><div class="muted sub">{{ $t('tw.suggestPart') }} · {{ $t('sale.inStock', { n: f.product.stock_qty ?? 0 }) }}</div></div>
-              <div class="stp"><v-btn icon="mdi-minus" size="44" variant="tonal" :disabled="f.qty <= 1" :aria-label="$t('tw.less')" @click="f.qty -= 1" /><b>{{ f.qty }}</b><v-btn icon="mdi-plus" size="44" variant="tonal" :aria-label="$t('tw.plus')" @click="f.qty += 1" /></div>
-              <v-btn icon="mdi-close" size="44" variant="text" :aria-label="$t('c.delete')" @click="f.product = null" />
-            </div>
-            <ProductPicker v-else :label="$t('tw.suggestPartOpt')" hide-details @pick="(p) => { f.product = p; f.qty = 1; }" />
-          </div>
           <template v-if="f.more">
             <v-textarea v-model="f.observed" :label="$t('fd.observed')" rows="2" auto-grow maxlength="500" hide-details data-testid="finding-observed" />
             <v-textarea v-model="f.text" :label="$t('fd.description')" rows="2" auto-grow maxlength="800" hide-details data-testid="finding-text" />
           </template>
           <v-btn v-else variant="text" prepend-icon="mdi-pencil-outline" height="44" class="align-self-start" data-testid="finding-more" @click="f.more = true">{{ $t('tw.writeMore') }}</v-btn>
+        </div>
+        <div class="col-p" data-testid="finding-parts">
+          <template v-if="f.parts.length">
+            <div class="lb">{{ $t('tw.suggestPart') }} ({{ f.parts.length }})</div>
+            <div ref="partList" class="parts">
+              <div v-for="(x, i) in f.parts" :key="x.product.id" class="part">
+                <div class="nm">{{ x.product.name }}</div><div class="muted sub st">{{ $t('sale.inStock', { n: x.product.stock_qty ?? 0 }) }}</div>
+                <div class="stp"><v-btn icon="mdi-minus" size="44" variant="tonal" :disabled="x.qty <= 1" :aria-label="`${$t('tw.less')}: ${x.product.name}`" @click="x.qty -= 1" /><b>{{ x.qty }}</b><v-btn icon="mdi-plus" size="44" variant="tonal" :disabled="x.qty >= 1000" :aria-label="`${$t('tw.plus')}: ${x.product.name}`" @click="x.qty += 1" /></div>
+                <v-btn icon="mdi-close" size="44" variant="text" class="rm" :aria-label="`${$t('c.delete')}: ${x.product.name}`" @click="f.parts.splice(i, 1)" />
+              </div>
+            </div>
+          </template>
+          <ProductPicker v-if="f.parts.length < MAX_PARTS" :label="f.parts.length ? $t('fd.addPart') : $t('tw.suggestPartOpt')" hide-details @pick="addPart" />
+          <div v-else class="muted sub">{{ $t('fd.maxParts', { n: MAX_PARTS }) }}</div>
         </div>
       </v-card-text>
       <v-card-actions class="fd-f">
@@ -145,7 +163,12 @@ async function send() {
 .fd-h { padding: var(--sp-4) var(--sp-4) var(--sp-2); font-size: var(--fs-lg); white-space: normal; border-bottom: 1px solid var(--c-border); }
 .fd-b { display: grid; gap: var(--sp-4); padding: var(--sp-4) !important; align-items: start; align-content: start; }
 .col { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
-@media (min-width: 960px) { .fd-b { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-6); } }
+.col-p { min-width: 0; }
+@media (min-width: 960px) { /* อะไหล่อยู่ใต้ช่องซ้าย สองฝั่งสูงใกล้กัน */
+  .fd-b { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; gap: var(--sp-4) var(--sp-6); }
+  .fd-b > :nth-child(2) { grid-column: 2; grid-row: 1 / 3; }
+  .col-p { grid-column: 1; grid-row: 2; }
+}
 .sub { font-size: var(--fs-xs); font-weight: 400; }
 .said { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--c-surface-2); overflow-wrap: anywhere; }
 .lb { font-weight: 700; margin-bottom: var(--sp-2); }
@@ -156,11 +179,16 @@ async function send() {
 .th img { width: 88px; height: 72px; object-fit: cover; border-radius: var(--r-sm); display: block; }
 .x { position: absolute; top: 2px; right: 2px; }
 .ph-btn:focus-within { outline: 2px solid var(--c-focus); outline-offset: 2px; }
-.part { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--sp-2); align-items: center; }
-.min0 { min-width: 0; overflow-wrap: anywhere; }
+.parts { position: relative; max-height: 212px; overflow-y: auto; margin-bottom: var(--sp-2); border: 1px solid var(--c-border); border-radius: var(--r-sm); } /* 3 แถวครึ่ง ที่เหลือเลื่อนในกรอบ */
+.part { display: grid; grid-template: 'nm q x' auto 'st q x' auto / minmax(0, 1fr) auto auto; column-gap: var(--sp-2); align-items: center; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); }
+.part + .part { border-top: 1px solid var(--c-border); }
+.nm { grid-area: nm; min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
+.st { grid-area: st; }
+.rm { grid-area: x; }
+.part .stp { grid-area: q; }
 .stp { display: flex; align-items: center; gap: var(--sp-2); }
 .stp b { min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; }
 .fd-f { padding: var(--sp-3) var(--sp-4) var(--sp-4); border-top: 1px solid var(--c-border); flex-wrap: wrap; gap: var(--sp-2); }
 .hint { flex: 1 1 200px; }
-@media (max-width: 600px) { .hint { flex-basis: 100%; text-align: center; } .fd-f .v-btn--variant-flat { flex: 1; } }
+@media (max-width: 600px) { .parts { max-height: 250px; } .part { grid-template: 'nm nm x' auto 'st q q' auto / minmax(0, 1fr) auto 44px; } .part .stp { justify-self: end; } /* ชื่อเต็มแถว ปุ่มลบชิดขวา */ .hint { flex-basis: 100%; text-align: center; } .fd-f .v-btn--variant-flat { flex: 1; } }
 </style>

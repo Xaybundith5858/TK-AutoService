@@ -23,7 +23,7 @@ const photos = computed(() => (props.job.photos || []).filter((p) => p.kind === 
     <div v-else class="thumbs">
       <div v-for="p in photos" :key="p.id" class="thumb">
         <a :href="p.path" target="_blank" rel="noopener"><img :src="p.path" :alt="kind" loading="lazy"></a>
-        <v-btn v-if="canRemove" icon="mdi-close" size="x-small" variant="flat" class="rm" :aria-label="$t('c.delete')" @click="$emit('remove', p)" />
+        <v-btn v-if="canRemove" icon="mdi-close" size="40" variant="flat" class="rm" :aria-label="$t('c.delete')" @click="$emit('remove', p)" />
       </div>
     </div>
   </section>

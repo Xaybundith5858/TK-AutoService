@@ -11,12 +11,14 @@ const items = ref([]);
 const loading = ref(false);
 const model = ref(null);
 let timer;
+let seq = 0; // ผลค้นหาเก่าที่มาช้า ไม่ทับผลของคำล่าสุด
 
 function search(q) {
   clearTimeout(timer);
   timer = setTimeout(async () => {
+    const n = ++seq;
     loading.value = true;
-    try { items.value = (await api.get('/products', { q, active: 1, limit: 20 })).rows; } catch (e) { app.fail(e); } finally { loading.value = false; }
+    try { const { rows } = await api.get('/products', { q, active: 1, limit: 20 }); if (n === seq) items.value = rows; } catch (e) { app.fail(e); } finally { if (n === seq) loading.value = false; }
   }, 250);
 }
 function pick(p) {
