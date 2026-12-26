@@ -249,3 +249,21 @@ test('same problem twice: asks first; not sending keeps the form; a wrong report
   await expect(list).toHaveCount(1);
   await expect(p.getByRole('button', { name: /^Delete this report/ })).toHaveCount(0);
 });
+
+test('sales removes the line from the estimate: the technician log offers "add" again', async ({ browser, request }) => {
+  const job = await newJob(request, { lines: [] });
+  await api(request, 'POST', `/jobs/${job.id}/notes`, { kind: 'finding', text: 'Gas leak', severity: 'normal' }, 'technician');
+  const p = await open(browser, `/repairs/${job.id}`, { role: 'sales', width: 1366, height: 900 });
+  const log = p.getByTestId('job-notes');
+  const add = log.getByRole('button', { name: 'Add to estimate' });
+  for (let i = 0; i < 2; i += 1) {
+    await add.click();
+    await expect(log.getByText('In the estimate')).toBeVisible();
+    await expect(add).toHaveCount(0);
+    await p.locator('.v-main').getByRole('button', { name: 'Delete', exact: true }).last().click();
+    await p.getByTestId('confirm-yes').click();
+    await expect(add).toBeVisible();
+    await expect(log.getByText('In the estimate')).toHaveCount(0);
+  }
+  await shot(p, 'line-removed');
+});

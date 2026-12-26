@@ -388,3 +388,29 @@ test('C91 ปัญหาเดียวกันแจ้งซ้ำ: เต�
   await m.JobEstimateLine.update({ work_done_at: new Date() }, { where: { id: line.id } });
   await ok('technician', 'post', url2, body([a.id]));
 });
+
+test('estimate line removed: the report is "not added" again everywhere, back in the quote queue, can be added again without double parts or deleted', async () => {
+  const car = await ok('sales', 'post', '/vehicles', { customer_id: S.cust.id, brand: 'Toyota', plate: 'TW EST' });
+  const j = await ok('sales', 'post', '/repairs', { customer_id: S.cust.id, vehicle_id: car.id, odometer_in: 1000, symptom: 'AC', technician_ids: [S.t1] });
+  const n = lastF(await finding(j.id, { severity: 'normal', parts: [{ product_id: S.part.id, qty: 2 }] }));
+  const get = async () => { const r = await ok('sales', 'get', `/jobs/${j.id}`); return { link: r.notes.find((x) => x.id === n.id).estimate_line_id, lines: r.estimate_lines, need: r.attention }; };
+  assert.ok((await get()).need.includes('pending_quote'));
+  const add = () => ok('sales', 'post', `/job-notes/${n.id}/estimate`, {});
+  const del = (l) => ok('sales', 'delete', `/jobs/${j.id}/estimate-lines/${l.id}`);
+  await add();
+  let s = await get();
+  const labor = s.lines.find((l) => l.line_type === 'labor');
+  assert.equal(s.link, labor.id); assert.equal(s.lines.length, 2);
+  await fail('sales', 'post', `/job-notes/${n.id}/estimate`, {}, 409, 'ALREADY_IN_ESTIMATE');
+  await del(labor);
+  s = await get(); assert.deepEqual([s.link, s.lines.length], [null, 1]);
+  await add(); // อะไหล่ที่ยังอยู่ไม่เพิ่มซ้ำ
+  s = await get(); assert.ok(s.link); assert.deepEqual(s.lines.map((l) => l.line_type).sort(), ['labor', 'part']);
+  for (const l of s.lines) await del(l);
+  s = await get(); assert.deepEqual([s.link, s.lines.length], [null, 0]);
+  assert.ok(s.need.includes('pending_quote')); // เดิมหลุดจากคิวรอเสนอราคา
+  await add(); s = await get(); assert.equal(s.lines.length, 2); // ลบครบแล้วเพิ่มใหม่ = มาครบ
+  for (const l of s.lines) await del(l);
+  await ok('technician', 'post', `/job-notes/${n.id}/void`, {});
+  assert.ok(!(await get()).need.includes('pending_quote'));
+});

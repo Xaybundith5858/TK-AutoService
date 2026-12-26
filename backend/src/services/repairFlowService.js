@@ -28,9 +28,9 @@ async function attention(rows, qcStates) {
     JobEstimateLine.findAll({ where, attributes: ['job_id', 'status', 'is_diagnosis'], raw: true }),
     JobCheck.findAll({ where: { ...where, status: 'done', kind: { [Op.in]: ['inspection', 'diagnosis'] } }, attributes: ['job_id', 'kind'], raw: true }),
     JobPartRequest.findAll({ where: { ...where, status: 'requested' }, attributes: ['job_id'], raw: true }),
-    JobNote.findAll({ where: { ...where, kind: 'finding', voided_at: null, estimate_line_id: null }, attributes: ['job_id'], raw: true }),
+    JobNote.findAll({ where: { ...where, kind: 'finding', voided_at: null }, attributes: ['job_id'], raw: true }),
   ]);
-  const F = groupBy(found, 'job_id'); // ช่างแจ้งปัญหาแล้ว ยังไม่เข้าใบเสนอราคา (ร้านที่ไม่ใช้ใบตรวจ)
+  const F = groupBy(found, 'job_id'); // ช่างแจ้งปัญหาแล้ว (ร้านที่ไม่ใช้ใบตรวจ) · ใช้เฉพาะตอนใบเสนอราคายังไม่มีรายการซ่อม
   const L = groupBy(lines, 'job_id'); const C = groupBy(checks, 'job_id'); const R = groupBy(reqs, 'job_id');
   const now = Date.now();
   const estimate = require('./repairEstimateService');
@@ -273,12 +273,15 @@ async function lockNote(noteId, t) {
   return { job, note };
 }
 
+/** ปัญหานี้ยังอยู่ในใบเสนอราคาไหม: ดูจากรายการจริง (ฝ่ายขายลบรายการได้ก่อนลูกค้าตอบ) */
+const inEstimate = async (note, t) => !!note.estimate_line_id && await JobEstimateLine.count({ where: { id: note.estimate_line_id }, transaction: t }) > 0;
+
 /** ยกเลิกบันทึกที่ใส่ผิด: คนเขียนเอง หรือผู้จัดการ · แถวยังอยู่ (ขีดฆ่า) */
 function voidNote(noteId, user) {
   return tx(null, async (t) => {
     const { job, note } = await lockNote(noteId, t);
     if (note.user_id !== user.id && !can(user.role, 'jobs.approve')) throw forbidden('FORBIDDEN', 'Only the writer or a manager can cancel this note');
-    if (note.kind === 'finding' && note.estimate_line_id && await JobEstimateLine.count({ where: { id: note.estimate_line_id }, transaction: t })) throw conflict('ALREADY_IN_ESTIMATE', 'Remove it from the estimate instead'); // ใบเสนอราคาอ้างถึงอยู่
+    if (note.kind === 'finding' && await inEstimate(note, t)) throw conflict('ALREADY_IN_ESTIMATE', 'Remove it from the estimate instead'); // ใบเสนอราคาอ้างถึงอยู่
     await note.update({ voided_at: new Date(), voided_by: user.id }, { transaction: t });
     await common.audit(user, 'note_void', 'job_order', job.id, { id: note.id, note: note.text, ...(note.hours ? { hours: note.hours } : {}) }, t);
     return job.id;
@@ -290,10 +293,13 @@ async function noteToEstimate(noteId, user) {
   return tx(null, async (t) => {
     const { job, note } = await lockNote(noteId, t);
     if (note.kind !== 'finding') throw conflict('NOT_A_FINDING', 'Only extra findings can be added');
-    if (note.estimate_line_id) throw conflict('ALREADY_IN_ESTIMATE', 'This finding is already in the estimate');
+    if (await inEstimate(note, t)) throw conflict('ALREADY_IN_ESTIMATE', 'This finding is already in the estimate');
+    // เคยเพิ่มแล้วฝ่ายขายลบค่าแรงออก: อะไหล่ที่ยังเหลือจากรอบก่อนไม่เพิ่มซ้ำ
+    const left = note.estimate_line_id ? new Set((await JobEstimateLine.findAll({ where: { job_id: job.id, line_type: 'part', id: { [Op.gt]: note.estimate_line_id } }, attributes: ['product_id'], raw: true, transaction: t })).map((l) => l.product_id)) : new Set();
     const lineId = await require('./repairEstimateService').addLineIn(job, { line_type: 'labor', pricing: 'flat', description: note.text.slice(0, 255), qty: 1, unit_price_thb: 0 }, user, {}, t);
     // ช่างเสนออะไหล่ไว้ → เพิ่มบรรทัดอะไหล่ราคาตั้งให้ครบทุกรายการ (ฝ่ายขายแก้/ลบได้ก่อนลูกค้าตอบ)
     for (const p of await JobNotePart.findAll({ where: { note_id: note.id }, order: [['id', 'ASC']], transaction: t })) {
+      if (left.has(p.product_id)) continue;
       await require('./repairEstimateService').addLineIn(job, { line_type: 'part', product_id: p.product_id, qty: p.qty }, user, {}, t);
     }
     await note.update({ estimate_line_id: lineId }, { transaction: t });
@@ -301,9 +307,17 @@ async function noteToEstimate(noteId, user) {
   });
 }
 
-const notesOf = (jobId) => JobNote.findAll({ where: { job_id: jobId }, order: [['id', 'ASC']], include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }, { model: Product, as: 'product', attributes: ['id', 'sku', 'name'] },
+const loadNotes = (jobId) => JobNote.findAll({ where: { job_id: jobId }, order: [['id', 'ASC']], include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }, { model: Product, as: 'product', attributes: ['id', 'sku', 'name'] },
   { model: JobNotePart, as: 'parts', separate: true, attributes: ['id', 'note_id', 'product_id', 'qty'], order: [['id', 'ASC']], include: [{ model: Product, as: 'product', attributes: ['id', 'sku', 'name'] }] },
   { model: JobNoteUrgency, as: 'urgency_log', separate: true, order: [['id', 'ASC']], include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] }] });
+
+/** บันทึกของงาน · รายการในใบเสนอราคาถูกลบแล้ว = ปัญหานั้นกลับเป็น "ยังไม่ได้เพิ่ม" ทุกหน้าจอ */
+async function notesOf(jobId) {
+  const [notes, lines] = await Promise.all([loadNotes(jobId), JobEstimateLine.findAll({ where: { job_id: jobId }, attributes: ['id'], raw: true })]);
+  const live = new Set(lines.map((l) => l.id));
+  for (const n of notes) if (n.kind === 'finding' && n.estimate_line_id && !live.has(n.estimate_line_id)) n.setDataValue('estimate_line_id', null);
+  return notes;
+}
 
 /** ชั่วโมงที่ช่างบันทึกต่อบรรทัด → Map(line_id → Decimal) */
 async function loggedHours(jobId, t) {
