@@ -217,6 +217,27 @@ await post('sales', `/jobs/${rD.id}/handover`, { payments: cash('THB', (order.to
 const rE = await newRepair(cars[5], custs[0], 'ໄຟໜ້າປັດກະພິບ ບາງຄັ້ງສະຕາດບໍ່ຕິດ', sys('Electrical'));
 if (svcDiag) await post('manager', `/jobs/${rE.id}/estimate-lines`, { line_type: 'labor', service_id: svcDiag.id, qty: 1 }).catch(() => {});
 
+// R-f: technician work screen — one task done with hours, one running, one to do, a part to take, a problem reported (C81–C83)
+const work = async (id, line, action) => post('technician', `/jobs/${id}/work`, { action, estimate_line_id: line.id });
+async function approvedRepair(car, cust, symptom, system, lines) {
+  const r = await newRepair(car, cust, symptom, system);
+  let x;
+  for (const l of lines) x = await post('manager', `/jobs/${r.id}/estimate-lines`, l);
+  await post('manager', `/jobs/${r.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: x.estimate_lines.map((l) => l.id) });
+  await post('manager', `/jobs/${r.id}/deposit-waiver`, { reason: 'ລູກຄ້າປະຈຳ' }).catch(() => {});
+  await post('technician', `/jobs/${r.id}/repair-status`, { status: 'repairing' });
+  return { id: r.id, labor: x.estimate_lines.filter((l) => l.line_type === 'labor'), parts: x.estimate_lines.filter((l) => l.line_type === 'part') };
+}
+const labor = (description, unit_price_thb) => ({ line_type: 'labor', description, qty: 1, unit_price_thb });
+const rG = await approvedRepair(cars[4], custs[4], 'ພວງມາໄລສັ່ນ ເວລາແລ່ນໄວ', sys('Suspension'), [labor('ປ່ຽນລູກໝາກປີກນົກ', 60000), labor('ຕັ້ງສູນລໍ້', 30000)]);
+for (const l of rG.labor) { await work(rG.id, l, 'start'); await work(rG.id, l, 'done'); }
+const rF = await approvedRepair(cars[2], custs[2], 'ໂຊ້ກໜ້າຮົ່ວ ລົດໂຍກ', sys('Suspension'), [labor('ຖອດລໍ້ ແລະ ກວດຊ່ວງລ່າງ', 20000), labor('ປ່ຽນໂຊ້ກໜ້າ', 80000), labor('ຕັ້ງສູນລໍ້', 30000), { line_type: 'part', product_id: v(shock).id, qty: 2 }]);
+await work(rF.id, rF.labor[0], 'start'); await work(rF.id, rF.labor[0], 'done');
+await post('technician', `/jobs/${rF.id}/notes`, { kind: 'hours', estimate_line_id: rF.labor[0].id, hours: '0.5' });
+const problems = (await get('technician', '/repair-problems?active=1&limit=500')).rows.filter((p) => p.kind === 'problem' && p.repair_system_id === sys('Suspension'));
+await post('technician', `/jobs/${rF.id}/notes`, { kind: 'finding', repair_system_id: sys('Suspension'), problem_ids: [problems[1].id], severity: 'watch' });
+await work(rF.id, rF.labor[1], 'start');
+
 // ---------- stock + finance ----------
 const wh = (await get('owner', '/warehouses')).rows[0];
 await post('warehouse', '/stock/adjustments', { type: 'damage', warehouse_id: wh.id, items: [{ product_id: v(led).id, qty: 1, reason: 'ກ່ອງແຕກ ໄຟບໍ່ຕິດ' }] });

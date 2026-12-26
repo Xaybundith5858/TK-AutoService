@@ -94,9 +94,9 @@ export default [
       T('ຈົບໃບກວດໂດຍຍັງມີຂໍ້ບໍ່ໄດ້ກວດ: ເລືອກ [[ck.naReason]] ຄັ້ງດຽວ ໃຊ້ກັບທຸກຂໍ້ທີ່ເຫຼືອ.', 'ปิดใบตรวจโดยยังมีข้อไม่ได้ตรวจ: เลือก [[ck.naReason]] ครั้งเดียว ใช้กับทุกข้อที่เหลือ', 'Finishing with unchecked items: choose [[ck.naReason]] once for all the remaining items.'),
       T('ຂໍ້ທີ່ພົບບັນຫາ: [[ck.toEstimate]] ແລ້ວໃສ່ລາຄາໃນໃບປະເມີນ. [[c.sendPrint]] → ພິມ ຫຼື [[est.whatsapp]] ໃຫ້ລູກຄ້າ.', 'ข้อที่พบปัญหา: [[ck.toEstimate]] แล้วใส่ราคาในใบประเมิน [[c.sendPrint]] → พิมพ์หรือ [[est.whatsapp]] ให้ลูกค้า', 'For a problem: [[ck.toEstimate]], then price it in the estimate. [[c.sendPrint]] → print or [[est.whatsapp]] to the customer.'),
       T('ກວດວິເຄາະ: ລູກຄ້າອະນຸມັດຄ່າກວດແລ້ວ ຊ່າງກົດ [[dg.start]] ບັນທຶກສິ່ງທີ່ພົບ ແລະ ລາຍການແນະນຳ → [[dg.toQuote]].', 'ตรวจวิเคราะห์: ลูกค้าอนุมัติค่าตรวจแล้ว ช่างกด [[dg.start]] บันทึกสิ่งที่พบและรายการแนะนำ → [[dg.toQuote]]', 'Diagnosis: once the fee is approved the technician presses [[dg.start]], records findings and recommended repairs → [[dg.toQuote]].'),
-      T('ຊ່າງສ້ອມແລ້ວກົດ [[ck.sendQc]] → ຜູ້ຈັດການໄດ້ຮັບແຈ້ງ.', 'ช่างซ่อมเสร็จกด [[ck.sendQc]] → ผู้จัดการได้รับแจ้ง', 'When the repair is done the technician presses [[ck.sendQc]] and the manager is notified.'),
+      T('ຊ່າງທົດສອບຜ່ານທຸກລາຍການແລ້ວກົດ [[tw.sendQc]] → ຜູ້ຈັດການໄດ້ຮັບແຈ້ງ.', 'ช่างทดสอบผ่านทุกรายการแล้วกด [[tw.sendQc]] → ผู้จัดการได้รับแจ้ง', 'Once every task passes the technician\'s test, press [[tw.sendQc]] and the manager is notified.'),
       T('QC: ສ້ອມແລ້ວ ຜູ້ຈັດການ ຫຼື ຊ່າງຄົນອື່ນ ກົດກວດ QC ຕອບທຸກຂໍ້ ແລ້ວ [[ck.saveQc]].', 'QC: ซ่อมเสร็จแล้ว ผู้จัดการหรือช่างคนอื่น กดตรวจ QC ตอบทุกข้อ แล้ว [[ck.saveQc]]', 'QC: after the repair a manager or another technician runs QC, answers every item, then [[ck.saveQc]].'),
-      T('QC ບໍ່ຜ່ານ: ເລືອກງານທີ່ຕ້ອງແກ້, ຊ່າງ, ວິທີແກ້. ຊ່າງແກ້ແລ້ວກົດ [[ck.reworkBtn]] → ກວດຮອບໃໝ່ (ຂໍ້ທີ່ຜ່ານຖືກຄັດລອກ).', 'QC ไม่ผ่าน: เลือกงานที่ต้องแก้ ช่าง วิธีแก้ ช่างแก้แล้วกด [[ck.reworkBtn]] → ตรวจรอบใหม่ (ข้อที่ผ่านถูกคัดลอก)', 'QC failed: choose the work to fix, the technician and how. After fixing, the technician presses [[ck.reworkBtn]] → a new round (passed items are copied).'),
+      T('QC ບໍ່ຜ່ານ: ເລືອກງານທີ່ຕ້ອງແກ້, ຊ່າງ, ວິທີແກ້. ຊ່າງແກ້ ທົດສອບໃໝ່ ແລ້ວກົດ [[tw.sendQc]] → ກວດຮອບໃໝ່ (ຂໍ້ທີ່ຜ່ານຖືກຄັດລອກ).', 'QC ไม่ผ่าน: เลือกงานที่ต้องแก้ ช่าง วิธีแก้ ช่างแก้ ทดสอบใหม่ แล้วกด [[tw.sendQc]] → ตรวจรอบใหม่ (ข้อที่ผ่านถูกคัดลอก)', 'QC failed: choose the work to fix, the technician and how. The technician fixes it, tests again and presses [[tw.sendQc]] → a new round (passed items are copied).'),
     ],
     shots: [{ src: 'repair-inspecting', caption: T('ງານທີ່ກຳລັງກວດລົດ', 'งานที่กำลังตรวจรถ', 'Job being inspected') }, { src: 'repair-more', caption: T('ເມນູ ⋮ ຂອງງານສ້ອມ', 'เมนู ⋮ ของงานซ่อม', 'The repair ⋮ menu'), marks: [T('ຄຳສັ່ງອື່ນໆ', 'คำสั่งอื่น ๆ', 'Other actions')] }, { src: 'repair-delivered', caption: T('ງານທີ່ QC ຜ່ານ ແລະ ສົ່ງລົດແລ້ວ', 'งานที่ QC ผ่านและส่งรถแล้ว', 'Job with QC passed and car handed back') }],
     rules: [
@@ -106,7 +106,7 @@ export default [
       T('ຮູບແບບ QC: ທຸກງານ / ຕາມລະບົບ / ປິດ — ຕັ້ງທີ່ ຕັ້ງຄ່າ › ງານສ້ອມ. ລາຍການກວດແກ້ທີ່ ຂໍ້ມູນຫຼັກ.', 'รูปแบบ QC: ทุกงาน / ตามระบบ / ปิด ตั้งที่ ตั้งค่า › งานซ่อม รายการตรวจแก้ที่ ข้อมูลหลัก', 'QC mode: all jobs / by system / off — Settings › Repairs. Checklist items are edited in Master data.'),
     ],
     result: T('ລູກຄ້າໄດ້ຜົນກວດ ແລະ ລົດຜ່ານ QC ກ່ອນປິດບິນ.', 'ลูกค้าได้ผลตรวจ และรถผ่าน QC ก่อนปิดบิล', 'The customer gets the findings and the car passes QC before the bill is closed.'),
-    related: ['repair-estimate', 'repair-close', 'master-data'],
+    related: ['repair-technician', 'repair-estimate', 'repair-close', 'master-data'],
   },
   {
     id: 'repair-technician', icon: 'mdi-account-wrench-outline', roles: ['technician', 'manager', 'owner'], status: 'implemented',
@@ -119,7 +119,20 @@ export default [
       T('ລູກຄ້າອະນຸມັດແລ້ວ ກົດ [[tw.startRepair]]. ແຕ່ລະລາຍການກົດ [[tw.start]] / [[tw.pause]] / [[tw.done]] ລະບົບນັບຊົ່ວໂມງໃຫ້.', 'ลูกค้าอนุมัติแล้ว กด [[tw.startRepair]] แต่ละรายการกด [[tw.start]] / [[tw.pause]] / [[tw.done]] ระบบนับชั่วโมงให้', 'Once approved press [[tw.startRepair]]. Use [[tw.start]] / [[tw.pause]] / [[tw.done]] per task; hours are counted for you.'),
       T('ແລ້ວທຸກລາຍການ ກົດ [[tw.goTest]] → ເລືອກຜ່ານ ຫຼື ບໍ່ຜ່ານ ພ້ອມເຫດຜົນ → [[tw.sendQc]].', 'เสร็จทุกรายการ กด [[tw.goTest]] → เลือกผ่านหรือไม่ผ่านพร้อมเหตุผล → [[tw.sendQc]]', 'When all tasks are done press [[tw.goTest]] → pass or fail with a reason → [[tw.sendQc]].'),
     ],
-    shots: [],
+    shots: [
+      { src: 'tech-work', caption: T('ໂທລະສັບຊ່າງ: ໜ້າຫຼັກ ແລະ ໜ້າສ້ອມ', 'มือถือช่าง: หน้าแรกและหน้าซ่อม', 'Technician phone: home and repair'), marks: [
+        T('ປຸ່ມໃຫຍ່ຂອງລົດທີ່ກຳລັງເຮັດ', 'ปุ่มใหญ่ของรถที่กำลังทำ', 'Big button of the car in progress'),
+        T('ພັກ ຫຼື ແລ້ວ — ຢຸດນັບເວລາ', 'พักหรือเสร็จ — หยุดนับเวลา', 'Pause or done stops the timer'),
+        T('ເລີ່ມລາຍການຕໍ່ໄປ', 'เริ่มรายการถัดไป', 'Start the next task'),
+        T('ແຈ້ງບັນຫາທີ່ພົບ', 'แจ้งปัญหาที่พบ', 'Report a problem')] },
+      { src: 'tech-report-test', caption: T('ແຈ້ງບັນຫາ ແລະ ທົດສອບຫຼັງສ້ອມ', 'แจ้งปัญหาและทดสอบหลังซ่อม', 'Reporting a problem and testing'), marks: [
+        T('ແຕະບັນຫາ ເລືອກໄດ້ຫຼາຍຂໍ້', 'แตะปัญหา เลือกได้หลายข้อ', 'Tap the problems, any number'),
+        T('ສົ່ງໃຫ້ຝ່າຍຂາຍ', 'ส่งให้ฝ่ายขาย', 'Send to sales'),
+        T('ຜ່ານ ຫຼື ບໍ່ຜ່ານ ຕໍ່ລາຍການ', 'ผ่านหรือไม่ผ่านต่อรายการ', 'Pass or fail per task'),
+        T('ບໍ່ຜ່ານ: ແຕະເຫດຜົນ', 'ไม่ผ่าน: แตะเหตุผล', 'Failed: tap the reason'),
+        T('ບໍ່ຜ່ານ = ກັບໄປແກ້, ຜ່ານໝົດ = ສົ່ງ QC', 'ไม่ผ่าน = กลับไปแก้, ผ่านหมด = ส่ง QC', 'Failed goes back to repair; all passed goes to QC')] },
+      { src: 'master-problems', caption: T('ເຈົ້າຂອງຮ້ານແກ້ລາຍການບັນຫາ', 'เจ้าของร้านแก้รายการปัญหา', 'The owner edits the problem list') },
+    ],
     rules: [
       T('ຊ່າງຄົນໜຶ່ງຈັບເວລາໄດ້ເທື່ອລະລາຍການ. ລືມກົດຢຸດເກີນ 12 ຊົ່ວໂມງ ລະບົບບໍ່ນັບໃຫ້ ຕ້ອງໃສ່ຊົ່ວໂມງເອງ.', 'ช่างหนึ่งคนจับเวลาได้ทีละรายการ ลืมกดหยุดเกิน 12 ชั่วโมง ระบบไม่นับให้ ต้องใส่ชั่วโมงเอง', 'One running timer per technician. A timer over 12 hours is not counted; enter the hours yourself.'),
       T('ແຈ້ງບັນຫາບໍ່ຄິດເງິນລູກຄ້າ ຈົນກວ່າຝ່າຍຂາຍໃສ່ລາຄາ ແລະ ລູກຄ້າອະນຸມັດ.', 'แจ้งปัญหาไม่คิดเงินลูกค้า จนกว่าฝ่ายขายใส่ราคาและลูกค้าอนุมัติ', 'A reported problem costs nothing until sales prices it and the customer approves.'),
