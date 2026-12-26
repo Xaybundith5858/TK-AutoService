@@ -2,7 +2,8 @@
 import { LOGO_SMALL } from '../utils/brand';
 import { lak } from '../utils/format';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
+import { signOut } from '../router';
 import { useDisplay, useTheme } from 'vuetify';
 import { THEME_KEY, applyThemeAttr } from '../plugins/vuetify';
 import { useI18n } from 'vue-i18n';
@@ -14,7 +15,6 @@ import HelpButton from '../components/help/HelpButton.vue';
 import NotificationBell from '../components/NotificationBell.vue';
 
 const app = useApp();
-const router = useRouter();
 const route = useRoute();
 // key ของหน้า = ที่อยู่ไม่รวม ?tab= → สลับแท็บ (syncQuery เขียน ?tab= ผ่าน router) ไม่สร้างหน้าใหม่ทั้งหน้า
 // เดิมผูก fullPath: กดแท็บรายงาน/การเงิน/สาง = หน้าโหลดใหม่ทั้งหมด ค้าง 2–3 วินาที · ลิงก์ ?tab= ไปหน้าเดิม syncQuery ตามเอง
@@ -99,11 +99,6 @@ const revealActive = () => nextTick(() => document.querySelector('.side .nav-ite
 watch(() => route.path, revealActive);
 onMounted(revealActive);
 
-function logout() {
-  app.clear();
-  router.push({ name: 'login' });
-}
-
 // เปลี่ยนรหัสผ่านตัวเอง
 const pw = ref({ show: false, current: '', next: '', busy: false });
 async function changePassword() {
@@ -180,7 +175,7 @@ async function changePassword() {
     </v-menu>
     <v-menu>
       <template #activator="{ props }">
-        <button v-bind="props" type="button" class="user mr-2 mr-sm-4">
+        <button v-bind="props" type="button" data-testid="user-menu" class="user mr-2 mr-sm-4">
           <span class="avatar" aria-hidden="true">{{ initials }}</span>
           <span class="user-txt flex-column text-left">
             <b>{{ app.user?.full_name }}</b>
@@ -192,7 +187,7 @@ async function changePassword() {
       <v-list density="compact" min-width="200">
         <v-list-item prepend-icon="mdi-book-open-page-variant-outline" :title="$t('nav.manual')" to="/help" />
         <v-list-item prepend-icon="mdi-key-outline" :title="$t('auth.changePassword')" @click="pw.show = true" />
-        <v-list-item prepend-icon="mdi-logout" :title="$t('auth.logout')" @click="logout" />
+        <v-list-item prepend-icon="mdi-logout" :title="$t('auth.logout')" data-testid="sign-out" @click="signOut()" />
       </v-list>
     </v-menu>
   </v-app-bar>

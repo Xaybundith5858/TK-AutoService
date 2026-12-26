@@ -8,6 +8,7 @@ export const useApp = defineStore('app', {
     meta: null, // { settings, rates, currencies, methods }
     accounts: [], // บัญชีเงินที่เปิดใช้ (ไม่มียอด) สำหรับเลือกตอนรับ/จ่าย
     ready: false,
+    leaving: '', // กำลังออกจากระบบ: 'ask' = กดออกเอง · 'expired' = หมดเวลาเข้าใช้ (ดู signOut ใน router.js)
     offline: false, // มี token แต่ server ไม่ตอบตอนเปิดหน้า → แสดงหน้า "ລະບົບຍັງບໍ່ພ້ອມ" แทนการเด้งไปหน้าเข้าสู่ระบบ
     snack: { show: false, text: '', color: 'success' },
     confirmState: { show: false, title: '', text: '', danger: false, okText: '', cancelText: '', resolve: null },
@@ -73,6 +74,7 @@ export const useApp = defineStore('app', {
     },
     /** ถามยืนยัน · opts.ok / opts.cancel = ข้อความปุ่ม (ไม่ใส่ = ຢືນຢັນ / ຍົກເລີກ) */
     confirm(title, text = '', danger = false, opts = {}) {
+      if (this.leaving === 'expired') return Promise.resolve(true); // บันทึกไม่ได้แล้ว ไม่ต้องถาม
       return new Promise((resolve) => { this.confirmState = { show: true, title, text, danger, okText: opts.ok || '', cancelText: opts.cancel || '', resolve }; });
     },
     answer(v) { this.confirmState.resolve?.(v); this.confirmState.show = false; },

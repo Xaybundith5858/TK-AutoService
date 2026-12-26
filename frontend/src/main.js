@@ -3,7 +3,7 @@ import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import createVuetify from './plugins/vuetify';
 import i18n from './i18n';
-import router from './router';
+import router, { signOut } from './router';
 import App from './App.vue';
 import { useApp } from './stores/app';
 import { setUnauthorizedHandler } from './api';
@@ -18,10 +18,8 @@ app.use(createVuetify());
 app.directive('stack', vStack);
 
 const store = useApp();
-setUnauthorizedHandler(() => {
-  store.clear();
-  if (router.currentRoute.value.name !== 'login') router.push({ name: 'login' });
-});
+// ตอนเปิดหน้าครั้งแรก (ยังไม่มีผู้ใช้) = ล้าง token เฉยๆ แล้ว guard พาไปหน้าเข้าสู่ระบบเอง
+setUnauthorizedHandler(() => (store.user ? signOut({ expired: true }) : store.clear()));
 
 store.init().then(() => {
   app.use(router);

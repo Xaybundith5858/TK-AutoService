@@ -1,3 +1,4 @@
+import { nextTick } from 'vue';
 import { createRouter, createWebHistory } from 'vue-router';
 import { useApp } from './stores/app';
 
@@ -65,11 +66,30 @@ const router = createRouter({ history: createWebHistory(), routes, scrollBehavio
 router.beforeEach((to) => {
   const app = useApp();
   if (app.offline) return true; // App.vue แสดงหน้า "ລະບົບຍັງບໍ່ພ້ອມ" แทน ไม่เด้งไปหน้าเข้าสู่ระบบ
-  if (to.meta.public) return app.user && to.name === 'login' ? { name: 'dashboard' } : true;
+  if (to.meta.public) return app.user && !app.leaving && to.name === 'login' ? { name: 'dashboard' } : true;
   if (!app.user) return { name: 'login', query: to.fullPath !== '/' ? { next: to.fullPath } : {} };
   const perms = to.meta.perms || [];
   if (perms.length && !app.can(...perms)) return { name: 'dashboard' };
   return true;
 });
+
+/**
+ * ออกจากระบบ: ไปหน้าเข้าสู่ระบบให้เสร็จก่อน แล้วค่อยล้างผู้ใช้
+ * (ล้างก่อน = หน้าที่เปิดอยู่วาดใหม่ตอนไม่มีผู้ใช้ → error กลางทาง แล้วค้างอยู่หน้าเดิม)
+ * ฟอร์มที่ยังไม่บันทึกถามก่อน เลือกอยู่ต่อ = ยังล็อกอินอยู่ · expired = token ใช้ไม่ได้แล้ว ออกเลยไม่ถาม
+ */
+export async function signOut({ expired = false } = {}) {
+  const app = useApp();
+  if (app.leaving) return;
+  app.leaving = expired ? 'expired' : 'ask';
+  try {
+    if (await router.push({ name: 'login' }) && router.currentRoute.value.name !== 'login') return; // เลือกอยู่ต่อ
+    await nextTick();
+    app.clear();
+  } catch {
+    app.clear(); // โหลดหน้าเข้าสู่ระบบไม่ได้ (server ล่ม): ต้องออกจากระบบให้ได้ → เปิดใหม่ทั้งหน้า
+    window.location.assign('/login');
+  } finally { app.leaving = ''; }
+}
 
 export default router;
