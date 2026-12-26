@@ -2666,6 +2666,8 @@ export default {
   'nt.qc_passed': ['QC ຜ່ານ · ປິດບິນໄດ້', 'QC ผ่าน · ปิดบิลได้', 'passed QC · bill can be closed'],
   'nt.ready': ['ປິດບິນແລ້ວ · ໂທແຈ້ງລູກຄ້າມາຮັບລົດ', 'ปิดบิลแล้ว · โทรแจ้งลูกค้ามารับรถ', 'is ready · call the customer'],
   'rp.needTitle': ['ວຽກທີ່ລໍຖ້າ', 'งานที่รออยู่', 'Waiting for'],
+  'rp.todoN': ['{n} ວຽກລໍຖ້າທ່ານເຮັດ', '{n} งานรอคุณทำ', '{n} waiting for you'],
+  'rp.need.mine': ['ລໍຖ້າທ່ານເຮັດ', 'รอคุณทำ', 'Your turn'],
   'rp.need.pending_quote': ['ກວດແລ້ວ ລໍສະເໜີລາຄາ', 'ตรวจแล้ว รอเสนอราคา', 'Needs quote'],
   'rp.need.pending_approval': ['ລໍລູກຄ້າຕອບ', 'รอลูกค้าตอบ', 'Waiting for customer'],
   'rp.need.pending_deposit': ['ລໍມັດຈຳ', 'รอมัดจำ', 'Waiting for deposit'],

@@ -39,6 +39,7 @@ onBeforeUnmount(() => clearInterval(timer));
 const elapsed = (j) => clock(now.value + skew.value - new Date(j.my_running.started_at).getTime());
 /** สิ่งที่ช่างกดทำได้ตอนนี้ · null = รอคนอื่น (ลูกค้า ฝ่ายขาย คลัง ผู้ตรวจ QC) */
 function action(j) {
+  if (!j.my_turn) return null; // server ตัดสิน (C90) ตรงกับเลขที่เมนู
   if (j.my_running) return { k: 0, icon: 'mdi-arrow-right', label: 'home.goOn', main: true };
   if (j.qc_state === 'fail') return { k: 1, icon: 'mdi-wrench', label: 'home.goFix' };
   if (j.repair_status === 'repairing' && !j.qc_requested_at && !['draft', 'fixed', 'pass'].includes(j.qc_state)) return { k: 2, icon: 'mdi-wrench', label: 'home.goOn' };

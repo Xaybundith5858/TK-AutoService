@@ -8,6 +8,7 @@ export const useApp = defineStore('app', {
     meta: null, // { settings, rates, currencies, methods }
     accounts: [], // บัญชีเงินที่เปิดใช้ (ไม่มียอด) สำหรับเลือกตอนรับ/จ่าย
     ready: false,
+    todo: 0, // งานซ่อมที่ถึงคิวผู้ใช้คนนี้ (C90) มากับแจ้งเตือน
     leaving: '', // กำลังออกจากระบบ: 'ask' = กดออกเอง · 'expired' = หมดเวลาเข้าใช้ (ดู signOut ใน router.js)
     offline: false, // มี token แต่ server ไม่ตอบตอนเปิดหน้า → แสดงหน้า "ລະບົບຍັງບໍ່ພ້ອມ" แทนการเด้งไปหน้าเข้าสู่ระบบ
     snack: { show: false, text: '', color: 'success' },
@@ -59,7 +60,7 @@ export const useApp = defineStore('app', {
       this.user = r.user;
       await this.loadMeta();
     },
-    clear() { setToken(null); this.user = null; this.meta = null; },
+    clear() { setToken(null); this.user = null; this.meta = null; this.todo = 0; },
     ok(text) { this.snack = { show: true, text: text || i18n.global.t('c.saved'), color: 'success' }; },
     warn(text) { this.snack = { show: true, text, color: 'warning' }; },
     /** แสดงข้อผิดพลาดจาก ApiError: แปลตาม code ถ้ามี ไม่มีก็แสดงข้อความจาก server */

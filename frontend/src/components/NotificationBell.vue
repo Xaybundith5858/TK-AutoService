@@ -23,10 +23,12 @@ const unread = ref(0);
 const rows = ref([]);
 const error = ref('');
 const now = ref(Date.now());
-const take = (r) => { unread.value = r.unread; rows.value = r.rows; now.value = Date.now(); error.value = ''; readOpenJob(); };
+const take = (r) => { app.todo = r.todo || 0; unread.value = r.unread; rows.value = r.rows; now.value = Date.now(); error.value = ''; readOpenJob(); };
+let seq = 0;
 async function load() {
   if (document.visibilityState === 'hidden') return;
-  try { take(await api.get('/notifications')); } catch (e) { error.value = app.errText(e); } // แสดงในกล่อง ไม่เด้งซ้ำทุก 30 วินาที
+  const mine = ++seq; // คำตอบเก่ามาช้ากว่า ไม่ทับเลขใหม่
+  try { const r = await api.get('/notifications'); if (mine === seq) take(r); } catch (e) { error.value = app.errText(e); } // แสดงในกล่อง ไม่เด้งซ้ำทุก 30 วินาที
 }
 async function read(body) {
   try { take(await api.post('/notifications/read', body)); } catch (e) { app.fail(e); }
@@ -47,9 +49,11 @@ const text = (n) => (unsafe(n) ? t('nt.findingUnsafe') : te(`nt.${n.type}`) ? t(
 const sub = (n) => [n.data?.part ? `${n.data.part} × ${n.data.qty}` : '', n.data?.text || ''].filter(Boolean).join(' · ');
 const badge = computed(() => (unread.value > 99 ? '99+' : String(unread.value)));
 let timer;
+let soon;
+const onSaved = () => { clearTimeout(soon); soon = setTimeout(load, 400); };
 const onVisible = () => { if (document.visibilityState === 'visible') load(); };
-onMounted(() => { load(); timer = setInterval(load, 30000); document.addEventListener('visibilitychange', onVisible); });
-onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); });
+onMounted(() => { load(); timer = setInterval(load, 30000); document.addEventListener('visibilitychange', onVisible); window.addEventListener('tk:job-saved', onSaved); });
+onBeforeUnmount(() => { clearInterval(timer); clearTimeout(soon); window.removeEventListener('tk:job-saved', onSaved); document.removeEventListener('visibilitychange', onVisible); });
 watch(() => route.path, readOpenJob);
 watch(show, (v) => { if (v) load(); });
 </script>

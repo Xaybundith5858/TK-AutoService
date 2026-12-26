@@ -29,12 +29,14 @@ async function notifyJob(job, type, { roles = [], user_ids = [], data = {} }, ac
   await Notification.bulkCreate(active.map((u) => ({ user_id: u.id, type, job_id: job.id, data: body, actor_id: actor?.id || null })), { transaction: t });
 }
 
+/** todo = งานซ่อมที่ถึงคิวคนนี้ (เลขที่เมนู ງານສ້ອມ, C90) · unread = เรื่องที่ยังไม่อ่าน (เลขบนกระดิ่ง) */
 async function list(user) {
-  const [unread, rows] = await Promise.all([
+  const [todo, unread, rows] = await Promise.all([
+    require('./myTurnService').count(user),
     Notification.count({ where: { user_id: user.id, read_at: null } }),
     Notification.findAll({ where: { user_id: user.id }, order: [['id', 'DESC']], limit: 30, include: [{ model: User, as: 'actor', attributes: ['id', 'full_name'] }] }),
   ]);
-  return { unread, rows };
+  return { todo, unread, rows };
 }
 
 /** { all: true } หรือ { ids: [..] } หรือ { job_id } (เปิดหน้างาน = อ่านเรื่องของงานนั้นแล้ว) — เฉพาะของตัวเอง */

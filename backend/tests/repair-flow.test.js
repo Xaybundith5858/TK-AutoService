@@ -346,3 +346,83 @@ test('W-4 เปลี่ยนระบบงานซ่อมให้มั�
     assert.equal((await close(k.id)).body.error.code, 'QC_REQUIRED');
   } finally { await ok('owner', 'put', `/deposit-rules/${rule.id}`, { is_active: false }); }
 });
+
+/** บทบาทที่งานนี้ "ถึงคิว" (C90) · เลขรวมที่เมนูต้องเท่ากับจำนวนงานที่ติดธงบนกระดานของคนนั้นเสมอ */
+async function turnOf(job) {
+  const out = [];
+  for (const role of ['owner', 'manager', 'sales', 'warehouse', 'technician', 'technician2', 'accountant', 'auditor']) {
+    const rows = (await ok(role, 'get', '/jobs?job_type=repair&open=1&limit=500')).rows;
+    if (['accountant', 'auditor'].includes(role)) { assert.ok(rows.every((r) => !r.my_turn)); continue; }
+    assert.equal((await ok(role, 'get', '/notifications')).todo, rows.filter((r) => r.my_turn).length, `${role}: menu number = board`);
+    if (rows.find((r) => r.id === job)?.my_turn) out.push(role);
+  }
+  return out;
+}
+const BOSS = ['owner', 'manager'];
+
+test('C90 เลขงานที่ต้องทำย้ายตามขั้นตอนจริง อ่านแจ้งเตือนแล้วเลขไม่หาย', async () => {
+  await flowMode('request');
+  try {
+    const p = await product(3);
+    const j = await newJob([]);
+    assert.deepEqual(await turnOf(j.id), [...BOSS, 'sales']); // ยังไม่มีช่าง
+    await ok('sales', 'put', `/jobs/${j.id}`, { technician_ids: [S.technicianId] });
+    assert.deepEqual(await turnOf(j.id), ['technician']); // ตรวจรถ
+    await ok('technician', 'post', '/notifications/read', { all: true });
+    assert.deepEqual(await turnOf(j.id), ['technician']); // อ่านแล้วแต่ยังไม่ทำ = ยังนับ
+    const c = (await ok('technician', 'post', `/jobs/${j.id}/checks`, { kind: 'inspection' })).checks[0];
+    await ok('technician', 'post', `/job-checks/${c.id}/finish`, { na_reason: 'not_requested', results: [{ id: c.results[0].id, status: 'critical', note: 'worn' }] });
+    assert.deepEqual(await turnOf(j.id), [...BOSS, 'sales']); // เสนอราคา
+    await addLine(j.id, labor);
+    await addLine(j.id, { line_type: 'part', product_id: p.id, qty: 1 });
+    assert.deepEqual(await turnOf(j.id), ['sales']); // ถามลูกค้า
+    const a = await approveAll(j.id);
+    assert.deepEqual(await turnOf(j.id), ['technician']); // เริ่มซ่อมได้
+    await start(j.id);
+    assert.deepEqual(await turnOf(j.id), ['technician']);
+    const line = a.estimate_lines.find((l) => l.line_type === 'part');
+    const r = (await ok('technician', 'post', `/jobs/${j.id}/part-requests`, { estimate_line_id: line.id, qty: 1 })).part_requests[0];
+    assert.deepEqual(await turnOf(j.id), ['warehouse', 'technician']);
+    await ok('warehouse', 'post', `/part-requests/${r.id}/issue`, {});
+    assert.deepEqual(await turnOf(j.id), ['technician']);
+    await ok('technician', 'post', `/jobs/${j.id}/qc-request`, {});
+    assert.deepEqual(await turnOf(j.id), BOSS); // ตรวจ QC
+    await qc(j.id, 'fail', 'manager', 'noisy');
+    assert.deepEqual(await turnOf(j.id), ['technician']);
+    const last = (await ok('technician', 'get', `/jobs/${j.id}`)).checks.filter((x) => x.kind === 'qc').at(-1);
+    await ok('technician', 'post', `/job-checks/${last.id}/rework-done`, {});
+    assert.deepEqual(await turnOf(j.id), BOSS);
+    await qc(j.id);
+    assert.deepEqual(await turnOf(j.id), ['sales']); // ปิดบิล
+    assert.equal((await close(j.id)).status, 200);
+    assert.deepEqual(await turnOf(j.id), ['sales']); // โทรแจ้ง ส่งรถ
+    await ok('sales', 'post', `/jobs/${j.id}/handover`, { payments: [{ method: 'cash', currency: 'THB', amount: String((await ok('sales', 'get', `/sales-orders/${a.order_id}`)).total_thb / 100) }] });
+    assert.deepEqual(await turnOf(j.id), []);
+  } finally { await flowMode('direct'); }
+});
+
+test('C90 มัดจำค้าง = ฝ่ายขายและผู้จัดการ · ร้านไม่มีฝ่ายขาย = ผู้จัดการรับคิวแทน · ร้านไม่ใช้ QC ช่างทำครบ = ปิดบิล', async () => {
+  const [sys] = (await ok('owner', 'get', '/repair-systems?limit=1')).rows;
+  const rule = await ok('owner', 'post', '/deposit-rules', { repair_system_id: sys.id, percent: 50, is_active: true });
+  try {
+    const j = await newJob(undefined, { system_ids: [sys.id] });
+    await addLine(j.id, labor);
+    assert.deepEqual(await turnOf(j.id), ['sales']);
+    await m.User.update({ is_active: false }, { where: { id: S.salesId } });
+    try {
+      assert.equal((await ok('manager', 'get', '/jobs?job_type=repair&open=1&limit=500')).rows.find((r) => r.id === j.id).my_turn, true);
+    } finally { await m.User.update({ is_active: true }, { where: { id: S.salesId } }); }
+    await approveAll(j.id);
+    assert.deepEqual(await turnOf(j.id), [...BOSS, 'sales']);
+    await ok('manager', 'post', `/jobs/${j.id}/deposit-waiver`, { reason: 'ok' });
+    assert.deepEqual(await turnOf(j.id), ['technician']);
+  } finally { await ok('owner', 'put', `/deposit-rules/${rule.id}`, { is_active: false }); }
+  await ok('owner', 'put', '/settings', { qc_mode: 'off' });
+  try {
+    const k = await startedJob();
+    assert.deepEqual(await turnOf(k.id), ['technician']);
+    await ok('technician', 'post', `/jobs/${k.id}/work`, { action: 'start', estimate_line_id: k.labor.id });
+    await ok('technician', 'post', `/jobs/${k.id}/work`, { action: 'done', estimate_line_id: k.labor.id });
+    assert.deepEqual(await turnOf(k.id), ['sales']);
+  } finally { await ok('owner', 'put', '/settings', { qc_mode: 'all' }); }
+});

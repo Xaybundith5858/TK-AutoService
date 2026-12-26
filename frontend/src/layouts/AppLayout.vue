@@ -60,7 +60,7 @@ const groups = [
   ] },
   { title: 'nav.gRepair', items: [
     { to: '/repairs/new', icon: 'mdi-car-arrow-right', label: 'nav.repairIntake', perms: ['jobs.manage'] },
-    { to: '/repairs', icon: 'mdi-car-wrench', label: 'nav.repairs', perms: ['jobs.view', 'jobs.work'] },
+    { to: '/repairs', icon: 'mdi-car-wrench', label: 'nav.repairs', perms: ['jobs.view', 'jobs.work'], count: true },
   ] },
   { title: 'nav.gStock', items: [
     { to: '/products', icon: 'mdi-tag-outline', label: 'nav.products' },
@@ -79,6 +79,8 @@ const groups = [
     { to: '/settings', icon: 'mdi-cog-outline', label: 'nav.settings', perms: ['settings.manage', 'rates.manage', 'users.manage'] },
   ] },
 ];
+const todoText = computed(() => (app.todo > 99 ? '99+' : String(app.todo)));
+const navLabel = (i) => (i.count && app.todo ? `${t(i.label)} · ${t('rp.todoN', { n: app.todo })}` : t(i.label));
 const allTo = groups.flatMap((g) => g.items.map((i) => i.to));
 const SECTION = { '/rfqs': '/purchases' }; // หน้าลูกที่ไม่ได้อยู่ใต้ path ของเมนู (ใบขอราคา → สั่งซื้อ)
 const isOn = (to, p) => {
@@ -131,9 +133,10 @@ async function changePassword() {
         <div v-else-if="gi > 0 && isRail" class="nav-sep" />
         <router-link
           v-for="i in g.items" :key="i.to" :to="i.to" class="nav-item" :class="{ on: isOn(i.to, $route.path) }"
-          :title="isRail ? $t(i.label) : undefined" :aria-label="isRail ? $t(i.label) : undefined"
+          :title="isRail || i.count ? navLabel(i) : undefined" :aria-label="isRail ? navLabel(i) : undefined"
         >
           <v-icon :icon="i.icon" size="20" /><span v-if="!isRail">{{ $t(i.label) }}</span>
+          <span v-if="i.count && app.todo" class="nav-n" data-testid="nav-todo" aria-hidden="true">{{ todoText }}</span><span v-if="i.count && app.todo && !isRail" class="d-sr-only">{{ $t('rp.todoN', { n: app.todo }) }}</span>
         </router-link>
       </template>
     </nav>
@@ -146,7 +149,9 @@ async function changePassword() {
   </v-navigation-drawer>
 
   <v-app-bar flat height="60" class="topbar">
-    <v-app-bar-nav-icon v-if="!mdAndUp" :aria-label="$t('nav.menu')" @click="drawer = !drawer" />
+    <v-btn v-if="!mdAndUp" icon class="menu-btn" :aria-label="app.todo ? `${$t('nav.menu')} · ${$t('rp.todoN', { n: app.todo })}` : $t('nav.menu')" @click="drawer = !drawer">
+      <v-icon icon="mdi-menu" /><span v-if="app.todo" class="nav-n" data-testid="menu-todo" aria-hidden="true">{{ todoText }}</span>
+    </v-btn>
     <router-link v-if="!mdAndUp" to="/" class="top-brand" aria-label="TK Offroad">
       <span class="tk-logo"><img :src="LOGO_SMALL" alt="" width="34" height="34" /></span>
     </router-link>
@@ -230,6 +235,8 @@ async function changePassword() {
 .nav-group { font-size: 12px; font-weight: 600; color: var(--c-side-faint); padding: var(--sp-4) var(--sp-3) var(--sp-1); }
 .nav-sep { height: 1px; background: var(--c-side-border); margin: var(--sp-2) var(--sp-2); }
 .nav-item { position: relative; display: flex; align-items: center; gap: var(--sp-3); padding: 9px var(--sp-3); border-radius: var(--r-sm); color: var(--c-side-muted); text-decoration: none; font-size: var(--fs-sm); transition: background 0.12s, color 0.12s; }
+.nav-n { margin-left: auto; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--c-primary-fill); color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.is-rail .nav-n, .menu-btn .nav-n { position: absolute; top: 2px; right: 4px; min-width: 18px; height: 18px; padding: 0 4px; line-height: 18px; }
 .is-rail .nav-item { justify-content: center; padding: 10px 0; }
 .nav-item:hover { background: var(--c-side-hover); color: var(--c-side-text); }
 /* เมนูที่เลือก: พื้นเทาอ่อน + แถบแดงซ้าย + ไอคอนแดง (แดงใช้น้อย ไม่ระบายทั้งแถบ) */

@@ -44,6 +44,8 @@ async function send(method, url, body, isForm) {
     const e = data?.error || {};
     throw new ApiError(res.status, e.code || 'SERVER_ERROR', e.message || res.statusText, e.details);
   }
+  // บันทึกเรื่องงานซ่อม/บิลแล้ว → เลขที่เมนูและกระดิ่งนับใหม่ทันที ไม่ต้องรอรอบ 30 วินาที
+  if (method !== 'GET' && /^\/(jobs|job-|repairs|part-requests|sales-orders)/.test(url)) window.dispatchEvent(new Event('tk:job-saved'));
   return data;
 }
 

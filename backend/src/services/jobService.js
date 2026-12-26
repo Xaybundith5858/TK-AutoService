@@ -490,12 +490,7 @@ async function list(query, user) {
   // R-5 RQ-21: ป้าย QC บนกระดาน (ไม่เพิ่มคอลัมน์) pending|draft|fail|pass|stale
   const qc = await require('./checkService').boardStates(rows);
   for (const r of rows) if (qc.has(r.id)) r.setDataValue('qc_state', qc.get(r.id));
-  const need = await require('./repairFlowService').attention(rows, qc);
-  for (const r of rows) if (need.has(r.id)) r.setDataValue('attention', need.get(r.id));
-  // หน้าแรกช่าง: งานที่ตัวเองกำลังจับเวลาอยู่
-  const run = can(user.role, 'jobs.work') ? await techWork.runningOf(user.id) : null;
-  if (can(user.role, 'jobs.work')) await techWork.markReady(rows); // ลูกค้าตอบแล้ว เริ่มซ่อมได้
-  if (run) for (const r of rows) if (r.id === run.job_id) r.setDataValue('my_running', { ...run, server_time: new Date() });
+  await require('./myTurnService').mark(rows, user, qc); // รออะไรอยู่ · ถึงคิวใคร · งานที่กำลังจับเวลา
   return { rows, count, page, limit };
 }
 

@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n';
 import api from '../api';
 import { useApp } from '../stores/app';
 import PageHeader from '../components/PageHeader.vue';
-import { LANES, plateOf, carOf, since, initial, isBackward, NEEDS, cardNeeds } from '../utils/repair';
+import { LANES, plateOf, carOf, since, initial, isBackward, NEEDS, MY_TURN, cardNeeds } from '../utils/repair';
 import { syncQuery } from '../utils/routeQuery';
 import { num, thb } from '../utils/format';
 
@@ -20,7 +20,7 @@ const error = ref('');
 const q = ref('');
 const mineOnly = ref(false);
 const need = ref(''); // กรองตาม "รออะไรอยู่" (?need=)
-syncQuery({ need: [need, NEEDS.map((x) => x.key)] });
+syncQuery({ need: [need, [MY_TURN, ...NEEDS].map((x) => x.key)] });
 const now = ref(Date.now());
 const isTech = !app.can('jobs.view'); // ช่าง: backend ส่งมาเฉพาะงานของตัวเองอยู่แล้ว
 
@@ -55,14 +55,15 @@ onBeforeUnmount(() => { clearInterval(timer); window.removeEventListener('resize
 const mine = (j) => j.technicians.some((x) => x.user_id === app.user.id);
 const canHandover = app.can('jobs.manage') || app.can('sales.manage');
 const canMove = (j) => app.can('jobs.manage') || (app.can('jobs.work') && mine(j));
+const hasNeed = (j, k) => (k === MY_TURN.key ? !!j.my_turn : (j.attention || []).includes(k));
 const shown = computed(() => {
   const s = q.value.trim().toLowerCase();
-  return rows.value.filter((j) => (!mineOnly.value || mine(j)) && (!need.value || (j.attention || []).includes(need.value))
+  return rows.value.filter((j) => (!mineOnly.value || mine(j)) && (!need.value || hasNeed(j, need.value))
     && (!s || [j.number, j.vehicle?.plate, j.customer?.name, j.customer?.phone, j.symptom].some((x) => (x || '').toLowerCase().includes(s))));
 });
 const byLane = computed(() => Object.fromEntries(LANES.map((l) => [l.key, shown.value.filter((j) => j.repair_status === l.key)])));
 // ตัวกรองแถวเดียว: เฉพาะเรื่องที่มีงานอยู่ (หรือที่เลือกไว้) เลื่อนข้างได้เมื่อไม่พอ
-const needChips = computed(() => NEEDS.map((x) => ({ ...x, n: rows.value.filter((j) => (j.attention || []).includes(x.key)).length })).filter((x) => x.n || x.key === need.value));
+const needChips = computed(() => [MY_TURN, ...NEEDS].map((x) => ({ ...x, n: rows.value.filter((j) => hasNeed(j, x.key)).length })).filter((x) => x.n || x.key === need.value));
 // มือถือเห็นทีละขั้น: กดตัวกรองแล้วไปขั้นแรกที่มีงานตรงเงื่อนไข
 function pickNeed(k) {
   need.value = need.value === k ? '' : k;
@@ -94,6 +95,7 @@ async function move(j, to) {
   try {
     const r = await api.post(`/jobs/${j.id}/repair-status`, { status: to });
     Object.assign(j, { repair_status: r.repair_status, status: r.status, started_at: r.started_at });
+    load();
     app.ok(t('rp.moved', { n: plateOf(j.vehicle), s: t(`rp.st.${to}`) }));
   } catch (e) { j.repair_status = from; app.fail(e); }
 }

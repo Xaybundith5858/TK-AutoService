@@ -17,6 +17,7 @@ export const OPEN = LANES.map((l) => l.key);
 export const isBackward = (from, to) => STEPS.indexOf(to) > -1 && STEPS.indexOf(to) < STEPS.indexOf(from);
 
 /** งานรออะไรอยู่ (server คิดให้: repairFlowService.NEEDS) · hideIn = ขั้นบนกระดานที่บอกเรื่องเดียวกันอยู่แล้ว ไม่ติดป้ายซ้ำบนการ์ด */
+export const MY_TURN = { key: 'mine', tone: 'primary', icon: 'mdi-hand-pointing-right' }; // ถึงคิวผู้ใช้คนนี้ (my_turn, C90)
 export const NEEDS = [
   { key: 'pending_quote', tone: 'warning', icon: 'mdi-file-document-edit-outline' },
   { key: 'pending_approval', tone: 'warning', icon: 'mdi-account-clock-outline', hideIn: 'awaiting_approval' },
