@@ -46,6 +46,8 @@ before(async () => {
   }
   // กฎ D16: ขายติดหนี้/ผ่อนปิดเป็นค่าเริ่มต้น — เทสต์เดิมเรื่องขายเชื่อ/ผ่อนเปิดไว้ก่อน (เทสต์ท้ายไฟล์ตรวจตอนปิด)
   await m.Setting.upsert({ key: 'credit_enabled', value: 'true' });
+  // TD-2: บังคับช่างทดสอบก่อนส่ง QC เป็นค่าเริ่มต้น — เทสต์เดิมเรื่องส่ง QC ปิดไว้ก่อน (ตรวจตอนเปิดใน technician-work.test.js)
+  await m.Setting.upsert({ key: 'tech_test_required', value: 'false' });
   app = require('../src/app');
   const logins = { owner: [env.ADMIN_USERNAME, env.ADMIN_PASSWORD] };
   for (const r of ['manager', 'sales', 'warehouse', 'technician', 'technician2', 'accountant', 'auditor']) logins[r] = [r, env.TEST_PASSWORD];

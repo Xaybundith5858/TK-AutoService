@@ -57,6 +57,14 @@ const defs = computed(() => [
       { key: 'sort', label: t('ck.sort'), type: 'int', default: 0 }, active()],
     transform: (b) => ({ ...b, repair_system_id: b.repair_system_id || null, unit: b.unit || null }),
   })),
+  // T-2/T-3: รายการที่ช่างแตะเลือกในหน้างาน (ปัญหาต่อระบบ · เหตุผลที่ทดสอบไม่ผ่าน)
+  ...['problem', 'test_fail'].map((kind) => ({
+    key: kind === 'problem' ? 'repairProblems' : 'testFails', perm: app.can('products.manage', 'settings.manage'), endpoint: '/repair-problems',
+    write: app.can('products.manage', 'settings.manage'), params: { kind }, defaults: { kind },
+    headers: [...(kind === 'problem' ? [{ key: 'repair_system_id', title: t('ck.system') }] : []), nameCol(), { key: 'sort', title: t('ck.sort'), align: 'end' }, activeCol()],
+    fields: [{ key: 'kind', showIf: () => false }, ...(kind === 'problem' ? [{ key: 'repair_system_id', label: t('ck.system'), type: 'select', required: true, cols: 12, options: systems.value.filter((x) => x.is_active).map((x) => ({ value: x.id, title: locName(x, locale.value) })) }] : []),
+      ...names(), { key: 'sort', label: t('ck.sort'), type: 'int', default: 0 }, active()],
+  })),
   {
     key: 'brands', perm: app.can('products.manage'), endpoint: '/brands', write: app.can('products.manage'),
     headers: [nameCol(), activeCol()], fields: [{ key: 'name', label: t('c.name'), required: true }, active()],
@@ -101,7 +109,7 @@ syncQuery({ tab: [tab, defs.value.map((d) => d.key)] }); // ลิงก์ต�
 // UX close-out T4: 11 หมวด → 4 กลุ่ม · จอกว้างเป็นเมนูด้านซ้าย เห็นครบทุกหมวด ไม่ต้องเลื่อนข้าง · จอแคบเป็นปุ่มเลือกหมวด (เมนูแบ่งกลุ่ม)
 const GROUPS = [
   { key: 'products', label: 'nav.products', icon: 'mdi-tag-outline', items: ['categories', 'units', 'brands', 'manufacturers'] },
-  { key: 'repair', label: 'm.grpRepair', icon: 'mdi-car-wrench', items: ['repairSystems', 'checkInspection', 'checkQc', 'services'] },
+  { key: 'repair', label: 'm.grpRepair', icon: 'mdi-car-wrench', items: ['repairSystems', 'checkInspection', 'checkQc', 'repairProblems', 'testFails', 'services'] },
   { key: 'buy', label: 'm.grpBuy', icon: 'mdi-truck-outline', items: ['suppliers', 'warehouses'] },
   { key: 'money', label: 'nav.finance', icon: 'mdi-wallet-outline', items: ['financeCategories'] },
 ];

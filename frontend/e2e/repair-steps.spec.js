@@ -67,6 +67,7 @@ test('empty job: waiting stages locked, main button adds a line; then records th
 test('technician sees no button they cannot use; board move to a waiting stage is refused with the reason and the card goes back', async ({ browser, request }) => {
   const job = await newJob(request);
   const t = await open(browser, 'technician', `/repairs/${job.id}`, { width: 390 });
+  await t.getByTestId('tw-full').click();
   await expect(t.getByTestId('repair-timeline')).toBeVisible();
   await expect(t.getByTestId('next-step')).toHaveCount(0);
   await expect(t.getByTestId('job-notes')).toBeVisible();

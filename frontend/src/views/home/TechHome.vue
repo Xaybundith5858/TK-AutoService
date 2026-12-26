@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n';
 import api from '../../api';
 import { useApp } from '../../stores/app';
 import { num, dateTime } from '../../utils/format';
-import { laneOf, plateOf, carOf, since } from '../../utils/repair';
+import { laneOf, plateOf, carOf, since, clock } from '../../utils/repair';
 import StatusChip from '../../components/StatusChip.vue';
 
 const QC_TONE = { pending: 'warning', draft: 'primary', fail: 'error', fixed: 'info', stale: 'warning', pass: 'success' };
@@ -27,14 +27,27 @@ async function load() {
       api.get('/jobs', { job_type: 'install', status: 'scheduled', sort: 'asc', limit: 10 }),
     ]);
     repairs.value = r.rows; installs.value = i.rows;
+    const run = r.rows.find((x) => x.my_running)?.my_running;
+    if (run) skew.value = new Date(run.server_time).getTime() - Date.now(); // เวลา server
   } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
 }
+const skew = ref(0);
 let timer;
-onMounted(() => { load(); timer = setInterval(() => { now.value = Date.now(); }, 60000); });
+onMounted(() => { load(); timer = setInterval(() => { now.value = Date.now(); }, 1000); });
 onBeforeUnmount(() => clearInterval(timer));
 
-const rank = (j) => (j.qc_state === 'fail' ? -1 : ORDER.indexOf(j.repair_status));
-const sorted = computed(() => [...repairs.value].sort((a, b) => rank(a) - rank(b)));
+const elapsed = (j) => clock(now.value + skew.value - new Date(j.my_running.started_at).getTime());
+/** สิ่งที่ช่างกดทำได้ตอนนี้ · null = รอคนอื่น (ลูกค้า ฝ่ายขาย คลัง ผู้ตรวจ QC) */
+function action(j) {
+  if (j.my_running) return { k: 0, icon: 'mdi-arrow-right', label: 'home.goOn', main: true };
+  if (j.qc_state === 'fail') return { k: 1, icon: 'mdi-wrench', label: 'home.goFix' };
+  if (j.repair_status === 'repairing' && !j.qc_requested_at && !['draft', 'fixed', 'pass'].includes(j.qc_state)) return { k: 2, icon: 'mdi-wrench', label: 'home.goOn' };
+  if (j.can_start) return { k: 3, icon: 'mdi-play', label: 'tw.startRepair' };
+  if (j.repair_status === 'inspecting' && !(j.attention || []).some((x) => ['pending_quote', 'pending_approval', 'pending_deposit'].includes(x))) return { k: 4, icon: 'mdi-clipboard-check-outline', label: 'ck.startIns' };
+  return null;
+}
+const todo = computed(() => repairs.value.filter(action).sort((a, b) => action(a).k - action(b).k));
+const waiting = computed(() => repairs.value.filter((j) => !action(j)).sort((a, b) => ORDER.indexOf(a.repair_status) - ORDER.indexOf(b.repair_status)));
 const late = (j) => j.promised_at && new Date(j.promised_at).getTime() < now.value && j.repair_status !== 'ready';
 const counts = computed(() => ({
   all: repairs.value.length,
@@ -61,14 +74,29 @@ const counts = computed(() => ({
       <template #append><v-btn size="small" variant="text" @click="load">{{ $t('c.retry') }}</v-btn></template>
     </v-alert>
 
-    <section class="card pad">
-      <div class="section-title"><v-icon icon="mdi-wrench-outline" size="18" class="muted" /> {{ $t('nav.repairs') }}</div>
+    <!-- งานที่ต้องลงมือ: การ์ดละปุ่มใหญ่ปุ่มเดียว -->
+    <section v-if="todo.length" class="todo" :aria-label="$t('home.todo')" data-testid="tech-todo">
+      <article v-for="j in todo" :key="j.id" class="card tcard" :class="{ run: j.my_running }">
+        <div class="t-top">
+          <div class="min-w-0"><div class="plate big">{{ plateOf(j.vehicle) }}</div><div class="small muted ell">{{ carOf(j.vehicle) }}</div></div>
+          <span v-if="j.my_running" class="chip tone-success num"><v-icon icon="mdi-timer-play-outline" size="16" /> {{ elapsed(j) }}</span>
+          <span v-else-if="j.qc_state === 'fail'" class="chip tone-error"><v-icon icon="mdi-alert" size="16" /> {{ $t('ck.board.fail') }}</span>
+          <span v-else class="chip" :class="j.can_start ? 'tone-success' : `tone-${laneOf(j.repair_status)?.tone}`">{{ j.can_start ? $t('home.canStart') : $t(`rp.st.${j.repair_status}`) }}</span>
+        </div>
+        <div class="t-sym">{{ j.my_running?.description || j.symptom }}</div>
+        <div v-if="late(j)" class="small text-error"><v-icon icon="mdi-alarm" size="14" /> {{ $t('rp.promisedLate') }}</div>
+        <v-btn block :variant="action(j).main ? 'flat' : 'tonal'" :color="action(j).main ? 'primary' : undefined" height="52" :prepend-icon="action(j).icon" :to="`/repairs/${j.id}`">{{ $t(action(j).label) }}</v-btn>
+      </article>
+    </section>
+
+    <section v-if="waiting.length || !repairs.length" class="card pad">
+      <div class="section-title"><v-icon icon="mdi-account-clock-outline" size="18" class="muted" /> {{ repairs.length ? $t('home.waiting') : $t('nav.repairs') }}</div>
       <div v-if="loading && !repairs.length"><v-skeleton-loader type="list-item-two-line, list-item-two-line" /></div>
       <div v-else-if="!repairs.length" class="empty">
         <v-icon icon="mdi-check-circle-outline" size="28" class="muted" />
         <div class="muted">{{ $t('home.noRepairs') }}</div>
       </div>
-      <router-link v-for="j in sorted" :key="j.id" :to="`/repairs/${j.id}`" class="job" :class="{ late: late(j) }">
+      <router-link v-for="j in waiting" :key="j.id" :to="`/repairs/${j.id}`" class="job" :class="{ late: late(j) }">
         <div class="job-main">
           <div class="job-top">
             <span class="plate">{{ plateOf(j.vehicle) }}</span>
@@ -104,6 +132,15 @@ const counts = computed(() => ({
 
 <style scoped>
 .home { display: flex; flex-direction: column; gap: var(--sp-4); }
+.todo { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--sp-3); }
+.tcard { padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
+.tcard .v-btn { margin-top: auto; }
+.tcard.run { border-color: var(--c-success); }
+.t-top { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-2); }
+.t-top .chip { flex: none; }
+.plate.big { font-size: var(--fs-lg); line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+.t-sym { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); }
 .head-actions { display: flex; align-items: center; gap: var(--sp-2); flex-shrink: 0; }
 .title { font-size: 24px; font-weight: 700; line-height: 1.3; }

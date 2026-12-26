@@ -109,6 +109,26 @@ export default [
     related: ['repair-estimate', 'repair-close', 'master-data'],
   },
   {
+    id: 'repair-technician', icon: 'mdi-account-wrench-outline', roles: ['technician', 'manager', 'owner'], status: 'implemented',
+    title: T('ໜ້າວຽກຂອງຊ່າງ', 'หน้างานของช่าง', 'Technician work screen'),
+    summary: T('ຊ່າງແຕະເລືອກແທນການພິມ: ຈັບເວລາ, ແຈ້ງບັນຫາ, ເບີກອາໄຫຼ່, ທົດສອບ ແລ້ວສົ່ງ QC.', 'ช่างแตะเลือกแทนการพิมพ์: จับเวลา แจ้งปัญหา เบิกอะไหล่ ทดสอบ แล้วส่ง QC', 'Technicians tap instead of typing: timer, problems, parts, testing, then QC.'),
+    when: T('ຕັ້ງແຕ່ໄດ້ຮັບງານ ຈົນສົ່ງໃຫ້ QC.', 'ตั้งแต่ได้รับงานจนส่งให้ QC', 'From getting the job until it goes to QC.'),
+    steps: [
+      T('ເປີດ [[nav.dashboard]] → ກົດປຸ່ມໃຫຍ່ຂອງລົດທີ່ຕ້ອງເຮັດ.', 'เปิด [[nav.dashboard]] → กดปุ่มใหญ่ของรถที่ต้องทำ', 'Open [[nav.dashboard]] and press the big button of the car to work on.'),
+      T('ພົບບັນຫາ: ກົດ [[tw.finding]] → ເລືອກລະບົບ, ບັນຫາ, ຄວາມດ່ວນ, ຖ່າຍຮູບ → [[tw.sendFinding]].', 'พบปัญหา: กด [[tw.finding]] → เลือกระบบ ปัญหา ความด่วน ถ่ายรูป → [[tw.sendFinding]]', 'Found a problem: [[tw.finding]] → choose system, problem, urgency, take a photo → [[tw.sendFinding]].'),
+      T('ລູກຄ້າອະນຸມັດແລ້ວ ກົດ [[tw.startRepair]]. ແຕ່ລະລາຍການກົດ [[tw.start]] / [[tw.pause]] / [[tw.done]] ລະບົບນັບຊົ່ວໂມງໃຫ້.', 'ลูกค้าอนุมัติแล้ว กด [[tw.startRepair]] แต่ละรายการกด [[tw.start]] / [[tw.pause]] / [[tw.done]] ระบบนับชั่วโมงให้', 'Once approved press [[tw.startRepair]]. Use [[tw.start]] / [[tw.pause]] / [[tw.done]] per task; hours are counted for you.'),
+      T('ແລ້ວທຸກລາຍການ ກົດ [[tw.goTest]] → ເລືອກຜ່ານ ຫຼື ບໍ່ຜ່ານ ພ້ອມເຫດຜົນ → [[tw.sendQc]].', 'เสร็จทุกรายการ กด [[tw.goTest]] → เลือกผ่านหรือไม่ผ่านพร้อมเหตุผล → [[tw.sendQc]]', 'When all tasks are done press [[tw.goTest]] → pass or fail with a reason → [[tw.sendQc]].'),
+    ],
+    shots: [],
+    rules: [
+      T('ຊ່າງຄົນໜຶ່ງຈັບເວລາໄດ້ເທື່ອລະລາຍການ. ລືມກົດຢຸດເກີນ 12 ຊົ່ວໂມງ ລະບົບບໍ່ນັບໃຫ້ ຕ້ອງໃສ່ຊົ່ວໂມງເອງ.', 'ช่างหนึ่งคนจับเวลาได้ทีละรายการ ลืมกดหยุดเกิน 12 ชั่วโมง ระบบไม่นับให้ ต้องใส่ชั่วโมงเอง', 'One running timer per technician. A timer over 12 hours is not counted; enter the hours yourself.'),
+      T('ແຈ້ງບັນຫາບໍ່ຄິດເງິນລູກຄ້າ ຈົນກວ່າຝ່າຍຂາຍໃສ່ລາຄາ ແລະ ລູກຄ້າອະນຸມັດ.', 'แจ้งปัญหาไม่คิดเงินลูกค้า จนกว่าฝ่ายขายใส่ราคาและลูกค้าอนุมัติ', 'A reported problem costs nothing until sales prices it and the customer approves.'),
+      T('ແກ້ລາຍການບັນຫາທີ່ ຂໍ້ມູນຫຼັກ › [[m.repairProblems]]. ປິດການທົດສອບໄດ້ທີ່ ຕັ້ງຄ່າ › ງານສ້ອມ.', 'แก้รายการปัญหาที่ ข้อมูลหลัก › [[m.repairProblems]] ปิดการทดสอบได้ที่ ตั้งค่า › งานซ่อม', 'Edit the list in Master data › [[m.repairProblems]]. The test can be turned off in Settings › Repairs.'),
+    ],
+    result: T('ຜູ້ຈັດການເຫັນຄວາມຄືບໜ້າ ແລະ ຊົ່ວໂມງຈິງ ໂດຍຊ່າງບໍ່ຕ້ອງພິມ.', 'ผู้จัดการเห็นความคืบหน้าและชั่วโมงจริง โดยช่างไม่ต้องพิมพ์', 'The manager sees progress and real hours without the technician typing.'),
+    related: ['repair-checks', 'repair-close', 'repairs-board'],
+  },
+  {
     id: 'repair-close', icon: 'mdi-car-key', roles: ['owner', 'manager', 'sales', 'technician', 'warehouse'], status: 'implemented',
     title: T('ເບີກອາໄຫຼ່, ປິດບິນ ແລະ ສົ່ງລົດ', 'เบิกอะไหล่ ปิดบิล และส่งรถ', 'Issue parts, close the bill, hand the car back'),
     summary: T('ເບີກ/ຄືນອາໄຫຼ່ລະຫວ່າງສ້ອມ, ປິດບິນດ້ວຍຊົ່ວໂມງ ແລະ ອາໄຫຼ່ທີ່ໃຊ້ຈິງ, ຮັບເງິນຄົບແລ້ວສົ່ງລົດ — ປະກັນເລີ່ມມື້ສົ່ງ.',

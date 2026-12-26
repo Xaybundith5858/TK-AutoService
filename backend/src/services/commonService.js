@@ -85,6 +85,7 @@ async function getSettings(t) {
     qc_mode: ['all', 'systems', 'off'].includes(s.qc_mode) ? s.qc_mode : 'all', qc_self_check: s.qc_self_check === 'true',
     // W-3 (WD-1): direct = ช่างเบิกเองทันที (RQ-10 ค่าตั้งต้น) · request = ช่างขอเบิก คลังจ่ายและรับคืน
     parts_flow: s.parts_flow === 'request' ? 'request' : 'direct',
+    tech_test_required: s.tech_test_required !== 'false', // TD-2: ช่างต้องทดสอบก่อนส่ง QC
   };
 }
 

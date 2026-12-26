@@ -2,7 +2,7 @@
 // Q1 ไม่สร้างเงิน/บิล/stock movement ใด ๆ · ผลเก็บสแนปช็อตชื่อ/หมวด/หน่วย ณ วันตรวจ
 const Decimal = require('decimal.js');
 const {
-  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobPartIssue, JobPartRequest, JobNote, CheckItem, JobCheck, JobCheckResult, User, AuditLog,
+  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobPartIssue, JobPartRequest, JobNote, JobWorkLog, CheckItem, JobCheck, JobCheckResult, User, AuditLog,
 } = require('../models');
 const { bad, conflict, notFound, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
@@ -33,6 +33,7 @@ const assigned = async (job, user, t) => (await JobTechnician.count({ where: { j
 async function workedOn(job, user, t) {
   if (await JobPartIssue.count({ where: { job_id: job.id, user_id: user.id }, transaction: t })) return true;
   if (await JobPartRequest.count({ where: { job_id: job.id, requested_by: user.id }, transaction: t })) return true;
+  if (await JobWorkLog.count({ where: { job_id: job.id, user_id: user.id }, transaction: t })) return true;
   if (await JobNote.count({ where: { job_id: job.id, user_id: user.id, voided_at: null }, transaction: t })) return true;
   return (await AuditLog.count({ where: { entity: 'job_order', entity_id: job.id, user_id: user.id, action: { [Op.in]: ['repair_status', 'qc_rework_done', 'qc_request'] } }, transaction: t })) > 0;
 }
@@ -136,6 +137,7 @@ function start(jobId, data, user) {
       if (job.closed_at) throw conflict('BILL_CLOSED', 'The bill is already closed');
       const q = await qcState(job, t);
       if (q.state === 'pass') throw conflict('QC_PASSED', 'QC already passed');
+      await require('./technicianWorkService').stopJob(job.id, t);
       round = q.round + 1;
       // RQ-20: รอบก่อนไม่ผ่าน → คัดลอกข้อที่ผ่าน/ไม่เกี่ยว ตรวจซ้ำเฉพาะข้อที่ไม่ผ่าน (ผ่านแล้วแต่งานเปลี่ยน = ตรวจใหม่ทั้งใบ)
       if (q.state === 'fail') {
@@ -316,6 +318,9 @@ function finish(checkId, data, user) {
     }
     await check.update(patch, { transaction: t });
     // QC ไม่ผ่าน = งานกลับไปขั้น "กำลังซ่อม"
+    // รายการที่ QC ระบุว่าไม่ผ่าน = ยังไม่เสร็จ (หน้างานช่าง)
+    const redo = check.kind === 'qc' ? fresh.filter((r) => r.status === 'fail' && r.estimate_line_id).map((r) => r.estimate_line_id) : [];
+    if (redo.length) await JobEstimateLine.update({ work_done_at: null, work_done_by: null }, { where: { id: { [Op.in]: redo } }, transaction: t });
     if (patch.result === 'fail' && job.repair_status !== 'repairing') {
       await common.audit(user, 'repair_status', 'job_order', job.id, { from: job.repair_status, to: 'repairing', qc_failed: check.round }, t);
       await job.update({ repair_status: 'repairing', status: 'in_progress' }, { transaction: t });
@@ -363,20 +368,30 @@ function reworkDone(checkId, user) {
     const check = await JobCheck.findByPk(checkId, { transaction: t, lock: t.LOCK.UPDATE });
     if (!check || check.kind !== 'qc') throw notFound('QC check');
     const job = await lockRepair(check.job_id, t);
+    if (!can(user.role, 'jobs.approve') && !check.rework_done_at) await require('./technicianWorkService').assertTested(job, t);
+    return markReworked(job, check.id, user, t);
+  });
+}
+/** ใน transaction ที่ล็อกงานแล้ว (ใช้ร่วมกับ "ทดสอบผ่าน → ส่ง QC") */
+async function markReworked(job, checkId, user, t) {
+    const check = await JobCheck.findByPk(checkId, { transaction: t, lock: t.LOCK.UPDATE });
     const last = await JobCheck.findOne({ where: { job_id: job.id, kind: 'qc' }, order: [['round', 'DESC'], ['id', 'DESC']], transaction: t });
     if (last.id !== check.id || check.status !== 'done' || check.result !== 'fail') throw conflict('NOT_REWORK', 'Only the latest failed QC can be marked as fixed');
     if (check.rework_done_at) return job.id;
+    await assertReworker(job, check, user, t);
+    await check.update({ rework_done_at: new Date(), rework_by: user.id }, { transaction: t });
+    await common.audit(user, 'qc_rework_done', 'job_order', job.id, { check: check.id, round: check.round }, t);
+    await notifyJob(job, 'qc_ready', { roles: ['manager'], user_ids: [check.inspector_id] }, user, t);
+    return job.id;
+}
+/** RQ-29: ช่างที่ QC ระบุชื่อ (ไม่ระบุ = ทุกคนในงาน) หรือผู้จัดการ เท่านั้นที่ส่งงานแก้กลับไป QC ได้ */
+async function assertReworker(job, check, user, t) {
     if (!can(user.role, 'jobs.approve')) {
       const fails = await JobCheckResult.findAll({ where: { check_id: check.id, status: 'fail' }, attributes: ['assignee_id'], transaction: t });
       const named = [...new Set(fails.map((f) => f.assignee_id).filter(Boolean))];
       const allowed = named.length ? named.includes(user.id) : await assigned(job, user, t);
       if (!allowed) throw forbidden('NOT_ASSIGNED', 'This rework is not assigned to you');
     }
-    await check.update({ rework_done_at: new Date(), rework_by: user.id }, { transaction: t });
-    await common.audit(user, 'qc_rework_done', 'job_order', job.id, { check: check.id, round: check.round }, t);
-    await notifyJob(job, 'qc_ready', { roles: ['manager'], user_ids: [check.inspector_id] }, user, t);
-    return job.id;
-  });
 }
 
 /** ใบตรวจ + ผล ของงาน (หน้างาน) */
@@ -405,4 +420,4 @@ async function boardStates(rows) {
   return out;
 }
 
-module.exports = { NA_REASONS, start, save, finish, setPhoto, addToEstimate, reworkDone, forJob, qcState, assertQcPassed, diagnosisOnly, boardStates, QC_MODES, KINDS };
+module.exports = { NA_REASONS, start, save, finish, setPhoto, addToEstimate, reworkDone, markReworked, workKey, forJob, qcState, assertQcPassed, diagnosisOnly, boardStates, QC_MODES, KINDS };

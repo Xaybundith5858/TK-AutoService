@@ -203,7 +203,9 @@ r.post('/job-check-results/:id/estimate', need('jobs.manage'), h(oc.checkResultT
 // W-1…W-3 (docs/auto-repair/WORKFLOW_AUDIT_2026-12.md): สิทธิ์ละเอียด (ช่างในงาน) ตรวจใน service
 r.post('/jobs/:id/qc-request', need('jobs.work', 'jobs.approve'), h(oc.requestQc));
 r.get('/jobs/:id/history', need(...JOB_READ), h(oc.jobHistory));
-r.post('/jobs/:id/notes', need('jobs.work', 'jobs.approve'), h(oc.addJobNote));
+r.post('/jobs/:id/notes', need('jobs.work', 'jobs.approve'), upload, h(oc.addJobNote));
+r.post('/jobs/:id/work', need('jobs.work', 'jobs.approve'), h(oc.jobWork)); // T-1 เริ่ม/พัก/แล้ว
+r.post('/jobs/:id/test', need('jobs.work', 'jobs.approve'), h(oc.jobTest)); // T-3 ทดสอบหลังซ่อม
 r.post('/job-notes/:id/void', need('jobs.work', 'jobs.approve'), h(oc.voidJobNote));
 r.post('/job-notes/:id/estimate', need('jobs.manage'), h(oc.jobNoteToEstimate));
 r.get('/part-requests', need('stock.manage', 'jobs.approve'), h(oc.partRequestQueue));
@@ -214,6 +216,7 @@ r.post('/part-requests/:id/decline', need('jobs.work', 'stock.manage', 'jobs.app
 const NOTIFIED = ['jobs.work', 'jobs.manage', 'jobs.approve', 'stock.manage'];
 r.get('/notifications', need(...NOTIFIED), h(oc.listNotifications));
 r.post('/notifications/read', need(...NOTIFIED), h(oc.readNotifications));
+crudRoutes('/repair-problems', 'repairProblems', ['jobs.view', 'jobs.work', 'products.manage'], ['products.manage', 'settings.manage']);
 crudRoutes('/check-items', 'checkItems', ['jobs.view', 'jobs.work', 'products.manage'], ['products.manage', 'settings.manage']);
 r.post('/jobs/:id/photos', need(...JOB_WORK), upload, h(oc.addJobPhoto));
 r.delete('/jobs/:id/photos/:photoId', need(...JOB_WORK), h(oc.removeJobPhoto));

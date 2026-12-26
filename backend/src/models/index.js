@@ -504,6 +504,7 @@ const JobEstimateLine = def('JobEstimateLine', 'job_estimate_lines', {
   check_result_id: fk(), // R-5: บรรทัดที่สร้างจากข้อในใบตรวจรถ (กดเพิ่มได้ครั้งเดียวต่อข้อ)
   // B/C (RQ-24/25): ค่าวินิจฉัย — คิดแยก ไม่หักจากค่าซ่อม · ขอบเขตงานที่จะตรวจ · เวลาที่คาด (นาที)
   is_diagnosis: bool(false), scope: str(500), expected_minutes: { type: T.INTEGER, allowNull: true },
+  work_done_at: { type: T.DATE, allowNull: true }, work_done_by: fk(), // T-1: ช่างกด "แล้ว"
 }, { indexes: [{ fields: ['job_id'] }] });
 // เบิก (+) / คืน (−) อะไหล่ของงานซ่อมต่อล็อต (R-3) เพิ่มอย่างเดียว
 const JobPartIssue = def('JobPartIssue', 'job_part_issues', {
@@ -524,7 +525,19 @@ const JobNote = def('JobNote', 'job_notes', {
   job_id: fk(false), kind: { type: T.ENUM('work', 'finding', 'hours'), allowNull: false }, text: str(1000),
   estimate_line_id: fk(), hours: { type: T.DECIMAL(6, 2), allowNull: true, get() { const v = this.getDataValue('hours'); return v == null ? null : Number(v); } },
   user_id: fk(), voided_at: { type: T.DATE, allowNull: true }, voided_by: fk(),
+  // T-2 (finding): ระบบ / ความด่วน / รูป / อะไหล่ที่ควรใช้ · client_ref กันส่งซ้ำเมื่อเน็ตหลุด
+  repair_system_id: fk(), severity: { type: T.ENUM('watch', 'critical'), allowNull: true }, photo_path: str(255),
+  product_id: fk(), product_qty: { type: T.INTEGER, allowNull: true }, client_ref: { type: T.STRING(40), allowNull: true, unique: true },
 }, { indexes: [{ fields: ['job_id'] }] });
+// T-1 จับเวลาต่อรายการซ่อม · ended_at ว่าง = กำลังทำ · note_id = บันทึกชั่วโมงที่ลงให้ · needs_hours = เกิน 12 ชม. ช่างต้องใส่เอง
+const JobWorkLog = def('JobWorkLog', 'job_work_logs', {
+  job_id: fk(false), estimate_line_id: fk(false), user_id: fk(false), started_at: { type: T.DATE, allowNull: false }, ended_at: { type: T.DATE, allowNull: true },
+  note_id: fk(), needs_hours: bool(false),
+}, { indexes: [{ fields: ['job_id'] }, { fields: ['user_id', 'ended_at'] }] });
+// T-2/T-3 รายการให้ช่างแตะเลือก: problem = ปัญหาต่อระบบงานซ่อม · test_fail = เหตุผลที่ทดสอบไม่ผ่าน
+const RepairProblem = def('RepairProblem', 'repair_problems', {
+  kind: { type: T.ENUM('problem', 'test_fail'), allowNull: false }, repair_system_id: fk(), name: str(150, false), name_th: str(150), name_en: str(150), sort: qty(), is_active: bool(),
+}, { indexes: [{ fields: ['kind', 'is_active'] }] });
 // W-1 แจ้งเตือนในระบบ 1 แถวต่อผู้รับ · data ไม่มีราคา/เบอร์ลูกค้า
 const Notification = def('Notification', 'notifications', {
   user_id: fk(false), type: str(40, false), job_id: fk(), data: { type: T.JSON }, actor_id: fk(), read_at: { type: T.DATE, allowNull: true },
@@ -543,7 +556,7 @@ const DepositRule = def('DepositRule', 'deposit_rules', {
 const JobTechnician = def('JobTechnician', 'job_technicians', { job_id: fk(false), user_id: fk(false), share_bp: { type: T.INTEGER, allowNull: true } },
   { indexes: [{ unique: true, fields: ['job_id', 'user_id'] }] });
 const JobPhoto = def('JobPhoto', 'job_photos', {
-  job_id: fk(false), kind: { type: T.ENUM('before', 'after'), allowNull: false }, path: str(255, false), user_id: fk(),
+  job_id: fk(false), kind: { type: T.ENUM('before', 'after', 'during'), allowNull: false }, path: str(255, false), user_id: fk(),
 });
 // R-5 (RQ-16…23): ใบตรวจรถ (ฟรี) + QC · รายการตั้งในข้อมูลหลัก · ผลเก็บสแนปช็อตชื่อ/หมวด/หน่วย ณ วันตรวจ
 const CHECK_STATUSES = ['good', 'watch', 'critical', 'not_checked', 'pass', 'fail', 'na'];
@@ -552,7 +565,7 @@ const CheckItem = def('CheckItem', 'check_items', {
   unit: str(20), repair_system_id: fk(), sort: qty(), is_active: bool(),
 }, { indexes: [{ fields: ['kind', 'is_active'] }] });
 const JobCheck = def('JobCheck', 'job_checks', {
-  job_id: fk(false), kind: { type: T.ENUM('inspection', 'qc', 'diagnosis'), allowNull: false }, round: qty(1),
+  job_id: fk(false), kind: { type: T.ENUM('inspection', 'qc', 'diagnosis', 'test'), allowNull: false }, round: qty(1),
   status: { type: T.ENUM('draft', 'done'), allowNull: false, defaultValue: 'draft' }, result: { type: T.ENUM('pass', 'fail'), allowNull: true },
   inspector_id: fk(), done_at: { type: T.DATE, allowNull: true }, odometer: { type: T.INTEGER, allowNull: true }, note: str(500),
   work_key: str(40), // QC: เลขเบิกอะไหล่/บรรทัดใบประเมินล่าสุดตอนปิดใบ — เปลี่ยน = ต้อง QC ใหม่ (Q5)
@@ -777,6 +790,9 @@ link(JobPartRequest, User, 'returned_by', 'returner');
 link(JobPartRequest, User, 'handled_by', 'handler');
 link(JobNote, JobOrder, 'job_id', 'job', 'notes');
 link(JobNote, User, 'user_id', 'user');
+link(JobNote, Product, 'product_id', 'product');
+link(JobWorkLog, User, 'user_id', 'user');
+link(RepairProblem, RepairSystem, 'repair_system_id', 'system');
 link(Notification, User, 'actor_id', 'actor');
 link(JobPartIssue, JobOrder, 'job_id', 'job', 'part_issues');
 link(JobPartIssue, User, 'user_id', 'user');
@@ -888,7 +904,7 @@ module.exports = {
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
   Rfq, RfqItem, RfqSupplier, SupplierQuote, SupplierQuoteItem, PoItemLink, GoodsReceiptIssue,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem, ItemSerial,
-  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue, JobPartRequest, JobNote, Notification,
+  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue, JobPartRequest, JobNote, JobWorkLog, RepairProblem, Notification,
   CheckItem, JobCheck, JobCheckResult, CHECK_STATUSES,
   FinanceCategory, FinanceEntry, CashTransaction, FinancialAccount, AccountTransfer,
 };

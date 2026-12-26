@@ -56,6 +56,7 @@ test('sales assigns a technician on the job page, is warned about a ฿0 line, t
   await shot(sales, 'next-repairing');
 
   const tech = await as(browser, 'technician', `/repairs/${job.id}`, { viewport: { width: 390, height: 844 } });
+  await tech.getByTestId('tw-full').click(); // รายละเอียดเต็ม (หน้าเดิม)
   await tech.getByRole('button', { name: 'Take', exact: true }).click();
   await expect(dialog(tech).getByLabel('Qty')).toHaveValue('2'); // เริ่มที่ยอดที่เหลือ
   await dialog(tech).getByLabel('Qty').fill('1');
@@ -65,8 +66,9 @@ test('sales assigns a technician on the job page, is warned about a ฿0 line, t
   await tech.getByRole('button', { name: 'Take', exact: true }).click();
   await dialog(tech).getByRole('button', { name: 'Take', exact: true }).click();
   await expect(tech.getByTestId('part-status')).toHaveText('Issued');
-  await tech.getByRole('button', { name: 'Next: Repairing' }).click();
-  await expect(tech.getByTestId('send-qc')).toBeVisible();
+  await tech.getByTestId('tw-back').click();
+  await tech.getByTestId('tw-main').click(); // เริ่มซ่อม
+  await expect(tech.getByTestId('tw-tasks')).toContainText('Forgot the price');
 });
 
 for (const [width, locale] of [[1366, 'lo'], [1366, 'th'], [1366, 'en'], [1280, 'en'], [390, 'en'], [375, 'lo'], [360, 'en']]) {

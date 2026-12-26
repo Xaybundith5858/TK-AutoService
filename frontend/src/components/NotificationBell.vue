@@ -12,7 +12,7 @@ const ICON = {
   customer_answered: ['mdi-account-check-outline', 'info'], deposit_needed: ['mdi-cash-clock', 'warning'], deposit_paid: ['mdi-cash-check', 'success'],
   deposit_waived: ['mdi-account-key-outline', 'warning'], finding: ['mdi-alert-circle-outline', 'warning'], parts_requested: ['mdi-package-variant', 'warning'],
   parts_issued: ['mdi-package-variant-closed-check', 'success'], parts_rejected: ['mdi-package-variant-remove', 'error'], qc_ready: ['mdi-shield-search', 'warning'],
-  qc_failed: ['mdi-shield-alert-outline', 'error'], qc_passed: ['mdi-shield-check-outline', 'success'], ready: ['mdi-car-key', 'success'],
+  test_passed: ['mdi-car-cog', 'success'], qc_failed: ['mdi-shield-alert-outline', 'error'], qc_passed: ['mdi-shield-check-outline', 'success'], ready: ['mdi-car-key', 'success'],
 };
 const app = useApp();
 const route = useRoute();

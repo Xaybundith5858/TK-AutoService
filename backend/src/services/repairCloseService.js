@@ -201,6 +201,7 @@ function close(jobId, data, user) {
     if (pending) throw conflict('PENDING_LINES', 'Some estimate lines still wait for the customer answer', { pending });
     if (await requests.openCount(job.id, t)) throw conflict('PART_REQUEST_OPEN', 'A part request still waits for the store');
     const storeMode = await requests.needsRequest(t);
+    await require('./technicianWorkService').stopJob(job.id, t); // เวลาที่ยังจับอยู่ลงเป็นชั่วโมงก่อนคิดบิล
     const logged = await require('./repairFlowService').loggedHours(job.id, t); // W-2: ชั่วโมงที่ช่างบันทึก = ค่าตั้งต้นของชั่วโมงจริง
     await require('./checkService').assertQcPassed(job, t); // R-5 Q4/Q5: QC ต้องผ่าน (ตามค่าตั้ง qc_mode) และงานไม่เปลี่ยนหลังผ่าน
     const lines = await JobEstimateLine.findAll({ where: { job_id: job.id, status: 'approved' }, order: [['id', 'ASC']], transaction: t, lock: t.LOCK.UPDATE });

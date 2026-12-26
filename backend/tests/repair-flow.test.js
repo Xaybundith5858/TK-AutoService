@@ -74,6 +74,7 @@ const close = (id, body = {}, role = 'manager') => call(role, 'post', `/jobs/${i
 before(async () => {
   m = await initDb({ reset: true });
   await m.FinancialAccount.update({ opening_balance: '1000000.00' }, { where: { currency: 'THB' } });
+  await m.Setting.upsert({ key: 'tech_test_required', value: 'false' }); // ชุดนี้ตรวจขั้นตอนส่ง QC เดิม · ทดสอบก่อนส่ง QC อยู่ใน technician-work.test.js
   app = require('../src/app');
   const who = { owner: [env.ADMIN_USERNAME, env.ADMIN_PASSWORD] };
   for (const r of ['manager', 'sales', 'warehouse', 'technician', 'technician2', 'accountant', 'auditor']) who[r] = [r, env.TEST_PASSWORD];

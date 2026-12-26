@@ -98,7 +98,7 @@ const canRework = computed(() => open.value && qc.value.state === 'fail' && !qcL
   && (app.can('jobs.approve') || (app.can('jobs.work') && (reworkNamed.value.length ? reworkNamed.value.includes(app.user.id) : assigned.value))));
 // W-1: ช่างแจ้ง "ซ่อมแล้ว ส่ง QC" → ผู้จัดการได้รับแจ้ง (QC ไม่ผ่านใช้ปุ่ม "แก้แล้ว" เดิม)
 const canSendQc = computed(() => open.value && !!j.value.started_at && !j.value.closed_at && !j.value.qc_requested_at && ['none', 'stale'].includes(qc.value.state)
-  && qc.value.required && assigned.value && app.can('jobs.work'));
+  && qc.value.required && assigned.value && app.can('jobs.work') && !(j.value.test?.required && j.value.test.state !== 'pass')); // ต้องทดสอบผ่านก่อน (C84) → ทำที่หน้างานช่าง
 const sendQc = () => run(() => api.post(`/jobs/${j.value.id}/qc-request`), t('ck.sentQc'));
 const markFixed = () => run(() => api.post(`/job-checks/${qcLast.value.id}/rework-done`), t('ck.reworkOk'));
 
@@ -296,6 +296,7 @@ const qcText = computed(() => {
 });
 const qcTone = computed(() => ({ pass: 'success', fail: qcLast.value?.rework_done_at ? 'info' : 'error', stale: 'warning', draft: 'primary', none: qc.value.required ? 'warning' : 'neutral' }[qc.value.state] || 'neutral'));
 const showQc = computed(() => !!j.value.started_at || qcList.value.length);
+defineExpose({ openCheck }); // ปุ่มหลักหน้างานช่าง
 </script>
 
 <template>

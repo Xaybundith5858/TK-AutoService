@@ -1,7 +1,7 @@
 // งานซ่อม W-1/W-2: ป้าย "รออะไรอยู่" บนกระดาน/Dashboard, ส่ง QC, บันทึกของช่างระหว่างซ่อม, ประวัติทั้งหมดของงาน
 const Decimal = require('decimal.js');
 const {
-  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobCheck, JobNote, JobPartRequest, Notification, AuditLog, User,
+  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobCheck, JobNote, JobPartRequest, JobWorkLog, RepairProblem, RepairSystem, Product, Notification, AuditLog, User,
 } = require('../models');
 const { bad, conflict, notFound, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
@@ -99,16 +99,22 @@ function requestQc(jobId, user) {
   return tx(null, async (t) => {
     const job = await lockOpen(jobId, t);
     await assertHandsOn(job, user, t);
+    if (!can(user.role, 'jobs.approve') && job.started_at && !job.qc_requested_at) await require('./technicianWorkService').assertTested(job, t);
+    return requestQcIn(job, user, t);
+  });
+}
+/** ใน transaction ที่ล็อกงานแล้ว (ใช้ร่วมกับ "ทดสอบผ่าน → ส่ง QC") */
+async function requestQcIn(job, user, t) {
     if (!job.started_at) throw conflict('NOT_STARTED', 'Start the repair first');
     const q = await require('./checkService').qcState(job, t);
     if (q.state === 'pass') throw conflict('QC_PASSED', 'QC already passed');
     if (q.state === 'fail') throw conflict('QC_USE_REWORK', 'QC failed; use “Fixed, send to QC”');
     if (job.qc_requested_at) return job.id;
+    await require('./technicianWorkService').stopJob(job.id, t);
     await job.update({ qc_requested_at: new Date(), qc_requested_by: user.id }, { transaction: t });
     await common.audit(user, 'qc_request', 'job_order', job.id, null, t);
     await notifyJob(job, 'qc_ready', { roles: ['manager'] }, user, t);
     return job.id;
-  });
 }
 
 /**
@@ -116,13 +122,21 @@ function requestQc(jobId, user) {
  * work = โน้ตการซ่อม · finding = พบปัญหาเพิ่ม → แจ้งฝ่ายขายไปเสนอราคา · hours = ชั่วโมงจริงของค่าแรงที่ลูกค้าอนุมัติ
  * เช่น ช่าง ก 1.25 ชม. + ช่าง ข 0.5 ชม. → ตอนปิดบิลขึ้นให้ 1.75 ชม. (คิดเงินไม่เกินที่อนุมัติ RQ-9)
  */
-function addNote(jobId, data, user) {
+function addNote(jobId, data, user, photo = null) {
   return tx(null, async (t) => {
+    const client_ref = data.client_ref ? String(data.client_ref).slice(0, 40) : null;
     const job = await lockOpen(jobId, t);
     await assertHandsOn(job, user, t);
     const kind = common.oneOf(data.kind, NOTE_KINDS, 'kind');
-    const text = String(data.text ?? '').trim().slice(0, 1000) || null;
-    const row = { job_id: job.id, kind, text, user_id: user.id };
+    if (client_ref) {
+      const same = await JobNote.findOne({ where: { client_ref }, transaction: t });
+      if (same && (same.job_id !== job.id || same.user_id !== user.id)) throw conflict('DUPLICATE_REF', 'client_ref already used');
+      if (same) return { job_id: job.id, duplicate: true };
+    }
+    let text = String(data.text ?? '').trim().slice(0, 1000) || null;
+    const picked = kind === 'finding' ? await findingFields(data, t) : {};
+    if (picked.label) text = [picked.label, text].filter(Boolean).join(' — ').slice(0, 1000);
+    const row = { job_id: job.id, kind, text, user_id: user.id, client_ref, photo_path: photo, ...picked.row };
     if (kind === 'hours') {
       if (!job.started_at) throw conflict('NOT_STARTED', 'Start the repair first');
       const line = await JobEstimateLine.findOne({ where: { id: money.int(data.estimate_line_id, 'estimate_line_id', 1), job_id: job.id, line_type: 'labor', status: 'approved' }, transaction: t });
@@ -131,12 +145,37 @@ function addNote(jobId, data, user) {
       try { h = new Decimal(data.hours); } catch { throw bad('INVALID_NUMBER', 'hours is not a number', { field: 'hours' }); }
       if (!h.isFinite() || h.lte(0) || h.gt(24) || h.decimalPlaces() > 2) throw bad('INVALID_NUMBER', 'hours must be more than 0 up to 24 with max 2 decimals', { field: 'hours' });
       Object.assign(row, { estimate_line_id: line.id, hours: h.toFixed(2) });
+      await JobWorkLog.update({ needs_hours: false }, { where: { job_id: job.id, estimate_line_id: line.id, user_id: user.id }, transaction: t }); // ใส่เองแทนเวลาที่ลืมกดหยุดแล้ว
     } else if (!text) throw bad('REQUIRED', 'text is required', { field: 'text' });
     const note = await JobNote.create(row, { transaction: t });
     await common.audit(user, `note_${kind}`, 'job_order', job.id, { id: note.id, note: text, ...(row.hours ? { hours: Number(row.hours), line: row.estimate_line_id } : {}) }, t);
-    if (kind === 'finding') await notifyJob(job, 'finding', { roles: ['sales', 'manager'], data: { text: text.slice(0, 120) } }, user, t);
-    return job.id;
+    if (kind === 'finding') await notifyJob(job, 'finding', { roles: ['sales', 'manager'], data: { text: text.slice(0, 120), severity: row.severity || null } }, user, t);
+    return { job_id: job.id, duplicate: false };
   });
+}
+/** T-2: พบปัญหาแบบแตะเลือก — ระบบ + ปัญหา (จากข้อมูลหลัก) + ความด่วน + อะไหล่ที่ควรใช้ · ไม่มีราคา ไม่จองของ */
+async function findingFields(data, t) {
+  const row = {};
+  let label = '';
+  if (data.severity) row.severity = common.oneOf(data.severity, ['watch', 'critical'], 'severity');
+  if (data.repair_system_id) {
+    const s = await RepairSystem.findOne({ where: { id: money.int(data.repair_system_id, 'repair_system_id', 1), is_active: true }, transaction: t });
+    if (!s) throw bad('INVALID_VALUE', 'Unknown repair system', { field: 'repair_system_id' });
+    row.repair_system_id = s.id;
+    label = s.name;
+  }
+  const ids = [...new Set((Array.isArray(data.problem_ids) ? data.problem_ids : []).map(Number))];
+  if (ids.length) {
+    const found = await RepairProblem.findAll({ where: { id: { [Op.in]: ids }, kind: 'problem', is_active: true, repair_system_id: row.repair_system_id || 0 }, order: [['sort', 'ASC'], ['id', 'ASC']], transaction: t });
+    if (found.length !== ids.length) throw bad('INVALID_VALUE', 'Unknown problem for this system', { field: 'problem_ids' });
+    label = `${label}: ${found.map((p) => p.name).join(', ')}`;
+  } else if (!String(data.text ?? '').trim()) label = ''; // เลือกแต่ระบบ ไม่บอกปัญหา = ยังไม่ครบ
+  if (data.product_id) {
+    const p = await Product.findOne({ where: { id: money.int(data.product_id, 'product_id', 1), is_active: true }, transaction: t });
+    if (!p) throw bad('INVALID_PRODUCT', 'Product not found', { field: 'product_id' });
+    Object.assign(row, { product_id: p.id, product_qty: money.int(data.product_qty ?? 1, 'product_qty', 1, 1000) });
+  }
+  return { row, label };
 }
 
 async function lockNote(noteId, t) {
@@ -166,12 +205,14 @@ async function noteToEstimate(noteId, user) {
     if (note.kind !== 'finding') throw conflict('NOT_A_FINDING', 'Only extra findings can be added');
     if (note.estimate_line_id) throw conflict('ALREADY_IN_ESTIMATE', 'This finding is already in the estimate');
     const lineId = await require('./repairEstimateService').addLineIn(job, { line_type: 'labor', pricing: 'flat', description: note.text.slice(0, 255), qty: 1, unit_price_thb: 0 }, user, {}, t);
+    // ช่างเสนออะไหล่ไว้ → เพิ่มบรรทัดอะไหล่ราคาตั้งให้ด้วย (ฝ่ายขายแก้/ลบได้ก่อนลูกค้าตอบ)
+    if (note.product_id) await require('./repairEstimateService').addLineIn(job, { line_type: 'part', product_id: note.product_id, qty: note.product_qty || 1 }, user, {}, t);
     await note.update({ estimate_line_id: lineId }, { transaction: t });
     return job.id;
   });
 }
 
-const notesOf = (jobId) => JobNote.findAll({ where: { job_id: jobId }, order: [['id', 'ASC']], include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }] });
+const notesOf = (jobId) => JobNote.findAll({ where: { job_id: jobId }, order: [['id', 'ASC']], include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }, { model: Product, as: 'product', attributes: ['id', 'sku', 'name'] }] });
 
 /** ชั่วโมงที่ช่างบันทึกต่อบรรทัด → Map(line_id → Decimal) */
 async function loggedHours(jobId, t) {
@@ -212,4 +253,4 @@ async function onPaid(order, user, t) {
   await notifyJob(job, 'deposit_paid', { user_ids: await techIds(job, t) }, user, t);
 }
 
-module.exports = { NEEDS, attention, dashboard, requestQc, addNote, voidNote, noteToEstimate, notesOf, loggedHours, history, onPaid, techIds };
+module.exports = { NEEDS, attention, dashboard, requestQc, addNote, voidNote, noteToEstimate, notesOf, loggedHours, history, onPaid, techIds, lockOpen, assertHandsOn, requestQcIn };

@@ -10,6 +10,7 @@ const estimate = require('../services/repairEstimateService');
 const repairClose = require('../services/repairCloseService');
 const checks = require('../services/checkService');
 const flow = require('../services/repairFlowService');
+const techWork = require('../services/technicianWorkService');
 const partRequests = require('../services/partRequestService');
 const notifications = require('../services/notificationService');
 const finance = require('../services/financeService');
@@ -172,7 +173,18 @@ module.exports = {
   },
   // W-1…W-3: ส่ง QC, บันทึกของช่าง, ประวัติ, ขอเบิก/จ่าย
   requestQc: async (req) => hideJob(req, await jobs.get(await flow.requestQc(id(req), req.user), req.user)),
-  addJobNote: async (req) => hideJob(req, await jobs.get(await flow.addNote(id(req), req.body, req.user), req.user)),
+  addJobNote: async (req) => {
+    // มีรูป = multipart: ช่อง data เป็น JSON + file (T-2)
+    let data = req.body;
+    try {
+      if (typeof req.body.data === 'string') { try { data = JSON.parse(req.body.data); } catch { throw bad('INVALID_VALUE', 'data must be JSON'); } }
+      const out = await flow.addNote(id(req), data, req.user, req.file ? uploadUrl(req.file) : null);
+      if (out.duplicate && req.file) removeUpload(req.file.path); // ส่งซ้ำ: ใช้รูปชุดแรก
+      return hideJob(req, await jobs.get(out.job_id, req.user));
+    } catch (e) { if (req.file) removeUpload(req.file.path); throw e; }
+  },
+  jobWork: async (req) => hideJob(req, await jobs.get(await techWork.work(id(req), req.body, req.user), req.user)),
+  jobTest: async (req) => hideJob(req, await jobs.get(await techWork.test(id(req), req.body, req.user), req.user)),
   voidJobNote: async (req) => hideJob(req, await jobs.get(await flow.voidNote(id(req), req.user), req.user)),
   jobNoteToEstimate: async (req) => hideJob(req, await jobs.get(await flow.noteToEstimate(id(req), req.user), req.user)),
   jobHistory: async (req) => hideJob(req, await flow.history(id(req), req.user)),

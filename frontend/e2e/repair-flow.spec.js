@@ -92,18 +92,29 @@ test('technician logs hours and a finding, sends to QC; close suggests the logge
   const job = await newJob(request, 'FB');
   await approve(request, job.id, [HOURLY]);
   const tech = await as(browser, 'technician', `/repairs/${job.id}`, { viewport: PHONE });
+  await tech.getByTestId('tw-full').click();
   const log = tech.getByTestId('job-notes');
   await log.getByRole('button', { name: 'Log hours' }).click();
   await dialog(tech).getByLabel('Actual hours').fill('1.75');
   await dialog(tech).getByRole('button', { name: 'Save' }).click();
   await expect(log).toContainText('1.75 h logged');
   await log.getByRole('button', { name: 'Report a problem' }).click();
-  await dialog(tech).locator('textarea').first().fill(`Seal leaks ${stamp}`);
-  await dialog(tech).getByRole('button', { name: 'Save' }).click();
+  const find = tech.getByTestId('finding-dlg');
+  await find.getByRole('button', { name: 'Watch' }).click();
+  await find.getByTestId('finding-more').click();
+  await find.locator('textarea').first().fill(`Seal leaks ${stamp}`);
+  await find.getByTestId('finding-send').click();
   await expect(log).toContainText(`Seal leaks ${stamp}`);
   await expect(log.getByRole('button', { name: /estimate/i })).toHaveCount(0); // ช่างใส่ราคา/ใบเสนอราคาไม่ได้
-  await tech.getByTestId('send-qc').click();
-  await expect(tech.getByTestId('send-qc')).toHaveCount(0);
+  await expect(tech.getByTestId('send-qc')).toHaveCount(0); // ต้องทดสอบก่อน (C84) → หน้างานช่าง
+  await tech.getByTestId('tw-back').click();
+  await tech.getByTestId('tw-tasks').getByRole('button', { name: /Start|Continue/ }).click();
+  await tech.getByTestId('tw-now').getByRole('button', { name: 'Done' }).click();
+  await tech.getByTestId('tw-main').click();
+  await tech.getByTestId('tw-test').getByRole('button', { name: 'Pass' }).click();
+  await tech.getByTestId('tw-main').click();
+  await expect(tech.getByTestId('tw-sent')).toBeVisible();
+  await tech.getByTestId('tw-full').click();
   await log.scrollIntoViewIfNeeded();
   await shot(tech, 'tech-log-375');
   await noSideScroll(tech);
@@ -134,6 +145,7 @@ test('request mode: technician asks, store issues from the Stock page, unused pa
     const job = await newJob(request, 'FC');
     await approve(request, job.id, [{ line_type: 'part', product_id: D.part.id, qty: 2 }]);
     const tech = await as(browser, 'technician', `/repairs/${job.id}`, { viewport: PHONE });
+    await tech.getByTestId('tw-full').click();
     await expect(tech.getByRole('button', { name: 'Issue', exact: true })).toHaveCount(0);
     await tech.getByRole('button', { name: 'Request', exact: true }).click();
     await dialog(tech).locator('input').first().fill('2');
@@ -152,6 +164,7 @@ test('request mode: technician asks, store issues from the Stock page, unused pa
     await dialog(store).getByRole('button', { name: 'Issue' }).click();
     await expect(row).toHaveCount(0);
     await tech.reload();
+    await tech.getByTestId('tw-full').click();
     await expect(tech.getByTestId('part-status')).toHaveText('Issued');
 
     const q = (await api(request, 'POST', `/jobs/${job.id}/checks`, { kind: 'qc' })).checks.find((c) => c.kind === 'qc');

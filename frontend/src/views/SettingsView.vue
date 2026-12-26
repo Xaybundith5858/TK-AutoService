@@ -102,13 +102,13 @@ async function saveRepair() {
   } catch (e) { app.fail(e); } finally { repair.value.busy = false; }
 }
 // R-5 (RQ-18/19): QC ก่อนปิดบิล ทุกงาน / เฉพาะระบบที่มีรายการ QC / ไม่บังคับ · ช่างในงานตรวจงานตัวเองได้ไหม
-const qcSet = ref({ qc_mode: app.settings?.qc_mode || 'all', qc_self_check: !!app.settings?.qc_self_check, parts_flow: app.settings?.parts_flow || 'direct', busy: false });
+const qcSet = ref({ qc_mode: app.settings?.qc_mode || 'all', qc_self_check: !!app.settings?.qc_self_check, parts_flow: app.settings?.parts_flow || 'direct', tech_test_required: app.settings?.tech_test_required !== false, busy: false });
 const partsModes = computed(() => ['direct', 'request'].map((v) => ({ value: v, title: t(`set.parts.${v}`) }))); // W-3 (WD-1)
 const qcModes = computed(() => ['all', 'systems', 'off'].map((v) => ({ value: v, title: t(`set.qcMode.${v}`) })));
 async function saveQc() {
   qcSet.value.busy = true;
   try {
-    await api.put('/settings', { qc_mode: qcSet.value.qc_mode, qc_self_check: qcSet.value.qc_self_check, parts_flow: qcSet.value.parts_flow });
+    await api.put('/settings', { qc_mode: qcSet.value.qc_mode, qc_self_check: qcSet.value.qc_self_check, parts_flow: qcSet.value.parts_flow, tech_test_required: qcSet.value.tech_test_required });
     await app.loadMeta(); app.ok();
   } catch (e) { app.fail(e); } finally { qcSet.value.busy = false; }
 }
@@ -276,6 +276,7 @@ const auditHeaders = computed(() => [
           <v-select v-model="qcSet.parts_flow" :items="partsModes" :label="$t('set.partsLabel')" :hint="$t(`set.partsHint.${qcSet.parts_flow}`)" persistent-hint data-testid="set-parts-flow" class="span-all" />
           <v-select v-model="qcSet.qc_mode" :items="qcModes" :label="$t('set.qcModeLabel')" :hint="$t(`set.qcModeHint.${qcSet.qc_mode}`)" persistent-hint />
           <v-switch v-model="qcSet.qc_self_check" color="primary" :label="$t('set.qcSelf')" :hint="$t('set.qcSelfHint')" persistent-hint inset />
+          <v-switch v-model="qcSet.tech_test_required" color="primary" :label="$t('set.techTest')" :hint="$t('set.techTestHint')" persistent-hint inset data-testid="set-tech-test" />
         </div>
         <div class="d-flex align-center mt-4 ga-2 flex-wrap">
           <router-link to="/master?tab=checkQc" class="small tap-link">{{ $t('set.qcItemsLink') }}</router-link>

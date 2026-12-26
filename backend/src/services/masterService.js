@@ -98,7 +98,7 @@ const staffOptions = (query) => m.User.findAll({
 // ---------- settings & rates ----------
 const { HW_SETTINGS, HW_KEYS } = require('../config/hardware');
 const { REPAIR_MONEY_KEYS, FOOTER_KEYS } = require('./commonService');
-const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_email', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', 'qc_mode', 'qc_self_check', 'parts_flow', ...REPAIR_MONEY_KEYS, ...FOOTER_KEYS, ...common.PRICE_TIER_KEYS];
+const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_email', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', 'qc_mode', 'qc_self_check', 'parts_flow', 'tech_test_required', ...REPAIR_MONEY_KEYS, ...FOOTER_KEYS, ...common.PRICE_TIER_KEYS];
 async function updateSettings(data, actor) {
   for (const k of SETTING_KEYS) {
     if (data[k] === undefined) continue;
@@ -116,7 +116,7 @@ async function updateSettings(data, actor) {
     }
     if (k === 'parts_flow') value = common.oneOf(data[k], ['direct', 'request'], k);
     if (k === 'qc_mode') value = common.oneOf(data[k], ['all', 'systems', 'off'], k);
-    if (k === 'vat_enabled' || k === 'credit_enabled' || k === 'qc_self_check') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
+    if (k === 'vat_enabled' || k === 'credit_enabled' || k === 'qc_self_check' || k === 'tech_test_required') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
     if (k === 'vat_rate') {
       const n = Number(data[k]);
       if (!(n >= 0 && n <= 100)) throw bad('INVALID_NUMBER', 'vat_rate must be 0-100');
@@ -332,6 +332,23 @@ const checkItems = crud(m.CheckItem, {
     for (const k of ['name', 'name_th', 'name_en', 'group_name', 'unit']) if (typeof row[k] === 'string') row[k] = row[k].trim().slice(0, { unit: 20, group_name: 100 }[k] || 150) || null;
     if (row.repair_system_id === 0) row.repair_system_id = null;
     if (row.repair_system_id != null) row.repair_system_id = money.int(row.repair_system_id, 'repair_system_id', 1);
+    if (row.sort != null) row.sort = money.int(row.sort, 'sort', 0, 9999);
+    else if (isCreate) row.sort = 0;
+    return row;
+  },
+});
+// T-2/T-3: รายการปัญหาที่ช่างแตะเลือก (ปัญหาต้องมีระบบงานซ่อม) · เหตุผลที่ทดสอบไม่ผ่าน (ไม่ผูกระบบ)
+const repairProblems = crud(m.RepairProblem, {
+  fields: ['kind', 'repair_system_id', 'name', 'name_th', 'name_en', 'sort', 'is_active'],
+  required: ['name'], search: ['name', 'name_th', 'name_en'], order: [['kind', 'ASC'], ['repair_system_id', 'ASC'], ['sort', 'ASC'], ['id', 'ASC']],
+  include: [{ model: m.RepairSystem, as: 'system', attributes: ['id', 'name', 'name_th', 'name_en'] }],
+  clean: (row, isCreate) => {
+    if (isCreate || row.kind !== undefined) common.oneOf(row.kind, ['problem', 'test_fail'], 'kind');
+    for (const k of ['name', 'name_th', 'name_en']) if (typeof row[k] === 'string') row[k] = row[k].trim().slice(0, 150) || null;
+    if (row.repair_system_id) row.repair_system_id = money.int(row.repair_system_id, 'repair_system_id', 1);
+    else if (row.repair_system_id !== undefined || isCreate) row.repair_system_id = null;
+    if (row.kind === 'problem' && !row.repair_system_id) throw bad('REQUIRED', 'Choose the repair system', { field: 'repair_system_id' });
+    if (row.kind === 'test_fail') row.repair_system_id = null;
     if (row.sort != null) row.sort = money.int(row.sort, 'sort', 0, 9999);
     else if (isCreate) row.sort = 0;
     return row;
@@ -764,6 +781,6 @@ async function getCustomer(id) {
 module.exports = {
   login, publicUser, createUser, updateUser, changeOwnPassword, listUsers, staffOptions,
   updateSettings, setRate, listRates, currentRates, listCurrencies, updateCurrency,
-  categories, units, repairSystems, depositRules, checkItems, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
+  categories, units, repairSystems, depositRules, checkItems, repairProblems, brands, services, suppliers, customers, vehicles, warehouses, financeCategories,
   listProducts, getProduct, createProduct, updateProduct, updatePrices, updateWarranty, fitmentOptions, prepFitments, saveFitments, addProductImage, removeProductImage, getCustomer, customerHistory, vehicleValueOptions,
 };

@@ -11,6 +11,7 @@ const money = require('../utils/money');
 const common = require('./commonService');
 const sales = require('./salesService');
 const { notifyJob } = require('./notificationService');
+const techWork = require('./technicianWorkService');
 
 function dateTime(v, name) {
   if (v == null || v === '') return null;
@@ -193,6 +194,7 @@ function setRepairStatus(id, data, user) {
     }
     const patch = { repair_status: to, status: legacyStatus(to) };
     if (to === 'repairing' && !job.started_at) patch.started_at = new Date();
+    if (from === 'repairing') await techWork.stopJob(job.id, t); // ออกจากขั้นกำลังซ่อม = หยุดจับเวลา
     await job.update(patch, { transaction: t });
     await common.audit(user, 'repair_status', 'job_order', job.id, { from, to }, t);
     return job.id;
@@ -243,6 +245,7 @@ function update(id, data, user) {
     // รายการ QC มาจากระบบงานซ่อม → เปลี่ยนระบบหลัง QC ผ่าน = ต้อง QC ใหม่
     if (systemsChanged) await JobCheck.update({ work_key: 'systems-changed' }, { where: { job_id: job.id, kind: 'qc', status: 'done', result: 'pass' }, transaction: t });
     const team = data.technician_ids !== undefined ? await setTechnicians(job.id, data.technician_ids, t) : null;
+    if (team) await techWork.stopRemoved(job.id, team.technicians, t);
     const after = await snapshot(job, t);
     const diff = Object.keys(after).filter((k) => before[k] !== after[k]);
     await common.audit(user, 'update', 'job_order', job.id, {
@@ -304,7 +307,7 @@ function cancel(id, data, user) {
     if (!['scheduled', 'in_progress'].includes(job.status)) throw conflict('JOB_STATE', `Job is ${job.status}`);
     // R-3: ปิดบิลแล้วยกเลิกไม่ได้ ใช้คืนสินค้า/คืนเงินของบิล · เบิกอะไหล่แล้ว คืนเข้าล็อตเดิมก่อน (C36)
     if (job.closed_at) throw conflict('BILL_CLOSED', 'The bill is closed; use a sales return instead');
-    if (job.job_type === 'repair') await repairClose.returnAllParts(job, user, t);
+    if (job.job_type === 'repair') { await techWork.stopJob(job.id, t); await repairClose.returnAllParts(job, user, t); }
     // C31: งานซ่อมที่มีบิลแล้ว ยกเลิกบิลด้วย — รับมัดจำแล้วต้องเลือกริบ (D17) หรือคืนเงิน เหมือนยกเลิกสั่งจอง
     if (job.job_type === 'repair' && job.order_id) {
       const order = await SalesOrder.findByPk(job.order_id, { transaction: t });
@@ -351,7 +354,7 @@ function returnCar(id, data, user) {
 }
 
 async function addPhoto(id, kind, path, user) {
-  common.oneOf(kind, ['before', 'after'], 'kind');
+  common.oneOf(kind, ['before', 'during', 'after'], 'kind');
   return tx(null, async (t) => {
     const job = await lockJob(id, t);
     await assertCanWork(job, user, t);
@@ -429,7 +432,11 @@ async function get(id, user) {
     // W-1…W-3: รออะไรอยู่, บันทึกของช่าง, คำขอเบิก + สถานะอะไหล่ต่อบรรทัด
     const flow = require('./repairFlowService');
     const parts = require('./partRequestService');
-    const [states, notes, reqs] = await Promise.all([require('./checkService').boardStates([job]), flow.notesOf(job.id), parts.forJob(job.id)]);
+    const [states, notes, reqs, logs, test] = await Promise.all([require('./checkService').boardStates([job]), flow.notesOf(job.id), parts.forJob(job.id), techWork.logsOf(job.id), techWork.testState(job)]);
+    // T-1/T-3 หน้างานช่าง: เวลาที่จับ, ผลทดสอบล่าสุด, เวลา server (นาฬิกามือถือไม่ตรงก็นับถูก)
+    job.setDataValue('work_logs', logs);
+    job.setDataValue('test', test);
+    job.setDataValue('server_time', new Date());
     job.setDataValue('attention', (await flow.attention([job], states)).get(job.id) || []);
     job.setDataValue('notes', notes);
     job.setDataValue('part_requests', reqs);
@@ -484,6 +491,10 @@ async function list(query, user) {
   for (const r of rows) if (qc.has(r.id)) r.setDataValue('qc_state', qc.get(r.id));
   const need = await require('./repairFlowService').attention(rows, qc);
   for (const r of rows) if (need.has(r.id)) r.setDataValue('attention', need.get(r.id));
+  // หน้าแรกช่าง: งานที่ตัวเองกำลังจับเวลาอยู่
+  const run = can(user.role, 'jobs.work') ? await techWork.runningOf(user.id) : null;
+  if (can(user.role, 'jobs.work')) await techWork.markReady(rows); // ลูกค้าตอบแล้ว เริ่มซ่อมได้
+  if (run) for (const r of rows) if (r.id === run.job_id) r.setDataValue('my_running', { ...run, server_time: new Date() });
   return { rows, count, page, limit };
 }
 

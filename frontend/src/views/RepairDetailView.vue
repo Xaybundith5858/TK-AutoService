@@ -16,6 +16,9 @@ import RepairNotes from '../components/RepairNotes.vue';
 import RepairHistory from '../components/RepairHistory.vue';
 import RepairChecks from '../components/RepairChecks.vue';
 import RepairPhotos from '../components/RepairPhotos.vue';
+import RepairProgress from '../components/RepairProgress.vue';
+import TechWork from '../components/TechWork.vue';
+import { shrinkPhoto } from '../utils/photo';
 import PaymentLines from '../components/PaymentLines.vue';
 import AccountSelect from '../components/AccountSelect.vue';
 import PrintDoc from '../components/PrintDoc.vue';
@@ -62,6 +65,10 @@ watch(() => props.id, load);
 
 const manage = app.can('jobs.manage');
 const mine = computed(() => manage || (app.can('jobs.work') && j.value?.technicians.some((x) => x.user_id === app.user.id)));
+// หน้างานช่าง (T-1…T-3): ช่างในงานที่ยังเปิดอยู่เห็นหน้าทีละขั้น · ปุ่ม ⓘ = รายละเอียดเต็ม (หน้าเดิม)
+const isTech = computed(() => !manage && !app.can('jobs.approve') && mine.value && open.value && !j.value.closed_at && !!j.value.test);
+const full = ref(false);
+watch(() => props.id, () => { full.value = false; });
 const open = computed(() => j.value && !['delivered', 'cancelled'].includes(j.value.repair_status));
 const late = computed(() => open.value && j.value.promised_at && j.value.repair_status !== 'ready' && new Date(j.value.promised_at).getTime() < Date.now());
 const stepIdx = computed(() => STEPS.indexOf(j.value?.repair_status));
@@ -421,7 +428,7 @@ async function upload(kind, e) {
   e.target.value = '';
   if (!files.length) return;
   uploading.value = kind;
-  try { for (const f of files) await api.upload(`/jobs/${props.id}/photos`, f, { kind }); await load(); } catch (err) { app.fail(err); } finally { uploading.value = ''; }
+  try { for (const f of files) await api.upload(`/jobs/${props.id}/photos`, await shrinkPhoto(f), { kind }); await load(); } catch (err) { app.fail(err); } finally { uploading.value = ''; }
 }
 async function removePhoto(p) {
   if (!(await app.confirm(t('job.removePhoto'), '', true))) return;
@@ -433,6 +440,7 @@ async function removePhoto(p) {
   <div class="page">
     <div v-if="loading" class="muted">…</div>
     <div v-else-if="error" class="card card-pad"><div class="text-error">{{ error }}</div><v-btn to="/repairs" variant="outlined" prepend-icon="mdi-arrow-left" min-height="40" class="mt-3" data-testid="job-err-back">{{ $t('c.back') }}</v-btn></div>
+    <TechWork v-else-if="j && isTech && !full" :job="j" :systems="systems" :start-block="startBlock" :uploading="uploading" @changed="onChanged" @photo="upload" @full="full = true" />
     <template v-else-if="j">
       <PageHeader :title="`${j.number} · ${plateOf(j.vehicle)}`" back="/repairs">
         <template #subtitle>
@@ -440,6 +448,7 @@ async function removePhoto(p) {
           <span>{{ j.customer?.name }}<template v-if="j.customer?.phone"> · {{ j.customer.phone }}</template></span>
           <span v-if="carOf(j.vehicle)">· {{ carOf(j.vehicle) }}</span>
         </template>
+        <v-btn v-if="isTech" variant="flat" color="primary" prepend-icon="mdi-wrench" data-testid="tw-back" @click="full = false">{{ $t('tw.backWork') }}</v-btn>
         <!-- แก้ใบรับ / ส่งรถคืนไม่ซ่อม / ยกเลิกงาน → เมนู ⋮ (มือถือแถวเดียว · ปุ่มทำลายไม่วางข้างปุ่มหลัก · UX audit F8) -->
         <v-menu v-if="(manage && open && !j.closed_at) || canReturn">
           <template #activator="{ props: mp }"><v-btn v-bind="mp" variant="outlined" prepend-icon="mdi-dots-vertical">{{ $t('c.more') }}</v-btn></template>
@@ -456,7 +465,7 @@ async function removePhoto(p) {
           <v-btn variant="outlined" prepend-icon="mdi-file-document-outline" @click="openInvoice">{{ $t('rc.invoice') }}</v-btn>
           <v-btn variant="outlined" prepend-icon="mdi-printer-outline" :to="hwConfig(app.settings).a4 ? `/orders/${j.order_id}?print=receipt` : `/receipt/${j.order_id}`" target="_blank">{{ $t('rc.receipt') }}</v-btn>
         </template>
-        <v-btn v-if="nextStep" variant="flat" color="primary" :prepend-icon="nextStep.icon" :loading="busy" :disabled="nextStep.blocked" data-testid="next-step" @click="nextStep.run()">{{ $t('rp.next', { s: nextStep.label }) }}</v-btn>
+        <v-btn v-if="nextStep && !isTech" variant="flat" color="primary" :prepend-icon="nextStep.icon" :loading="busy" :disabled="nextStep.blocked" data-testid="next-step" @click="nextStep.run()">{{ $t('rp.next', { s: nextStep.label }) }}</v-btn>
         <v-btn v-if="canClose && j.repair_status !== 'ready'" variant="flat" color="primary" prepend-icon="mdi-receipt-text-check-outline" :loading="busy" :disabled="!!closeBlock" :title="closeBlock" @click="openClose">{{ $t('rc.close') }}</v-btn>
         <v-btn v-if="canHandover" variant="flat" color="primary" prepend-icon="mdi-car-key" :loading="busy" @click="openHandover">{{ $t('rc.handover') }}</v-btn>
       </PageHeader>
@@ -522,6 +531,10 @@ async function removePhoto(p) {
           <RepairNotes :job="j" @changed="onChanged" />
 
           <RepairEstimate ref="estRef" :job="j" @changed="onChanged" />
+
+          <RepairProgress :job="j" />
+
+          <RepairPhotos v-if="photos('during').length" :job="j" kind="during" :can-add="mine && open" :can-remove="mine && open && !j.closed_at" :loading="uploading === 'during'" @upload="upload('during', $event)" @remove="removePhoto" />
 
           <RepairChecks part="qc" :job="j" @changed="onChanged" />
 

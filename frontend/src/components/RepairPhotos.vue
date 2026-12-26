@@ -13,7 +13,7 @@ const photos = computed(() => (props.job.photos || []).filter((p) => p.kind === 
 <template>
   <section class="card card-pad" :data-testid="`photos-${kind}`">
     <div class="d-flex align-center mb-2">
-      <div class="section-title mb-0">{{ kind === 'before' ? $t('rp.photosBefore') : $t('rp.photosAfter') }}</div><v-spacer />
+      <div class="section-title mb-0">{{ $t({ before: 'rp.photosBefore', during: 'rp.photosDuring', after: 'rp.photosAfter' }[kind]) }}</div><v-spacer />
       <v-btn v-if="canAdd" tag="label" variant="text" size="small" color="primary" prepend-icon="mdi-camera-plus-outline" :loading="loading">
         {{ $t('job.addPhoto') }}
         <input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden @change="$emit('upload', $event)">
