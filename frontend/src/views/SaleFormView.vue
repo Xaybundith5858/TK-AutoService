@@ -335,7 +335,7 @@ function focusSearch() {
   if (!a || a === document.body || a.closest('.step-nav') || a.closest('.steps') || a.getAttribute('role') === 'combobox') searchEl.value?.focus();
 }
 function go(n) {
-  if (n === 3 && itemProblems.value.length) { step.value = 2; stepErr.value = true; return; }
+  if (n === 3 && itemProblems.value.length) { step.value = 2; stepErr.value = true; nextTick(focusSearch); return; } // พร้อมยิงบาร์โค้ดต่อทันที
   stepErr.value = false; step.value = n;
   window.scrollTo({ top: 0, behavior: 'smooth' });
   if (n === 2) nextTick(() => { for (const ms of [80, 400, 900]) setTimeout(focusSearch, ms); }); // เมนูช่องลูกค้าปิดช้า แล้วดึงโฟกัสคืน → ลองซ้ำ
