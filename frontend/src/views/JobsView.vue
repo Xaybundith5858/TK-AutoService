@@ -16,11 +16,13 @@ const router = useRouter();
 const { t } = useI18n();
 const tab = ref('jobs');
 const status = ref(null);
+// ขั้นใบงานติดตั้ง (C98) · ข้อมูลเก่าย้ายแล้วใน migration 035
+const STATES = ['scheduled', 'in_progress', 'paused', 'qc', 'ready', 'delivered', 'cancelled'];
 const overdue = ref(false); // ผ่านวันนัดแล้วแต่ยังไม่จบ
 const from = ref('');
 const to = ref('');
-syncQuery({ status: [status, ['scheduled', 'in_progress', 'completed', 'cancelled']], overdue: [overdue, 'bool'], from, to });
-const params = computed(() => ({ job_type: 'install', status: overdue.value ? undefined : status.value, overdue: overdue.value ? '1' : undefined, from: from.value, to: to.value }));
+syncQuery({ status: [status, STATES], overdue: [overdue, 'bool'], from, to });
+const params = computed(() => ({ job_type: 'install', install_status: overdue.value ? undefined : status.value, overdue: overdue.value ? '1' : undefined, from: from.value, to: to.value }));
 const headers = computed(() => [
   { key: 'number', title: t('c.docNo') }, { key: 'scheduled_at', title: t('job.scheduledAt') },
   { key: 'customer', title: t('c.customer'), sortable: false }, { key: 'vehicle', title: t('c.vehicle'), sortable: false },
@@ -35,9 +37,9 @@ const veh = (v) => (v ? [v.brand, v.model, v.plate].filter(Boolean).join(' ') : 
 const expired = (w) => !!w.end_date && w.end_date < new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 const stats = computed(() => [
   { key: 'overdue', label: t('job.overdue'), icon: 'mdi-alarm', tone: 'error', endpoint: '/jobs', params: { job_type: 'install', overdue: '1' }, filter: { overdue: true } },
-  ...['scheduled', 'in_progress', 'completed', 'cancelled'].map((st, i) => ({
-    key: st, label: t(`st.${st}`), icon: ['mdi-calendar-clock', 'mdi-progress-wrench', 'mdi-check-circle-outline', 'mdi-close-circle-outline'][i],
-    tone: ['info', 'warning', 'success', 'neutral'][i], endpoint: '/jobs', params: { job_type: 'install', status: st }, filter: { status: st },
+  ...['scheduled', 'in_progress', 'qc', 'ready', 'delivered'].map((st, i) => ({
+    key: st, label: t(`st.${st}`), icon: ['mdi-calendar-clock', 'mdi-progress-wrench', 'mdi-clipboard-check-outline', 'mdi-car-key', 'mdi-check-circle-outline'][i],
+    tone: ['info', 'warning', 'info', 'success', 'neutral'][i], endpoint: '/jobs', params: { job_type: 'install', install_status: st }, filter: { status: st },
   })),
 ]);
 // ป้ายตัวกรองที่ใช้อยู่
@@ -73,7 +75,7 @@ const lateDays = (j) => {
       <template #filters>
         <v-select
           v-model="status" clearable :label="$t('c.status')" style="max-width: 180px"
-          :items="['scheduled', 'in_progress', 'completed', 'cancelled'].map((v) => ({ value: v, title: $t(`st.${v}`) }))"
+          :items="STATES.map((v) => ({ value: v, title: $t(`st.${v}`) }))"
         />
         <DateField v-model="from" :label="$t('c.from')" style="max-width: 160px" />
         <DateField v-model="to" :label="$t('c.to')" style="max-width: 160px" />
@@ -83,7 +85,8 @@ const lateDays = (j) => {
       <template #item.vehicle="{ item }">{{ veh(item.vehicle) }}</template>
       <template #item.technicians="{ item }">{{ item.technicians.map((x) => x.user?.full_name).join(', ') || '–' }}</template>
       <template #item.status="{ item }">
-        <StatusChip :status="item.status" />
+        <StatusChip :status="item.install_status || item.status" />
+        <span v-if="item.waiting_parts" class="small text-warning ml-2"><v-icon icon="mdi-package-variant-remove" size="14" /> {{ $t('ij.waiting') }}</span>
         <span v-if="lateDays(item)" class="small text-error ml-2">{{ $t('job.lateBy', { n: lateDays(item) }) }}</span>
       </template>
     </ListTable>

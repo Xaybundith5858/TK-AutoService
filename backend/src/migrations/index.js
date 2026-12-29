@@ -36,4 +36,5 @@ module.exports = [
   require('./032_finding_urgency'),
   require('./033_note_parts'),
   require('./034_injector_tests_unsafe_handover'),
+  require('./035_install_flow'),
 ];

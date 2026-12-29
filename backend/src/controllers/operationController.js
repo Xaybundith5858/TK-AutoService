@@ -6,6 +6,7 @@ const rfq = require('../services/rfqService');
 const psug = require('../services/purchaseSuggestService');
 const sales = require('../services/salesService');
 const jobs = require('../services/jobService');
+const installJobs = require('../services/installJobService');
 const estimate = require('../services/repairEstimateService');
 const repairClose = require('../services/repairCloseService');
 const checks = require('../services/checkService');
@@ -133,6 +134,25 @@ module.exports = {
   startJob: async (req) => hideJob(req, await jobs.get(await jobs.start(id(req), req.user), req.user)),
   completeJob: async (req) => hideJob(req, await jobs.get(await jobs.complete(id(req), req.body, req.user), req.user)),
   cancelJob: async (req) => hideJob(req, await jobs.get(await jobs.cancel(id(req), req.body, req.user), req.user)),
+  // ใบงานติดตั้ง C98–C107
+  installPause: async (req) => hideJob(req, await jobs.get(await installJobs.pause(id(req), req.body, req.user), req.user)),
+  installResume: async (req) => hideJob(req, await jobs.get(await installJobs.resume(id(req), req.user), req.user)),
+  installUse: async (req) => hideJob(req, await jobs.get(await installJobs.setUse(id(req), req.body, req.user), req.user)),
+  installReserve: async (req) => hideJob(req, await jobs.get(await installJobs.reserveAgain(id(req), req.user), req.user)),
+  installItems: async (req) => hideJob(req, await jobs.get(await installJobs.editItems(id(req), req.body, req.user), req.user)),
+  installQcStart: async (req) => hideJob(req, await jobs.get(await installJobs.startQc(id(req), req.user), req.user)),
+  // QC ไม่ผ่าน → งานกลับไปหาช่างในงาน ช่างผู้ตรวจอาจเปิดงานไม่ได้แล้ว: ตอบสถานะสั้น ๆ แทน
+  installQcFinish: async (req) => {
+    const jobId = await installJobs.finishQc(id(req), req.body, req.user);
+    try { return hideJob(req, await jobs.get(jobId, req.user)); } catch (e) {
+      if (e.status !== 403) throw e;
+      const j = await jobs.peek(jobId);
+      return { id: j.id, number: j.number, install_status: j.install_status };
+    }
+  },
+  installSendBack: async (req) => hideJob(req, await jobs.get(await installJobs.sendBack(id(req), req.body, req.user), req.user)),
+  installUnpaid: async (req) => hideJob(req, await jobs.get(await installJobs.approveUnpaid(id(req), req.body, req.user), req.user)),
+  installHandover: async (req) => hideJob(req, await jobs.get(await installJobs.handover(id(req), req.body, req.user), req.user)),
   // ----- ใบประเมินงานซ่อม (R-2) -----
   addEstimateLine: async (req) => hideJob(req, await jobs.get(await estimate.addLine(id(req), req.body, req.user), req.user)),
   updateEstimateLine: async (req) => hideJob(req, await jobs.get(await estimate.updateLine(id(req), req.params.lineId, req.body, req.user), req.user)),

@@ -335,6 +335,8 @@ async function deliverInner(order, data, user, t) {
   if (lines.length === 0) throw conflict('NOTHING_TO_DELIVER', 'All items already delivered');
 
   const warehouse = await stock.mustWarehouse(data.warehouse_id || order.warehouse_id, t);
+  // C99: ของที่จองให้ใบงานติดตั้งอื่นขายไม่ได้ · ของที่งานซ่อม/ติดตั้งใช้ไปแล้ว (lotWhere) ไม่ต้องตรวจ
+  if (!data.lotWhere && !data.fromJob) await require('./installJobService').assertSellable(order, lines, warehouse.id, t);
   const delivery_date = common.docDate(data.delivery_date, user, 'delivery_date');
   const number = await common.nextNumber('DN', t);
   const delivery = await Delivery.create({
@@ -367,7 +369,9 @@ async function deliverInner(order, data, user, t) {
 
   // ตรวจเงิน: บิลเงินสดต้องจ่ายครบ, บิลเชื่อ/ผ่อนต้องไม่เกินวงเงิน (กฎ A5)
   const balance = balanceOf(order);
-  if (balance > 0 && !data.skipCreditCheck) {
+  // C106: ใบงานติดตั้งส่งมอบค้างจ่ายได้เมื่อผู้จัดการอนุญาต (ตรวจยอดที่อนุญาตแล้วใน installJobService.handover) · บันทึกผู้อนุญาตไว้ที่บิล
+  if (balance > 0 && data.unpaidApprovedBy) patch.credit_approved_by = data.unpaidApprovedBy;
+  if (balance > 0 && !data.skipCreditCheck && !data.unpaidApprovedBy) {
     if (order.payment_term === 'cash' || !order.customer_id) {
       throw conflict('PAYMENT_REQUIRED', `Cash sale must be fully paid before delivery (outstanding ${balance})`, { balance });
     }
@@ -394,8 +398,12 @@ async function deliverInner(order, data, user, t) {
  */
 async function assertNotRepairBill(order, t, { openOnly = false } = {}) {
   const job = await JobOrder.findOne({ where: { order_id: order.id, job_type: 'repair' }, attributes: ['id', 'number', 'repair_status'], transaction: t });
-  if (!job || (openOnly && ['delivered', 'cancelled'].includes(job.repair_status))) return;
-  throw conflict('REPAIR_BILL', `This bill belongs to repair job ${job.number}; use the repair job page`, { job_id: job.id, job_number: job.number });
+  if (job && !(openOnly && ['delivered', 'cancelled'].includes(job.repair_status))) {
+    throw conflict('REPAIR_BILL', `This bill belongs to repair job ${job.number}; use the repair job page`, { job_id: job.id, job_number: job.number });
+  }
+  // C105: บิลของใบงานติดตั้งที่ยังไม่ส่งมอบ — ส่งของ/ยกเลิก/คืนผ่านหน้าใบงาน (ของจอง/ของที่ช่างใช้ไม่หลุด)
+  const ins = await JobOrder.findOne({ where: { order_id: order.id, job_type: 'install', install_status: { [Op.in]: ['scheduled', 'in_progress', 'paused', 'qc', 'ready'] } }, attributes: ['id', 'number'], transaction: t });
+  if (ins) throw conflict('INSTALL_BILL', `This bill belongs to installation job ${ins.number}; use the job page`, { job_id: ins.id, job_number: ins.number });
 }
 
 function deliver(orderId, data, user, t0) {
@@ -629,8 +637,14 @@ function cancelOrder(orderId, data, user, t0) {
       if (data.deposit_action === 'forfeit') {
         if (!reason) throw bad('REASON_REQUIRED', 'A reason is required to keep the deposit', { field: 'reason' });
         const date = money.today();
-        forfeited = order.paid_thb;
+        // C107: หักไว้บางส่วน (keep_thb) คืนที่เหลือ · ไม่ส่ง keep_thb = ริบทั้งหมดแบบเดิม (D17)
+        const keepGiven = data.keep_thb != null && data.keep_thb !== '';
+        forfeited = keepGiven ? money.int(data.keep_thb, 'keep_thb', 1, order.paid_thb) : order.paid_thb;
         await DepositForfeit.create({ order_id: order.id, forfeit_date: date, amount_thb: forfeited, reason, user_id: user.id, ...(await common.rateSnapshot(date, t)) }, { transaction: t });
+        if (forfeited < order.paid_thb) {
+          if (!data.refund_method) throw bad('REFUND_METHOD_REQUIRED', `Refund the other ${order.paid_thb - forfeited}`, { refund_thb: order.paid_thb - forfeited });
+          await refundInner(order, order.paid_thb - forfeited, data.refund_method, date, user, t, 'cancel', data.refund_currency, data.refund_account_id);
+        }
       } else {
         if (!data.refund_method) throw bad('REFUND_METHOD_REQUIRED', `Deposit ${order.paid_thb} must be refunded or kept`, { refund_thb: order.paid_thb });
         await refundInner(order, order.paid_thb, data.refund_method, money.today(), user, t, 'cancel', data.refund_currency, data.refund_account_id);
@@ -894,7 +908,7 @@ async function getPayment(id) {
 const freeServices = (rows) => rows.filter((r) => r.item_type === 'service' && !r.unit_price_thb).map((r) => r.description);
 
 module.exports = {
-  recalcOrder, payInner, refundInner, once, clientRef,
+  recalcOrder, payInner, refundInner, once, clientRef, buildItems,
   createQuotation, getQuotation, listQuotations, cancelQuotation, convertQuotation,
   createOrder, deliver, deliverInner, lockOrder, openJobOrder, appendJobItems, pay, voidPayment, returnItems, cancelOrder, addContact, setPickupDeadline, markReceiptPrinted,
   getOrder, listOrders, getPayment, customerExposure, balanceOf, CHANNELS, TERMS, setSerials, searchSerials,

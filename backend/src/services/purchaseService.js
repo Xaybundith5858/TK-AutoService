@@ -337,6 +337,7 @@ function receive(poId, data, user, t0) {
     if (issues.length) await GoodsReceiptIssue.bulkCreate(issues.map((x) => ({ receipt_id: receipt.id, po_item_id: x.poItem.id, product_id: x.poItem.product_id, damaged_qty: x.damaged, rejected_qty: x.rejected, note: x.note })), { transaction: t });
     await saveLanded(receipt, costs, user, t);
     for (const pid of new Set(lines.map((l) => l.poItem.product_id))) await refreshLastPrice(po.supplier_id, pid, t);
+    await require('./installJobService').reserveWaiting([...new Set(lines.map((l) => l.poItem.product_id))], user, t); // C99 ของเข้า → จองให้ใบงานที่รอ
 
     const allIn = poItems.every((x) => x.received_qty + x.closed_qty >= x.qty);
     const anyIn = poItems.some((x) => x.received_qty > 0);

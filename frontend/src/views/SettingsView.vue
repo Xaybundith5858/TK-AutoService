@@ -70,11 +70,11 @@ const hwItems = (k) => (app.meta?.hardware?.[k]?.options || []).map((v) => ({ va
 async function saveShop() {
   shop.value.busy = true;
   try {
-    const { shop_name, shop_address, shop_phone, shop_email, shop_tax_id, vat_enabled, vat_rate, credit_enabled } = shop.value;
+    const { shop_name, shop_address, shop_phone, shop_email, shop_tax_id, vat_enabled, vat_rate, credit_enabled, reserve_blocks_sale } = shop.value;
     const hw = Object.fromEntries(hwKeys.value.map((k) => [k, shop.value[k]]));
     const footer = Object.fromEntries(FOOTER_KEYS.map((k) => [k, shop.value[k] || '']));
     const tiers = { price_wholesale_off_pct: shop.value.price_wholesale_off_pct ?? '', price_dealer_off_pct: shop.value.price_dealer_off_pct ?? '' };
-    await api.put('/settings', { shop_name, shop_address, shop_phone, shop_email: (shop_email || '').trim(), shop_tax_id, vat_enabled, vat_rate, credit_enabled: !!credit_enabled, ...hw, ...footer, ...tiers });
+    await api.put('/settings', { shop_name, shop_address, shop_phone, shop_email: (shop_email || '').trim(), shop_tax_id, vat_enabled, vat_rate, credit_enabled: !!credit_enabled, reserve_blocks_sale: reserve_blocks_sale !== false, ...hw, ...footer, ...tiers });
     await app.loadMeta(); app.ok();
   } catch (e) { app.fail(e); } finally { shop.value.busy = false; }
 }
@@ -237,6 +237,8 @@ const auditHeaders = computed(() => [
       <div class="section-title mt-6">{{ $t('set.salesRules') }}</div>
       <v-switch v-model="shop.credit_enabled" :label="$t('set.creditEnabled')" />
       <div class="text-caption muted mt-1">{{ $t('set.creditHint') }}</div>
+      <v-switch v-model="shop.reserve_blocks_sale" class="mt-4" :label="$t('set.reserveBlocks')" data-testid="set-reserve-blocks" />
+      <div class="text-caption muted mt-1">{{ $t('set.reserveBlocksHint') }}</div>
       <div class="d-flex align-center ga-4 flex-wrap mt-4">
         <v-text-field v-model="shop.price_wholesale_off_pct" type="number" min="0" max="90" step="0.5" suffix="%" :label="$t('set.offW')" style="max-width: 220px" data-testid="set-off-w" />
         <v-text-field v-model="shop.price_dealer_off_pct" type="number" min="0" max="90" step="0.5" suffix="%" :label="$t('set.offD')" style="max-width: 220px" data-testid="set-off-d" />

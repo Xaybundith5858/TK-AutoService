@@ -177,6 +177,17 @@ r.put('/jobs/:id', need('jobs.manage'), h(oc.updateJob));
 r.post('/jobs/:id/start', need(...JOB_WORK), h(oc.startJob));
 r.post('/jobs/:id/complete', need(...JOB_WORK), h(oc.completeJob));
 r.post('/jobs/:id/cancel', need('jobs.manage'), h(oc.cancelJob));
+// ใบงานติดตั้ง (C98–C107): ช่างในงาน/ผู้จัดการ = เริ่ม พัก ใช้อะไหล่ ติดตั้งเสร็จ · ฝ่ายขาย/ผู้จัดการ = แก้รายการ ส่งกลับ ส่งมอบ · ผู้จัดการ = อนุญาตค้างจ่าย
+r.post('/jobs/:id/pause', need('jobs.work', 'jobs.approve'), h(oc.installPause));
+r.post('/jobs/:id/resume', need('jobs.work', 'jobs.approve'), h(oc.installResume));
+r.put('/jobs/:id/install-use', need('jobs.work', 'jobs.approve', 'stock.manage'), h(oc.installUse));
+r.post('/jobs/:id/reserve', need(...JOB_WORK), h(oc.installReserve));
+r.put('/jobs/:id/install-items', need('jobs.manage'), h(oc.installItems));
+r.post('/jobs/:id/install-qc', need('jobs.work', 'jobs.approve'), h(oc.installQcStart));
+r.post('/jobs/:id/install-qc/finish', need('jobs.work', 'jobs.approve'), h(oc.installQcFinish));
+r.post('/jobs/:id/send-back', need('jobs.manage'), h(oc.installSendBack));
+r.post('/jobs/:id/unpaid-approval', need('jobs.approve'), h(oc.installUnpaid));
+r.post('/jobs/:id/install-handover', need('jobs.manage', 'sales.manage'), h(oc.installHandover));
 r.post('/repairs', need('jobs.manage'), h(oc.createRepair));
 r.post('/jobs/:id/repair-status', need(...JOB_WORK), h(oc.setRepairStatus));
 // ใบประเมินงานซ่อม (R-2): แก้บรรทัด/บันทึกคำตอบลูกค้า = ผู้จัดการใบงาน · อนุญาตเริ่มซ่อมโดยมัดจำไม่ครบ = jobs.approve (RQ-1)

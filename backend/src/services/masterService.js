@@ -98,7 +98,7 @@ const staffOptions = (query) => m.User.findAll({
 // ---------- settings & rates ----------
 const { HW_SETTINGS, HW_KEYS } = require('../config/hardware');
 const { REPAIR_MONEY_KEYS, FOOTER_KEYS } = require('./commonService');
-const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_email', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', 'qc_mode', 'qc_self_check', 'parts_flow', 'tech_test_required', ...REPAIR_MONEY_KEYS, ...FOOTER_KEYS, ...common.PRICE_TIER_KEYS];
+const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_email', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', 'qc_mode', 'qc_self_check', 'parts_flow', 'tech_test_required', 'reserve_blocks_sale', ...REPAIR_MONEY_KEYS, ...FOOTER_KEYS, ...common.PRICE_TIER_KEYS];
 async function updateSettings(data, actor) {
   for (const k of SETTING_KEYS) {
     if (data[k] === undefined) continue;
@@ -116,7 +116,7 @@ async function updateSettings(data, actor) {
     }
     if (k === 'parts_flow') value = common.oneOf(data[k], ['direct', 'request'], k);
     if (k === 'qc_mode') value = common.oneOf(data[k], ['all', 'systems', 'off'], k);
-    if (k === 'vat_enabled' || k === 'credit_enabled' || k === 'qc_self_check' || k === 'tech_test_required') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
+    if (k === 'vat_enabled' || k === 'credit_enabled' || k === 'qc_self_check' || k === 'tech_test_required' || k === 'reserve_blocks_sale') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
     if (k === 'vat_rate') {
       const n = Number(data[k]);
       if (!(n >= 0 && n <= 100)) throw bad('INVALID_NUMBER', 'vat_rate must be 0-100');
@@ -290,7 +290,7 @@ const repairSystems = crud(m.RepairSystem, { fields: ['name', 'name_th', 'name_e
 const units = crud(m.Unit, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const brands = crud(m.Brand, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const serviceCrud = crud(m.Service, {
-  fields: ['code', 'name', 'name_th', 'name_en', 'price', 'pricing', 'hourly_rate_thb', 'warranty_days', 'warranty_km', 'is_diagnosis', 'is_active'], search: ['name', 'code'], codePrefix: 'SV', order: [['id', 'ASC']],
+  fields: ['code', 'name', 'name_th', 'name_en', 'price', 'pricing', 'hourly_rate_thb', 'warranty_days', 'warranty_km', 'is_diagnosis', 'qc_required', 'after_photo_required', 'is_active'], search: ['name', 'code'], codePrefix: 'SV', order: [['id', 'ASC']],
   clean: (row) => {
     // R-2: แบบคิดเงิน เหมา/ชั่วโมง (RQ-5) · อัตราต่อชั่วโมงว่าง = ใช้อัตราร้าน · ประกันวัน/กม. ตั้งต้น 0 (RQ-2)
     if (row.pricing !== undefined) common.oneOf(row.pricing, ['flat', 'hourly'], 'pricing');

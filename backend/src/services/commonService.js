@@ -86,6 +86,8 @@ async function getSettings(t) {
     // W-3 (WD-1): direct = ช่างเบิกเองทันที (RQ-10 ค่าตั้งต้น) · request = ช่างขอเบิก คลังจ่ายและรับคืน
     parts_flow: s.parts_flow === 'request' ? 'request' : 'direct',
     tech_test_required: s.tech_test_required !== 'false', // TD-2: ช่างต้องทดสอบก่อนส่ง QC
+    // C99 / PD-I1: ของที่จองให้ใบงานติดตั้ง ขายหน้าร้าน/ส่งของบิลอื่นไม่ได้ (ไม่มีค่า = กันไว้) · false = ขายได้ แค่เตือน
+    reserve_blocks_sale: s.reserve_blocks_sale !== 'false',
   };
 }
 

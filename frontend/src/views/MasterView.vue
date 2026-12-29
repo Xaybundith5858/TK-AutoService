@@ -91,7 +91,10 @@ const defs = computed(() => [
       { key: 'pricing', label: t('m.pricing'), type: 'select', default: 'flat', options: [{ value: 'flat', title: t('est.flat') }, { value: 'hourly', title: t('est.hourly') }] },
       { key: 'price', label: t('m.servicePrice'), type: 'money', default: 0, hint: t('zp.hint') }, { key: 'hourly_rate_thb', label: t('m.hourlyRate'), type: 'money', hint: t('m.hourlyRateHint') },
       // ค่ากวดวิเคราะไม่มีประกันงาน (RQ-24)
-      { key: 'warranty_days', label: t('m.warrantyDays'), type: 'int', default: 0, showIf: (x) => !x.is_diagnosis }, { key: 'warranty_km', label: t('m.warrantyKm'), type: 'int', default: 0, suffix: 'km', showIf: (x) => !x.is_diagnosis }, active()],
+      { key: 'warranty_days', label: t('m.warrantyDays'), type: 'int', default: 0, showIf: (x) => !x.is_diagnosis }, { key: 'warranty_km', label: t('m.warrantyKm'), type: 'int', default: 0, suffix: 'km', showIf: (x) => !x.is_diagnosis },
+      // C102 ใบงานติดตั้ง: QC / รูปหลังติดตั้ง ต่อบริการ (ค่าตั้งต้นปิด = แบบเดิม)
+      { key: 'qc_required', label: t('sv.qcRequired'), hint: t('sv.qcRequiredHint'), type: 'switch', default: false, cols: 12, showIf: (x) => !x.is_diagnosis },
+      { key: 'after_photo_required', label: t('sv.afterPhoto'), type: 'switch', default: false, cols: 12, showIf: (x) => !x.is_diagnosis }, active()],
   },
   {
     key: 'suppliers', perm: app.can('purchase.view', 'suppliers.manage'), endpoint: '/suppliers', write: app.can('suppliers.manage'),
@@ -189,7 +192,7 @@ onMounted(async () => {
       </template>
       <template #item.sku_prefix="{ item }"><span v-if="item.sku_prefix" class="num font-weight-medium">TK-{{ item.sku_prefix }}</span><span v-else class="text-warning text-caption">{{ $t('m.noPrefix') }}</span></template>
       <template #item.specs="{ item }"><span class="muted text-caption">{{ (item.spec_schema || []).map((s) => s.label).join(', ') || '–' }}</span><v-chip v-if="item.track_serial" size="x-small" variant="tonal" class="ml-2" prepend-icon="mdi-barcode">{{ $t('sn.label') }}</v-chip></template>
-      <template #item.is_diagnosis="{ item }"><span class="chip-s" :class="{ diag: item.is_diagnosis }"><v-icon :icon="item.is_diagnosis ? 'mdi-stethoscope' : 'mdi-wrench-outline'" size="14" /> {{ $t(item.is_diagnosis ? 'sv.diag' : 'sv.work') }}</span></template>
+      <template #item.is_diagnosis="{ item }"><span class="chip-s" :class="{ diag: item.is_diagnosis }"><v-icon :icon="item.is_diagnosis ? 'mdi-stethoscope' : 'mdi-wrench-outline'" size="14" /> {{ $t(item.is_diagnosis ? 'sv.diag' : 'sv.work') }}</span><span v-if="item.qc_required" class="chip-s ml-1">QC</span></template>
       <template #item.price="{ item }"><span v-if="noPrice(item)" class="text-warning text-caption">{{ $t('zp.none') }}</span><span v-else class="num">{{ item.pricing === 'hourly' ? (item.hourly_rate_thb ? `${thb(item.hourly_rate_thb)} / ${$t('est.h')}` : $t('m.shopRate')) : thb(item.price) }}</span></template>
       <template #item.pricing="{ item }">{{ item.pricing === 'hourly' ? $t('est.hourly') : $t('est.flat') }}</template>
       <template #item.warranty_days="{ item }"><span class="num">{{ item.is_diagnosis ? '–' : [item.warranty_days && $t('sv.days', { n: item.warranty_days }), item.warranty_km && `${item.warranty_km.toLocaleString('en-US')} km`].filter(Boolean).join(' / ') || $t('sv.noWarranty') }}</span></template>

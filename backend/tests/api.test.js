@@ -345,18 +345,24 @@ test('ใบงานบริการ: มอบหมายช่าง → �
   assert.equal((await ok('technician2', 'get', '/jobs')).count, 0);
   assert.equal((await ok('technician', 'get', '/jobs')).count, 1);
   await ok('technician', 'post', `/jobs/${job.id}/start`);
+  // C100: ช่างติดตั้งเสร็จ = ของออกจากคลัง (install_issue) แต่ยังไม่ขาย · บิลยังเปิด · ยังไม่ประกัน
   const done = await ok('technician', 'post', `/jobs/${job.id}/complete`, {});
-  assert.equal(done.status, 'completed');
-  assert.equal(done.order.status, 'delivered');
-  assert.equal(done.warranties.length, 1);
+  assert.equal(done.install_status, 'ready');
+  assert.equal(done.status, 'in_progress');
+  assert.equal(done.order.status, 'open');
+  assert.equal(done.warranties.length, 0);
   assert.equal(await qtyOf(S.led.id), ledBefore - 1);
   await fail('technician', 'post', `/jobs/${job.id}/complete`, {}, 409, 'JOB_STATE');
-
-  // ยอดค้างของงานแสดงในลูกหนี้ แล้วเก็บเงินตอนส่งมอบรถ
-  let ar = await ok('accountant', 'get', '/finance/receivables');
-  assert.ok(ar.rows.some((r) => r.id === job.order.id && r.balance_thb === 2300000));
-  await ok('sales', 'post', `/sales-orders/${job.order.id}/pay`, { lines: [{ method: 'qr', currency: 'THB', amount: 23000, received: true }] });
-  ar = await ok('accountant', 'get', '/finance/receivables');
+  // C106: ส่งมอบต้องรับเงินครบ · ช่างส่งมอบไม่ได้
+  await fail('technician', 'post', `/jobs/${job.id}/install-handover`, {}, 403);
+  await fail('sales', 'post', `/jobs/${job.id}/install-handover`, {}, 409, 'UNPAID_NEEDS_APPROVAL');
+  const given = await ok('sales', 'post', `/jobs/${job.id}/install-handover`, { payments: [{ method: 'qr', currency: 'THB', amount: 23000, received: true }] });
+  assert.equal(given.install_status, 'delivered');
+  assert.equal(given.status, 'completed');
+  assert.equal(given.order.status, 'delivered');
+  assert.equal(given.warranties.length, 1);
+  assert.equal(await qtyOf(S.led.id), ledBefore - 1, 'ส่งมอบไม่ตัด stock ซ้ำ');
+  const ar = await ok('accountant', 'get', '/finance/receivables');
   assert.ok(!ar.rows.some((r) => r.id === job.order.id));
 
   const staff = await ok('owner', 'get', `/reports/staff?from=${today}&to=${today}`);

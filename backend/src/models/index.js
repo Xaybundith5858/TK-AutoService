@@ -40,6 +40,7 @@ const METHOD = () => ({ type: T.ENUM('cash', 'transfer', 'qr', 'card'), allowNul
 const docNo = () => ({ type: T.STRING(30), allowNull: false, unique: true });
 const def = (name, tableName, attrs, opts = {}) => sequelize.define(name, attrs, { tableName, ...opts });
 const { REPAIR_STATUSES } = require('../migrations/016_repair_jobs');
+const { INSTALL_STATUSES } = require('../migrations/035_install_flow');
 
 // ---------- core ----------
 const User = def('User', 'users', {
@@ -204,6 +205,7 @@ const Service = def('Service', 'services', {
   pricing: { type: T.ENUM('flat', 'hourly'), allowNull: false, defaultValue: 'flat' },
   hourly_rate_thb: thb('hourly_rate_thb', { allowNull: true, defaultValue: null }),
   warranty_days: qty(), warranty_km: qty(), // ประกันงานตั้งต้นของบริการ (RQ-2: 0 จนกว่าเจ้าของตั้ง)
+  qc_required: bool(false), after_photo_required: bool(false), // C102/C103 ใบงานติดตั้ง: ต้อง QC / ต้องมีรูปหลังติดตั้ง (ตั้งต้น ไม่ต้อง = แบบเดิม)
   is_diagnosis: bool(false), // RQ-24: ค่ากวดวิเคราะ (เลือกในใบประเมินแล้วติ๊กให้เอง)
   is_active: bool(),
 });
@@ -252,7 +254,7 @@ const StockLot = def('StockLot', 'stock_lots', {
 const StockMovement = def('StockMovement', 'stock_movements', {
   product_id: fk(false), warehouse_id: fk(false), lot_id: fk(false),
   type: {
-    type: T.ENUM('receipt', 'sale', 'sale_return', 'supplier_return', 'adjust_in', 'adjust_out', 'damage', 'transfer_in', 'transfer_out', 'repair_issue', 'repair_return'),
+    type: T.ENUM('receipt', 'sale', 'sale_return', 'supplier_return', 'adjust_in', 'adjust_out', 'damage', 'transfer_in', 'transfer_out', 'repair_issue', 'repair_return', 'install_issue', 'install_return'),
     allowNull: false,
   },
   qty: { type: T.INTEGER, allowNull: false }, // + เข้า / − ออก
@@ -482,6 +484,11 @@ const JobOrder = def('JobOrder', 'job_orders', {
   closed_at: { type: T.DATE }, closed_by: fk(), delivered_by: fk(),
   // A / RQ-27: ส่งรถคืนไม่ซ่อม (สถานะ cancelled + returned_at) — เหตุผล not_wanted|diagnosis_declined|repair_declined|other
   returned_at: { type: T.DATE }, returned_by: fk(), return_reason: str(30), return_note: str(255),
+  // C98–C107 ใบงานติดตั้ง: ขั้นงาน (status เดิมคงไว้) · พักงาน · ส่งมอบ · ยกเลิก · ผู้จัดการอนุญาตส่งมอบค้างจ่าย
+  install_status: { type: T.ENUM(...INSTALL_STATUSES), allowNull: true },
+  paused_at: { type: T.DATE }, pause_reason: str(30), pause_note: str(255), handover_at: { type: T.DATE },
+  cancelled_at: { type: T.DATE }, cancelled_by: fk(), cancel_reason: str(255),
+  unpaid_approved_by: fk(), unpaid_approved_at: { type: T.DATE }, unpaid_reason: str(255), unpaid_amount_thb: thb('unpaid_amount_thb', { allowNull: true, defaultValue: null }),
   note: { type: T.TEXT }, user_id: fk(),
 }, { indexes: [{ fields: ['scheduled_at'] }, { name: 'job_orders_job_type_repair_status', fields: ['job_type', 'repair_status'] }] });
 const RepairSystem = def('RepairSystem', 'repair_systems', {
@@ -509,6 +516,15 @@ const JobEstimateLine = def('JobEstimateLine', 'job_estimate_lines', {
   work_done_at: { type: T.DATE, allowNull: true }, work_done_by: fk(), // T-1: ช่างกด "แล้ว"
 }, { indexes: [{ fields: ['job_id'] }] });
 // เบิก (+) / คืน (−) อะไหล่ของงานซ่อมต่อล็อต (R-3) เพิ่มอย่างเดียว
+// C99 ยอดจองอะไหล่ของใบงานติดตั้งต่อบรรทัดบิล (ยังอยู่ในคลัง) · ใช้จริงแล้วย้ายไป install_part_uses
+const JobReservation = def('JobReservation', 'job_reservations', {
+  job_id: fk(false), order_item_id: fk(false), product_id: fk(false), warehouse_id: fk(false), qty: qty(),
+}, { indexes: [{ unique: true, fields: ['order_item_id'] }, { fields: ['product_id', 'warehouse_id'] }, { fields: ['job_id'] }] });
+// C100 ช่างใช้อะไหล่จริง (+) / แก้คืน (−) ต่อล็อต เพิ่มอย่างเดียว · stock ออกตอนใช้ (install_issue) · รายได้/ต้นทุนเข้าตอนส่งมอบ
+const InstallPartUse = def('InstallPartUse', 'install_part_uses', {
+  job_id: fk(false), order_item_id: fk(false), product_id: fk(false), warehouse_id: fk(false), lot_id: fk(false),
+  qty: { type: T.INTEGER, allowNull: false }, unit_cost_thb: thb('unit_cost_thb'), note: str(30), user_id: fk(),
+}, { updatedAt: false, indexes: [{ fields: ['job_id'] }, { fields: ['order_item_id'] }] });
 const JobPartIssue = def('JobPartIssue', 'job_part_issues', {
   job_id: fk(false), estimate_line_id: fk(false), product_id: fk(false), warehouse_id: fk(false), lot_id: fk(false),
   qty: { type: T.INTEGER, allowNull: false }, unit_cost_thb: thb('unit_cost_thb'), user_id: fk(),
@@ -828,6 +844,9 @@ link(JobNoteUrgency, User, 'user_id', 'user');
 link(JobWorkLog, User, 'user_id', 'user');
 link(RepairProblem, RepairSystem, 'repair_system_id', 'system');
 link(Notification, User, 'actor_id', 'actor');
+link(JobReservation, JobOrder, 'job_id', 'job', 'reservations');
+link(InstallPartUse, JobOrder, 'job_id', 'job', 'install_uses');
+link(InstallPartUse, User, 'user_id', 'user');
 link(JobPartIssue, JobOrder, 'job_id', 'job', 'part_issues');
 link(JobPartIssue, User, 'user_id', 'user');
 link(JobPartIssue, Warehouse, 'warehouse_id', 'warehouse');
@@ -938,7 +957,7 @@ module.exports = {
   PurchaseOrder, PurchaseOrderItem, GoodsReceipt, GoodsReceiptItem, LandedCost, SupplierPayment, SupplierReturn, SupplierReturnItem,
   Rfq, RfqItem, RfqSupplier, SupplierQuote, SupplierQuoteItem, PoItemLink, GoodsReceiptIssue,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem, ItemSerial,
-  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue, JobPartRequest, JobNote, JobNotePart, JobNoteUrgency, URGENCY, JobWorkLog, RepairProblem, Notification,
+  JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue, JobReservation, InstallPartUse, INSTALL_STATUSES, JobPartRequest, JobNote, JobNotePart, JobNoteUrgency, URGENCY, JobWorkLog, RepairProblem, Notification,
   CheckItem, JobCheck, JobCheckResult, CHECK_STATUSES, JobInjector, JobInjectorTest, JobHandoverDecision,
   FinanceCategory, FinanceEntry, CashTransaction, FinancialAccount, AccountTransfer,
 };

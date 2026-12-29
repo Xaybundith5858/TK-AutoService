@@ -14,6 +14,7 @@ const { notifyJob } = require('./notificationService');
 const techWork = require('./technicianWorkService');
 const leave = require('./handoverService');
 const injectors = require('./injectorService');
+const install = require('./installJobService');
 
 function dateTime(v, name) {
   if (v == null || v === '') return null;
@@ -81,6 +82,7 @@ function create(data, user) {
     }, { transaction: t });
     await setTechnicians(job.id, data.technician_ids || [], t);
     await common.audit(user, 'create', 'job_order', job.id, { number, order: order.number }, t);
+    await install.onCreate(job, user, t); // C99 จองอะไหล่ทันทีที่ยืนยันใบงาน · ของไม่พอ = รอของ (เริ่มงานไม่ได้)
     return job.id;
   });
 }
@@ -267,50 +269,11 @@ function update(id, data, user) {
 }
 
 function start(id, user) {
-  return tx(null, async (t) => {
-    const job = await lockJob(id, t);
-    if (job.job_type === 'repair') throw conflict('JOB_TYPE', 'Use repair status for repair jobs');
-    await assertCanWork(job, user, t);
-    if (job.status !== 'scheduled') throw conflict('JOB_STATE', `Job is ${job.status}`);
-    await job.update({ status: 'in_progress', started_at: new Date() }, { transaction: t });
-    await common.audit(user, 'start', 'job_order', job.id, null, t);
-    return job.id;
-  });
+  return install.start(id, user);
 }
-
-/** จบงาน: ส่งมอบรายการที่เหลือของใบสั่งขาย (ตัด stock อะไหล่) และออกใบรับประกันตามบริการ */
 function complete(id, data, user) {
-  return tx(null, async (t) => {
-    const job = await lockJob(id, t);
-    if (job.job_type === 'repair') throw conflict('JOB_TYPE', 'Use repair status for repair jobs');
-    await assertCanWork(job, user, t);
-    if (!['scheduled', 'in_progress'].includes(job.status)) throw conflict('JOB_STATE', `Job is ${job.status}`);
-    const order = await sales.lockOrder(job.order_id, t);
-    if (order.status === 'cancelled') throw conflict('ORDER_CLOSED', 'Sales order is cancelled');
-    const today = money.today();
-    if (['open', 'partial'].includes(order.status)) {
-      await sales.deliverInner(order, { delivery_date: today, warehouse_id: data.warehouse_id, skipCreditCheck: true }, user, t);
-    }
-    const items = await SalesOrderItem.findAll({
-      where: { order_id: order.id, item_type: 'service' }, include: [{ model: Service, as: 'service' }], transaction: t,
-    });
-    for (const it of items) {
-      const days = it.service?.warranty_days || 0;
-      if (days <= 0) continue;
-      const end = new Date(`${today}T00:00:00Z`);
-      end.setUTCDate(end.getUTCDate() + days);
-      await Warranty.create({
-        job_id: job.id, order_item_id: it.id, customer_id: job.customer_id, vehicle_id: job.vehicle_id,
-        description: it.description, start_date: today, end_date: end.toISOString().slice(0, 10),
-      }, { transaction: t });
-    }
-    const now = new Date();
-    await job.update({ status: 'completed', started_at: job.started_at || now, completed_at: now }, { transaction: t });
-    await common.audit(user, 'complete', 'job_order', job.id, null, t);
-    return job.id;
-  });
+  return install.complete(id, data, user);
 }
-
 /** C94: ตรวจวินิจฉัยไปแล้ว ลูกค้าไม่ซ่อมก็ยังต้องจ่ายค่าตรวจ → ปิดบิลค่าตรวจ ไม่ใช่ยกเลิกงาน · ผู้จัดการยกเลิกได้ */
 async function assertFeeSettled(job, user, t) {
   if (can(user.role, 'jobs.approve')) return;
@@ -321,6 +284,8 @@ async function assertFeeSettled(job, user, t) {
 
 function cancel(id, data, user) {
   return tx(null, async (t) => {
+    const peek = await JobOrder.findByPk(id, { attributes: ['job_type'], transaction: t });
+    if (peek?.job_type === 'install') return null;
     const job = await lockJob(id, t);
     if (!['scheduled', 'in_progress'].includes(job.status)) throw conflict('JOB_STATE', `Job is ${job.status}`);
     // R-3: ปิดบิลแล้วยกเลิกไม่ได้ ใช้คืนสินค้า/คืนเงินของบิล · เบิกอะไหล่แล้ว คืนเข้าล็อตเดิมก่อน (C36)
@@ -341,7 +306,7 @@ function cancel(id, data, user) {
     await job.update({ status: 'cancelled', ...(job.job_type === 'repair' ? { repair_status: 'cancelled' } : {}) }, { transaction: t });
     await common.audit(user, 'cancel', 'job_order', job.id, null, t);
     return job.id;
-  });
+  }).then(async (r) => (r === null ? install.cancel(id, data, user) : r));
 }
 
 // A / RQ-27, RQ-28: ส่งรถคืน ไม่ซ่อม — แยกจากยกเลิก (เหตุผล, เลขไมล์ออก, ผู้ส่ง, เวลา) · รายงานนับแยกด้วย returned_at
@@ -430,13 +395,20 @@ const jobInclude = (full) => [
 ];
 
 /** R-5 RQ-19: งานซ่อมที่เริ่มแล้วแต่ยังไม่ปิดบิล — ช่างคนอื่น (ไม่ได้อยู่ในงาน) เปิดดูได้เพื่อทำ QC (ช่างไม่เห็นราคาอยู่แล้ว) */
-const inQcPhase = (job) => job.job_type === 'repair' && !!job.started_at && !job.closed_at && !['delivered', 'cancelled'].includes(job.repair_status);
+// ช่างคนอื่นเห็นงานที่รอ QC ได้ (RQ-19) · ใบงานติดตั้ง = ขั้นรอ QC (C102)
+const inQcPhase = (job) => (job.job_type === 'repair' && !!job.started_at && !job.closed_at && !['delivered', 'cancelled'].includes(job.repair_status))
+  || (job.job_type === 'install' && job.install_status === 'qc');
+const INSTALL_QC_WHERE = { job_type: 'install', install_status: 'qc' };
 const QC_PHASE_WHERE = { job_type: 'repair', started_at: { [Op.ne]: null }, closed_at: null, repair_status: { [Op.notIn]: ['delivered', 'cancelled'] } };
+
+/** สถานะสั้นของใบงาน (ไม่มีข้อมูลลูกค้า/ราคา) */
+const peek = (id) => JobOrder.findByPk(id, { attributes: ['id', 'number', 'install_status'] });
 
 async function get(id, user) {
   const job = await JobOrder.findByPk(id, { include: jobInclude(true) });
   if (!job) throw notFound('Job order');
   if (!can(user.role, 'jobs.view') && !job.technicians.some((x) => x.user_id === user.id) && !inQcPhase(job)) throw forbidden('NOT_ASSIGNED', 'You are not assigned to this job');
+  if (job.job_type === 'install') for (const [k, v] of Object.entries(await install.detail(job))) job.setDataValue(k, v);
   if (job.job_type === 'repair') {
     for (const [k, v] of Object.entries(await estimate.meta(job))) job.setDataValue(k, v);
     job.setDataValue('vehicle_warranties', await repairClose.vehicleWarranties(job));
@@ -476,6 +448,7 @@ async function list(query, user) {
   const { limit, offset, page } = common.paging(query);
   const where = {};
   if (query.status) where.status = query.status;
+  if (query.install_status) where.install_status = { [Op.in]: String(query.install_status).split(',') };
   if (query.job_type) where.job_type = common.oneOf(query.job_type, ['install', 'repair'], 'job_type');
   if (query.repair_status) where.repair_status = { [Op.in]: String(query.repair_status).split(',') };
   // งานซ่อมที่ยังอยู่ในร้าน (ยังไม่ส่งรถ/ไม่ยกเลิก)
@@ -500,6 +473,7 @@ async function list(query, user) {
     const own = { id: { [Op.in]: mine.map((x) => x.job_id) } };
     // ช่างดูกระดานงานซ่อม: งานตัวเอง + งานคนอื่นที่รอ QC (RQ-19) · ผู้จัดการกรองตามช่าง = งานของช่างคนนั้นเท่านั้น
     if (!can(user.role, 'jobs.view') && query.job_type === 'repair') where[Op.and] = [{ [Op.or]: [own, QC_PHASE_WHERE] }];
+    else if (!can(user.role, 'jobs.view') && query.job_type === 'install') where[Op.and] = [{ [Op.or]: [own, INSTALL_QC_WHERE] }];
     else Object.assign(where, own);
   }
   const { rows, count } = await JobOrder.findAndCountAll({
@@ -517,6 +491,8 @@ async function list(query, user) {
   const qc = await require('./checkService').boardStates(rows);
   for (const r of rows) if (qc.has(r.id)) r.setDataValue('qc_state', qc.get(r.id));
   await require('./myTurnService').mark(rows, user, qc); // รออะไรอยู่ · ถึงคิวใคร · งานที่กำลังจับเวลา
+  const waiting = await install.waitingIds(rows.filter((r) => r.job_type === 'install').map((r) => r.id)); // C99 ป้ายรอของ
+  for (const r of rows) if (r.job_type === 'install') r.setDataValue('waiting_parts', waiting.has(r.id));
   return { rows, count, page, limit };
 }
 
@@ -534,4 +510,4 @@ async function warranties(query) {
   });
 }
 
-module.exports = { setShares, create, createRepair, setRepairStatus, REPAIR_MANUAL, RETURN_REASONS, returnCar, update, start, complete, cancel, addPhoto, removePhoto, updateWarranty, get, list, warranties };
+module.exports = { setShares, create, createRepair, setRepairStatus, REPAIR_MANUAL, RETURN_REASONS, returnCar, update, start, complete, cancel, addPhoto, removePhoto, updateWarranty, get, peek, list, warranties };
