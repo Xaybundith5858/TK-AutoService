@@ -1,7 +1,7 @@
 # TK Auto Service — ระบบบริหารร้านอะไหล่แต่งรถและบริการติดตั้ง
 
 ลูกค้า: TK Design Individual Enterprise (ลาว) ร้านขายอะไหล่/อุปกรณ์แต่งรถ + บริการติดตั้ง
-ที่มา requirement: ไฟล์ `.xlsx` แบบสอบถามที่ root (35 ข้อ ตอบ 2026-11-04) สรุปไว้ใน `docs/SYSTEM_DESIGN.md`
+ที่มา requirement: ไฟล์ `.xlsx` แบบสอบถามใน `docs/requirements/` (35 ข้อ ตอบ 2026-11-04) สรุปไว้ใน `docs/SYSTEM_DESIGN.md`
 
 ## Stack
 - Backend: Node.js + Express (MVC: routes / controllers / services / models) + Sequelize → `backend/`
@@ -157,6 +157,6 @@
 - 2026-12-26 (7): เลขงานที่ถึงคิวแต่ละคนที่เมนู ງານສ້ອມ + ปุ่มเมนูมือถือ + ตัวกรอง `?need=mine` บนกระดาน (กฎ C90, `myTurnService.js` คิดที่เดียว ใช้กับกระดาน/หน้าช่าง, `GET /notifications` เพิ่ม `todo`, นับใหม่ทันทีหลังบันทึกผ่าน event `tk:job-saved`) · ไม่มี migration · เทสต์ API+cloud 91 + `repair-flow.test.js` 13 · E2E `my-turn.spec.js` 4 · QA_REPORT ข้อ 136
 - 2026-12-26 (8): แจ้งปัญหาซ้ำในงานเดียว = ถามก่อน (กฎ C91, `SAME_FINDING` / `allow_same`) + ปุ่มลบเรื่องที่แจ้งผิดในหน้าช่างจนกว่าจะเข้าใบเสนอราคา · ไม่มี migration · เทสต์ `technician-work.test.js` 20 · E2E `finding-urgency.spec.js` 12 · QA_REPORT ข้อ 137
 - 2026-12-27: ลบรายการออกจากใบประเมิน → ปัญหาในบันทึกช่างกลับเป็น "ยังไม่ได้เพิ่ม" (ดูจากรายการจริงที่ server) เพิ่มใหม่ได้ อะไหล่ไม่ซ้ำ รถกลับเข้าคิวรอเสนอราคา · กฎ C91 · ไม่มี migration · เทสต์ `technician-work.test.js` 21 · E2E `finding-urgency.spec.js` 13 · QA_REPORT ข้อ 138
-- 2026-12-27 (2): ฐานจริง (เจ้าของสั่ง) — หมวด ກັນຊົນ เปลี่ยนรหัส TUR → BMP รวมสินค้า 4 ตัวที่ยังไม่มีเอกสารอ้างถึง (TK-BMP-000001…4) + เพิ่มหมวด ເຕັ້ນຫຼັງຄາລົດ `TEN`, ອອນນິງ `AWN` · สำรอง `backups/tk_autoservice-20261227-1650.sql` · 401 → 410 แถว (หมวด 2 + audit_logs 7) · ฐานทดสอบใช้รหัสเดียวกันแล้ว (BMP, TEN, AWN) · ไฟล์นำเข้าของ supplier อยู่ที่ root ห้าม commit (repo public มีราคาซื้อ)
+- 2026-12-27 (2): ฐานจริง (เจ้าของสั่ง) — หมวด ກັນຊົນ เปลี่ยนรหัส TUR → BMP รวมสินค้า 4 ตัวที่ยังไม่มีเอกสารอ้างถึง (TK-BMP-000001…4) + เพิ่มหมวด ເຕັ້ນຫຼັງຄາລົດ `TEN`, ອອນນິງ `AWN` · สำรอง `backups/tk_autoservice-20261227-1650.sql` · 401 → 410 แถว (หมวด 2 + audit_logs 7) · ฐานทดสอบใช้รหัสเดียวกันแล้ว (BMP, TEN, AWN) · ไฟล์นำเข้าของ supplier อยู่ใน `supplier-files/<ผู้ขาย>/` (อยู่ใน .gitignore) ห้าม commit (repo public มีราคาซื้อ)
 - 2026-12-29: นำเข้าไฟล์ supplier มีคอลัมน์รายละเอียด (`detail`) แยกจากชื่อ → ช่องรายละเอียดของสินค้าที่สร้างใหม่ (กฎ D27) · ไฟล์ที่มีทั้ง Name และ Description: Description = รายละเอียด มี Description อย่างเดียว = ชื่อเหมือนเดิม · ไม่มี migration · เทสต์ API+cloud 91 · E2E `supplier-import-detail.spec.js` 2 · QA_REPORT ข้อ 140
 - 2026-12-27 (3): ฐานจริง (เจ้าของสั่ง) — ลบสินค้าทั้งหมด 40 ตัว + PO-2026-00001 (ยังไม่รับ/ไม่จ่าย) + รูปกันชน เจ้าของจะนำเข้าเอง · เหลือหมวด 14, supplier 2 · เลข SKU และ PO เริ่ม 1 ใหม่ · สำรองก่อนลบ `backups/tk_autoservice-20261227-1736.sql` · 415 → 212 แถว
