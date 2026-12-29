@@ -2096,6 +2096,7 @@ export default {
   'sim.f.part_no': ['ເລກອາໄຫຼ່', 'เลขอะไหล่', 'Part no.'],
   'sim.f.manufacturer': ['ຜູ້ຜະລິດ/ຍີ່ຫໍ້', 'ผู้ผลิต/ยี่ห้อ', 'Manufacturer/brand'],
   'sim.f.name': ['ຊື່ສິນຄ້າ', 'ชื่อสินค้า', 'Name'],
+  'sim.f.detail': ['ລາຍລະອຽດ', 'รายละเอียด', 'Details'],
   'sim.f.barcode': ['ບາໂຄດ', 'บาร์โค้ด', 'Barcode'],
   'sim.f.purchase_unit': ['ໜ່ວຍຊື້', 'หน่วยซื้อ', 'Purchase unit'],
   'sim.f.conversion_factor': ['ຕົວຄູນ', 'ตัวคูณ', 'Conversion'],

@@ -20,12 +20,13 @@ const canCreate = app.can('products.manage');
 const unitItems = ref([]);
 onMounted(async () => { if (canCreate) try { unitItems.value = (await api.get('/products/value-options')).units || []; } catch { unitItems.value = []; } });
 
-const FIELDS = ['supplier_sku', 'part_no', 'manufacturer', 'name', 'barcode', 'purchase_unit', 'conversion_factor', 'qty', 'unit_price', 'sku'];
+const FIELDS = ['supplier_sku', 'part_no', 'manufacturer', 'name', 'detail', 'barcode', 'purchase_unit', 'conversion_factor', 'qty', 'unit_price', 'sku'];
 const ALIASES = {
   supplier_sku: ['supplier_sku', 'supplier code', 'item code', 'item no', 'code', 'product code', 'article', 'art no', 'sku', 'รหัสสินค้า', 'รหัส', 'ລະຫັດສິນຄ້າ', 'ລະຫັດ'],
   part_no: ['part_no', 'part no', 'part number', 'p/n', 'pn', 'mpn', 'oem', 'oem no', 'เลขอะไหล่', 'ເລກອາໄຫຼ່', 'model'],
   manufacturer: ['manufacturer', 'brand', 'make', 'maker', 'ยี่ห้อ', 'ผู้ผลิต', 'ຍີ່ຫໍ້', 'ຜູ້ຜະລິດ'],
   name: ['name', 'description', 'desc', 'product name', 'item name', 'product', 'item description', 'ชื่อสินค้า', 'รายการ', 'ชื่อ', 'ຊື່ສິນຄ້າ', 'ລາຍການ', 'ຊື່'],
+  detail: ['detail', 'details', 'specification', 'specifications', 'specs', 'รายละเอียด', 'ລາຍລະອຽດ'],
   barcode: ['barcode', 'ean', 'upc', 'บาร์โค้ด', 'ບາໂຄດ'],
   purchase_unit: ['unit', 'uom', 'units', 'หน่วย', 'ໜ່ວຍ'],
   conversion_factor: ['conversion_factor', 'conversion', 'pcs/unit', 'pcs per unit', 'per box', 'pack qty', 'ตัวคูณ', 'ຕົວຄູນ'],
@@ -48,6 +49,21 @@ function guessField(h) {
     }
   }
   return best;
+}
+
+// ไฟล์ที่มีทั้งช่องชื่อและช่อง Description → Description คือรายละเอียด · มีอย่างเดียว → ใช้เป็นชื่อ (สร้างสินค้าต้องมีชื่อ)
+const NAME_HEADS = ['name', 'product name', 'item name', 'ชื่อสินค้า', 'ชื่อ', 'ຊື່ສິນຄ້າ', 'ຊື່'];
+const DESC_HEADS = ['description', 'desc', 'item description'];
+function guessColumns(heads) {
+  const hasName = heads.some((h) => NAME_HEADS.includes(norm(h)));
+  const used = new Set();
+  const map = heads.map((h) => {
+    const g = hasName && DESC_HEADS.includes(norm(h)) ? 'detail' : guessField(h);
+    if (!g || used.has(g)) return null;
+    used.add(g);
+    return g;
+  });
+  return used.has('detail') && !used.has('name') ? map.map((g) => (g === 'detail' ? 'name' : g)) : map;
 }
 
 const step = ref('file'); // file → map → check
@@ -93,13 +109,7 @@ function prepare() {
 }
 function setHeader(i) {
   headerRow.value = i;
-  const used = new Set();
-  colMap.value = (raw.value[i] || []).map((h) => {
-    const g = guessField(h);
-    if (!g || used.has(g)) return null;
-    used.add(g);
-    return g;
-  });
+  colMap.value = guessColumns(raw.value[i] || []);
 }
 const width = computed(() => Math.max(0, ...raw.value.slice(headerRow.value, headerRow.value + 50).map((r) => r.length)));
 const headers = computed(() => Array.from({ length: width.value }, (_, i) => raw.value[headerRow.value]?.[i] || `#${i + 1}`));
@@ -172,10 +182,12 @@ function reset() { step.value = 'file'; raw.value = []; result.value = null; cho
 
 const BY = { supplier_code: 'mdi-truck-check-outline', part_number: 'mdi-factory', sku: 'mdi-tag-outline', barcode: 'mdi-barcode', name: 'mdi-format-text', manual: 'mdi-hand-pointing-right' };
 const fileText = (r) => [r.supplier_sku, r.part_no || r.supplier_part_no, r.manufacturer].filter(Boolean).join(' · ');
+// รายละเอียดหลายบรรทัด → บรรทัดเดียวคั่นด้วย · (ดูครบเมื่อชี้เมาส์ บันทึกตามไฟล์)
+const oneLine = (s) => s.replace(/:\s*\n[-•\s]*/g, ': ').replace(/\s*\n[-•\s]*/g, ' · ');
 const catItems = computed(() => props.categories.filter((c) => c.sku_prefix && c.is_active !== false).map((c) => ({ value: c.id, title: `${locName(c, locale.value)} · TK-${c.sku_prefix}` })));
 
 function template() {
-  const csv = ['supplier_sku,part_no,manufacturer,name,purchase_unit,conversion_factor,qty,unit_price', ',,,,,1,,'].join('\r\n');
+  const csv = ['supplier_sku,part_no,manufacturer,name,detail,purchase_unit,conversion_factor,qty,unit_price', ',,,,,,1,,'].join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }));
   a.download = 'supplier-order-template.csv';
@@ -251,6 +263,7 @@ function template() {
               <template v-if="r.qty"> · {{ $t('c.qty') }} <b class="num">{{ r.qty }}</b></template>
               <template v-if="r.unit_price"> · <span class="num">{{ cur(r.unit_price, supplier.currency) }}</span></template>
             </div>
+            <div v-if="r.detail" class="text-caption muted detail" :title="r.detail">{{ oneLine(r.detail) }}</div>
           </div>
           <div class="dst">
             <template v-if="r.errors.length"><span class="text-caption text-error">{{ $t('sim.rowBad', { f: r.errors.map((e) => e === 'empty' ? $t('sim.empty') : $t(`sim.f.${e}`)).join(', ') }) }}</span></template>
@@ -305,6 +318,8 @@ function template() {
 .res-row:last-child { border-bottom: 0; }
 .res-row.miss { background: rgba(var(--v-theme-warning), .05); }
 .res-row.bad { background: rgba(var(--v-theme-error), .04); }
+.src { min-width: 0; }
+.detail { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .dst { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .hit { display: flex; gap: var(--sp-2); align-items: center; width: 100%; min-width: 0; }
 .hit-txt { min-width: 0; flex: 1; }

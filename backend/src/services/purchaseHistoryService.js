@@ -193,7 +193,7 @@ function parseRows(rows) {
   return rows.map((r, idx) => {
     const out = {
       row: idx + 1, supplier_sku: cell(r.supplier_sku, 80), supplier_part_no: cell(r.supplier_part_no, 80), part_no: cell(r.part_no, 80),
-      manufacturer: cell(r.manufacturer, 100), name: cell(r.name, 191), sku: cell(r.sku, 50), barcode: cell(r.barcode, 50), purchase_unit: cell(r.purchase_unit, 30),
+      manufacturer: cell(r.manufacturer, 100), name: cell(r.name, 191), detail: cell(r.detail, 5000), sku: cell(r.sku, 50), barcode: cell(r.barcode, 50), purchase_unit: cell(r.purchase_unit, 30),
       unit_price: null, qty: null, conversion_factor: null, errors: [],
     };
     const num = (k, fn) => { if (cell(r[k], 30) === null) return null; try { return fn(String(r[k]).replace(/[,\s]/g, '')); } catch { out.errors.push(k); return null; } };
@@ -210,6 +210,7 @@ function parseRows(rows) {
  *   ขั้น 1 dry_run=true → ผลจับคู่ทุกแถว (matched / unmatched + candidates) ไม่บันทึกอะไร
  *   ขั้น 2 dry_run=false + mappings: [{ row, variant_id } | { row, create: { category_id, name? } }] → บันทึก mapping ของ supplier นี้
  *          (สร้างสินค้าใหม่เฉพาะแถวที่ผู้ใช้ยืนยัน และต้องมีสิทธิ์ products.manage) คืนรายการพร้อมใส่ PO
+ *          detail ในไฟล์ → ช่องรายละเอียดของสินค้าที่สร้างใหม่เท่านั้น (สินค้าที่มีอยู่แล้วไม่ถูกแก้)
  *   นำเข้าไฟล์เดิมซ้ำ: แถวจับคู่ด้วยรหัส supplier ที่บันทึกไว้ → ไม่สร้างสินค้า/mapping ซ้ำ
  */
 function importSupplierFile(supplierId, data, user, { canCreate }) {
@@ -258,7 +259,7 @@ function importSupplierFile(supplierId, data, user, { canCreate }) {
         // หน่วยนับต้องมี (สินค้าไม่มีหน่วย = ขาย/นับสต็อกไม่ได้ชัด) · หน่วยใหม่ถูกเพิ่มในตารางหน่วยโดย hook ของ Product
         const unit = cell(r.create.unit, 30) || r.purchase_unit;
         if (!unit) throw bad('REQUIRED', `row ${r.row}: unit is required to create a product`, { row: r.row, field: 'unit' });
-        variant = await m.Product.create({ name, category_id, unit, is_active: true }, { transaction: t }); // hook: สินค้าแม่ + SKU
+        variant = await m.Product.create({ name, category_id, unit, description: r.detail, is_active: true }, { transaction: t }); // hook: สินค้าแม่ + SKU
         if (r.part_no || r.supplier_part_no) await pms.saveParts(variant, [{ part_no: r.part_no || r.supplier_part_no, manufacturer: r.manufacturer, type: 'MPN', is_primary: true }], t);
         created += 1;
       }

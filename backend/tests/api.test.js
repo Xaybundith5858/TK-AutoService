@@ -1948,7 +1948,7 @@ test('PM-13,14: นำเข้าไฟล์ Excel ของ supplier B 2 ค�
     { supplier_sku: 'B-778', name: 'MICHELIN 205/55R16', unit_price: '1,940', qty: '8' }, // 1) รหัส B ที่บันทึกไว้
     { supplier_sku: 'B-779', part_no: 'MI 225 45 17', manufacturer: 'Michelin', unit_price: '2300', qty: '4' }, // 2) ผู้ผลิต + เลขอะไหล่
     { supplier_sku: 'B-781', name: 'Michelin Primacy 4 ST 235/60R18', unit_price: '2400', qty: '2' }, // 3) ชื่อตรงในแคตตาล็อก
-    { supplier_sku: 'B-NEW-1', name: 'Valve cap chrome', part_no: 'VC-01', unit_price: '50', qty: '20' }, // 4) ไม่เจอ → สร้างเมื่อยืนยัน
+    { supplier_sku: 'B-NEW-1', name: 'Valve cap chrome', part_no: 'VC-01', detail: 'Chrome\nPower: 720W at 12V', unit_price: '50', qty: '20' }, // 4) ไม่เจอ → สร้างเมื่อยืนยัน
     { supplier_sku: 'B-NEW-2', name: 'Tyre bag', unit_price: '30', qty: '5' }, // 4) จับคู่เอง
   ];
   const dry = await ok('manager', 'post', `/suppliers/${PM.supB.id}/import`, { rows, dry_run: true });
@@ -1969,6 +1969,10 @@ test('PM-13,14: นำเข้าไฟล์ Excel ของ supplier B 2 ค�
   assert.equal(await count('ProductMaster'), before.masters + 1);
   const cap = r1.items.find((i) => i.row === 4);
   assert.match(cap.sku, /^TK-ACC-/);
+  // ช่องรายละเอียดในไฟล์ → สินค้าใหม่ + สินค้าแม่ (ขึ้นบรรทัดใหม่ได้)
+  const capRow = await m.Product.findByPk(cap.id);
+  assert.equal(capRow.description, 'Chrome\nPower: 720W at 12V');
+  assert.equal((await m.ProductMaster.findByPk(capRow.master_id)).description, 'Chrome\nPower: 720W at 12V');
   assert.equal(cap.supplier_code, 'B-NEW-1');
   assert.equal(cap.mpn, 'VC-01');
   assert.deepEqual(r1.items.map((i) => [i.row, i.qty, i.unit_price]), [[1, 8, '1940.00'], [2, 4, '2300.00'], [3, 2, '2400.00'], [4, 20, '50.00'], [5, 5, '30.00']]);
@@ -1977,9 +1981,11 @@ test('PM-13,14: นำเข้าไฟล์ Excel ของ supplier B 2 ค�
   assert.equal((await m.SupplierProductCode.findOne({ where: { supplier_id: PM.supB.id, variant_id: PM.v3.id } })).supplier_sku, 'B-780', 'รหัสเดิมไม่ถูกเขียนทับ');
   assert.equal((await m.SupplierProductCode.findOne({ where: { supplier_id: PM.supA.id, variant_id: PM.v1.id } })).supplier_sku, 'A-MI-20555', 'ไม่แตะ supplier อื่น');
   // นำเข้าไฟล์เดิมซ้ำ: แถวที่บันทึก mapping แล้วจับคู่ด้วยรหัส B → ไม่สร้างสินค้า/mapping ซ้ำ
+  rows[3].detail = 'changed in the file'; // นำเข้าซ้ำ: รายละเอียดของสินค้าที่มีอยู่แล้วต้องไม่ถูกแก้
   const dry2 = await ok('manager', 'post', `/suppliers/${PM.supB.id}/import`, { rows, dry_run: true });
   assert.deepEqual(dry2.rows.map((r) => r.match_by), ['supplier_code', 'supplier_code', 'name', 'supplier_code', null]);
   const r2 = await ok('manager', 'post', `/suppliers/${PM.supB.id}/import`, { rows, dry_run: false, mappings: [{ row: 5, variant_id: PM.v3.id }] });
+  assert.equal((await m.Product.findByPk(cap.id)).description, 'Chrome\nPower: 720W at 12V');
   assert.equal(r2.summary.created, 0);
   assert.equal(await count('Product'), before.variants + 1);
   assert.equal(await count('ProductMaster'), before.masters + 1);
