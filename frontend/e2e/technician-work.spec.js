@@ -81,7 +81,7 @@ test('whole job by tapping: inspect, report, start, timer, parts, test fail, fix
   let r = await api(request, 'POST', `/job-notes/${note.id}/estimate`, {}, 'sales');
   await p.reload();
   await expect(p.getByTestId('tw-findings')).toContainText('With customer');
-  await api(request, 'POST', `/jobs/${job.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: r.estimate_lines.map((l) => l.id), declined_ids: [] });
+  await api(request, 'POST', `/jobs/${job.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, confirm_zero: true, approved_ids: r.estimate_lines.map((l) => l.id), declined_ids: [] });
   await p.goto('/');
   await p.getByTestId('tech-todo').locator('article', { hasText: job.plate }).getByRole('link', { name: 'Start repair' }).click();
   await p.getByTestId('tw-main').click();

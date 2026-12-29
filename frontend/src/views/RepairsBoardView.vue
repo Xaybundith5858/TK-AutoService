@@ -59,7 +59,7 @@ const hasNeed = (j, k) => (k === MY_TURN.key ? !!j.my_turn : (j.attention || [])
 const shown = computed(() => {
   const s = q.value.trim().toLowerCase();
   return rows.value.filter((j) => (!mineOnly.value || mine(j)) && (!need.value || hasNeed(j, need.value))
-    && (!s || [j.number, j.vehicle?.plate, j.customer?.name, j.customer?.phone, j.symptom].some((x) => (x || '').toLowerCase().includes(s))));
+    && (!s || [j.number, j.vehicle?.plate, j.loose_items, j.customer?.name, j.customer?.phone, j.symptom].some((x) => (x || '').toLowerCase().includes(s))));
 });
 const byLane = computed(() => Object.fromEntries(LANES.map((l) => [l.key, shown.value.filter((j) => j.repair_status === l.key)])));
 // ตัวกรองแถวเดียว: เฉพาะเรื่องที่มีงานอยู่ (หรือที่เลือกไว้) เลื่อนข้างได้เมื่อไม่พอ
@@ -90,13 +90,13 @@ async function move(j, to) {
   if (to === 'ready' || to === 'delivered') { router.push(`/repairs/${j.id}?act=${to === 'ready' ? 'close' : 'handover'}`); return; }
   if (j.closed_at) { app.warn(t('err.BILL_CLOSED')); return; }
   const from = j.repair_status;
-  if (isBackward(from, to) && !(await app.confirm(t('rp.backTitle', { n: plateOf(j.vehicle), s: t(`rp.st.${to}`) }), t('rp.backText', { c: t(`rp.st.${from}`) }), true))) return;
+  if (isBackward(from, to) && !(await app.confirm(t('rp.backTitle', { n: plateOf(j), s: t(`rp.st.${to}`) }), t('rp.backText', { c: t(`rp.st.${from}`) }), true))) return;
   j.repair_status = to; // แสดงผลทันที ถ้า server ไม่ยอมคืนค่าเดิม
   try {
     const r = await api.post(`/jobs/${j.id}/repair-status`, { status: to });
     Object.assign(j, { repair_status: r.repair_status, status: r.status, started_at: r.started_at });
     load();
-    app.ok(t('rp.moved', { n: plateOf(j.vehicle), s: t(`rp.st.${to}`) }));
+    app.ok(t('rp.moved', { n: plateOf(j), s: t(`rp.st.${to}`) }));
   } catch (e) { j.repair_status = from; app.fail(e); }
 }
 const dragId = ref(null);
@@ -157,7 +157,7 @@ function onDrop(lane) {
           @dragstart="dragId = j.id" @dragend="dragId = null; overLane = ''" @click="router.push(`/repairs/${j.id}`)" @keydown.enter="router.push(`/repairs/${j.id}`)"
         >
           <div class="row1">
-            <span class="plate">{{ plateOf(j.vehicle) }}</span>
+            <span class="plate">{{ plateOf(j) }}</span>
             <v-spacer />
             <v-menu v-if="j.closed_at ? canHandover : canMove(j)" location="bottom end">
               <template #activator="{ props: p }">

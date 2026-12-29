@@ -5,6 +5,7 @@ import { syncQuery } from '../utils/routeQuery';
 import { useI18n } from 'vue-i18n';
 import { useDisplay } from 'vuetify';
 import api from '../api';
+import { withZeroConfirm } from '../utils/zeroPrice';
 import { useApp } from '../stores/app';
 import { thb, date } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
@@ -69,7 +70,7 @@ const doc = computed(() => {
 async function convert() {
   if (!(await app.confirm(t('sale.convertTitle'), t('sale.convertText')))) return;
   busy.value = true;
-  try { const o = await api.post(`/quotations/${view.value.q.id}/convert`, {}); app.ok(); router.push(`/orders/${o.id}`); } catch (e) { app.fail(e); } finally { busy.value = false; }
+  try { const o = await withZeroConfirm(app, t, (z) => api.post(`/quotations/${view.value.q.id}/convert`, z)); if (!o) return; app.ok(); router.push(`/orders/${o.id}`); } catch (e) { app.fail(e); } finally { busy.value = false; }
 }
 async function cancel() {
   if (!(await app.confirm(t('sale.cancelQuotation'), view.value.q.number, true))) return;

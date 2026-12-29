@@ -25,12 +25,14 @@ export const NEEDS = [
   { key: 'pending_parts', tone: 'info', icon: 'mdi-package-variant', hideIn: 'awaiting_parts' },
   { key: 'qc_pending', tone: 'warning', icon: 'mdi-shield-search', card: false },
   { key: 'qc_failed', tone: 'error', icon: 'mdi-shield-alert-outline', card: false },
+  { key: 'handover_approval', tone: 'error', icon: 'mdi-gavel' },
   { key: 'ready', tone: 'success', icon: 'mdi-car-key', card: false },
   { key: 'overdue', tone: 'error', icon: 'mdi-alarm', card: false },
 ];
 export const cardNeeds = (j) => NEEDS.filter((x) => x.card !== false && x.hideIn !== j.repair_status && (j.attention || []).includes(x.key));
 
-export const plateOf = (v) => v?.plate || '–';
+/** ชื่อเรียกงาน: ทะเบียนรถ · รับเฉพาะชิ้นส่วน (C96) = ของที่ลูกค้าถอดมา */
+export const plateOf = (j) => j?.vehicle?.plate || j?.loose_items || '–';
 export const carOf = (v) => (v ? [v.brand, v.model, v.year].filter(Boolean).join(' ') : '');
 
 /** เวลาที่รถอยู่ในร้านแบบสั้น (นาที / ชม. / วัน) */

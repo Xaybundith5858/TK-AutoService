@@ -12,6 +12,8 @@ const checks = require('../services/checkService');
 const flow = require('../services/repairFlowService');
 const techWork = require('../services/technicianWorkService');
 const partRequests = require('../services/partRequestService');
+const injectors = require('../services/injectorService');
+const leave = require('../services/handoverService');
 const notifications = require('../services/notificationService');
 const finance = require('../services/financeService');
 const accounts = require('../services/accountService');
@@ -143,6 +145,14 @@ module.exports = {
     }
     try {
       return hideJob(req, await jobs.get(await estimate.approve(id(req), data, req.file ? uploadUrl(req.file) : null, req.user), req.user));
+    } catch (e) { if (req.file) removeUpload(req.file.path); throw e; }
+  },
+  saveInjectors: async (req) => hideJob(req, await jobs.get(await injectors.save(id(req), req.body, req.user), req.user)),
+  requestHandover: async (req) => hideJob(req, await jobs.get(await leave.request(id(req), req.body, req.user), req.user)),
+  decideHandover: async (req) => hideJob(req, await jobs.get(await leave.decide(id(req), req.body, req.user), req.user)),
+  acknowledgeRisk: async (req) => {
+    try {
+      return hideJob(req, await jobs.get(await leave.acknowledge(id(req), req.body, req.file ? uploadUrl(req.file) : null, req.user), req.user));
     } catch (e) { if (req.file) removeUpload(req.file.path); throw e; }
   },
   waiveDeposit: async (req) => hideJob(req, await jobs.get(await estimate.waiveDeposit(id(req), req.body, req.user), req.user)),

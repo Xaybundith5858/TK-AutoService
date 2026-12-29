@@ -79,7 +79,7 @@ const counts = computed(() => ({
     <section v-if="todo.length" class="todo" :aria-label="$t('home.todo')" data-testid="tech-todo">
       <article v-for="j in todo" :key="j.id" class="card tcard" :class="{ run: j.my_running }">
         <div class="t-top">
-          <div class="min-w-0"><div class="plate big">{{ plateOf(j.vehicle) }}</div><div class="small muted ell">{{ carOf(j.vehicle) }}</div></div>
+          <div class="min-w-0"><div class="plate big">{{ plateOf(j) }}</div><div class="small muted ell">{{ carOf(j.vehicle) }}</div></div>
           <span v-if="j.my_running" class="chip tone-success num"><v-icon icon="mdi-timer-play-outline" size="16" /> {{ elapsed(j) }}</span>
           <span v-else-if="j.qc_state === 'fail'" class="chip tone-error"><v-icon icon="mdi-alert" size="16" /> {{ $t('ck.board.fail') }}</span>
           <span v-else class="chip" :class="j.can_start ? 'tone-success' : `tone-${laneOf(j.repair_status)?.tone}`">{{ j.can_start ? $t('home.canStart') : $t(`rp.st.${j.repair_status}`) }}</span>
@@ -100,7 +100,7 @@ const counts = computed(() => ({
       <router-link v-for="j in waiting" :key="j.id" :to="`/repairs/${j.id}`" class="job" :class="{ late: late(j) }">
         <div class="job-main">
           <div class="job-top">
-            <span class="plate">{{ plateOf(j.vehicle) }}</span>
+            <span class="plate">{{ plateOf(j) }}</span>
             <span class="chips">
               <span class="chip" :class="`tone-${laneOf(j.repair_status)?.tone}`">{{ $t(`rp.st.${j.repair_status}`) }}</span>
               <span v-if="j.qc_state" class="chip" :class="`tone-${QC_TONE[j.qc_state]}`"><v-icon icon="mdi-clipboard-check-outline" size="14" /> {{ $t(`ck.board.${j.qc_state}`) }}</span>

@@ -11,6 +11,7 @@ import RepairChecks from './RepairChecks.vue';
 import FindingDialog from './FindingDialog.vue';
 import FindingDetails from './FindingDetails.vue';
 import UnsafeBanner from './UnsafeBanner.vue';
+import InjectorTests from './InjectorTests.vue';
 import PickTiles from './PickTiles.vue';
 
 const props = defineProps({ job: { type: Object, required: true }, systems: { type: Array, default: () => [] }, startBlock: { type: String, default: '' }, uploading: { type: String, default: '' } });
@@ -68,7 +69,7 @@ const checks = computed(() => (j.value.checks || []).filter((c) => c.kind === 'i
 const inspected = computed(() => checks.value.some((c) => c.status === 'done') && !checks.value.some((c) => c.status === 'draft'));
 const sysNames = computed(() => (j.value.system_ids || []).map((id) => locName(props.systems.find((s) => s.id === id), locale.value)).filter(Boolean));
 
-const move = (to) => run('main', () => api.post(`/jobs/${j.value.id}/repair-status`, { status: to }), t('rp.moved', { n: plateOf(j.value.vehicle), s: t(`rp.st.${to}`) }));
+const move = (to) => run('main', () => api.post(`/jobs/${j.value.id}/repair-status`, { status: to }), t('rp.moved', { n: plateOf(j.value), s: t(`rp.st.${to}`) }));
 /** ปุ่มหลักปุ่มเดียวของขั้นนี้ */
 const main = computed(() => {
   if (stage.value === 'inspect' || stage.value === 'wait') {
@@ -173,7 +174,7 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
   <div class="tw" data-testid="tech-work">
     <header class="tw-top">
       <v-btn icon="mdi-arrow-left" variant="text" size="44" to="/" :aria-label="$t('c.back')" />
-      <div class="min0"><h1 class="plate">{{ plateOf(j.vehicle) }}</h1><div class="muted sm">{{ carOf(j.vehicle) }}<template v-if="j.odometer_in != null"> · {{ num(j.odometer_in) }} km</template> · <span class="nw">{{ j.number }}</span></div></div>
+      <div class="min0"><h1 class="plate">{{ plateOf(j) }}</h1><div class="muted sm">{{ carOf(j.vehicle) }}<template v-if="j.odometer_in != null"> · {{ num(j.odometer_in) }} km</template> · <span class="nw">{{ j.number }}</span></div></div>
       <v-btn variant="text" height="44" prepend-icon="mdi-information-outline" data-testid="tw-full" @click="$emit('full')">{{ $t('tw.details') }}</v-btn>
     </header>
     <div class="all">
@@ -182,6 +183,7 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
     </ol>
 
     <UnsafeBanner :job="j" class="mt-3" />
+    <div v-if="j.handover?.required && j.handover.state !== 'needed'" class="sm mt-2" data-testid="tw-handover">{{ $t('hv.title') }}: <b>{{ $t(`hv.st.${j.handover.ack ? 'ready' : j.handover.state}`) }}</b></div>
     </div>
     <div class="cols">
     <div class="col">
@@ -194,6 +196,8 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
       <div class="gr">{{ nameOf(forgot.estimate_line_id) }}<div class="sm muted">{{ $t('tw.forgot') }}</div></div>
       <v-btn variant="tonal" height="44" @click="openHours(forgot.estimate_line_id)">{{ $t('jn.add.hours') }}</v-btn>
     </div>
+
+    <InjectorTests v-if="stage !== 'inspect' && stage !== 'wait'" :job="j" :systems="systems" @changed="$emit('changed', $event)" />
 
     <!-- ກວດ / ລໍຖ້າລູກຄ້າ -->
     <template v-if="stage === 'inspect' || stage === 'wait'">
@@ -213,6 +217,7 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
         <h2 class="lb">{{ $t('tw.tasks') }}</h2>
         <div v-for="l in lines" :key="l.id" class="ln item"><div class="gr">{{ l.description }}<span v-if="l.line_type !== 'labor'" class="muted"> × {{ num(l.qty) }}</span></div><span class="chip" :class="`tone-${{ pending: 'warning', approved: 'success', declined: 'neutral' }[l.status]}`">{{ $t(`est.status.${l.status}`) }}</span></div>
       </section>
+      <InjectorTests :job="j" :systems="systems" @changed="$emit('changed', $event)" />
       <RepairChecks ref="checkRef" part="inspect" :job="j" @changed="$emit('changed', $event)" />
     </template>
 

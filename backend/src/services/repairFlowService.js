@@ -1,7 +1,7 @@
 // งานซ่อม W-1/W-2: ป้าย "รออะไรอยู่" บนกระดาน/Dashboard, ส่ง QC, บันทึกของช่างระหว่างซ่อม, ประวัติทั้งหมดของงาน
 const Decimal = require('decimal.js');
 const {
-  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobCheck, JobNote, JobNotePart, JobNoteUrgency, URGENCY, JobPartRequest, JobWorkLog, RepairProblem, RepairSystem, Product, Notification, AuditLog, User,
+  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobCheck, JobNote, JobNotePart, JobNoteUrgency, URGENCY, JobPartRequest, JobWorkLog, RepairProblem, RepairSystem, Product, Notification, AuditLog, User, JobHandoverDecision,
 } = require('../models');
 const { bad, conflict, notFound, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
@@ -10,7 +10,7 @@ const common = require('./commonService');
 const { notifyJob } = require('./notificationService');
 
 // ลำดับ = ลำดับที่แสดงบนกระดานและ Dashboard
-const NEEDS = ['pending_quote', 'pending_approval', 'pending_deposit', 'pending_parts', 'qc_pending', 'qc_failed', 'ready', 'overdue'];
+const NEEDS = ['pending_quote', 'pending_approval', 'pending_deposit', 'pending_parts', 'qc_pending', 'qc_failed', 'handover_approval', 'ready', 'overdue'];
 const NOTE_KINDS = ['work', 'finding', 'hours'];
 const MAX_PARTS = 30; // อะไหล่ต่อปัญหา (C89)
 const LOCATIONS = ['front_left', 'front_right', 'rear_left', 'rear_right', 'engine_bay', 'underbody', 'cabin', 'body']; // ตำแหน่งบนตัวรถ
@@ -32,6 +32,7 @@ async function attention(rows, qcStates) {
   ]);
   const F = groupBy(found, 'job_id'); // ช่างแจ้งปัญหาแล้ว (ร้านที่ไม่ใช้ใบตรวจ) · ใช้เฉพาะตอนใบเสนอราคายังไม่มีรายการซ่อม
   const L = groupBy(lines, 'job_id'); const C = groupBy(checks, 'job_id'); const R = groupBy(reqs, 'job_id');
+  const waiting = await require('./handoverService').waitingIds(jobs); // C97
   const now = Date.now();
   const estimate = require('./repairEstimateService');
   for (const j of jobs) {
@@ -40,6 +41,7 @@ async function attention(rows, qcStates) {
     const done = new Set((C.get(j.id) || []).map((c) => c.kind));
     const diag = ls.filter((l) => l.is_diagnosis);
     const work = ls.filter((l) => !l.is_diagnosis);
+    if (waiting.has(j.id)) need.add('handover_approval');
     if (j.closed_at) need.add('ready');
     else {
       // ตรวจเสร็จแล้วแต่ยังไม่มีรายการซ่อมในใบเสนอราคา · มีค่ากวดวิเคราะที่อนุมัติ = รอผลกวดวิเคราะก่อน
@@ -72,10 +74,10 @@ async function dashboard(withExceptions) {
   if (withExceptions) {
     const rows = [];
     for (const j of jobs) {
-      const car = j.vehicle?.plate || [j.vehicle?.brand, j.vehicle?.model].filter(Boolean).join(' ');
+      const car = j.vehicle?.plate || [j.vehicle?.brand, j.vehicle?.model].filter(Boolean).join(' ') || j.loose_items || '';
       const add = (type, extra = {}) => rows.push({ type, job_id: j.id, number: j.number, car, ...extra });
       const n = need.get(j.id) || [];
-      for (const k of ['pending_deposit', 'qc_failed', 'overdue']) if (n.includes(k)) add(k);
+      for (const k of ['pending_deposit', 'qc_failed', 'handover_approval', 'overdue']) if (n.includes(k)) add(k);
       if (j.deposit_waived_at && !j.closed_at) add('deposit_waived', { reason: j.deposit_waive_reason, by: j.waived_by?.full_name || null, at: j.deposit_waived_at });
     }
     out.exceptions = rows.slice(0, 50);
@@ -84,12 +86,12 @@ async function dashboard(withExceptions) {
   return out;
 }
 
-async function lockOpen(id, t) {
+async function lockOpen(id, t, billedOk = false) {
   const job = await JobOrder.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
   if (!job) throw notFound('Job order');
   if (job.job_type !== 'repair') throw conflict('JOB_TYPE', 'Not a repair job');
   if (['delivered', 'cancelled'].includes(job.repair_status)) throw conflict('JOB_CLOSED', `Job is ${job.repair_status}`);
-  if (job.closed_at) throw conflict('BILL_CLOSED', 'The bill is already closed');
+  if (job.closed_at && !billedOk) throw conflict('BILL_CLOSED', 'The bill is already closed');
   return job;
 }
 /** ช่างในงาน หรือผู้จัดการ/เจ้าของ (งานลงมือ — ฝ่ายขายทำแทนไม่ได้) */
@@ -239,7 +241,8 @@ function urgencyFields(data) {
 /** C87: เปลี่ยนความด่วน (ช่างในงาน / ผู้จัดการ) · เข้าหรือออกจาก "ห้ามขับ" ต้องมีเหตุผล · ประวัติเพิ่มอย่างเดียว ไม่แตะราคา/การอนุมัติ */
 function setUrgency(noteId, data, user) {
   return tx(null, async (t) => {
-    const { job, note } = await lockNote(noteId, t);
+    // ปิดบิลแล้วแต่รถยังอยู่: ผู้จัดการแก้ความด่วนได้ (เช่น แก้แล้วในใบงานใหม่ C97)
+    const { job, note } = await lockNote(noteId, t, can(user.role, 'jobs.approve'));
     await assertHandsOn(job, user, t);
     if (note.kind !== 'finding') throw conflict('NOT_A_FINDING', 'Only problems have an urgency');
     const next = urgencyFields(data);
@@ -247,6 +250,7 @@ function setUrgency(noteId, data, user) {
     if (next.severity === note.severity && next.severity_reason === note.severity_reason) return job.id; // กดซ้ำ
     if (note.severity === 'critical' && !reason) throw bad('REQUIRED', 'Say why the car is safe now', { field: 'severity_reason' });
     const from = note.severity;
+    if (from === 'critical') await assertNotInReview(job, user, t);
     await note.update(next, { transaction: t });
     await JobNoteUrgency.create({ note_id: note.id, from_level: from, to_level: next.severity, reason, user_id: user.id }, { transaction: t });
     await common.audit(user, 'note_urgency', 'job_order', job.id, { id: note.id, note: note.text, from, to: next.severity, reason }, t);
@@ -264,10 +268,16 @@ function unsafeOf(notes, lines, qcPass) {
   }).map((n) => ({ note_id: n.id, text: n.text, reason: n.severity_reason }));
 }
 
-async function lockNote(noteId, t) {
+/** C97: เรื่องถึงผู้จัดการแล้ว ช่างลดระดับ/ลบเรื่องห้ามขับเองไม่ได้ (เลี่ยงคำสั่ง) */
+async function assertNotInReview(job, user, t) {
+  if (can(user.role, 'jobs.approve')) return;
+  if (await JobHandoverDecision.count({ where: { job_id: job.id }, transaction: t })) throw forbidden('HANDOVER_IN_REVIEW', 'A manager is deciding on this car; only a manager can change this');
+}
+
+async function lockNote(noteId, t, billedOk = false) {
   const found = await JobNote.findByPk(noteId, { transaction: t });
   if (!found) throw notFound('Note');
-  const job = await lockOpen(found.job_id, t);
+  const job = await lockOpen(found.job_id, t, billedOk);
   const note = await JobNote.findByPk(noteId, { transaction: t, lock: t.LOCK.UPDATE });
   if (note.voided_at) throw conflict('NOTE_VOIDED', 'Already cancelled');
   return { job, note };
@@ -282,6 +292,7 @@ function voidNote(noteId, user) {
     const { job, note } = await lockNote(noteId, t);
     if (note.user_id !== user.id && !can(user.role, 'jobs.approve')) throw forbidden('FORBIDDEN', 'Only the writer or a manager can cancel this note');
     if (note.kind === 'finding' && await inEstimate(note, t)) throw conflict('ALREADY_IN_ESTIMATE', 'Remove it from the estimate instead'); // ใบเสนอราคาอ้างถึงอยู่
+    if (note.severity === 'critical') await assertNotInReview(job, user, t);
     await note.update({ voided_at: new Date(), voided_by: user.id }, { transaction: t });
     await common.audit(user, 'note_void', 'job_order', job.id, { id: note.id, note: note.text, ...(note.hours ? { hours: note.hours } : {}) }, t);
     return job.id;

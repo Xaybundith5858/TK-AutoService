@@ -1461,11 +1461,11 @@ test('ชุด B: DOT/ล็อตตอนรับ, อายุสต็อ�
   const svc = (await ok('owner', 'get', '/services')).rows[0];
   const late = await ok('sales', 'post', '/jobs', {
     scheduled_at: `${yesterday}T09:00:00+07:00`, technician_ids: [S.technicianId],
-    order: { customer_id: S.cust.id, items: [{ item_type: 'service', service_id: svc.id, qty: 1 }] },
+    order: { customer_id: S.cust.id, confirm_zero: true, items: [{ item_type: 'service', service_id: svc.id, qty: 1 }] },
   });
   const onTime = await ok('sales', 'post', '/jobs', {
     scheduled_at: `${today}T09:00:00+07:00`, technician_ids: [S.technicianId],
-    order: { customer_id: S.cust.id, items: [{ item_type: 'service', service_id: svc.id, qty: 1 }] },
+    order: { customer_id: S.cust.id, confirm_zero: true, items: [{ item_type: 'service', service_id: svc.id, qty: 1 }] },
   });
   const od = (await ok('manager', 'get', '/jobs?overdue=1&limit=100')).rows.map((j) => j.id);
   assert.ok(od.includes(late.id) && !od.includes(onTime.id), JSON.stringify(od));

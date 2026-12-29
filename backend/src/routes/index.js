@@ -192,6 +192,11 @@ r.post('/jobs/:id/part-issues', need('jobs.approve', 'jobs.work', 'stock.manage'
 r.post('/jobs/:id/repair-close', need('jobs.manage'), h(oc.closeRepair));
 r.post('/jobs/:id/handover', need('jobs.manage', 'sales.manage'), h(oc.handover));
 r.post('/jobs/:id/return', need('jobs.manage', 'sales.manage'), h(oc.returnCar)); // A / RQ-28 ส่งรถคืนไม่ซ่อม
+// C95 ใบทดสอบหัวฉีด (ช่างในงาน/ผู้จัดการ) · C97 รถห้ามขับ: ขอ → ผู้จัดการตัดสิน → ลูกค้ารับทราบ
+r.put('/jobs/:id/injectors', need('jobs.work', 'jobs.approve'), h(oc.saveInjectors));
+r.post('/jobs/:id/handover-request', need('jobs.manage', 'sales.manage'), h(oc.requestHandover));
+r.post('/jobs/:id/handover-decision', need('jobs.approve'), h(oc.decideHandover));
+r.post('/jobs/:id/risk-ack', need('jobs.manage', 'sales.manage'), upload, h(oc.acknowledgeRisk));
 crudRoutes('/deposit-rules', 'depositRules', ['jobs.view', 'products.manage'], ['settings.manage']);
 // R-5: ใบตรวจรถ (ผู้จัดการใบงาน/ช่างในงาน) + QC (RQ-19 ตรวจสิทธิ์ละเอียดใน checkService) · เพิ่มเข้าใบประเมิน = ผู้จัดการใบงาน
 r.post('/jobs/:id/checks', need('jobs.manage', 'jobs.work', 'jobs.approve'), h(oc.startCheck));

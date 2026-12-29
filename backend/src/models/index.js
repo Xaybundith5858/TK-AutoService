@@ -474,6 +474,7 @@ const JobOrder = def('JobOrder', 'job_orders', {
   fuel_level: { type: T.TINYINT, allowNull: true }, // น้ำมันในถัง 0–4 (เต็ม = 4)
   symptom: { type: T.TEXT }, belongings: str(255), promised_at: { type: T.DATE },
   system_ids: { type: T.JSON, allowNull: true }, // ระบบงานซ่อม (repair_systems.id)
+  loose_items: str(255), // C96: รับเฉพาะชิ้นส่วนที่ถอดมาแล้ว ไม่มีรถ (vehicle_id ว่าง) เช่น ຫົວສີດ Denso 4 ຫົວ
   // RQ-1: มัดจำไม่ครบ ผู้จัดการอนุญาตให้เริ่มซ่อมได้ (บันทึกผู้อนุญาต เวลา เหตุผล) · RQ-7: เวลาที่รถพร้อมรับ (นับวันรอรับ)
   deposit_waived_by: fk(), deposit_waived_at: { type: T.DATE }, deposit_waive_reason: str(255), ready_at: { type: T.DATE },
   qc_requested_at: { type: T.DATE, allowNull: true }, qc_requested_by: fk(), // W-1: ช่างแจ้ง "ซ่อมแล้ว ส่ง QC"
@@ -485,6 +486,7 @@ const JobOrder = def('JobOrder', 'job_orders', {
 }, { indexes: [{ fields: ['scheduled_at'] }, { name: 'job_orders_job_type_repair_status', fields: ['job_type', 'repair_status'] }] });
 const RepairSystem = def('RepairSystem', 'repair_systems', {
   name: { type: T.STRING(100), allowNull: false, unique: true }, name_th: str(100), name_en: str(100), is_active: bool(),
+  injector_test: bool(false), // C95: งานระบบนี้มีใบทดสอบหัวฉีดทีละหัว
 });
 // ใบประเมินราคางานซ่อม (R-2): บรรทัดรออนุมัติ → อนุมัติ (เข้าบิล) / ไม่อนุมัติ · round = ครั้งที่ประเมิน (ซ่อมเพิ่ม = รอบใหม่)
 // labor = ค่าแรง (เหมา: qty 1 · ชั่วโมง: qty = ชั่วโมง ทศนิยม 2) · part = อะไหล่ร้าน · customer_part = ลูกค้าเอามา ราคา 0 ไม่ประกันชิ้น (R3, RQ-4)
@@ -573,7 +575,7 @@ const JobPhoto = def('JobPhoto', 'job_photos', {
 // R-5 (RQ-16…23): ใบตรวจรถ (ฟรี) + QC · รายการตั้งในข้อมูลหลัก · ผลเก็บสแนปช็อตชื่อ/หมวด/หน่วย ณ วันตรวจ
 const CHECK_STATUSES = ['good', 'watch', 'critical', 'not_checked', 'pass', 'fail', 'na'];
 const CheckItem = def('CheckItem', 'check_items', {
-  kind: { type: T.ENUM('inspection', 'qc'), allowNull: false }, group_name: str(100), name: str(150, false), name_th: str(150), name_en: str(150),
+  kind: { type: T.ENUM('inspection', 'qc', 'injector'), allowNull: false }, group_name: str(100), name: str(150, false), name_th: str(150), name_en: str(150),
   unit: str(20), repair_system_id: fk(), sort: qty(), is_active: bool(),
 }, { indexes: [{ fields: ['kind', 'is_active'] }] });
 const JobCheck = def('JobCheck', 'job_checks', {
@@ -592,6 +594,19 @@ const JobCheckResult = def('JobCheckResult', 'job_check_results', {
   note: str(255), photo_path: str(255), copied: bool(false), na_reason: str(30), // W-2: เหตุผลที่ไม่ได้ตรวจ
   estimate_line_id: fk(), assignee_id: fk(), action: str(255), // F / RQ-29: QC ไม่ผ่าน — รายการงาน / ช่างที่ต้องแก้ / วิธีแก้ (ไม่บังคับ)
 }, { indexes: [{ fields: ['check_id'] }] });
+// C95 ใบทดสอบหัวฉีด: 1 แถวต่อหัว + ผลก่อน/หลังซ่อมอย่างละ 1 แถว · readings เก็บชื่อจุดทดสอบ ณ วันนั้น
+const JobInjector = def('JobInjector', 'job_injectors', {
+  job_id: fk(false), position: { type: T.INTEGER, allowNull: false }, brand: str(60), part_no: str(60), serial: str(80), user_id: fk(),
+}, { indexes: [{ unique: true, fields: ['job_id', 'position'] }] });
+const JobInjectorTest = def('JobInjectorTest', 'job_injector_tests', {
+  injector_id: fk(false), phase: { type: T.ENUM('before', 'after'), allowNull: false }, result: { type: T.ENUM('pass', 'repair', 'replace'), allowNull: true },
+  readings: { type: T.JSON }, note: str(255), user_id: fk(),
+}, { indexes: [{ unique: true, fields: ['injector_id', 'phase'] }] });
+// C97 ส่งมอบรถที่ยังห้ามขับ (เพิ่มอย่างเดียว): ขอ / อนุญาต / ไม่อนุญาต / ลูกค้ารับทราบ · risks = ปัญหา ณ ตอนนั้น
+const JobHandoverDecision = def('JobHandoverDecision', 'job_handover_decisions', {
+  job_id: fk(false), kind: { type: T.ENUM('requested', 'approved', 'refused', 'acknowledged'), allowNull: false },
+  reason: str(500), risks: { type: T.JSON, allowNull: false }, warning: { type: T.TEXT }, person: str(150), evidence_path: str(255), user_id: fk(false),
+}, { updatedAt: false, indexes: [{ fields: ['job_id'] }] });
 const Warranty = def('Warranty', 'warranties', {
   job_id: fk(false), order_item_id: fk(), customer_id: fk(), vehicle_id: fk(),
   description: str(255, false), start_date: { type: T.DATEONLY, allowNull: false }, end_date: { type: T.DATEONLY, allowNull: true }, // ว่าง = ไม่จำกัดวัน (ประกัน กม. อย่างเดียว)
@@ -804,6 +819,9 @@ link(JobNote, JobOrder, 'job_id', 'job', 'notes');
 link(JobNote, User, 'user_id', 'user');
 link(JobNote, Product, 'product_id', 'product');
 link(JobNotePart, JobNote, 'note_id', 'note', 'parts');
+link(JobInjectorTest, JobInjector, 'injector_id', 'injector', 'tests');
+link(JobInjectorTest, User, 'user_id', 'user');
+link(JobHandoverDecision, User, 'user_id', 'user');
 link(JobNotePart, Product, 'product_id', 'product');
 link(JobNoteUrgency, JobNote, 'note_id', 'note', 'urgency_log');
 link(JobNoteUrgency, User, 'user_id', 'user');
@@ -921,6 +939,6 @@ module.exports = {
   Rfq, RfqItem, RfqSupplier, SupplierQuote, SupplierQuoteItem, PoItemLink, GoodsReceiptIssue,
   Quotation, QuotationItem, SalesOrder, SalesOrderItem, Delivery, DeliveryItem, Payment, PaymentLine, Installment, SalesReturn, SalesReturnItem, ItemSerial,
   JobOrder, JobTechnician, JobPhoto, Warranty, RepairSystem, JobEstimateLine, JobApproval, DepositRule, JobPartIssue, JobPartRequest, JobNote, JobNotePart, JobNoteUrgency, URGENCY, JobWorkLog, RepairProblem, Notification,
-  CheckItem, JobCheck, JobCheckResult, CHECK_STATUSES,
+  CheckItem, JobCheck, JobCheckResult, CHECK_STATUSES, JobInjector, JobInjectorTest, JobHandoverDecision,
   FinanceCategory, FinanceEntry, CashTransaction, FinancialAccount, AccountTransfer,
 };

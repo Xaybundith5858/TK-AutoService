@@ -4,6 +4,7 @@ import { ref, computed, watch, onMounted, nextTick } from 'vue';
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
+import { withZeroConfirm, noPrice } from '../utils/zeroPrice';
 import { useApp } from '../stores/app';
 import { thb, today, date, locName, fromLocalInput, newRef } from '../utils/format';
 import PageHeader from '../components/PageHeader.vue';
@@ -235,13 +236,15 @@ async function save(approve = false) {
   try {
     if (props.mode === 'quotation') {
       const body = payload();
-      const r = await api.post('/quotations', { ...body, quote_date: orderDate.value, valid_until: validUntil.value || null });
+      const r = await withZeroConfirm(app, t, (z) => api.post('/quotations', { ...body, ...z, quote_date: orderDate.value, valid_until: validUntil.value || null }));
+      if (!r) return;
       app.ok();
       clearDraft();
       router.push({ name: 'quotations', query: { open: r.id } });
     } else if (props.mode === 'job') {
       if (openJobs.value.length && !(await app.confirm(t('job.openDupTitle'), t('job.openDupText', { n: openJobNos.value })))) return;
-      const r = await api.post('/jobs', { scheduled_at: fromLocalInput(scheduledAt.value), technician_ids: technicianIds.value, note: note.value || null, order: payload() });
+      const r = await withZeroConfirm(app, t, (z) => api.post('/jobs', { scheduled_at: fromLocalInput(scheduledAt.value), technician_ids: technicianIds.value, note: note.value || null, order: payload(z) }));
+      if (!r) return;
       app.ok();
       clearDraft();
       router.push({ name: 'job', params: { id: r.id } });
@@ -250,7 +253,8 @@ async function save(approve = false) {
       // บิลสั่งจองไม่รับมัดจำได้ แต่ถามก่อน (D55)
       if (!deliverNow.value && !pays.length && canPay && total.value > 0
         && !(await app.confirm(t('pay.noDepositTitle'), t('pay.noDepositText', { a: thb(total.value) }), false, { ok: t('pay.noDepositOk'), cancel: t('pay.noDepositBack') }))) return;
-      const r = await api.post('/sales-orders', payload({ deliver_now: deliverNow.value, payments: pays, approve_credit: approve, change_currency: payCurrency(pays), client_ref: clientRef }));
+      const r = await withZeroConfirm(app, t, (z) => api.post('/sales-orders', payload({ deliver_now: deliverNow.value, payments: pays, approve_credit: approve, change_currency: payCurrency(pays), client_ref: clientRef, ...z })));
+      if (!r) return;
       app.ok();
       clearDraft();
       router.push({ name: 'order', params: { id: r.id } });
@@ -446,7 +450,7 @@ onBeforeRouteLeave(async () => {
             <div v-else-if="q && !searching" class="results"><div class="result muted">{{ $t('c.empty') }}</div></div>
           </div>
           <v-autocomplete
-            v-model="pickService" :items="services" :item-title="(s) => locName(s, locale)" return-object :label="$t('sale.addService')"
+            v-model="pickService" :items="services" :item-title="(s) => `${locName(s, locale)}${s.is_diagnosis ? ` · ${$t('sv.diag')}` : ''}${noPrice(s) ? ` · ${$t('zp.none')}` : ''}`" return-object :label="$t('sale.addService')"
             prepend-inner-icon="mdi-wrench-outline" class="svc"
           />
         </div>

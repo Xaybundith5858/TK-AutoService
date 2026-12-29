@@ -52,8 +52,9 @@ async function turns(rows, qc, need, user, runningJobId) {
       || (j.repair_status === 'repairing' && !j.qc_requested_at && !toClose && !['draft', 'fixed'].includes(q))
       || !!j.get('can_start')
       || (j.repair_status === 'inspecting' && !waitsQuote(n)));
-    const counter = noTech || waitsQuote(n) || n.includes('ready') || toClose;
-    const check = noTech || n.includes('pending_quote') || n.includes('pending_deposit') || n.includes('qc_pending');
+    const decide = n.includes('handover_approval'); // C97: รถห้ามขับ รอผู้จัดการ — หน้าร้านยังทำอะไรไม่ได้
+    const counter = noTech || waitsQuote(n) || (n.includes('ready') && !decide) || toClose;
+    const check = noTech || n.includes('pending_quote') || n.includes('pending_deposit') || n.includes('qc_pending') || decide;
     if (hands || (front && counter) || (boss && (check || (!sales && counter))) || ((store || (boss && !warehouse)) && requested.has(j.id))) out.add(j.id);
   }
   return out;

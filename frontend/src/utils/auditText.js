@@ -58,5 +58,13 @@ export function auditDetail(item, t, te) {
   if (d.description && !['part_issue', 'part_return'].includes(item.action)) out.push(d.description);
   if (d.reason) out.push(`${t('c.reason')}: ${te(`ret.reason.${d.reason}`) ? t(`ret.reason.${d.reason}`) : d.reason}`);
   if (d.note) out.push(d.note);
+  if (Array.isArray(d.zero_price)) out.push(`${t('zp.free')}: ${d.zero_price.join(', ')}`); // C93
+  if (Array.isArray(d.risks)) out.push(d.risks.join(', ')); // C97
+  if (d.person) out.push(d.person);
+  if (d.unsafe === true) out.push(t('au.stillUnsafe'));
+  if (Array.isArray(d.injectors)) out.push(d.injectors.map((x) => { // C95
+    const res = ['before', 'after'].filter((p) => x[p]).map((p) => `${t(`inj.${p}`)} ${x[p].after?.result ? t(`inj.r.${x[p].after.result}`) : '–'}`);
+    return [t('inj.n', { n: x.position }), x.removed ? t('c.remove') : '', ...res].filter(Boolean).join(' ');
+  }).join(', '));
   return out.join(' · ');
 }

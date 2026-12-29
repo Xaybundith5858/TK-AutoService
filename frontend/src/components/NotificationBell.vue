@@ -13,6 +13,7 @@ const ICON = {
   deposit_waived: ['mdi-account-key-outline', 'warning'], finding: ['mdi-alert-circle-outline', 'warning'], parts_requested: ['mdi-package-variant', 'warning'],
   parts_issued: ['mdi-package-variant-closed-check', 'success'], parts_rejected: ['mdi-package-variant-remove', 'error'], qc_ready: ['mdi-shield-search', 'warning'],
   test_passed: ['mdi-car-cog', 'success'], qc_failed: ['mdi-shield-alert-outline', 'error'], qc_passed: ['mdi-shield-check-outline', 'success'], ready: ['mdi-car-key', 'success'],
+  handover_approval: ['mdi-gavel', 'error'], handover_approved: ['mdi-account-check-outline', 'warning'], handover_refused: ['mdi-close-octagon-outline', 'error'],
 };
 const app = useApp();
 const route = useRoute();

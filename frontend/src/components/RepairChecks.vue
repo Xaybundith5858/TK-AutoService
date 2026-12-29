@@ -231,7 +231,7 @@ function openPrintDiag(c) {
   lastPrint = () => openPrintDiag(c);
   printDoc.value = {
     title: dt('dg.title'), number: j.value.number,
-    party: { label: dt('doc.signCustomer'), name: j.value.customer?.name, lines: [j.value.customer?.phone, [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' · ')] },
+    party: { label: dt('doc.signCustomer'), name: j.value.customer?.name, lines: [j.value.customer?.phone, [plateOf(j.value), carOf(j.value.vehicle)].filter(Boolean).join(' · ')] },
     meta: [[dt('c.date'), dateTime(c.done_at || c.updated_at)], [dt('ck.inspector'), c.inspector?.full_name || '']],
     columns: [{ key: 'status', title: dt('ck.result') }, { key: 'item', title: dt('dg.recItem') }, { key: 'note', title: dt('c.note') }],
     rows: c.results.map((r) => ({ status: dt(`ck.st.${r.status}`), item: r.name, note: r.note || '' })),
@@ -242,7 +242,7 @@ function openPrintDiag(c) {
 function sendDiagWhatsApp() {
   const c = dgDone.value;
   const rows = dgRecs.value.map((r) => `• ${t(`ck.st.${r.status}`)}: ${r.name}${r.note ? ` — ${r.note}` : ''}`);
-  const text = [app.settings?.shop_name || '', t('dg.waGreeting', { no: j.value.number, car: [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' ') }), '',
+  const text = [app.settings?.shop_name || '', t('dg.waGreeting', { no: j.value.number, car: [plateOf(j.value), carOf(j.value.vehicle)].filter(Boolean).join(' ') }), '',
     `${t('dg.findings')}: ${c.findings || ''}`, ...(c.root_cause ? [`${t('dg.rootCause')}: ${c.root_cause}`] : []), ...(c.recommendation ? [`${t('dg.recommendation')}: ${c.recommendation}`] : []), ...(rows.length ? ['', ...rows] : []), '', t('dg.waEnd')].join('\n');
   window.open(`https://wa.me/${waPhone.value}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 }
@@ -258,7 +258,7 @@ function openPrint(c) {
   const isQc = c.kind === 'qc';
   printDoc.value = {
     title: isQc ? dt('ck.qcTitle', { n: c.round }) : dt('ck.insTitle'), number: j.value.number,
-    party: { label: dt('doc.signCustomer'), name: j.value.customer?.name, lines: [j.value.customer?.phone, [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' · ')] },
+    party: { label: dt('doc.signCustomer'), name: j.value.customer?.name, lines: [j.value.customer?.phone, [plateOf(j.value), carOf(j.value.vehicle)].filter(Boolean).join(' · ')] },
     meta: [
       [dt('c.date'), dateTime(c.done_at || c.updated_at)], [dt('ck.inspector'), c.inspector?.full_name || ''],
       [dt('ck.odometer'), c.odometer != null ? `${num(c.odometer)} km` : (j.value.odometer_in != null ? `${num(j.value.odometer_in)} km` : '')],
@@ -283,7 +283,7 @@ function sendWhatsApp() {
   const k = counts(c);
   const rows = findings.value.map((r) => `• ${t(`ck.st.${r.status}`)}: ${label(r)}${r.note ? ` — ${r.note}` : ''}`);
   const goods = (c.results || []).filter((r) => r.status === 'good').sort((a, b) => a.sort - b.sort).map((r) => `✓ ${label(r)}`);
-  const text = [app.settings?.shop_name || '', t('ck.waGreeting', { no: j.value.number, car: [plateOf(j.value.vehicle), carOf(j.value.vehicle)].filter(Boolean).join(' ') }), '',
+  const text = [app.settings?.shop_name || '', t('ck.waGreeting', { no: j.value.number, car: [plateOf(j.value), carOf(j.value.vehicle)].filter(Boolean).join(' ') }), '',
     INS.map((s) => `${t(`ck.st.${s}`)} ${k[s]}`).join(' · '), ...(rows.length ? ['', ...rows] : ['', t('ck.waNoFinding')]),
     ...(goods.length ? ['', `${t('ck.waGood')}:`, ...goods] : []), '', t('ck.waEnd')].join('\n');
   window.open(`https://wa.me/${waPhone.value}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
@@ -486,7 +486,7 @@ defineExpose({ openCheck }); // ปุ่มหลักหน้างานช
     <v-dialog v-model="dlg.show" max-width="820" persistent scrollable>
       <v-card v-if="dlg.show && cur">
         <v-card-title class="pt-4 px-5 d-flex align-center ga-2 flex-wrap text-wrap">
-          <span class="text-subtitle-1 font-weight-bold">{{ dlg.kind === 'qc' ? $t('ck.qcTitle', { n: cur.round }) : $t('ck.insTitle') }} · {{ j.number }} · {{ plateOf(j.vehicle) }}</span>
+          <span class="text-subtitle-1 font-weight-bold">{{ dlg.kind === 'qc' ? $t('ck.qcTitle', { n: cur.round }) : $t('ck.insTitle') }} · {{ j.number }} · {{ plateOf(j) }}</span>
           <v-spacer />
           <span class="small muted">{{ $t('ck.progress', { a: dlgCounts.all - dlgCounts.open, b: dlgCounts.all }) }}</span>
         </v-card-title>
@@ -571,7 +571,7 @@ defineExpose({ openCheck }); // ปุ่มหลักหน้างานช
     <!-- หน้าต่างผลกวดวิเคราะ -->
     <v-dialog v-model="dg.show" max-width="720" persistent scrollable>
       <v-card v-if="dg.show && dgCur">
-        <v-card-title class="pt-4 px-5 text-wrap"><span class="text-subtitle-1 font-weight-bold">{{ $t('dg.title') }} · {{ j.number }} · {{ plateOf(j.vehicle) }}</span></v-card-title>
+        <v-card-title class="pt-4 px-5 text-wrap"><span class="text-subtitle-1 font-weight-bold">{{ $t('dg.title') }} · {{ j.number }} · {{ plateOf(j) }}</span></v-card-title>
         <v-divider />
         <v-card-text class="px-5 py-3 d-flex flex-column ga-3">
           <div v-if="diagLines.length" class="small muted">

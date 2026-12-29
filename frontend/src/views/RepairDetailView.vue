@@ -19,6 +19,8 @@ import RepairPhotos from '../components/RepairPhotos.vue';
 import RepairProgress from '../components/RepairProgress.vue';
 import TechWork from '../components/TechWork.vue';
 import UnsafeBanner from '../components/UnsafeBanner.vue';
+import HandoverApproval from '../components/HandoverApproval.vue';
+import InjectorTests from '../components/InjectorTests.vue';
 import { shrinkPhoto } from '../utils/photo';
 import PaymentLines from '../components/PaymentLines.vue';
 import AccountSelect from '../components/AccountSelect.vue';
@@ -108,13 +110,23 @@ const activeWarranties = computed(() => (j.value?.vehicle_warranties || []).filt
 
 async function move(to) {
   busy.value = true;
-  try { j.value = { ...j.value, ...(await api.post(`/jobs/${props.id}/repair-status`, { status: to })) }; app.ok(t('rp.moved', { n: plateOf(j.value.vehicle), s: t(`rp.st.${to}`) })); } catch (e) { app.fail(e); } finally { busy.value = false; }
+  try { j.value = { ...j.value, ...(await api.post(`/jobs/${props.id}/repair-status`, { status: to })) }; app.ok(t('rp.moved', { n: plateOf(j.value), s: t(`rp.st.${to}`) })); } catch (e) { app.fail(e); } finally { busy.value = false; }
 }
 // ยกเลิก: รับมัดจำแล้ว (C31) ต้องเลือกริบ (D17 ต้องมีเหตุผล) หรือคืนเงิน · ยังไม่รับเงิน = ถามยืนยันอย่างเดียว
 const paidOnBill = computed(() => (j.value?.order && j.value.order.status !== 'cancelled' ? j.value.order.paid_thb || 0 : 0));
 const cx = ref({ show: false });
+// C97: รถห้ามขับออกจากร้านไม่ได้จนกว่าผู้จัดการอนุญาตและลูกค้ารับทราบ (server ตรวจซ้ำ) → บอกเหตุผลแล้วพาไปที่การ์ด
+const hvRef = ref(null);
+function stopLeave() {
+  const h = j.value?.handover;
+  if (!h?.required || (h.state === 'approved' && h.ack)) return false;
+  app.warn(t(`err.${h.state === 'refused' ? 'HANDOVER_REFUSED' : h.state === 'approved' ? 'RISK_ACK_REQUIRED' : 'HANDOVER_APPROVAL_REQUIRED'}`));
+  hvRef.value?.$el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  return true;
+}
 const methods = computed(() => (app.meta?.methods || []).filter((m) => m === 'cash' || m === 'transfer').map((m) => ({ value: m, title: t(`method.${m}`) })));
 async function cancel() {
+  if (stopLeave()) return;
   if (paidOnBill.value > 0) { cx.value = { show: true, deposit_action: 'forfeit', refund_method: 'cash', refund_account_id: null, reason: '' }; return; }
   if (!(await app.confirm(t('job.cancel'), t('rp.cancelConfirm'), true))) return;
   busy.value = true;
@@ -126,6 +138,7 @@ const hasBill = computed(() => !!(j.value?.order && j.value.order.status !== 'ca
 const canReturn = computed(() => (manage || app.can('sales.manage')) && open.value && !j.value.closed_at && !hasBill.value && !(j.value.part_issues || []).length);
 const rt = ref({ show: false });
 function openReturn() {
+  if (stopLeave()) return;
   const lines = j.value.estimate_lines || [];
   const declinedDiag = lines.some((l) => l.is_diagnosis && l.status === 'declined');
   const declinedAny = lines.some((l) => l.status === 'declined');
@@ -142,7 +155,7 @@ async function doReturn() {
   busy.value = true;
   try {
     onChanged(await api.post(`/jobs/${props.id}/return`, { reason: x.reason, note: x.note.trim() || null, odometer_out: x.odometer_out === '' ? null : Number(x.odometer_out) }));
-    rt.value.show = false; app.ok(t('ret.done', { n: plateOf(j.value.vehicle) }));
+    rt.value.show = false; app.ok(t('ret.done', { n: plateOf(j.value) }));
   } catch (e) { app.fail(e); } finally { busy.value = false; }
 }
 const statusKey = computed(() => (j.value?.returned_at ? 'returned' : j.value?.repair_status));
@@ -252,6 +265,7 @@ const lastOdometer = computed(() => {
   return all.length ? Math.max(...all) : null;
 });
 function openHandover() {
+  if (stopLeave()) return;
   const due = billBalance.value;
   ho.value = {
     show: true, ref: newRef(), odometer_out: lastOdometer.value != null ? String(lastOdometer.value) : '',
@@ -297,7 +311,7 @@ async function doHandover() {
       payments: billBalance.value > 0 ? h.lines.filter((l) => l.amount) : undefined, change_currency: billBalance.value > 0 ? payCurrency(h.lines) : undefined,
       refund_method: refund ? h.refund_method : undefined, refund_account_id: (refund && h.refund_account_id) || undefined,
     }));
-    ho.value.show = false; app.ok(t('rc.handedOver', { n: plateOf(j.value.vehicle) }));
+    ho.value.show = false; app.ok(t('rc.handedOver', { n: plateOf(j.value) }));
   } catch (e) { app.fail(e); } finally { busy.value = false; }
 }
 async function stepClick(s) {
@@ -305,7 +319,7 @@ async function stepClick(s) {
   if (s === 'delivered' && canHandover.value) return openHandover();
   // ขั้นที่ผ่านแล้วกดได้ (ย้ายกลับ) — แตะพลาดง่ายบนมือถือ จึงต้องยืนยันก่อน
   if (isBackward(j.value.repair_status, s)) {
-    const ok = await app.confirm(t('rp.backTitle', { n: plateOf(j.value.vehicle), s: t(`rp.st.${s}`) }), t('rp.backText', { c: t(`rp.st.${j.value.repair_status}`) }), true);
+    const ok = await app.confirm(t('rp.backTitle', { n: plateOf(j.value), s: t(`rp.st.${s}`) }), t('rp.backText', { c: t(`rp.st.${j.value.repair_status}`) }), true);
     if (!ok) return;
   }
   return move(s);
@@ -348,7 +362,7 @@ function openInvoice() {
   const balance = (o.total_thb || 0) - (o.returned_thb || 0) - (o.paid_thb || 0);
   printDoc.value = {
     title: dt('rc.invoice'), number: x.number,
-    party: { label: dt('doc.signCustomer'), name: x.customer?.name, lines: [x.customer?.phone, [plateOf(x.vehicle), carOf(x.vehicle)].filter(Boolean).join(' · ')] },
+    party: { label: dt('doc.signCustomer'), name: x.customer?.name, lines: [x.customer?.phone, [plateOf(x), carOf(x.vehicle)].filter(Boolean).join(' · ')] },
     meta: [
       [dt('c.date'), date(x.closed_at)], [dt('doc.refOrder'), o.number],
       [dt('rp.odometerIn'), x.odometer_in != null ? `${num(x.odometer_in)} km` : ''], [dt('rc.odometerOut'), x.odometer_out != null ? `${num(x.odometer_out)} km` : ''],
@@ -377,7 +391,7 @@ async function openEdit() {
   try { techs = await api.get('/staff', { role: 'technician' }); } catch (e) { app.fail(e); }
   const x = j.value;
   edit.value = {
-    show: true, techs, odometer_in: String(x.odometer_in ?? ''), fuel_level: x.fuel_level, system_ids: [...(x.system_ids || [])], symptom: x.symptom || '',
+    show: true, techs, loose_items: x.loose_items || '', odometer_in: String(x.odometer_in ?? ''), fuel_level: x.fuel_level, system_ids: [...(x.system_ids || [])], symptom: x.symptom || '',
     belongings: x.belongings || '', promised_at: toLocalInput(x.promised_at), technician_ids: x.technicians.map((y) => y.user_id), note: x.note || '',
   };
 }
@@ -415,7 +429,7 @@ async function saveEdit() {
   busy.value = true;
   try {
     await api.put(`/jobs/${props.id}`, {
-      odometer_in: e.odometer_in === '' ? null : Number(e.odometer_in), fuel_level: e.fuel_level, system_ids: e.system_ids, symptom: e.symptom,
+      ...(j.value.vehicle_id ? { odometer_in: e.odometer_in === '' ? null : Number(e.odometer_in), fuel_level: e.fuel_level } : { loose_items: e.loose_items }), system_ids: e.system_ids, symptom: e.symptom,
       belongings: e.belongings, promised_at: fromLocalInput(e.promised_at), technician_ids: e.technician_ids, note: e.note || null,
     });
     edit.value.show = false; app.ok(); await load();
@@ -443,7 +457,7 @@ async function removePhoto(p) {
     <div v-else-if="error" class="card card-pad"><div class="text-error">{{ error }}</div><v-btn to="/repairs" variant="outlined" prepend-icon="mdi-arrow-left" min-height="40" class="mt-3" data-testid="job-err-back">{{ $t('c.back') }}</v-btn></div>
     <TechWork v-else-if="j && isTech && !full" :job="j" :systems="systems" :start-block="startBlock" :uploading="uploading" @changed="onChanged" @photo="upload" @remove-photo="removePhoto" @full="full = true" />
     <template v-else-if="j">
-      <PageHeader :title="`${j.number} · ${plateOf(j.vehicle)}`" back="/repairs">
+      <PageHeader :title="`${j.number} · ${plateOf(j)}`" back="/repairs">
         <template #subtitle>
           <span class="chip" :class="`tone-${laneOf(j.repair_status)?.tone || 'neutral'}`">{{ $t(`rp.st.${statusKey}`) }}</span>
           <span>{{ j.customer?.name }}<template v-if="j.customer?.phone"> · {{ j.customer.phone }}</template></span>
@@ -473,6 +487,7 @@ async function removePhoto(p) {
 
       <!-- ขั้นตอนแบบ timeline (เจ้าของเลือกแบบ B 2026-12-08): วงกลมไอคอนเดียวกับกระดาน · ผ่านแล้ว = เขียว ✓ · ปัจจุบัน = วงแดง · เวลาเฉพาะขั้นที่ระบบเก็บไว้ -->
       <UnsafeBanner v-if="j.repair_status !== 'cancelled' || j.returned_at" :job="j" class="mb-4" />
+      <HandoverApproval ref="hvRef" :job="j" class="mb-4" @changed="onChanged" />
       <div class="timeline mb-4" role="list" data-testid="repair-timeline">
         <button
           v-for="(s, i) in STEPS" :key="s" type="button" role="listitem" class="tl-step"
@@ -529,6 +544,8 @@ async function removePhoto(p) {
           <RepairPhotos :job="j" kind="before" :can-add="mine && open" :can-remove="mine && open && !j.closed_at" :loading="uploading === 'before'" @upload="upload('before', $event)" @remove="removePhoto" />
 
           <RepairChecks part="inspect" :job="j" @changed="onChanged" />
+
+          <InjectorTests :job="j" :systems="systems" @changed="onChanged" />
 
           <RepairNotes :job="j" @changed="onChanged" />
 
@@ -597,8 +614,11 @@ async function removePhoto(p) {
           <section class="card card-pad">
             <dl class="info">
               <dt>{{ $t('rp.checkedIn') }}</dt><dd>{{ dateTime(j.scheduled_at) }}</dd>
-              <dt>{{ $t('rp.odometerIn') }}</dt><dd class="tn">{{ j.odometer_in != null ? `${num(j.odometer_in)} km` : '–' }}</dd>
-              <dt>{{ $t('rp.fuel') }}</dt><dd>{{ j.fuel_level != null ? FUEL[j.fuel_level] : '–' }}</dd>
+              <template v-if="j.vehicle_id">
+                <dt>{{ $t('rp.odometerIn') }}</dt><dd class="tn">{{ j.odometer_in != null ? `${num(j.odometer_in)} km` : '–' }}</dd>
+                <dt>{{ $t('rp.fuel') }}</dt><dd>{{ j.fuel_level != null ? FUEL[j.fuel_level] : '–' }}</dd>
+              </template>
+              <template v-else><dt>{{ $t('ls.what') }}</dt><dd>{{ j.loose_items }}</dd></template>
               <dt>{{ $t('rp.belongings') }}</dt><dd>{{ j.belongings || '–' }}</dd>
               <dt>{{ $t('rp.promisedAt') }}</dt><dd :class="{ 'text-error': late }">{{ j.promised_at ? dateTime(j.promised_at) : '–' }}<span v-if="late"> · {{ $t('rp.promisedLate') }}</span></dd>
               <dt>{{ $t('job.technicians') }}</dt>
@@ -710,7 +730,7 @@ async function removePhoto(p) {
       <!-- ส่งรถ + รับเงิน -->
       <v-dialog content-class="rd-dlg" v-model="ho.show" max-width="600" persistent>
         <v-card v-if="ho.show">
-          <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('rc.handoverTitle') }} · {{ plateOf(j.vehicle) }}</v-card-title>
+          <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('rc.handoverTitle') }} · {{ plateOf(j) }}</v-card-title>
           <v-card-text class="px-5 d-flex flex-column ga-3">
             <UnsafeBanner :job="j" />
             <div class="cl-sum mt-0">
@@ -729,7 +749,7 @@ async function removePhoto(p) {
               <AccountSelect v-model="ho.refund_account_id" :method="ho.refund_method" currency="THB" />
             </template>
             <v-text-field
-              v-model="ho.odometer_out" :label="$t('rc.odometerOut')" inputmode="numeric" suffix="km"
+              v-if="j.vehicle_id" v-model="ho.odometer_out" :label="$t('rc.odometerOut')" inputmode="numeric" suffix="km"
               :error-messages="odoLow ? [$t('rc.odoLower', { n: num(j.odometer_in) })] : []"
               @update:model-value="(v) => (ho.odometer_out = String(v || '').replace(/\D/g, '').slice(0, 7))"
             />
@@ -793,7 +813,7 @@ async function removePhoto(p) {
 
       <v-dialog content-class="rd-dlg" v-model="rt.show" max-width="480" persistent>
         <v-card v-if="rt.show">
-          <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5 text-wrap">{{ $t('ret.title') }} · {{ j.number }} · {{ plateOf(j.vehicle) }}</v-card-title>
+          <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5 text-wrap">{{ $t('ret.title') }} · {{ j.number }} · {{ plateOf(j) }}</v-card-title>
           <v-card-text class="px-5 d-flex flex-column ga-3">
             <UnsafeBanner :job="j" />
             <div class="small muted">{{ $t('ret.hint') }}</div>
@@ -802,7 +822,7 @@ async function removePhoto(p) {
             </v-radio-group>
             <v-textarea v-model="rt.note" :label="rt.reason === 'other' ? `${$t('c.note')} *` : $t('c.note')" rows="2" auto-grow maxlength="255" hide-details="auto" />
             <v-text-field
-              v-model="rt.odometer_out" :label="$t('ret.odoOut')" suffix="km" inputmode="numeric" hide-details="auto"
+              v-if="j.vehicle_id" v-model="rt.odometer_out" :label="$t('ret.odoOut')" suffix="km" inputmode="numeric" hide-details="auto"
               :hint="j.odometer_in != null ? $t('ret.odoIn', { n: num(j.odometer_in) }) : ''" persistent-hint
               :error-messages="rt.odometer_out !== '' && j.odometer_in != null && Number(rt.odometer_out) < j.odometer_in ? [$t('err.ODOMETER_LOWER', { odometer_in: num(j.odometer_in) })] : []"
               @update:model-value="(v) => (rt.odometer_out = String(v || '').replace(/\D/g, '').slice(0, 7))"
@@ -842,8 +862,9 @@ async function removePhoto(p) {
           <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('rp.editIntake') }}</v-card-title>
           <v-card-text class="px-5">
             <div class="form">
-              <v-text-field v-model="edit.odometer_in" :label="`${$t('rp.odometerIn')} *`" inputmode="numeric" suffix="km" @update:model-value="(v) => (edit.odometer_in = String(v || '').replace(/\D/g, '').slice(0, 7))" />
-              <div>
+              <v-text-field v-if="!j.vehicle_id" v-model="edit.loose_items" :label="`${$t('ls.what')} *`" maxlength="255" class="span2" />
+              <v-text-field v-if="j.vehicle_id" v-model="edit.odometer_in" :label="`${$t('rp.odometerIn')} *`" inputmode="numeric" suffix="km" @update:model-value="(v) => (edit.odometer_in = String(v || '').replace(/\D/g, '').slice(0, 7))" />
+              <div v-if="j.vehicle_id">
                 <div class="lbl">{{ $t('rp.fuel') }}</div>
                 <v-btn-toggle v-model="edit.fuel_level" density="comfortable" variant="outlined" divided color="primary" style="height: 40px">
                   <v-btn v-for="(f, i) in FUEL" :key="i" :value="i" size="small">{{ f }}</v-btn>
@@ -864,7 +885,7 @@ async function removePhoto(p) {
           </v-card-text>
           <v-card-actions class="px-5 pb-4">
             <v-spacer /><v-btn variant="text" @click="edit.show = false">{{ $t('c.cancel') }}</v-btn>
-            <v-btn variant="flat" color="primary" :loading="busy" :disabled="edit.odometer_in === '' || !edit.symptom?.trim()" @click="saveEdit">{{ $t('c.save') }}</v-btn>
+            <v-btn variant="flat" color="primary" :loading="busy" :disabled="(j.vehicle_id ? edit.odometer_in === '' : !edit.loose_items?.trim()) || !edit.symptom?.trim()" @click="saveEdit">{{ $t('c.save') }}</v-btn>
           </v-card-actions>
         </v-card>
       </v-dialog>

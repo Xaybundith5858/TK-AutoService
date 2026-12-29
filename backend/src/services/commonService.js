@@ -190,4 +190,14 @@ function oneOf(v, list, name) {
 }
 const method = (v, name = 'method') => oneOf(v === 'qr' ? 'transfer' : v, METHODS, name);
 
-module.exports = { FEATURES, PRICE_TIER_KEYS, SALE_PRICE_KEYS, assertPriceEdit, REPAIR_MONEY_KEYS, FOOTER_KEYS, resolveAccount, accountType, docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, assertFunds, paging, oneOf, method, METHODS, CURRENCIES, shopRateRow, rateSnapshot, currencySteps, rateCutoff };
+/**
+ * C93: ค่าบริการราคา 0 (ยังไม่ตั้งราคา) ออกใบเสนอราคา/บิลเงียบ ๆ ไม่ได้ — ต้องยืนยันว่าตั้งใจไม่เก็บเงิน (confirm_zero)
+ * คืนชื่อรายการที่ยืนยัน (ลงบันทึก)
+ */
+function confirmZero(names, confirmed) {
+  if (names.length && confirmed !== true) throw conflict('ZERO_PRICE_SERVICE', 'A service has no price; set it or confirm it is free', { names });
+  return names.length ? { zero_price: names } : {};
+}
+
+module.exports = {
+  confirmZero, FEATURES, PRICE_TIER_KEYS, SALE_PRICE_KEYS, assertPriceEdit, REPAIR_MONEY_KEYS, FOOTER_KEYS, resolveAccount, accountType, docDate, nextNumber, shopRate, givenOrShopRate, getSettings, audit, cash, voidCash, assertFunds, paging, oneOf, method, METHODS, CURRENCIES, shopRateRow, rateSnapshot, currencySteps, rateCutoff };

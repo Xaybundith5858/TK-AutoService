@@ -259,7 +259,7 @@ test('unsafe warning stays until the approved repair is done; a declined repair 
     let r = await ok('sales', 'post', `/job-notes/${f.id}/estimate`, {});
     const line = r.estimate_lines.at(-1);
     assert.equal(r.unsafe.length, 1);
-    r = await ok('sales', 'post', `/jobs/${j.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: approve ? [line.id] : [], declined_ids: approve ? [] : [line.id] });
+    r = await ok('sales', 'post', `/jobs/${j.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, confirm_zero: true, approved_ids: approve ? [line.id] : [], declined_ids: approve ? [] : [line.id] });
     assert.equal(r.unsafe.length, 1);
     if (approve) { await work(j.id, line.id, 'start'); assert.equal((await work(j.id, line.id, 'done')).unsafe.length, 0); }
   }

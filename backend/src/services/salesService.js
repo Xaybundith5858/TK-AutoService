@@ -85,6 +85,7 @@ function createQuotation(data, user) {
     const { customer, vehicle } = await loadParty(data, t);
     const quote_date = common.docDate(data.quote_date, user, 'quote_date');
     const rows = await buildItems(data.items, customer, user, t);
+    const free = common.confirmZero(freeServices(rows), data.confirm_zero);
     const totals = await buildTotals(rows, data.discount_thb, user, t);
     const number = await common.nextNumber('QT', t);
     const q = await Quotation.create({
@@ -94,6 +95,7 @@ function createQuotation(data, user) {
       ...totals, note: data.note || null, user_id: user.id,
     }, { transaction: t });
     await QuotationItem.bulkCreate(rows.map(({ net_total_thb, ...r }) => ({ ...r, quotation_id: q.id })), { transaction: t });
+    if (free.zero_price) await common.audit(user, 'create', 'quotation', q.id, { number, total_thb: totals.total_thb, ...free }, t);
     return q.id;
   });
 }
@@ -206,6 +208,7 @@ function createOrder(data, user, t0, opts = {}) {
     const pricingUser = opts.trustedPrices ? { ...user, role: 'owner' } : user;
     const order_date = common.docDate(data.order_date, user, 'order_date');
     const rows = await buildItems(data.items, customer, pricingUser, t);
+    const free = common.confirmZero(freeServices(rows), data.confirm_zero);
     const totals = await buildTotals(rows, data.discount_thb, pricingUser, t);
     const warehouse = await stock.mustWarehouse(data.warehouse_id || (await stock.defaultWarehouseId(t)), t);
 
@@ -241,7 +244,7 @@ function createOrder(data, user, t0, opts = {}) {
     }, { transaction: t });
     await SalesOrderItem.bulkCreate(rows.map((r) => ({ ...r, order_id: order.id })), { transaction: t });
     if (plan.length) await Installment.bulkCreate(plan.map((p) => ({ ...p, order_id: order.id })), { transaction: t });
-    await common.audit(user, 'create', 'sales_order', order.id, { number, total_thb: totals.total_thb }, t);
+    await common.audit(user, 'create', 'sales_order', order.id, { number, total_thb: totals.total_thb, ...free }, t);
 
     const locked = await lockOrder(order.id, t);
     if (Array.isArray(data.payments) && data.payments.length) {
@@ -886,6 +889,9 @@ async function getPayment(id) {
   if (!p) throw notFound('Payment');
   return p;
 }
+
+/** C93: ชื่อค่าบริการที่ราคา 0 */
+const freeServices = (rows) => rows.filter((r) => r.item_type === 'service' && !r.unit_price_thb).map((r) => r.description);
 
 module.exports = {
   recalcOrder, payInner, refundInner, once, clientRef,

@@ -12,6 +12,8 @@ const common = require('./commonService');
 const sales = require('./salesService');
 const { notifyJob } = require('./notificationService');
 const techWork = require('./technicianWorkService');
+const leave = require('./handoverService');
+const injectors = require('./injectorService');
 
 function dateTime(v, name) {
   if (v == null || v === '') return null;
@@ -114,10 +116,14 @@ function intField(v, name, { min = 0, max = 9999999, required = false } = {}) {
 }
 
 /** ตรวจช่องของใบรับรถ (partial = แก้บางช่อง) */
-async function repairFields(data, partial, t, current = []) {
+async function repairFields(data, partial, t, current = [], loose = false) {
   const out = {};
   const has = (k) => !partial || data[k] !== undefined;
-  if (has('odometer_in')) out.odometer_in = intField(data.odometer_in, 'odometer_in', { required: true });
+  if (has('odometer_in')) out.odometer_in = loose ? null : intField(data.odometer_in, 'odometer_in', { required: true });
+  if (loose && has('loose_items')) {
+    out.loose_items = String(data.loose_items ?? '').trim().slice(0, 255);
+    if (!out.loose_items) throw bad('REQUIRED', 'loose_items is required', { field: 'loose_items' });
+  }
   if (has('symptom')) {
     const v = String(data.symptom ?? '').trim();
     if (!v) throw bad('REQUIRED', 'symptom is required', { field: 'symptom' });
@@ -144,21 +150,23 @@ function createRepair(data, user) {
   return tx(null, async (t) => {
     const customer = data.customer_id ? await Customer.findByPk(data.customer_id, { transaction: t }) : null;
     if (!customer) throw bad('REPAIR_CUSTOMER_REQUIRED', 'customer_id is required', { field: 'customer_id' });
+    // C96: ลูกค้าถอดชิ้นส่วนมาเอง (เช่น หัวฉีด) = ไม่มีรถ ไม่มีเลขไมล์ แต่ต้องบอกว่ารับอะไรมา
+    const loose = !data.vehicle_id && data.loose_items !== undefined;
     const vehicle = data.vehicle_id ? await Vehicle.findByPk(data.vehicle_id, { transaction: t }) : null;
-    if (!vehicle) throw bad('VEHICLE_REQUIRED', 'vehicle_id is required', { field: 'vehicle_id' });
-    if (vehicle.customer_id !== customer.id) throw bad('VEHICLE_NOT_CUSTOMER', 'Vehicle does not belong to this customer', { field: 'vehicle_id' });
+    if (!vehicle && !loose) throw bad('VEHICLE_REQUIRED', 'vehicle_id is required', { field: 'vehicle_id' });
+    if (vehicle && vehicle.customer_id !== customer.id) throw bad('VEHICLE_NOT_CUSTOMER', 'Vehicle does not belong to this customer', { field: 'vehicle_id' });
     // C41 (ตาม RQ-15/C32): รถที่มีใบงานซ่อมเปิดอยู่และยังไม่ปิดบิล → งานเพิ่มใส่ในใบประเมินของใบงานเดิม (รอบใหม่)
     // ปิดบิลแล้ว (รอรับรถ) → เปิดใบงานใหม่ได้ · ล็อกแถวรถกันกดสร้างพร้อมกัน 2 ใบ
-    await Vehicle.findByPk(vehicle.id, { transaction: t, lock: t.LOCK.UPDATE });
-    const busyJob = await JobOrder.findOne({
+    if (vehicle) await Vehicle.findByPk(vehicle.id, { transaction: t, lock: t.LOCK.UPDATE });
+    const busyJob = vehicle && await JobOrder.findOne({
       where: { job_type: 'repair', vehicle_id: vehicle.id, closed_at: null, repair_status: { [Op.notIn]: REPAIR_CLOSED } },
       attributes: ['id', 'number'], transaction: t,
     });
     if (busyJob) throw conflict('REPAIR_OPEN_JOB', `Vehicle already has open repair job ${busyJob.number}`, { id: busyJob.id, number: busyJob.number });
-    const fields = await repairFields(data, false, t);
+    const fields = await repairFields(data, false, t, [], loose);
     const number = await common.nextNumber('RP', t);
     const job = await JobOrder.create({
-      number, job_type: 'repair', order_id: null, customer_id: customer.id, vehicle_id: vehicle.id,
+      number, job_type: 'repair', order_id: null, customer_id: customer.id, vehicle_id: vehicle?.id || null,
       scheduled_at: new Date(), status: 'scheduled', repair_status: 'inspecting', ...fields,
       note: data.note || null, user_id: user.id,
     }, { transaction: t });
@@ -212,7 +220,7 @@ async function snapshot(job, t) {
     JobTechnician.findAll({ where: { job_id: job.id }, include: [{ model: User, as: 'user', attributes: ['full_name'] }], order: [['user_id', 'ASC']], transaction: t }),
   ]);
   return {
-    vehicle: v ? [v.plate, v.brand, v.model].filter(Boolean).join(' ') : null, odometer_in: job.odometer_in ?? null, fuel_level: job.fuel_level ?? null,
+    vehicle: v ? [v.plate, v.brand, v.model].filter(Boolean).join(' ') : job.loose_items || null, odometer_in: job.odometer_in ?? null, fuel_level: job.fuel_level ?? null,
     symptom: job.symptom || null, belongings: job.belongings || null, scheduled_at: at(job.scheduled_at), promised_at: at(job.promised_at), note: job.note || null,
     systems: sys.map((x) => x.name).join(', ') || null, technicians: techs.map((x) => x.user?.full_name).join(', ') || null,
   };
@@ -232,7 +240,7 @@ function update(id, data, user) {
         if (!v) throw bad('VEHICLE_REQUIRED', 'vehicle_id is required', { field: 'vehicle_id' });
         if (v.customer_id !== job.customer_id) throw bad('VEHICLE_NOT_CUSTOMER', 'Vehicle does not belong to this customer', { field: 'vehicle_id' });
       }
-      Object.assign(patch, await repairFields(data, true, t, job.system_ids));
+      Object.assign(patch, await repairFields(data, true, t, job.system_ids, !job.vehicle_id));
     }
     const before = await snapshot(job, t);
     const systemsChanged = patch.system_ids !== undefined && JSON.stringify([...(job.system_ids || [])].sort()) !== JSON.stringify([...patch.system_ids].sort());
@@ -303,12 +311,24 @@ function complete(id, data, user) {
   });
 }
 
+/** C94: ตรวจวินิจฉัยไปแล้ว ลูกค้าไม่ซ่อมก็ยังต้องจ่ายค่าตรวจ → ปิดบิลค่าตรวจ ไม่ใช่ยกเลิกงาน · ผู้จัดการยกเลิกได้ */
+async function assertFeeSettled(job, user, t) {
+  if (can(user.role, 'jobs.approve')) return;
+  if (!(await JobEstimateLine.count({ where: { job_id: job.id, status: 'approved', is_diagnosis: true, line_total_thb: { [Op.gt]: 0 } }, transaction: t }))) return;
+  const done = (await JobCheck.count({ where: { job_id: job.id, kind: 'diagnosis', status: 'done' }, transaction: t })) > 0 || await injectors.tested(job.id, t);
+  if (done) throw conflict('DIAGNOSIS_FEE_DUE', 'The check was done; close the bill for its fee instead');
+}
+
 function cancel(id, data, user) {
   return tx(null, async (t) => {
     const job = await lockJob(id, t);
     if (!['scheduled', 'in_progress'].includes(job.status)) throw conflict('JOB_STATE', `Job is ${job.status}`);
     // R-3: ปิดบิลแล้วยกเลิกไม่ได้ ใช้คืนสินค้า/คืนเงินของบิล · เบิกอะไหล่แล้ว คืนเข้าล็อตเดิมก่อน (C36)
     if (job.closed_at) throw conflict('BILL_CLOSED', 'The bill is closed; use a sales return instead');
+    if (job.job_type === 'repair') {
+      await leave.assertCanLeave(job, t); // C97: ยกเลิกงาน = รถออกจากร้านเหมือนกัน
+      await assertFeeSettled(job, user, t);
+    }
     if (job.job_type === 'repair') { await techWork.stopJob(job.id, t); await repairClose.returnAllParts(job, user, t); }
     // C31: งานซ่อมที่มีบิลแล้ว ยกเลิกบิลด้วย — รับมัดจำแล้วต้องเลือกริบ (D17) หรือคืนเงิน เหมือนยกเลิกสั่งจอง
     if (job.job_type === 'repair' && job.order_id) {
@@ -338,6 +358,7 @@ function returnCar(id, data, user) {
       if (order && order.status !== 'cancelled') throw conflict('RETURN_HAS_BILL', 'This job has approved work on a bill; close the bill and hand over, or cancel the job', { order_id: order.id });
     }
     if (await JobPartIssue.count({ where: { job_id: job.id }, transaction: t })) throw conflict('RETURN_HAS_PARTS', 'Parts were issued to this job; return them first');
+    const unsafe = await leave.assertCanLeave(job, t); // C97
     const return_reason = common.oneOf(data.reason, RETURN_REASONS, 'reason');
     const return_note = data.note ? String(data.note).trim().slice(0, 255) || null : null;
     if (return_reason === 'other' && !return_note) throw bad('REQUIRED', 'Write the reason', { field: 'note' });
@@ -350,7 +371,7 @@ function returnCar(id, data, user) {
     const from = job.repair_status;
     const now = new Date();
     await job.update({ repair_status: 'cancelled', status: 'cancelled', returned_at: now, returned_by: user.id, return_reason, return_note, odometer_out }, { transaction: t });
-    await common.audit(user, 'repair_return', 'job_order', job.id, { from, reason: return_reason, note: return_note, odometer_out }, t);
+    await common.audit(user, 'repair_return', 'job_order', job.id, { from, reason: return_reason, note: return_note, odometer_out, ...(unsafe ? { unsafe: true } : {}) }, t);
     return job.id;
   });
 }
@@ -441,7 +462,10 @@ async function get(id, user) {
     job.setDataValue('server_time', new Date());
     job.setDataValue('attention', (await flow.attention([job], states)).get(job.id) || []);
     job.setDataValue('notes', notes);
-    job.setDataValue('unsafe', flow.unsafeOf(notes, job.estimate_lines, c.qc?.state === 'pass'));
+    const unsafe = flow.unsafeOf(notes, job.estimate_lines, c.qc?.state === 'pass');
+    job.setDataValue('unsafe', unsafe);
+    job.setDataValue('handover', await leave.forJob(job, unsafe));
+    job.setDataValue('injectors', await injectors.forJob(job.id));
     job.setDataValue('part_requests', reqs);
     for (const l of job.estimate_lines) l.setDataValue('part_status', parts.lineStatus(l, job.part_issues, reqs, !!job.closed_at));
   }

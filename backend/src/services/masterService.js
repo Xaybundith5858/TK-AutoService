@@ -286,7 +286,7 @@ const categories = crud(m.Category, {
     return row;
   },
 });
-const repairSystems = crud(m.RepairSystem, { fields: ['name', 'name_th', 'name_en', 'is_active'], order: [['id', 'ASC']] });
+const repairSystems = crud(m.RepairSystem, { fields: ['name', 'name_th', 'name_en', 'injector_test', 'is_active'], order: [['id', 'ASC']] });
 const units = crud(m.Unit, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const brands = crud(m.Brand, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const serviceCrud = crud(m.Service, {
@@ -327,8 +327,8 @@ const checkItems = crud(m.CheckItem, {
   required: ['name'], search: ['name', 'name_th', 'name_en', 'group_name'], order: [['kind', 'ASC'], ['repair_system_id', 'ASC'], ['sort', 'ASC'], ['id', 'ASC']],
   include: [{ model: m.RepairSystem, as: 'system', attributes: ['id', 'name', 'name_th', 'name_en'] }],
   clean: (row, isCreate) => {
-    if (isCreate || row.kind !== undefined) common.oneOf(row.kind, ['inspection', 'qc'], 'kind');
-    if (isCreate || row.group_name !== undefined) row.group_name = text(row.group_name, 'group_name');
+    if (isCreate || row.kind !== undefined) common.oneOf(row.kind, ['inspection', 'qc', 'injector'], 'kind');
+    if (row.kind !== 'injector' && (isCreate || row.group_name !== undefined)) row.group_name = text(row.group_name, 'group_name');
     for (const k of ['name', 'name_th', 'name_en', 'group_name', 'unit']) if (typeof row[k] === 'string') row[k] = row[k].trim().slice(0, { unit: 20, group_name: 100 }[k] || 150) || null;
     if (row.repair_system_id === 0) row.repair_system_id = null;
     if (row.repair_system_id != null) row.repair_system_id = money.int(row.repair_system_id, 'repair_system_id', 1);

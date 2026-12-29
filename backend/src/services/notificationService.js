@@ -25,7 +25,7 @@ async function notifyJob(job, type, { roles = [], user_ids = [], data = {} }, ac
   if (!ids.size) return;
   const active = await User.findAll({ where: { id: { [Op.in]: [...ids] }, is_active: true }, attributes: ['id'], raw: true, transaction: t });
   const v = job.vehicle_id ? await Vehicle.findByPk(job.vehicle_id, { attributes: ['plate', 'brand', 'model'], transaction: t }) : null;
-  const body = { number: job.number, car: v ? v.plate || [v.brand, v.model].filter(Boolean).join(' ') : '', ...data };
+  const body = { number: job.number, car: v ? v.plate || [v.brand, v.model].filter(Boolean).join(' ') : job.loose_items || '', ...data };
   await Notification.bulkCreate(active.map((u) => ({ user_id: u.id, type, job_id: job.id, data: body, actor_id: actor?.id || null })), { transaction: t });
 }
 

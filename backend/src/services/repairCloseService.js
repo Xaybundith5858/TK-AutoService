@@ -12,6 +12,7 @@ const sales = require('./salesService');
 const stock = require('./stockService');
 const requests = require('./partRequestService');
 const { notifyJob } = require('./notificationService');
+const leave = require('./handoverService');
 
 async function lockRepair(id, t) {
   const job = await JobOrder.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
@@ -287,6 +288,7 @@ function close(jobId, data, user) {
     await job.update({ repair_status: 'ready', status: 'in_progress', ready_at: now, closed_at: now, closed_by: user.id }, { transaction: t });
     await requests.onClose(job.id, t);
     await notifyJob(job, 'ready', { roles: ['sales'] }, user, t);
+    await leave.onClose(job, user, t);
     await common.audit(user, 'repair_close', 'job_order', job.id, {
       order: order?.number, approved_thb: before, final_thb: final, paid_thb: order ? order.paid_thb : 0,
       balance_thb: order ? sales.balanceOf(order) : 0, lines: changes,
@@ -320,6 +322,7 @@ function handover(jobId, data, user) {
   }, () => tx(null, async (t) => {
     const job = await lockRepair(jobId, t);
     if (!job.closed_at || job.repair_status !== 'ready') throw conflict('NOT_READY', 'Close the job and bill first');
+    const unsafe = await leave.assertCanLeave(job, t); // C97
     let odometer_out = null;
     if (data.odometer_out != null && data.odometer_out !== '') {
       odometer_out = money.int(data.odometer_out, 'odometer_out', 0, 9999999);
@@ -373,7 +376,7 @@ function handover(jobId, data, user) {
       repair_status: 'delivered', status: 'completed', completed_at: new Date(), delivered_by: user.id,
       ...(odometer_out != null ? { odometer_out } : {}),
     }, { transaction: t });
-    await common.audit(user, 'handover', 'job_order', job.id, { order: order?.number, paid_thb: paid, refund_thb: refunded, odometer_out, warranties: issued }, t);
+    await common.audit(user, 'handover', 'job_order', job.id, { order: order?.number, paid_thb: paid, refund_thb: refunded, odometer_out, warranties: issued, ...(unsafe ? { unsafe: true } : {}) }, t);
     return job.id;
   }));
 }
@@ -406,9 +409,10 @@ function warrantyActive(w, odometer, today = money.today()) {
 
 /** ประกันของรถคันนี้จากงานอื่น (หน้างานซ่อม: แสดง + เลือกเคลม) */
 async function vehicleWarranties(job) {
-  if (!job.vehicle_id) return [];
+  // C96: ไม่มีรถ → ประกันชิ้นส่วนของลูกค้าคนเดียวกันที่ไม่ผูกรถ
+  if (!job.vehicle_id && !job.customer_id) return [];
   const rows = await Warranty.findAll({
-    where: { vehicle_id: job.vehicle_id, job_id: { [Op.ne]: job.id } },
+    where: { vehicle_id: job.vehicle_id, ...(job.vehicle_id ? {} : { customer_id: job.customer_id }), job_id: { [Op.ne]: job.id } },
     include: [{ model: JobOrder, as: 'job', attributes: ['id', 'number', 'job_type'] }],
     order: [['start_date', 'DESC'], ['id', 'DESC']], limit: 50,
   });

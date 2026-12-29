@@ -50,7 +50,9 @@ test('sales assigns a technician on the job page, is warned about a ฿0 line, t
   await sales.getByTestId('next-step').click(); // ปุ่มหลักเปิดหน้าต่างเดียวกับในใบประเมิน
   await expect(dialog(sales).getByTestId('zero-price')).toContainText('1 line(s) priced ฿0');
   await shot(sales, 'zero-price');
-  await dialog(sales).getByRole('checkbox').check();
+  await dialog(sales).locator('.v-checkbox').last().locator('input').check(); // ลูกค้ายืนยัน
+  await expect(dialog(sales).getByRole('button', { name: 'Save answer' })).toBeDisabled(); // C93: ฿0 ต้องยืนยันก่อน
+  await dialog(sales).getByTestId('zero-ok').locator('input').check();
   await dialog(sales).getByRole('button', { name: 'Save answer' }).click();
   await expect(sales.getByRole('button', { name: 'Next: Repairing' })).toBeEnabled();
   await shot(sales, 'next-repairing');

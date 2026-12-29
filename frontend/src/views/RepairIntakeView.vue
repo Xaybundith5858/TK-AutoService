@@ -35,15 +35,20 @@ function searchCustomers(q) {
 }
 const custTitle = (c) => (c ? `${c.name}${c.phone ? ` · ${c.phone}` : ''}` : '');
 // ลูกค้าใหม่ในใบรับรถ: งานซ่อมต้องมีรถ → เปิดหน้าต่างเพิ่มรถให้เลย (C67)
-function onCustCreated(c) { customers.value = [c, ...customers.value]; customer.value = c; carDlg.value = true; }
+function onCustCreated(c) { customers.value = [c, ...customers.value]; customer.value = c; if (!loose.value) carDlg.value = true; }
 const vehicles = ref([]);
 const vehicleId = ref(null);
 const carDlg = ref(false);
+// C96: ลูกค้าถอดชิ้นส่วนมาเอง (หัวฉีด/ปั๊ม) ไม่มีรถ → ไม่ต้องเลือกรถ/เลขไมล์ แต่ต้องบอกว่ารับอะไรมา
+const loose = ref(false);
+const looseItems = ref('');
+watch(loose, (v) => { if (v) { vehicleId.value = null; odometer.value = ''; fuel.value = null; } else if (vehicles.value.length === 1) vehicleId.value = vehicles.value[0].id; });
 const vehicleTitle = (v) => [v.plate, carOf(v)].filter(Boolean).join(' · ');
 watch(customer, async (c) => {
   vehicleId.value = null; vehicles.value = [];
   if (!c) return;
   try { vehicles.value = (await api.get('/vehicles', { customer_id: c.id, limit: 100 })).rows; } catch (e) { app.fail(e); }
+  if (loose.value) return;
   if (wantVehicle && vehicles.value.some((v) => v.id === wantVehicle)) vehicleId.value = wantVehicle;
   else if (vehicles.value.length === 1) vehicleId.value = vehicles.value[0].id;
   wantVehicle = null;
@@ -82,7 +87,7 @@ const photos = ref([]); // { file, url }
 const busy = ref(false);
 const odoNum = computed(() => (odometer.value === '' ? null : Number(odometer.value)));
 const odoLow = computed(() => odoNum.value != null && lastOdo.value > 0 && odoNum.value < lastOdo.value);
-const ready = computed(() => customer.value && vehicleId.value && !openJob.value && odoNum.value != null && symptom.value.trim());
+const ready = computed(() => customer.value && (loose.value ? looseItems.value.trim() : vehicleId.value && !openJob.value && odoNum.value != null) && symptom.value.trim());
 const FUEL = computed(() => [t('rp.fuel0'), '¼', '½', '¾', t('rp.fuel4')]);
 
 onMounted(async () => {
@@ -111,7 +116,8 @@ async function save() {
   busy.value = true;
   try {
     const j = await api.post('/repairs', {
-      customer_id: customer.value.id, vehicle_id: vehicleId.value, odometer_in: odoNum.value, fuel_level: fuel.value,
+      customer_id: customer.value.id,
+      ...(loose.value ? { loose_items: looseItems.value.trim() } : { vehicle_id: vehicleId.value, odometer_in: odoNum.value, fuel_level: fuel.value }),
       system_ids: systemIds.value, symptom: symptom.value.trim(), belongings: belongings.value.trim() || null,
       promised_at: fromLocalInput(promisedAt.value), technician_ids: techIds.value, note: note.value.trim() || null,
     });
@@ -153,6 +159,10 @@ async function save() {
       <div class="d-flex flex-column ga-4">
         <section class="card card-pad">
           <div class="section-title"><v-icon icon="mdi-car-outline" size="18" class="muted" /> {{ $t('rp.customerCar') }}</div>
+          <v-btn-toggle v-model="loose" mandatory divided variant="outlined" color="primary" class="kind mb-3" data-testid="intake-kind">
+            <v-btn :value="false" prepend-icon="mdi-car-outline">{{ $t('ls.car') }}</v-btn>
+            <v-btn :value="true" prepend-icon="mdi-engine-outline" data-testid="intake-loose">{{ $t('ls.parts') }}</v-btn>
+          </v-btn-toggle>
           <div class="form">
             <v-autocomplete
               v-model="customer" :items="customers" :item-title="custTitle" return-object clearable no-filter :label="`${$t('c.customer')} *`"
@@ -170,7 +180,8 @@ async function save() {
                 </v-list-item>
               </template>
             </v-autocomplete>
-            <div class="span2 d-flex ga-2 align-start">
+            <v-text-field v-if="loose" v-model="looseItems" :label="`${$t('ls.what')} *`" :hint="$t('ls.whatHint')" persistent-hint maxlength="255" class="span2" data-testid="loose-items" />
+            <div v-else class="span2 d-flex ga-2 align-start">
               <v-select
                 v-model="vehicleId" :items="vehicles" :item-title="vehicleTitle" item-value="id" :label="`${$t('c.vehicle')} *`" :disabled="!customer"
                 :no-data-text="$t('rp.noCar')" :placeholder="$t('rp.pickCar')" prepend-inner-icon="mdi-car-outline" class="flex-grow-1"
@@ -178,10 +189,10 @@ async function save() {
               <v-btn v-if="canAddCust" variant="tonal" color="primary" :disabled="!customer" prepend-icon="mdi-plus" style="height: 40px" @click="carDlg = true">{{ $t('rp.addCar') }}</v-btn>
             </div>
             <v-text-field
-              :model-value="odometer" :label="`${$t('rp.odometerIn')} *`" inputmode="numeric" suffix="km" autocomplete="off"
+              v-if="!loose" :model-value="odometer" :label="`${$t('rp.odometerIn')} *`" inputmode="numeric" suffix="km" autocomplete="off"
               :hint="odoLow ? $t('rp.odometerLower', { n: num(lastOdo) }) : ''" persistent-hint class="span2" :class="{ warn: odoLow }" @update:model-value="onOdo"
             />
-            <div class="span2">
+            <div v-if="!loose" class="span2">
               <div class="lbl">{{ $t('rp.fuel') }}</div>
               <v-btn-toggle v-model="fuel" density="comfortable" variant="outlined" divided class="fuel" color="primary">
                 <v-btn v-for="(f, i) in FUEL" :key="i" :value="i" size="small">{{ f }}</v-btn>
@@ -236,7 +247,7 @@ async function save() {
       <aside class="d-flex flex-column ga-4">
         <section class="card card-pad">
           <div class="section-title"><v-icon icon="mdi-history" size="18" class="muted" /> {{ $t('rp.history') }}</div>
-          <div v-if="!vehicleId" class="small muted">{{ $t('rp.pickCar') }}</div>
+          <div v-if="!vehicleId" class="small muted">{{ $t(loose ? 'ls.noHistory' : 'rp.pickCar') }}</div>
           <div v-else-if="!history.length" class="small muted">{{ $t('rp.noHistory') }}</div>
           <router-link v-for="h in history" :key="h.id" :to="h.job_type === 'repair' ? `/repairs/${h.id}` : `/jobs/${h.id}`" class="hist">
             <span class="ic-tile" :class="h.job_type === 'repair' ? 'tone-primary' : 'tone-violet'"><v-icon :icon="h.job_type === 'repair' ? 'mdi-car-wrench' : 'mdi-wrench-outline'" /></span>
@@ -264,6 +275,7 @@ async function save() {
 .span2 { grid-column: span 2; } .span4 { grid-column: span 4; }
 .lbl { font-size: var(--fs-xs); color: var(--c-muted); margin-bottom: 4px; }
 .form > * { align-self: start; }
+@media (max-width: 480px) { .kind { width: 100%; } .kind :deep(.v-btn) { flex: 1 1 0; min-width: 0; } }
 .fuel { height: 40px !important; width: 100%; }
 .fuel :deep(.v-btn) { flex: 1 1 0; min-width: 0; }
 .warn :deep(.v-messages__message) { color: var(--c-warning); }

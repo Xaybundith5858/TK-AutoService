@@ -92,7 +92,7 @@ async function buildLine(input, job, user, t) {
   // R-3 / RQ-13: เคลมประกัน — ค่าแรงและอะไหล่ราคา 0 (ร้านรับต้นทุนอะไหล่) ไม่ออกประกันใหม่ · ยังต้องให้ลูกค้าตอบ (C27)
   if (input.warranty_id != null && input.warranty_id !== '') {
     const w = await Warranty.findByPk(money.int(input.warranty_id, 'warranty_id', 1), { transaction: t });
-    if (!w || w.vehicle_id !== job.vehicle_id) throw bad('INVALID_WARRANTY', 'Warranty not found for this car', { field: 'warranty_id' });
+    if (!w || w.vehicle_id !== job.vehicle_id || (!job.vehicle_id && w.customer_id !== job.customer_id)) throw bad('INVALID_WARRANTY', 'Warranty not found for this car', { field: 'warranty_id' });
     if (w.end_date && w.end_date < money.today()) throw conflict('WARRANTY_EXPIRED', 'This warranty has ended', { field: 'warranty_id' });
     if (w.end_km != null && job.odometer_in != null && job.odometer_in > w.end_km) throw conflict('WARRANTY_EXPIRED', 'This warranty has ended (km)', { field: 'warranty_id' });
     Object.assign(row, { unit_price_thb: 0, discount_thb: 0, line_total_thb: 0, warranty_days: 0, warranty_km: 0, warranty_id: w.id });
@@ -222,6 +222,7 @@ function approve(jobId, data, evidencePath, user) {
       if (!(await approvalCount(job.id, t))) throw conflict('WITHIN_LIMIT_FIRST', 'The first estimate must be approved by the customer');
       if (approved_thb > limit) throw conflict('OVER_LIMIT', `Extra repair ${approved_thb} is over the limit ${limit}; ask the customer`, { limit, approved_thb });
     }
+    const free = common.confirmZero(approvedLines.filter((l) => l.line_type === 'labor' && !l.warranty_id && !l.unit_price_thb).map((l) => l.description), data.confirm_zero);
     const note = data.note == null ? null : String(data.note).trim().slice(0, 255) || null;
     const approval = await JobApproval.create({
       job_id: job.id, channel, approved_ids: approvedIds, declined_ids: declinedIds, approved_thb, declined_thb,
@@ -260,7 +261,7 @@ function approve(jobId, data, evidencePath, user) {
     await resetWaiver(job, depBefore, dep, user, t);
     await common.audit(user, 'estimate_approval', 'job_order', job.id, {
       approval: approval.id, channel, approved_ids: approvedIds, declined_ids: declinedIds, approved_thb, declined_thb,
-      order: order?.number, deposit_required_thb: dep.required_thb, evidence: !!evidencePath,
+      order: order?.number, deposit_required_thb: dep.required_thb, evidence: !!evidencePath, ...free,
     }, t);
     // แจ้งช่างว่าลูกค้าตอบแล้ว · มัดจำยังไม่ครบ = ฝ่ายขายเก็บ / ผู้จัดการตัดสิน (ไม่มียอดเงินในข้อความ)
     await notifyJob(job, 'customer_answered', { user_ids: await techIds(job, t), data: { approved: approvedIds.length, declined: declinedIds.length } }, user, t);

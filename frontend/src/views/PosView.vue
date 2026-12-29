@@ -6,6 +6,7 @@ import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useDisplay } from 'vuetify';
 import { VNavigationDrawer } from 'vuetify/components';
+import { noPrice } from '../utils/zeroPrice';
 import api from '../api';
 import { useApp } from '../stores/app';
 import { thb, cur, locName, rateLabel, newRef } from '../utils/format';
@@ -437,6 +438,7 @@ async function submit(approve = false) {
         item_type: i.item_type, product_id: i.product_id, service_id: i.service_id, description: i.description, qty: i.qty,
         ...(i.touched ? { unit_price_thb: i.unit_price_thb || 0 } : {}), discount_thb: i.discount_thb || 0,
       })),
+      ...(free.length ? { confirm_zero: true } : {}), // C93 ถามแล้วด้านบน
       payments: payments.value, change_currency: changeCur.value, approve_credit: approve, client_ref: clientRef.value,
     };
     const o = await api.post('/sales-orders', body);
@@ -683,7 +685,7 @@ onMounted(() => {
             <div class="thumb"><v-icon icon="mdi-wrench-outline" size="34" /></div>
             <div class="name">{{ locName(s, locale) }}</div>
             <div class="meta">{{ s.code }}</div>
-            <div class="foot"><span class="price">฿{{ baht(s.price) }}</span><span class="stock">{{ $t('c.service') }}</span></div>
+            <div class="foot"><span v-if="noPrice(s)" class="stock text-warning">{{ $t('zp.none') }}</span><span v-else class="price">฿{{ baht(s.price) }}</span><span class="stock">{{ $t(s.is_diagnosis ? 'sv.diag' : 'c.service') }}</span></div>
           </button>
         </div>
         <div v-if="!loadError && !loading && !shownSets.length && !shownServices.length && (!showProducts || !products.length)" class="state">

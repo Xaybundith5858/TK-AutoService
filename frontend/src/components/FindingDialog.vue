@@ -108,7 +108,7 @@ async function send(again = false) {
 <template>
   <v-dialog v-model="show" max-width="1000" :fullscreen="$vuetify.display.smAndDown" scrollable persistent>
     <v-card data-testid="finding-dlg">
-      <v-card-title class="fd-h">{{ $t('jn.add.finding') }}<div class="muted sub">{{ plateOf(job.vehicle) }} · {{ carOf(job.vehicle) }}</div></v-card-title>
+      <v-card-title class="fd-h">{{ $t('jn.add.finding') }}<div class="muted sub">{{ plateOf(job) }} · {{ carOf(job.vehicle) }}</div></v-card-title>
       <v-card-text class="fd-b">
         <div class="col">
           <div v-if="job.symptom" class="said"><span class="muted sub">{{ $t('rp.symptom') }}</span><div>{{ job.symptom }}</div></div>

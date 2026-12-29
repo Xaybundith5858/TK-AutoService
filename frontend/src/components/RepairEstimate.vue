@@ -5,6 +5,7 @@ import { ref, computed, watch, nextTick } from 'vue';
 import PartRequestList from './PartRequestList.vue';
 import { useI18n } from 'vue-i18n';
 import api from '../api';
+import { askZero, noPrice } from '../utils/zeroPrice';
 import { useApp } from '../stores/app';
 import MoneyInput from './MoneyInput.vue';
 import ProductPicker from './ProductPicker.vue';
@@ -234,13 +235,19 @@ const waPhone = computed(() => {
 });
 // เมนู ສົ່ງ / ພິມ: ใบเสนอราคา PDF (เห็นราคาเท่านั้น) + ข้อความ WhatsApp
 const sendItems = computed(() => [
-  ...(showPrice ? [{ icon: 'mdi-file-document-outline', title: t('est.printQuote'), testid: 'est-quote', onClick: openQuote }] : []),
-  { icon: 'mdi-whatsapp', title: t('est.whatsapp'), subtitle: waPhone.value ? '' : t('est.noPhone'), disabled: !waPhone.value, testid: 'est-wa', onClick: sendWhatsApp },
+  ...(showPrice ? [{ icon: 'mdi-file-document-outline', title: t('est.printQuote'), testid: 'est-quote', onClick: () => ifPriced(openQuote) }] : []),
+  { icon: 'mdi-whatsapp', title: t('est.whatsapp'), subtitle: waPhone.value ? '' : t('est.noPhone'), disabled: !waPhone.value, testid: 'est-wa', onClick: () => ifPriced(sendWhatsApp) },
 ]);
+// C93: ค่าบริการราคา 0 ต้องยืนยันก่อนพิมพ์/ส่ง/บันทึกคำตอบ (server ตรวจซ้ำตอนบันทึก)
+const isFree = (l) => l.line_type === 'labor' && !l.warranty_id && !l.unit_price_thb;
+async function ifPriced(go) {
+  const free = pending.value.filter(isFree).map((l) => l.description);
+  if (!free.length || await askZero(app, t, free)) go();
+}
 function sendWhatsApp() {
   const shop = app.settings?.shop_name || '';
   const rows = pending.value.map((l, i) => `${i + 1}. ${l.description}${l.is_diagnosis ? ` (${t('est.diag')})` : ''}${l.line_type === 'customer_part' ? ` (${t('est.type.customer_part')})` : ` — ฿${thb(l.line_total_thb)}`}${l.is_diagnosis && l.scope ? `\n   ${t('est.scope')}: ${l.scope}` : ''}`);
-  const text = [shop, t('est.waGreeting', { no: props.job.number, car: [plateOf(props.job.vehicle), carOf(props.job.vehicle)].filter(Boolean).join(' ') }), '', ...rows, '',
+  const text = [shop, t('est.waGreeting', { no: props.job.number, car: [plateOf(props.job), carOf(props.job.vehicle)].filter(Boolean).join(' ') }), '', ...rows, '',
     `${t('c.total')} ฿${thb(sum('pending'))}`, t('est.waAsk')].filter((x, i) => x !== '' || i > 0).join('\n');
   window.open(`https://wa.me/${waPhone.value}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 }
@@ -266,7 +273,7 @@ function openQuote() {
   });
   printDoc.value = {
     title: dt('doc.quotation'), number: x.number,
-    party: { label: dt('doc.signCustomer'), name: x.customer?.name, lines: [x.customer?.phone, [plateOf(x.vehicle), carOf(x.vehicle)].filter(Boolean).join(' · ')] },
+    party: { label: dt('doc.signCustomer'), name: x.customer?.name, lines: [x.customer?.phone, [plateOf(x), carOf(x.vehicle)].filter(Boolean).join(' · ')] },
     meta: [[dt('c.date'), date(new Date())], [dt('rp.odometerIn'), x.odometer_in != null ? `${num(x.odometer_in)} km` : '']],
     columns: [{ key: 'no', title: '#', align: 'c' }, { key: 'description', title: dt('c.item') }, { key: 'qty', title: dt('c.qty'), align: 'r' },
       { key: 'price', title: dt('est.unitPrice'), align: 'r' }, ...(rows.some((r) => r.discount) ? [{ key: 'discount', title: dt('c.discount'), align: 'r' }] : []), { key: 'total', title: dt('c.amount'), align: 'r' }],
@@ -280,7 +287,7 @@ function openQuote() {
 // ----- บันทึกคำตอบลูกค้า -----
 const a = ref({ show: false });
 function openAnswer() {
-  a.value = { show: true, decision: Object.fromEntries(pending.value.map((l) => [l.id, true])), channel: 'in_store', confirmed: false, file: null, note: '' };
+  a.value = { show: true, decision: Object.fromEntries(pending.value.map((l) => [l.id, true])), channel: 'in_store', confirmed: false, zeroOk: false, file: null, note: '' };
 }
 const setAll = (v) => { for (const k of Object.keys(a.value.decision)) a.value.decision[k] = v; };
 const aApproved = computed(() => pending.value.filter((l) => a.value.decision?.[l.id]).reduce((s, l) => s + (l.line_total_thb || 0), 0));
@@ -288,8 +295,10 @@ const aZero = computed(() => pending.value.filter((l) => a.value.decision?.[l.id
 const aDeclined = computed(() => pending.value.filter((l) => !a.value.decision?.[l.id]).reduce((s, l) => s + (l.line_total_thb || 0), 0));
 const limitOn = computed(() => meta.value.extra_auto_approve_thb > 0 && (props.job.approvals || []).length > 0);
 const channels = computed(() => ['in_store', 'whatsapp', ...(limitOn.value ? ['within_limit'] : [])]);
+const aFree = computed(() => pending.value.filter((l) => a.value.decision?.[l.id] && isFree(l)));
 const answerOk = computed(() => {
   const x = a.value;
+  if (aFree.value.length && !x.zeroOk) return false;
   if (x.channel === 'in_store') return x.confirmed;
   if (x.channel === 'whatsapp') return !!x.file;
   return aApproved.value <= meta.value.extra_auto_approve_thb;
@@ -299,6 +308,7 @@ function saveAnswer() {
   const x = a.value;
   const data = {
     channel: x.channel, customer_confirmed: x.channel === 'in_store' ? x.confirmed : undefined, note: x.note || undefined,
+    ...(aFree.value.length ? { confirm_zero: x.zeroOk } : {}),
     approved_ids: pending.value.filter((l) => x.decision[l.id]).map((l) => l.id), declined_ids: pending.value.filter((l) => !x.decision[l.id]).map((l) => l.id),
   };
   const url = `/jobs/${props.job.id}/estimate-approvals`;
@@ -340,6 +350,7 @@ defineExpose({ openAdd, openAnswer }); // ปุ่มหลักหัวห�
             <div class="small muted wrap meta">
               <span v-if="l.warranty_id" class="claim" :title="claimOf(l) ? warrantyLabel(claimOf(l)) : ''">{{ $t('rc.claimTag') }}<template v-if="claimOf(l)?.job"> {{ claimOf(l).job.number }}</template></span>
               <span v-if="l.is_diagnosis" class="claim diag">{{ $t('est.diag') }}</span>
+              <span v-if="showPrice && isFree(l) && l.status === 'pending'" class="claim nop" data-testid="no-price">{{ $t('zp.none') }}</span>
               {{ $t(`est.type.${l.line_type}`) }}<template v-if="l.product?.sku"> · {{ l.product.sku }}</template>
               · <template v-if="showPrice && l.line_type !== 'customer_part'">{{ priceText(l) }}</template><template v-else>{{ qtyText(l) }}</template>
               <template v-if="l.discount_thb"> − ฿{{ thb(l.discount_thb) }}</template>
@@ -446,7 +457,7 @@ defineExpose({ openAdd, openAnswer }); // ปุ่มหลักหัวห�
           <div class="form">
             <template v-if="f.line_type === 'labor'">
               <v-autocomplete
-                :model-value="f.service_id" :items="services" :item-title="(s) => `${s.code} · ${locName(s, locale)}`" item-value="id" clearable class="span2"
+                :model-value="f.service_id" :items="services" :item-title="(s) => `${s.code} · ${locName(s, locale)}${s.is_diagnosis ? ` · ${$t('sv.diag')}` : ''}${showPrice && noPrice(s) ? ` · ${$t('zp.none')}` : ''}`" item-value="id" clearable class="span2"
                 :label="$t('est.service')" :hint="$t('est.serviceOrText')" persistent-hint @update:model-value="pickService"
               />
               <v-text-field v-model="f.description" :label="$t('est.desc') + (f.service_id ? '' : ' *')" maxlength="255" class="span2" />
@@ -582,6 +593,7 @@ defineExpose({ openAdd, openAnswer }); // ปุ่มหลักหัวห�
             <div><span class="muted">{{ $t('est.sumDeclined') }}</span><span class="num muted">฿{{ thb(aDeclined) }}</span></div>
           </div>
           <div v-if="aZero" class="alert-soft zero mt-3" role="alert" data-testid="zero-price"><v-icon icon="mdi-alert-outline" size="18" />{{ $t('est.zeroPrice', { n: aZero }) }}</div>
+          <v-checkbox v-if="aFree.length" v-model="a.zeroOk" :label="$t('zp.tick', { n: aFree.map((l) => l.description).join(', ') })" hide-details color="primary" data-testid="zero-ok" />
 
           <div class="lbl mt-4">{{ $t('est.channel') }}</div>
           <v-radio-group v-model="a.channel" inline hide-details density="compact" color="primary">
@@ -641,6 +653,7 @@ defineExpose({ openAdd, openAnswer }); // ปุ่มหลักหัวห�
 .span2 { grid-column: span 2; }
 .types { flex-wrap: wrap; height: auto !important; }
 .types :deep(.v-btn) { height: 40px; }
+.claim.nop { color: var(--c-warning); background: var(--c-warning-soft); }
 .alert-soft.zero { color: var(--c-warning); background: var(--c-warning-soft); font-size: var(--fs-sm); }
 .picked { display: flex; align-items: center; gap: var(--sp-2); border: 1px solid var(--c-border); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
 .alert-soft { display: flex; gap: var(--sp-2); align-items: center; font-size: var(--fs-xs); color: var(--c-muted); background: var(--c-hover); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
