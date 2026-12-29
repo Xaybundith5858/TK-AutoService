@@ -33,6 +33,8 @@ async function load() {
   try {
     const [s, p] = await Promise.all([api.get('/repair-systems', { active: 1, limit: 100 }), api.get('/repair-problems', { active: 1, limit: 500 })]);
     systems.value = s.rows.filter((x) => x.is_active); rows.value = p.rows.filter((x) => x.is_active);
+    // ระบบของงานถูกปิดใช้แล้ว = ให้เลือกจากทุกระบบแทน (ไม่งั้นเห็นเลข id และไม่มีรายการปัญหา)
+    if (f.value.system && !systems.value.some((x) => x.id === f.value.system)) f.value.system = null;
   } catch (e) { loadError.value = app.errText(e); } finally { loading.value = false; }
 }
 function open() {

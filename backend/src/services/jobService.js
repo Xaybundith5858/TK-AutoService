@@ -114,7 +114,7 @@ function intField(v, name, { min = 0, max = 9999999, required = false } = {}) {
 }
 
 /** ตรวจช่องของใบรับรถ (partial = แก้บางช่อง) */
-async function repairFields(data, partial, t) {
+async function repairFields(data, partial, t, current = []) {
   const out = {};
   const has = (k) => !partial || data[k] !== undefined;
   if (has('odometer_in')) out.odometer_in = intField(data.odometer_in, 'odometer_in', { required: true });
@@ -129,7 +129,9 @@ async function repairFields(data, partial, t) {
   if (has('promised_at')) out.promised_at = dateTime(data.promised_at, 'promised_at');
   if (has('system_ids')) {
     const ids = [...new Set((Array.isArray(data.system_ids) ? data.system_ids : []).map(Number))];
-    if (ids.length && (await RepairSystem.count({ where: { id: { [Op.in]: ids }, is_active: true }, transaction: t })) !== ids.length) {
+    // ระบบที่ปิดใช้ภายหลัง: ใบเดิมที่ใช้อยู่แล้วยังบันทึกต่อได้ แต่เลือกเพิ่มใหม่ไม่ได้
+    const added = ids.filter((id) => !(current || []).includes(id));
+    if (added.length && (await RepairSystem.count({ where: { id: { [Op.in]: added }, is_active: true }, transaction: t })) !== added.length) {
       throw bad('INVALID_VALUE', 'Unknown repair system', { field: 'system_ids' });
     }
     out.system_ids = ids;
@@ -230,7 +232,7 @@ function update(id, data, user) {
         if (!v) throw bad('VEHICLE_REQUIRED', 'vehicle_id is required', { field: 'vehicle_id' });
         if (v.customer_id !== job.customer_id) throw bad('VEHICLE_NOT_CUSTOMER', 'Vehicle does not belong to this customer', { field: 'vehicle_id' });
       }
-      Object.assign(patch, await repairFields(data, true, t));
+      Object.assign(patch, await repairFields(data, true, t, job.system_ids));
     }
     const before = await snapshot(job, t);
     const systemsChanged = patch.system_ids !== undefined && JSON.stringify([...(job.system_ids || [])].sort()) !== JSON.stringify([...patch.system_ids].sort());
