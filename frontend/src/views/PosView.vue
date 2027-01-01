@@ -204,8 +204,10 @@ const stopScan = listenScanner(async (code) => {
   try { await addByCode(code, { scan: true }); } finally { scanBusy.value = false; }
 }, { enabled: () => !document.querySelector('.v-dialog.v-overlay--active') });
 
-const catIcon = (id) => ({ 'Alloy wheels': 'mdi-tire', Tires: 'mdi-circle-double', Suspension: 'mdi-car-brake-abs', Lighting: 'mdi-car-light-high',
-  'Body kits': 'mdi-car-side', 'Off-road': 'mdi-terrain', 'Pickup accessories': 'mdi-truck-outline' }[categories.value.find((c) => c.id === id)?.name_en] || 'mdi-package-variant-closed');
+// ไอคอนแทนรูปเมื่อสินค้ายังไม่มีรูป — ตามรหัสหมวด (ชื่ออังกฤษของหมวดอาจว่าง) · ช่วงล่าง = รถยกสูง (เดิมเป็น ABS ซึ่งเป็นเรื่องเบรก)
+const CAT_ICON = { WHL: 'mdi-tire', TYR: 'mdi-circle-double', SUS: 'mdi-car-lifted-pickup', LED: 'mdi-car-light-high', BDK: 'mdi-car-side',
+  OFR: 'mdi-terrain', PKP: 'mdi-truck-outline', ACC: 'mdi-car-cog', BMP: 'mdi-shield-car', TEN: 'mdi-tent', AWN: 'mdi-awning' };
+const catIcon = (id) => CAT_ICON[categories.value.find((c) => c.id === id)?.sku_prefix] || 'mdi-package-variant-closed';
 // ชื่อสินค้ามีสเปกอยู่แล้ว (ชื่อมาตรฐาน) บรรทัดรองจึงแสดง SKU + ยี่ห้อ
 const specLine = (p) => p.brand?.name || '';
 const setPrice = (s) => s.items.reduce((a, i) => a + priceOf(i.product) * i.qty, 0);
