@@ -90,6 +90,8 @@ test('ทางหลัก (ลาว → ไทย): ช่างเริ่�
   const q = await browser.newPage(); await as(q, 'technician2', 'th');
   await q.goto(`/jobs/${job.id}`);
   await q.getByTestId('ij-qc').click();
+  await expect(q.getByTestId('ij-qc-save')).toBeDisabled(); // C109 ตั้งต้น = ยังไม่ตอบ (ไม่ถือว่าผ่านเอง)
+  for (const b of await q.locator('[data-testid^="ij-qc-pass-"]').all()) await b.click();
   await q.getByTestId('ij-qc-save').click();
   await q.waitForURL(/\/jobs$/); // QC ผ่านแล้วงานไม่ใช่ของช่างผู้ตรวจ → กลับไปรายการงาน
   expect((await jobOf(request, job.id)).install_status).toBe('ready');

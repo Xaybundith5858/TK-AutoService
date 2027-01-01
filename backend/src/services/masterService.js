@@ -98,7 +98,7 @@ const staffOptions = (query) => m.User.findAll({
 // ---------- settings & rates ----------
 const { HW_SETTINGS, HW_KEYS } = require('../config/hardware');
 const { REPAIR_MONEY_KEYS, FOOTER_KEYS } = require('./commonService');
-const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_email', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', 'qc_mode', 'qc_self_check', 'parts_flow', 'tech_test_required', 'reserve_blocks_sale', ...REPAIR_MONEY_KEYS, ...FOOTER_KEYS, ...common.PRICE_TIER_KEYS];
+const SETTING_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_email', 'shop_tax_id', 'vat_enabled', 'vat_rate', 'credit_enabled', 'qc_mode', 'qc_self_check', 'parts_flow', 'tech_test_required', 'reserve_blocks_sale', 'extra_work_manager_approval', ...REPAIR_MONEY_KEYS, ...FOOTER_KEYS, ...common.PRICE_TIER_KEYS];
 async function updateSettings(data, actor) {
   for (const k of SETTING_KEYS) {
     if (data[k] === undefined) continue;
@@ -116,7 +116,7 @@ async function updateSettings(data, actor) {
     }
     if (k === 'parts_flow') value = common.oneOf(data[k], ['direct', 'request'], k);
     if (k === 'qc_mode') value = common.oneOf(data[k], ['all', 'systems', 'off'], k);
-    if (k === 'vat_enabled' || k === 'credit_enabled' || k === 'qc_self_check' || k === 'tech_test_required' || k === 'reserve_blocks_sale') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
+    if (k === 'vat_enabled' || k === 'credit_enabled' || k === 'qc_self_check' || k === 'tech_test_required' || k === 'reserve_blocks_sale' || k === 'extra_work_manager_approval') value = data[k] === true || data[k] === 'true' ? 'true' : 'false';
     if (k === 'vat_rate') {
       const n = Number(data[k]);
       if (!(n >= 0 && n <= 100)) throw bad('INVALID_NUMBER', 'vat_rate must be 0-100');
@@ -286,12 +286,19 @@ const categories = crud(m.Category, {
     return row;
   },
 });
-const repairSystems = crud(m.RepairSystem, { fields: ['name', 'name_th', 'name_en', 'injector_test', 'is_active'], order: [['id', 'ASC']] });
+const repairSystems = crud(m.RepairSystem, {
+  fields: ['name', 'name_th', 'name_en', 'injector_test', 'sort', 'is_active'], order: [['sort', 'ASC'], ['id', 'ASC']],
+  clean: (row) => { if (row.sort != null) row.sort = money.int(row.sort, 'sort', 0, 9999); return row; }, // C108 ลำดับประเภทงาน
+});
 const units = crud(m.Unit, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const brands = crud(m.Brand, { fields: ['name', 'is_active'], order: [['name', 'ASC']] });
 const serviceCrud = crud(m.Service, {
-  fields: ['code', 'name', 'name_th', 'name_en', 'price', 'pricing', 'hourly_rate_thb', 'warranty_days', 'warranty_km', 'is_diagnosis', 'qc_required', 'after_photo_required', 'is_active'], search: ['name', 'code'], codePrefix: 'SV', order: [['id', 'ASC']],
+  fields: ['code', 'name', 'name_th', 'name_en', 'price', 'pricing', 'hourly_rate_thb', 'warranty_days', 'warranty_km', 'is_diagnosis', 'qc_required', 'after_photo_required', 'repair_system_id', 'is_active'], search: ['name', 'code'], codePrefix: 'SV', order: [['id', 'ASC']],
+  include: [{ model: m.RepairSystem, as: 'system', attributes: ['id', 'name', 'name_th', 'name_en'] }],
   clean: (row) => {
+    // C110 ประเภทงาน (ใบ QC งานติดตั้ง) · 0/ว่าง = ไม่ผูก
+    if (row.repair_system_id === '' || row.repair_system_id === 0) row.repair_system_id = null;
+    if (row.repair_system_id != null) row.repair_system_id = money.int(row.repair_system_id, 'repair_system_id', 1);
     // R-2: แบบคิดเงิน เหมา/ชั่วโมง (RQ-5) · อัตราต่อชั่วโมงว่าง = ใช้อัตราร้าน · ประกันวัน/กม. ตั้งต้น 0 (RQ-2)
     if (row.pricing !== undefined) common.oneOf(row.pricing, ['flat', 'hourly'], 'pricing');
     if (row.hourly_rate_thb === '' || row.hourly_rate_thb === 0) row.hourly_rate_thb = null;
@@ -323,7 +330,7 @@ const depositRules = crud(m.DepositRule, {
 });
 // R-5: รายการใบตรวจรถ / QC (RQ-16) · แก้ชื่อภายหลังไม่กระทบใบเก่า (เก็บสแนปช็อต) · ปิดใช้แทนการลบ
 const checkItems = crud(m.CheckItem, {
-  fields: ['kind', 'group_name', 'name', 'name_th', 'name_en', 'unit', 'repair_system_id', 'sort', 'is_active'],
+  fields: ['kind', 'group_name', 'name', 'name_th', 'name_en', 'unit', 'repair_system_id', 'sort', 'is_required', 'is_active'],
   required: ['name'], search: ['name', 'name_th', 'name_en', 'group_name'], order: [['kind', 'ASC'], ['repair_system_id', 'ASC'], ['sort', 'ASC'], ['id', 'ASC']],
   include: [{ model: m.RepairSystem, as: 'system', attributes: ['id', 'name', 'name_th', 'name_en'] }],
   clean: (row, isCreate) => {

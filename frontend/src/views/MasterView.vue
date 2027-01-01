@@ -43,7 +43,8 @@ const defs = computed(() => [
   },
   {
     key: 'repairSystems', perm: app.can('products.manage'), endpoint: '/repair-systems', write: app.can('products.manage'),
-    headers: [nameCol(), activeCol()], fields: [...names(), { key: 'injector_test', label: t('inj.useFor'), hint: t('inj.useForHint'), type: 'switch', default: false, cols: 12 }, active()],
+    headers: [{ key: 'sort', title: '#', align: 'end' }, nameCol(), activeCol()],
+    fields: [...names(), { key: 'sort', label: t('ck.sort'), type: 'int', default: 0, hint: t('m.sysSortHint') }, { key: 'injector_test', label: t('inj.useFor'), hint: t('inj.useForHint'), type: 'switch', default: false, cols: 12 }, active()],
   },
   // C95: จุดทดสอบหัวฉีด (Idle, Pilot, Full load …) ใช้ในใบทดสอบทีละหัว
   {
@@ -57,12 +58,14 @@ const defs = computed(() => [
     key: kind === 'qc' ? 'checkQc' : 'checkInspection', perm: app.can('products.manage', 'settings.manage'), endpoint: '/check-items',
     write: app.can('products.manage', 'settings.manage'), params: { kind }, defaults: { kind, sort: nextSort.value[kind] },
     headers: [{ key: 'sort', title: '#', align: 'end' }, { key: 'group_name', title: t('ck.group') }, nameCol(),
-      kind === 'qc' ? { key: 'repair_system_id', title: t('ck.system') } : { key: 'unit', title: t('ck.unit') }, activeCol()],
+      kind === 'qc' ? { key: 'repair_system_id', title: t('ck.system') } : { key: 'unit', title: t('ck.unit') }, ...(kind === 'qc' ? [{ key: 'is_required', title: t('ck.requiredCol') }] : []), activeCol()],
     fields: [{ key: 'kind', showIf: () => false }, { key: 'group_name', label: t('ck.group'), required: true, cols: 12 }, ...names(),
       kind === 'qc'
         ? { key: 'repair_system_id', label: t('ck.system'), type: 'select', hint: t('ck.systemHint'), options: systems.value.map((x) => ({ value: x.id, title: locName(x, locale.value) })) }
         : { key: 'unit', label: t('ck.unit'), hint: t('ck.unitHint') },
-      { key: 'sort', label: t('ck.sort'), type: 'int', default: 0 }, active()],
+      { key: 'sort', label: t('ck.sort'), type: 'int', default: 0 },
+      // C109 ข้อบังคับ (ค่าตั้งต้นบังคับ) · แก้แล้วใช้กับใบ QC ใหม่เท่านั้น
+      ...(kind === 'qc' ? [{ key: 'is_required', label: t('ck.requiredLabel'), hint: t('ck.requiredHint'), type: 'switch', default: true, cols: 12 }] : []), active()],
     transform: (b) => ({ ...b, repair_system_id: b.repair_system_id || null, unit: b.unit || null }),
   })),
   // T-2/T-3: รายการที่ช่างแตะเลือกในหน้างาน (ปัญหาต่อระบบ · เหตุผลที่ทดสอบไม่ผ่าน)
@@ -84,7 +87,7 @@ const defs = computed(() => [
   },
   {
     key: 'services', perm: app.can('products.manage'), endpoint: '/services', write: app.can('products.manage'),
-    headers: [{ key: 'code', title: t('c.code') }, nameCol(), { key: 'is_diagnosis', title: t('sv.type') }, { key: 'pricing', title: t('m.pricing') }, { key: 'price', title: t('m.servicePrice'), align: 'end' }, { key: 'warranty_days', title: t('sv.warranty'), align: 'end' }, activeCol()],
+    headers: [{ key: 'code', title: t('c.code') }, nameCol(), { key: 'is_diagnosis', title: t('sv.type') }, { key: 'repair_system_id', title: t('ck.system') }, { key: 'pricing', title: t('m.pricing') }, { key: 'price', title: t('m.servicePrice'), align: 'end' }, { key: 'warranty_days', title: t('sv.warranty'), align: 'end' }, activeCol()],
     // R-2 (RQ-2, RQ-5): เหมา/ชั่วโมง · อัตราต่อชั่วโมงว่าง = อัตราร้าน · ประกันวัน/กม. ตั้งต้น 0
     // C94: ประเภทบริการเลือกตั้งแต่แรก ไม่ใช่สวิตช์ท้ายฟอร์ม
     fields: [...names(), { key: 'is_diagnosis', label: t('sv.type'), type: 'select', required: true, default: false, cols: 12, hint: t('sv.typeHint'), options: [{ value: false, title: t('sv.work') }, { value: true, title: t('sv.diag') }] },
@@ -93,6 +96,8 @@ const defs = computed(() => [
       // ค่ากวดวิเคราะไม่มีประกันงาน (RQ-24)
       { key: 'warranty_days', label: t('m.warrantyDays'), type: 'int', default: 0, showIf: (x) => !x.is_diagnosis }, { key: 'warranty_km', label: t('m.warrantyKm'), type: 'int', default: 0, suffix: 'km', showIf: (x) => !x.is_diagnosis },
       // C102 ใบงานติดตั้ง: QC / รูปหลังติดตั้ง ต่อบริการ (ค่าตั้งต้นปิด = แบบเดิม)
+      // C110 ประเภทงาน → ข้อ QC ของประเภทนี้ในใบงานติดตั้ง
+      { key: 'repair_system_id', label: t('ck.system'), type: 'select', hint: t('sv.systemHint'), cols: 12, showIf: (x) => !x.is_diagnosis, options: [{ value: 0, title: t('sv.noSystem') }, ...systems.value.filter((x) => x.is_active).map((x) => ({ value: x.id, title: locName(x, locale.value) }))] },
       { key: 'qc_required', label: t('sv.qcRequired'), hint: t('sv.qcRequiredHint'), type: 'switch', default: false, cols: 12, showIf: (x) => !x.is_diagnosis },
       { key: 'after_photo_required', label: t('sv.afterPhoto'), type: 'switch', default: false, cols: 12, showIf: (x) => !x.is_diagnosis }, active()],
   },
@@ -198,6 +203,7 @@ onMounted(async () => {
       <template #item.warranty_days="{ item }"><span class="num">{{ item.is_diagnosis ? '–' : [item.warranty_days && $t('sv.days', { n: item.warranty_days }), item.warranty_km && `${item.warranty_km.toLocaleString('en-US')} km`].filter(Boolean).join(' / ') || $t('sv.noWarranty') }}</span></template>
       <template #item.kind="{ item }">{{ $t(`fin.${item.kind}`) }}</template>
       <template #item.sort="{ item }"><span class="num muted">{{ item.sort }}</span></template>
+      <template #item.is_required="{ item }"><span v-if="item.is_required === false" class="chip-s">{{ $t('ck.optional') }}</span><span v-else class="muted text-caption">{{ $t('ck.requiredShort') }}</span></template>
       <template #item.repair_system_id="{ item }"><span v-if="item.system" class="chip-s">{{ locName(item.system, locale) }}</span><span v-else class="muted text-caption">{{ $t('ck.general') }}</span></template>
       <template #item.unit="{ item }">{{ item.unit || '–' }}</template>
       <template #field-group_name="{ form, field }">

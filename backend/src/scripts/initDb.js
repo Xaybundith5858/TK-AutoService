@@ -43,6 +43,7 @@ async function initDb({ reset = false } = {}) {
   await require('../migrations/031_technician_work').seedProblems(m.sequelize); // รายการปัญหาตั้งต้น (TD-3)
   await require('../migrations/032_finding_urgency').seedUnsafe(m.sequelize); // เหตุผลห้ามขับตั้งต้น (C86)
   await require('../migrations/034_injector_tests_unsafe_handover').up(m.sequelize); // จุดทดสอบหัวฉีดตั้งต้น (C95)
+  await require('../migrations/036_qc_checklists').up(m.sequelize); // ประเภทงานติดตั้ง + ข้อ QC/ปัญหาตั้งต้น (C108–C111)
   await m.Warehouse.findOrCreate({ where: { code: 'MAIN' }, defaults: { name: 'ສາງຫຼັກ (ໜ້າຮ້ານ)' } });
   // บัญชีเงินตั้งต้น 6 บัญชี (ฐานทดสอบที่ล้างใหม่ ไม่รัน migration ซ้ำจึงต้องสร้างที่นี่) แล้วผูกแถว ledger ที่ยังไม่มีบัญชี
   const accounts = require('../migrations/004_financial_accounts');

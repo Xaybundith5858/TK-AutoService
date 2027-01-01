@@ -47,6 +47,15 @@ const rest = computed(() => tasks.value.filter((l) => l !== current.value).sort(
 const next = computed(() => (current.value ? null : rest.value.find((l) => !l.work_done_at && !othersOn(l).length)));
 const left = computed(() => tasks.value.filter((l) => !l.work_done_at).length);
 const test = computed(() => j.value.test || { required: false, state: 'none', round: 0 });
+// C111 ผลทดสอบล่าสุดไม่ผ่าน → แนบรูปหลักฐานต่อข้อได้ 1 รูป (คนที่ทดสอบหรือผู้จัดการ, ก่อนปิดบิล · server ตรวจ)
+const lastTest = computed(() => (j.value.checks || []).filter((c) => c.kind === 'test').at(-1) || null);
+const testFails = computed(() => (lastTest.value?.result === 'fail' ? lastTest.value.results.filter((r) => r.status === 'fail') : []));
+const canTestPhoto = computed(() => !j.value.closed_at && (lastTest.value?.inspector_id === me || app.can('jobs.approve')));
+async function testPhoto(r, e) {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (f) await run(`tp${r.id}`, () => api.upload(`/job-check-results/${r.id}/photo`, f), t('tw.photoSaved'));
+}
 const qc = computed(() => j.value.qc || { required: false, state: 'none' });
 const repairing = computed(() => j.value.repair_status === 'repairing');
 const qcLast = computed(() => (j.value.checks || []).filter((c) => c.kind === 'qc' && c.status === 'done').at(-1) || null);
@@ -288,6 +297,18 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
           <v-btn v-else-if="canPart && l.issued && !storeMode" variant="text" height="44" @click="openPart(l, true)">{{ $t('tw.giveBack') }}</v-btn>
         </div>
       </section>
+    <section v-if="testFails.length && stage !== 'test'" class="card pad" data-testid="tw-test-fails">
+      <h2 class="lb">{{ $t('tw.testFailTitle', { n: lastTest.round }) }}</h2>
+      <div v-for="r in testFails" :key="r.id" class="item">
+        <div class="ln top">
+          <div class="gr"><v-icon icon="mdi-close-circle" color="error" size="18" /> {{ r.name }}<div class="small muted">{{ r.note }}</div></div>
+          <a v-if="r.photo_path" :href="r.photo_path" target="_blank" rel="noopener" class="tw-thumb"><img :src="r.photo_path" :alt="r.name"></a>
+          <v-btn v-else-if="canTestPhoto" tag="label" variant="tonal" height="44" prepend-icon="mdi-camera" :loading="busy === `tp${r.id}`" data-testid="tw-test-photo">
+            {{ $t('tw.photo') }}<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" class="vh" @change="testPhoto(r, $event)">
+          </v-btn>
+        </div>
+      </div>
+    </section>
     <section v-if="findings.length" class="card pad" data-testid="tw-findings">
       <h2 class="lb">{{ $t('tw.found') }} <span class="muted">({{ findings.length }})</span></h2>
       <div v-for="n in allFind ? findings : findings.slice(0, 3)" :key="n.id" class="item">
@@ -341,6 +362,7 @@ const pics = computed(() => (j.value.photos || []).filter((p) => p.kind === phot
 </template>
 
 <style scoped>
+.tw-thumb img { width: 56px; height: 56px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--c-border); display: block; }
 .tw { --pp: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-md); min-height: calc(100dvh - var(--v-layout-top, 64px) - 2 * var(--pp)); }
 .cols, .col { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 @media (min-width: 961px) { .tw { --pp: var(--sp-6); } }

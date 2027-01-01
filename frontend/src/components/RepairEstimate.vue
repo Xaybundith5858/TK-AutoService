@@ -221,6 +221,12 @@ function saveLine(again = false) {
   const req = x.id ? api.put(`/jobs/${props.job.id}/estimate-lines/${x.id}`, body) : api.post(`/jobs/${props.job.id}/estimate-lines`, body);
   run(() => req).then((ok) => { if (!ok) return; if (again && !x.id) f.value = { ...blank(), show: true, line_type: x.line_type }; else f.value.show = false; });
 }
+// C113 (OD-2) งานเพิ่มต้องผ่านผู้จัดการก่อนบันทึกคำตอบลูกค้า (ค่าตั้งต้นปิด · server ตรวจซ้ำ MANAGER_APPROVAL_REQUIRED)
+const mgrOn = computed(() => !!app.settings?.extra_work_manager_approval);
+const mgrWait = (l) => mgrOn.value && l.status === 'pending' && l.round > 1 && !l.manager_approved_at;
+const mgrWaiting = computed(() => pending.value.filter(mgrWait));
+const canMgr = app.can('jobs.approve');
+const mgrApprove = (l) => run(() => api.post(`/jobs/${props.job.id}/estimate-lines/${l.id}/manager-approve`, {}), t('est.mgrDone'));
 async function removeLine(l) {
   if (!(await app.confirm(t('est.removeLine'), l.description, true))) return;
   run(() => api.del(`/jobs/${props.job.id}/estimate-lines/${l.id}`));
@@ -287,6 +293,7 @@ function openQuote() {
 // ----- บันทึกคำตอบลูกค้า -----
 const a = ref({ show: false });
 function openAnswer() {
+  if (mgrWaiting.value.length) { app.warn(t('est.mgrFirst', { n: mgrWaiting.value.length })); return; }
   a.value = { show: true, decision: Object.fromEntries(pending.value.map((l) => [l.id, true])), channel: 'in_store', confirmed: false, zeroOk: false, file: null, note: '' };
 }
 const setAll = (v) => { for (const k of Object.keys(a.value.decision)) a.value.decision[k] = v; };
@@ -350,6 +357,8 @@ defineExpose({ openAdd, openAnswer }); // ปุ่มหลักหัวห�
             <div class="small muted wrap meta">
               <span v-if="l.warranty_id" class="claim" :title="claimOf(l) ? warrantyLabel(claimOf(l)) : ''">{{ $t('rc.claimTag') }}<template v-if="claimOf(l)?.job"> {{ claimOf(l).job.number }}</template></span>
               <span v-if="l.is_diagnosis" class="claim diag">{{ $t('est.diag') }}</span>
+              <span v-if="mgrWait(l)" class="claim nop" data-testid="mgr-wait">{{ $t('est.mgrWait') }}</span>
+              <span v-else-if="mgrOn && l.status === 'pending' && l.manager_approved_at" class="claim">{{ $t('est.mgrOk') }}</span>
               <span v-if="showPrice && isFree(l) && l.status === 'pending'" class="claim nop" data-testid="no-price">{{ $t('zp.none') }}</span>
               {{ $t(`est.type.${l.line_type}`) }}<template v-if="l.product?.sku"> · {{ l.product.sku }}</template>
               · <template v-if="showPrice && l.line_type !== 'customer_part'">{{ priceText(l) }}</template><template v-else>{{ qtyText(l) }}</template>
@@ -385,6 +394,7 @@ defineExpose({ openAdd, openAnswer }); // ปุ่มหลักหัวห�
             <s v-if="billItem(l) && lineAmt(l) !== l.line_total_thb" class="was">฿{{ thb(l.line_total_thb) }}</s>
           </span>
           <span class="acts">
+            <v-btn v-if="canMgr && open && mgrWait(l)" size="small" variant="tonal" color="primary" prepend-icon="mdi-account-check-outline" data-testid="mgr-approve" @click="mgrApprove(l)">{{ $t('est.mgrApprove') }}</v-btn>
             <template v-if="manage && open && l.status === 'pending'">
               <v-btn icon="mdi-pencil-outline" size="small" variant="text" :aria-label="$t('est.editLine')" :title="$t('est.editLine')" @click="openEdit(l)" />
               <v-btn icon="mdi-delete-outline" size="small" variant="text" :aria-label="$t('c.delete')" :title="$t('c.delete')" @click="removeLine(l)" />

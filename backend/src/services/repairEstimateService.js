@@ -123,7 +123,9 @@ async function addLineIn(job, data, user, link, t) {
     }
     const row = await buildLine(data, job, user, t);
     const round = (await approvalCount(job.id, t)) + 1;
-    const line = await JobEstimateLine.create({ ...row, job_id: job.id, round, status: 'pending', user_id: user.id, check_result_id: link.check_result_id || null }, { transaction: t });
+    // C113 งานเพิ่ม (หลังลูกค้าตอบใบแรกแล้ว) + เปิดค่าตั้ง: ผู้จัดการเพิ่มเอง = ผ่านผู้จัดการแล้ว · คนอื่น = รอผู้จัดการ
+    const mgr = round > 1 && can(user.role, 'jobs.approve') && (await common.getSettings(t)).extra_work_manager_approval ? { manager_approved_by: user.id, manager_approved_at: new Date() } : {};
+    const line = await JobEstimateLine.create({ ...row, ...mgr, job_id: job.id, round, status: 'pending', user_id: user.id, check_result_id: link.check_result_id || null }, { transaction: t });
     await common.audit(user, 'estimate_add', 'job_order', job.id, { line: line.id, type: row.line_type, description: row.description, qty: row.qty, total_thb: row.line_total_thb, round }, t);
     return line.id;
 }
@@ -147,7 +149,9 @@ function updateLine(jobId, lineId, data, user) {
     };
     const row = await buildLine(merged, job, user, t);
     const before = { qty: line.qty, unit_price_thb: line.unit_price_thb, discount_thb: line.discount_thb, total_thb: line.line_total_thb };
-    await line.update(row, { transaction: t });
+    // C113 แก้บรรทัดที่ผู้จัดการอนุมัติแล้ว = ต้องอนุมัติใหม่ (เว้นผู้จัดการแก้เอง)
+    const reMgr = line.manager_approved_at ? (can(user.role, 'jobs.approve') ? { manager_approved_by: user.id, manager_approved_at: new Date() } : { manager_approved_by: null, manager_approved_at: null }) : {};
+    await line.update({ ...row, ...reMgr }, { transaction: t });
     await common.audit(user, 'estimate_update', 'job_order', job.id, { line: line.id, before, after: { qty: row.qty, unit_price_thb: row.unit_price_thb, discount_thb: row.discount_thb, total_thb: row.line_total_thb } }, t);
     return job.id;
   });
@@ -209,6 +213,10 @@ function approve(jobId, data, evidencePath, user) {
     const answered = [...approvedIds, ...declinedIds];
     if (approvedIds.some((x) => declinedIds.includes(x)) || answered.length !== pendingIds.length || !pendingIds.every((x) => answered.includes(x))) {
       throw bad('APPROVAL_INCOMPLETE', 'Answer every waiting line once (approve or decline)', { field: 'approved_ids', pending: pendingIds });
+    }
+    if ((await common.getSettings(t)).extra_work_manager_approval) {
+      const waiting = pending.filter((l) => l.round > 1 && !l.manager_approved_at);
+      if (waiting.length) throw conflict('MANAGER_APPROVAL_REQUIRED', 'A manager must approve the extra work before the customer answers', { names: waiting.slice(0, 5).map((l) => l.description), ids: waiting.map((l) => l.id) });
     }
     const channel = common.oneOf(data.channel, CHANNELS, 'channel');
     const approvedLines = pending.filter((l) => approvedIds.includes(l.id));
@@ -321,4 +329,16 @@ async function meta(job) {
   };
 }
 
-module.exports = { addLine, addLineIn, resetWaiver, updateLine, removeLine, approve, waiveDeposit, depositInfo, assertCanStart, meta, buildLine };
+/** C113 ผู้จัดการอนุมัติงานเพิ่ม (ก่อนส่งให้ลูกค้า) · ไม่สร้างเงิน · กดซ้ำ = ไม่เปลี่ยน */
+function managerApprove(jobId, lineId, user) {
+  return tx(null, async (t) => {
+    const job = await lockRepair(jobId, t);
+    const line = await pendingLine(job, lineId, t);
+    if (line.manager_approved_at) return job.id;
+    await line.update({ manager_approved_by: user.id, manager_approved_at: new Date() }, { transaction: t });
+    await common.audit(user, 'estimate_manager_approve', 'job_order', job.id, { line: line.id, description: line.description, total_thb: line.line_total_thb }, t);
+    return job.id;
+  });
+}
+
+module.exports = { managerApprove, addLine, addLineIn, resetWaiver, updateLine, removeLine, approve, waiveDeposit, depositInfo, assertCanStart, meta, buildLine };

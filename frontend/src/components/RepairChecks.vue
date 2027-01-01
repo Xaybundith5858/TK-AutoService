@@ -24,6 +24,7 @@ const INS = ['good', 'watch', 'critical', 'not_checked'];
 const QC = ['pass', 'fail', 'na'];
 const NA = ['not_requested', 'no_tool', 'cannot_access', 'not_fitted', 'no_time']; // W-2: เหตุผลที่ไม่ได้ตรวจ (ตรงกับ NA_REASONS ใน server)
 const naItems = computed(() => NA.map((v) => ({ value: v, title: t(`ck.na.${v}`) })));
+const ICON = { pass: 'mdi-check', fail: 'mdi-close', na: 'mdi-minus' }; // C109 สีไม่ใช่ทางเดียวที่บอกผล
 const TONE = { good: 'success', watch: 'warning', critical: 'error', not_checked: 'neutral', pass: 'success', fail: 'error', na: 'neutral' };
 
 const j = computed(() => props.job);
@@ -177,7 +178,10 @@ const dlgCounts = computed(() => {
 });
 const valueOk = (v) => v === '' || /^\d{1,10}(\.\d{1,2})?$/.test(v);
 const dlgValid = computed(() => Object.values(dlg.value.rows).every((x) => valueOk(x.value)) && /^\d{0,7}$/.test(dlg.value.odometer));
-const qcUnanswered = computed(() => (dlg.value.kind === 'qc' ? dlgCounts.value.open : 0));
+// C109 ข้อบังคับต้องตอบ · ข้อไม่บังคับเว้นได้ · N/A ของข้อบังคับต้องมีหมายเหตุ (server ตรวจซ้ำ)
+const reqOf = (id) => (cur.value?.results || []).find((r) => r.id === Number(id))?.is_required !== false;
+const qcUnanswered = computed(() => (dlg.value.kind === 'qc' ? Object.entries(dlg.value.rows).filter(([id, x]) => x.status == null && reqOf(id)).length : 0));
+const qcNaNoReason = computed(() => (dlg.value.kind === 'qc' ? Object.entries(dlg.value.rows).filter(([id, x]) => x.status === 'na' && reqOf(id) && !x.note?.trim()).length : 0));
 // ข้อที่ไม่ผ่านต้องมีหมายเหตุหรือวิธีแก้ (server ตรวจซ้ำ: QC_REASON_REQUIRED)
 const qcNoReason = computed(() => (dlg.value.kind === 'qc' ? Object.values(dlg.value.rows).filter((x) => x.status === 'fail' && !x.note?.trim() && !x.action?.trim()).length : 0));
 const naBlank = computed(() => (dlg.value.kind === 'inspection' ? Object.values(dlg.value.rows).filter((x) => (x.status == null || x.status === 'not_checked') && !x.na_reason && !x.note?.trim()).length : 0));
@@ -195,6 +199,8 @@ function body() {
     }),
   };
 }
+// กดข้อเดิมซ้ำ = ยกเลิกคำตอบ (ข้อไม่บังคับกลับเป็นไม่ตอบได้)
+function setStatus(r, st) { const row = dlg.value.rows[r.id]; row.status = row.status === st && dlg.value.kind === 'qc' ? null : st; }
 const saveDraft = () => run(() => api.put(`/job-checks/${dlg.value.id}`, body()), t('ck.saved'));
 async function finish() {
   const kind = dlg.value.kind;
@@ -509,15 +515,15 @@ defineExpose({ openCheck }); // ปุ่มหลักหน้างานช
             <div class="grp">{{ g.name }}</div>
             <div v-for="r in g.rows" :key="r.id" class="it">
               <div class="min0">
-                <div class="font-weight-medium">{{ locName(r, locale) }}</div>
+                <div class="font-weight-medium">{{ locName(r, locale) }}<span v-if="dlg.kind === 'qc' && r.is_required === false" class="chip-opt">{{ $t('ck.optional') }}</span></div>
                 <div v-if="dlg.kind === 'qc' && r.copied" class="small muted">{{ $t('ck.copied') }}</div>
                 <div v-else-if="dlg.kind === 'qc' && prevOf(r)?.status === 'fail'" class="small text-error">{{ $t('ck.prevFail') }}<template v-if="prevOf(r).note"> — {{ prevOf(r).note }}</template></div>
               </div>
               <div class="seg" role="group" :aria-label="locName(r, locale)">
                 <button
                   v-for="s in (dlg.kind === 'qc' ? QC : INS)" :key="s" type="button" :class="[`s-${TONE[s]}`, { on: dlg.rows[r.id].status === s }]"
-                  @click="dlg.rows[r.id].status = s"
-                >{{ $t(`ck.st.${s}`) }}</button>
+                  :aria-pressed="String(dlg.rows[r.id].status === s)" @click="setStatus(r, s)"
+                ><v-icon v-if="ICON[s]" :icon="ICON[s]" size="16" class="mr-1" />{{ $t(`ck.st.${s}`) }}</button>
               </div>
               <v-text-field
                 v-if="r.unit" v-model="dlg.rows[r.id].value" :suffix="r.unit" placeholder="0" inputmode="decimal" density="compact" hide-details class="val"
@@ -526,14 +532,16 @@ defineExpose({ openCheck }); // ปุ่มหลักหน้างานช
               <span v-else class="val" />
               <div class="acts">
                 <v-btn icon size="small" variant="text" :color="dlg.rows[r.id].note ? 'primary' : undefined" :aria-label="$t('c.note')" @click="dlg.noteOpen[r.id] = !dlg.noteOpen[r.id]"><v-icon icon="mdi-note-text-outline" /></v-btn>
-                <v-btn icon size="small" variant="text" tag="label" :color="r.photo_path ? 'primary' : undefined" :loading="uploading === r.id" :aria-label="$t('job.addPhoto')">
-                  <v-icon :icon="r.photo_path ? 'mdi-image-check-outline' : 'mdi-camera-outline'" />
+                <v-btn icon size="small" variant="text" tag="label" :color="r.photo_path ? 'primary' : undefined" :loading="uploading === r.id" :title="$t('job.addPhoto')">
+                  <v-icon :icon="r.photo_path ? 'mdi-image-check-outline' : 'mdi-camera-outline'" /><span class="vh">{{ $t('job.addPhoto') }}</span>
                   <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden @change="photo(r, $event)">
                 </v-btn>
               </div>
               <v-text-field
-                v-if="dlg.noteOpen[r.id] || dlg.rows[r.id].note" v-model="dlg.rows[r.id].note" :placeholder="$t('c.note')" density="compact" hide-details
-                maxlength="255" class="note"
+                v-if="dlg.noteOpen[r.id] || dlg.rows[r.id].note || (dlg.kind === 'qc' && (dlg.rows[r.id].status === 'fail' || (dlg.rows[r.id].status === 'na' && r.is_required !== false)))"
+                v-model="dlg.rows[r.id].note" :placeholder="dlg.kind === 'qc' && dlg.rows[r.id].status === 'na' ? $t('ck.naWhy') : (dlg.kind === 'qc' && dlg.rows[r.id].status === 'fail' ? $t('ck.failWhy') : $t('c.note'))"
+                density="compact" hide-details maxlength="255" class="note"
+                :error="dlg.kind === 'qc' && ['fail', 'na'].includes(dlg.rows[r.id].status) && r.is_required !== false && !dlg.rows[r.id].note?.trim() && !(dlg.rows[r.id].status === 'fail' && dlg.rows[r.id].action?.trim())"
               />
               <v-select
                 v-if="dlg.kind === 'inspection' && dlg.rows[r.id].status === 'not_checked'" v-model="dlg.rows[r.id].na_reason" :items="naItems" :label="$t('ck.naReason')"
@@ -559,11 +567,12 @@ defineExpose({ openCheck }); // ปุ่มหลักหน้างานช
           <span v-if="dlg.kind === 'inspection'" class="small muted">{{ $t('ck.unpressedHint') }}</span>
           <span v-else-if="qcUnanswered" class="small text-warning">{{ $t('ck.qcAnswerAll', { n: qcUnanswered }) }}</span>
           <span v-else-if="qcNoReason" class="small text-warning" data-testid="qc-reason">{{ $t('ck.qcReason', { n: qcNoReason }) }}</span>
+          <span v-else-if="qcNaNoReason" class="small text-warning" data-testid="qc-na-reason">{{ $t('ck.qcNaReason', { n: qcNaNoReason }) }}</span>
           <span v-else class="small" :class="dlgResult === 'pass' ? 'text-success' : 'text-error'">{{ dlgResult === 'pass' ? $t('ck.willPass') : $t('ck.willFail') }}</span>
           <v-spacer />
           <v-btn variant="text" @click="dlg.show = false">{{ $t('c.close') }}</v-btn>
           <v-btn variant="outlined" :loading="busy" :disabled="!dlgValid" @click="saveDraft">{{ $t('ck.saveDraft') }}</v-btn>
-          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!dlgValid || qcUnanswered > 0 || qcNoReason > 0" @click="finish">{{ dlg.kind === 'qc' ? $t('ck.saveQc') : $t('ck.finishIns') }}</v-btn>
+          <v-btn variant="flat" color="primary" :loading="busy" :disabled="!dlgValid || qcUnanswered > 0 || qcNoReason > 0 || qcNaNoReason > 0" @click="finish">{{ dlg.kind === 'qc' ? $t('ck.saveQc') : $t('ck.finishIns') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -665,6 +674,7 @@ button.s4:disabled { cursor: default; }
 .seg button:hover { background: var(--c-hover); color: var(--c-text); }
 .seg button:focus-visible { outline: 2px solid var(--c-primary); outline-offset: -2px; }
 .seg button.on { font-weight: 700; }
+.chip-opt { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--c-border); border-radius: var(--r-sm); font-size: 12px; font-weight: 400; color: var(--c-muted); vertical-align: 1px; }
 .seg button.on.s-success { background: var(--c-success-soft); color: var(--c-success); }
 .seg button.on.s-warning { background: var(--c-warning-soft); color: var(--c-warning); }
 .seg button.on.s-error { background: var(--c-error-soft); color: var(--c-error); }

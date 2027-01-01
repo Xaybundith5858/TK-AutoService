@@ -43,6 +43,7 @@ async function save() {
 <template>
   <div class="fi">
     <button v-if="note.severity || canChange" type="button" class="sv" :class="`tone-${urgencyOf(note.severity)?.tone || 'neutral'}`" data-testid="finding-urgency" :aria-label="`${$t('tw.severity')}: ${note.severity ? $t(`urg.${note.severity}`) : '–'}`" @click="open"><v-icon :icon="urgencyOf(note.severity)?.icon || 'mdi-help-circle-outline'" size="16" /> {{ note.severity ? $t(`urg.${note.severity}`) : $t('urg.set') }}<v-icon icon="mdi-chevron-right" size="16" /></button>
+    <div v-if="note.stage" class="small muted" data-testid="finding-stage"><v-icon icon="mdi-map-marker-outline" size="14" /> {{ $t(`fd.stage.${note.stage}`) }}</div>
     <div v-if="note.severity_reason" class="small text-error">{{ note.severity_reason }}</div>
     <div v-if="note.observed && note.observed !== note.text" class="small">{{ $t('fd.observed') }}: {{ note.observed }}</div>
     <div v-for="m in meta" :key="m" class="small muted">{{ m }}</div>

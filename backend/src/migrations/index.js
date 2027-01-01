@@ -37,4 +37,5 @@ module.exports = [
   require('./033_note_parts'),
   require('./034_injector_tests_unsafe_handover'),
   require('./035_install_flow'),
+  require('./036_qc_checklists'),
 ];

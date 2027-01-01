@@ -207,6 +207,7 @@ const Service = def('Service', 'services', {
   warranty_days: qty(), warranty_km: qty(), // ประกันงานตั้งต้นของบริการ (RQ-2: 0 จนกว่าเจ้าของตั้ง)
   qc_required: bool(false), after_photo_required: bool(false), // C102/C103 ใบงานติดตั้ง: ต้อง QC / ต้องมีรูปหลังติดตั้ง (ตั้งต้น ไม่ต้อง = แบบเดิม)
   is_diagnosis: bool(false), // RQ-24: ค่ากวดวิเคราะ (เลือกในใบประเมินแล้วติ๊กให้เอง)
+  repair_system_id: fk(), // C110 ประเภทงาน → ใบ QC งานติดตั้ง
   is_active: bool(),
 });
 
@@ -494,6 +495,7 @@ const JobOrder = def('JobOrder', 'job_orders', {
 const RepairSystem = def('RepairSystem', 'repair_systems', {
   name: { type: T.STRING(100), allowNull: false, unique: true }, name_th: str(100), name_en: str(100), is_active: bool(),
   injector_test: bool(false), // C95: งานระบบนี้มีใบทดสอบหัวฉีดทีละหัว
+  sort: qty(0), // C108 ลำดับประเภทงาน
 });
 // ใบประเมินราคางานซ่อม (R-2): บรรทัดรออนุมัติ → อนุมัติ (เข้าบิล) / ไม่อนุมัติ · round = ครั้งที่ประเมิน (ซ่อมเพิ่ม = รอบใหม่)
 // labor = ค่าแรง (เหมา: qty 1 · ชั่วโมง: qty = ชั่วโมง ทศนิยม 2) · part = อะไหล่ร้าน · customer_part = ลูกค้าเอามา ราคา 0 ไม่ประกันชิ้น (R3, RQ-4)
@@ -506,6 +508,7 @@ const JobEstimateLine = def('JobEstimateLine', 'job_estimate_lines', {
   warranty_days: qty(), warranty_km: qty(),
   status: { type: T.ENUM('pending', 'approved', 'declined'), allowNull: false, defaultValue: 'pending' },
   round: qty(1), approval_id: fk(), order_item_id: fk(), user_id: fk(),
+  manager_approved_by: fk(), manager_approved_at: { type: T.DATE, allowNull: true }, // C113 งานเพิ่มผ่านผู้จัดการ (ค่าตั้ง extra_work_manager_approval)
   // R-3: ยอดเบิกสุทธิ (อะไหล่ร้าน) + ต้นทุนที่เบิก · ค่าที่ยืนยันตอนปิดงาน · บรรทัดเคลมประกัน (ราคา 0)
   issued_qty: qty(), issued_cost_thb: thb('issued_cost_thb'), used_qty: { type: T.INTEGER, allowNull: true },
   actual_hours: { type: T.DECIMAL(10, 2), allowNull: true, get() { const v = this.getDataValue('actual_hours'); return v == null ? null : Number(v); } },
@@ -550,6 +553,7 @@ const JobNote = def('JobNote', 'job_notes', {
   product_id: fk(), product_qty: { type: T.INTEGER, allowNull: true }, client_ref: { type: T.STRING(40), allowNull: true, unique: true },
   severity_reason: str(255), advice: { type: T.ENUM('monitor', 'inspect', 'repair', 'replace'), allowNull: true },
   locations: { type: T.JSON }, observed: str(500), photos: { type: T.JSON },
+  stage: { type: T.ENUM('intake', 'repair', 'qc'), allowNull: true }, // C112 พบขั้นไหน (server ใส่เอง)
 }, { indexes: [{ fields: ['job_id'] }] });
 // C89 อะไหล่ที่ควรใช้ 1 แถวต่อสินค้า · job_notes.product_id/product_qty = รายการแรก (ของเดิม)
 const JobNotePart = def('JobNotePart', 'job_note_parts', {
@@ -593,6 +597,7 @@ const CHECK_STATUSES = ['good', 'watch', 'critical', 'not_checked', 'pass', 'fai
 const CheckItem = def('CheckItem', 'check_items', {
   kind: { type: T.ENUM('inspection', 'qc', 'injector'), allowNull: false }, group_name: str(100), name: str(150, false), name_th: str(150), name_en: str(150),
   unit: str(20), repair_system_id: fk(), sort: qty(), is_active: bool(),
+  is_required: bool(true), // C109 ข้อบังคับ: N/A ต้องมีเหตุผล · ไม่บังคับ = ไม่ตอบได้
 }, { indexes: [{ fields: ['kind', 'is_active'] }] });
 const JobCheck = def('JobCheck', 'job_checks', {
   job_id: fk(false), kind: { type: T.ENUM('inspection', 'qc', 'diagnosis', 'test'), allowNull: false }, round: qty(1),
@@ -608,6 +613,7 @@ const JobCheckResult = def('JobCheckResult', 'job_check_results', {
   status: { type: T.ENUM(...CHECK_STATUSES), allowNull: true }, // QC ว่าง = ยังไม่ตอบ
   value: { type: T.DECIMAL(12, 2), allowNull: true, get() { const v = this.getDataValue('value'); return v == null ? null : Number(v); } },
   note: str(255), photo_path: str(255), copied: bool(false), na_reason: str(30), // W-2: เหตุผลที่ไม่ได้ตรวจ
+  is_required: bool(true), // C109 ข้อบังคับ ณ วันตรวจ
   estimate_line_id: fk(), assignee_id: fk(), action: str(255), // F / RQ-29: QC ไม่ผ่าน — รายการงาน / ช่างที่ต้องแก้ / วิธีแก้ (ไม่บังคับ)
 }, { indexes: [{ fields: ['check_id'] }] });
 // C95 ใบทดสอบหัวฉีด: 1 แถวต่อหัว + ผลก่อน/หลังซ่อมอย่างละ 1 แถว · readings เก็บชื่อจุดทดสอบ ณ วันนั้น
@@ -856,6 +862,7 @@ link(JobOrder, User, 'deposit_waived_by', 'waived_by');
 link(JobOrder, User, 'returned_by', 'returned_user');
 link(DepositRule, RepairSystem, 'repair_system_id', 'system');
 link(CheckItem, RepairSystem, 'repair_system_id', 'system');
+link(Service, RepairSystem, 'repair_system_id', 'system');
 link(JobCheck, JobOrder, 'job_id', 'job', 'checks');
 link(JobCheck, User, 'inspector_id', 'inspector');
 link(JobCheckResult, JobCheck, 'check_id', 'check', 'results');

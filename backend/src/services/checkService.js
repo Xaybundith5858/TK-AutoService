@@ -54,7 +54,10 @@ async function assertCanQc(job, user, t) {
 
 /** รายการ QC ของงาน: ทั่วไป (ไม่ผูกระบบ) + ระบบงานซ่อมของงานนี้ */
 async function qcItems(job, t) {
-  const sys = Array.isArray(job.system_ids) ? job.system_ids : [];
+  return qcItemsFor(Array.isArray(job.system_ids) ? job.system_ids : [], t);
+}
+/** ข้อ QC ทั่วไป + ของประเภทงานที่ให้มา (query เดียว ข้อไม่ซ้ำ) · ใช้กับงานติดตั้งด้วย (C110) */
+function qcItemsFor(sys, t) {
   return CheckItem.findAll({
     where: { kind: 'qc', is_active: true, [Op.or]: [{ repair_system_id: null }, ...(sys.length ? [{ repair_system_id: { [Op.in]: sys } }] : [])] },
     order: [['repair_system_id', 'ASC'], ['sort', 'ASC'], ['id', 'ASC']], transaction: t,
@@ -110,7 +113,23 @@ async function assertQcPassed(job, t) {
 
 const snap = (it) => ({
   item_id: it.id, group_name: it.group_name, name: it.name, name_th: it.name_th, name_en: it.name_en, unit: it.unit, sort: it.sort,
+  is_required: it.is_required !== false, // C109 ค่า ณ วันตรวจ
 });
+
+/**
+ * C109 กฎปิด QC (งานซ่อม + งานติดตั้ง ใช้ร่วมกัน) · rows = แถวผลหลังบันทึก
+ * ข้อบังคับต้องตอบ · ไม่ผ่านต้องมีเหตุผล (หมายเหตุ/วิธีแก้) · N/A ของข้อบังคับต้องมีเหตุผล · ข้อไม่บังคับไม่ตอบได้
+ * ข้อที่ไม่ผ่าน (บังคับหรือไม่) = ใบไม่ผ่าน
+ */
+function qcVerdict(rows, codes = {}) {
+  const open = rows.filter((r) => !r.status && r.is_required !== false);
+  if (open.length) throw conflict('QC_INCOMPLETE', 'Answer every required QC item first', { unanswered: open.length, names: open.slice(0, 5).map((r) => r.name) });
+  const noReason = rows.filter((r) => r.status === 'fail' && !r.note && !r.action);
+  if (noReason.length) throw bad(codes.fail || 'QC_REASON_REQUIRED', 'Write why each failed item failed', { names: noReason.slice(0, 5).map((r) => r.name), id: noReason[0].id, field: 'note' });
+  const naNoReason = rows.filter((r) => r.status === 'na' && r.is_required !== false && !r.note);
+  if (naNoReason.length) throw bad('QC_NA_REASON_REQUIRED', 'Say why each required item is not applicable', { names: naNoReason.slice(0, 5).map((r) => r.name), id: naNoReason[0].id, field: 'note' });
+  return rows.some((r) => r.status === 'fail') ? 'fail' : 'pass';
+}
 
 /** เริ่มใบตรวจ · มีร่างของชนิดนี้อยู่แล้ว = คืนใบเดิม (กดซ้ำไม่สร้างซ้ำ) */
 function start(jobId, data, user) {
@@ -309,12 +328,8 @@ function finish(checkId, data, user) {
     for (const r of fresh) summary[r.status || 'unanswered'] = (summary[r.status || 'unanswered'] || 0) + 1;
     if (check.kind === 'qc') {
       patch.work_key = await workKey(job, t);
-      const open = fresh.filter((r) => !r.status);
-      if (open.length) throw conflict('QC_INCOMPLETE', 'Answer every QC item first', { unanswered: open.length, names: open.slice(0, 5).map((r) => r.name) });
-      // ข้อที่ไม่ผ่านต้องบอกเหตุผล (หมายเหตุ หรือวิธีแก้) ช่างจะได้รู้ว่าต้องแก้อะไร
-      const noReason = fresh.filter((r) => r.status === 'fail' && !r.note && !r.action);
-      if (noReason.length) throw bad('QC_REASON_REQUIRED', 'Write why each failed item failed', { names: noReason.slice(0, 5).map((r) => r.name) });
-      patch.result = fresh.some((r) => r.status === 'fail') ? 'fail' : 'pass';
+      // ข้อที่ไม่ผ่านต้องบอกเหตุผล (หมายเหตุ หรือวิธีแก้) ช่างจะได้รู้ว่าต้องแก้อะไร · C109 ข้อบังคับ/N/A
+      patch.result = qcVerdict(fresh);
     }
     await check.update(patch, { transaction: t });
     // QC ไม่ผ่าน = งานกลับไปขั้น "กำลังซ่อม"
@@ -337,6 +352,20 @@ function setPhoto(resultId, path, user) {
   return tx(null, async (t) => {
     const r = await JobCheckResult.findByPk(resultId, { transaction: t, lock: t.LOCK.UPDATE });
     if (!r) throw notFound('Check item');
+    const test = await JobCheck.findByPk(r.check_id, { transaction: t });
+    if (test?.kind === 'test') {
+      // C111 ผลทดสอบหลังซ่อม: แนบรูปหลักฐานข้อที่ไม่ผ่าน ของรอบล่าสุด · ใส่ได้ครั้งเดียว (ไม่ทับหลักฐานเดิม) · คนที่บันทึกผล หรือผู้จัดการ
+      const job = await lockRepair(test.job_id, t);
+      if (job.closed_at) throw conflict('BILL_CLOSED', 'The bill is already closed');
+      const last = await JobCheck.findOne({ where: { job_id: job.id, kind: 'test' }, order: [['round', 'DESC'], ['id', 'DESC']], transaction: t });
+      if (last.id !== test.id) throw conflict('CHECK_DONE', 'Only the latest test can take photos');
+      if (r.status !== 'fail') throw conflict('NOT_FAILED', 'Photos are for failed items only');
+      if (r.photo_path) throw conflict('PHOTO_EXISTS', 'This item already has a photo');
+      if (!can(user.role, 'jobs.approve') && test.inspector_id !== user.id) throw forbidden('FORBIDDEN', 'Only the technician who tested can add the photo');
+      await r.update({ photo_path: path }, { transaction: t });
+      await common.audit(user, 'test_photo', 'job_order', job.id, { check: test.id, result: r.id }, t);
+      return { job_id: job.id, old: null };
+    }
     const { check } = await lockDraft(r.check_id, user, t);
     const old = r.photo_path;
     await r.update({ photo_path: path }, { transaction: t });
@@ -420,4 +449,4 @@ async function boardStates(rows) {
   return out;
 }
 
-module.exports = { NA_REASONS, start, save, finish, setPhoto, addToEstimate, reworkDone, markReworked, workKey, forJob, qcState, assertQcPassed, diagnosisOnly, boardStates, QC_MODES, KINDS };
+module.exports = { qcVerdict, qcItemsFor, snap, NA_REASONS, start, save, finish, setPhoto, addToEstimate, reworkDone, markReworked, workKey, forJob, qcState, assertQcPassed, diagnosisOnly, boardStates, QC_MODES, KINDS };

@@ -156,6 +156,7 @@ module.exports = {
   // ----- ใบประเมินงานซ่อม (R-2) -----
   addEstimateLine: async (req) => hideJob(req, await jobs.get(await estimate.addLine(id(req), req.body, req.user), req.user)),
   updateEstimateLine: async (req) => hideJob(req, await jobs.get(await estimate.updateLine(id(req), req.params.lineId, req.body, req.user), req.user)),
+  managerApproveEstimateLine: async (req) => hideJob(req, await jobs.get(await estimate.managerApprove(id(req), req.params.lineId, req.user), req.user)),
   removeEstimateLine: async (req) => hideJob(req, await jobs.get(await estimate.removeLine(id(req), req.params.lineId, req.user), req.user)),
   approveEstimate: async (req) => {
     // multipart: ช่อง data = JSON ของคำตอบ + file = ภาพหน้าจอ (WhatsApp) ไม่บังคับสำหรับหน้าร้าน

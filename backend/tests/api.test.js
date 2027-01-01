@@ -2776,14 +2776,14 @@ test('งานซ่อม R-5: ใบตรวจรถฟรี (ไม่ส
   await fail('sales', 'put', '/settings', { qc_mode: 'all' }, 403);
   await ok('owner', 'put', '/settings', { qc_mode: 'all', qc_self_check: false });
 
-  // รายการตั้งต้น RQ-16: ตรวจ 30 · QC ทั่วไป 8 + ช่วงล่าง 2
+  // รายการตั้งต้น RQ-16: ตรวจ 30 · QC ทั่วไป 8 + ช่วงล่าง 2 · migration 036 (C108/C109): ทั่วไป +1 = 9, ช่วงล่าง +5 = 7
   const items = async (kind) => (await ok('technician', 'get', `/check-items?kind=${kind}&active=1&limit=200`)).rows;
   const insItems = await items('inspection');
   const qcItems = await items('qc');
   assert.equal(insItems.length, 30);
-  assert.equal(qcItems.filter((x) => !x.repair_system_id).length, 8);
+  assert.equal(qcItems.filter((x) => !x.repair_system_id).length, 9);
   const susp = (await ok('sales', 'get', '/repair-systems?active=1')).rows.find((x) => x.name_en === 'Suspension');
-  assert.equal(qcItems.filter((x) => x.repair_system_id === susp.id).length, 2);
+  assert.equal(qcItems.filter((x) => x.repair_system_id === susp.id).length, 7);
   await fail('technician', 'post', '/check-items', { kind: 'qc', group_name: 'X', name: 'X' }, 403);
   await fail('owner', 'post', '/check-items', { kind: 'other', group_name: 'X', name: 'X' }, 400);
   await fail('owner', 'post', '/check-items', { kind: 'qc', name: 'X' }, 400);
@@ -2852,7 +2852,7 @@ test('งานซ่อม R-5: ใบตรวจรถฟรี (ไม่ส
   await ok('technician', 'post', `/jobs/${J.id}/repair-status`, { status: 'repairing' });
   await ok('technician', 'post', `/jobs/${J.id}/part-issues`, { estimate_line_id: partLine.id, qty: 1 });
 
-  // ④ QC: ยังไม่ทำ = ปิดบิลไม่ได้ · ช่างในงานตรวจตัวเองไม่ได้ (RQ-19) · ช่างคนอื่นได้ · ระบบช่วงล่าง = 10 ข้อ
+  // ④ QC: ยังไม่ทำ = ปิดบิลไม่ได้ · ช่างในงานตรวจตัวเองไม่ได้ (RQ-19) · ช่างคนอื่นได้ · ระบบช่วงล่าง = 16 ข้อ (ทั่วไป 9 + ช่วงล่าง 7, migration 036)
   await fail('manager', 'post', `/jobs/${J.id}/repair-close`, {}, 409, 'QC_REQUIRED');
   assert.equal((await ok('manager', 'get', `/jobs/${J.id}`)).qc.state, 'none');
   await fail('technician', 'post', `/jobs/${J.id}/checks`, { kind: 'qc' }, 403, 'QC_SELF_CHECK');
@@ -2863,7 +2863,7 @@ test('งานซ่อม R-5: ใบตรวจรถฟรี (ไม่ส
   r = await ok('technician2', 'post', `/jobs/${J.id}/checks`, { kind: 'qc' });
   assert.ok(!JSON.stringify(r).includes('unit_price_thb'), 'ช่างไม่เห็นราคา');
   const qc1 = draftOf(r, 'qc');
-  assert.deepEqual([qc1.round, qc1.results.length], [1, 10]);
+  assert.deepEqual([qc1.round, qc1.results.length], [1, 16]);
   assert.ok(qc1.results.every((x) => x.status === null));
   const boardState = async () => (await ok('manager', 'get', '/jobs?job_type=repair&open=1&limit=200')).rows.find((j) => j.id === J.id).qc_state;
   assert.equal(await boardState(), 'draft');
@@ -2873,7 +2873,7 @@ test('งานซ่อม R-5: ใบตรวจรถฟรี (ไม่ส
   const naId = qc1.results.find((x) => x.id !== height.id).id;
   r = await ok('technician2', 'post', `/job-checks/${qc1.id}/finish`, { odometer: 120005, results: qc1.results.map((x) => {
     if (x.id === height.id) return { id: x.id, status: 'fail', note: 'ຊ້າຍຕ່ຳກວ່າ 2 ຊມ' };
-    return { id: x.id, status: x.id === naId ? 'na' : 'pass' };
+    return x.id === naId ? { id: x.id, status: 'na', note: 'ບໍ່ມີໃນລົດຄັນນີ້' } : { id: x.id, status: 'pass' }; // C109 N/A ข้อบังคับต้องมีเหตุผล
   }) });
   assert.deepEqual([r.checks.find((c) => c.id === qc1.id).result, r.qc.state], ['fail', 'fail']);
   assert.equal(await boardState(), 'fail');
@@ -2883,7 +2883,7 @@ test('งานซ่อม R-5: ใบตรวจรถฟรี (ไม่ส
   r = await ok('manager', 'post', `/jobs/${J.id}/checks`, { kind: 'qc' });
   const qc2 = draftOf(r, 'qc');
   assert.equal(qc2.round, 2);
-  assert.deepEqual([qc2.results.filter((x) => x.copied).length, qc2.results.filter((x) => x.status === null).map((x) => x.name)], [9, [height.name]]);
+  assert.deepEqual([qc2.results.filter((x) => x.copied).length, qc2.results.filter((x) => x.status === null).map((x) => x.name)], [15, [height.name]]);
   assert.equal(qc2.results.find((x) => x.item_id === qc1.results.find((y) => y.id === naId).item_id).status, 'na');
   r = await ok('manager', 'post', `/job-checks/${qc2.id}/finish`, { results: [{ id: qc2.results.find((x) => x.status === null).id, status: 'pass' }] });
   assert.equal(r.qc.state, 'pass');
@@ -2915,7 +2915,7 @@ test('งานซ่อม R-5: ใบตรวจรถฟรี (ไม่ส
   await ok('owner', 'put', '/settings', { qc_self_check: true });
   r = await ok('technician', 'post', `/jobs/${K.id}/checks`, { kind: 'qc' });
   const qcK = draftOf(r, 'qc');
-  assert.equal(qcK.results.length, 8, 'ไม่มีระบบ = QC ทั่วไป 8 ข้อ');
+  assert.equal(qcK.results.length, 9, 'ไม่มีระบบ = QC ทั่วไป 9 ข้อ (migration 036 +1)');
   await ok('owner', 'put', '/settings', { qc_mode: 'systems', qc_self_check: false });
   assert.equal((await ok('manager', 'get', `/jobs/${K.id}`)).qc.required, false, 'systems: งานไม่มีรายการ QC ของระบบ ไม่บังคับ');
   assert.equal((await ok('manager', 'get', `/jobs/${J.id}`)).qc.required, true);

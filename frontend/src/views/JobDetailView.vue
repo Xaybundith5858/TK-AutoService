@@ -92,13 +92,21 @@ async function doFinish() {
 const qc = ref({ show: false, rows: [], note: '' });
 async function openQc() {
   if (!draftQc.value && !(await post('install-qc'))) return;
-  qc.value = { show: true, note: '', rows: draftQc.value.results.map((r) => ({ id: r.id, name: r.name, status: r.status === 'fail' ? 'fail' : 'pass', note: r.note || '' })) };
+  // C109/C110 ตั้งต้น = ยังไม่ตอบ (ไม่ถือว่าผ่านเอง) · ข้อที่ผ่าน/N/A รอบก่อนคัดลอกมา
+  qc.value = { show: true, note: '', rows: draftQc.value.results.map((r) => ({ id: r.id, name: r.name, name_th: r.name_th, name_en: r.name_en, group: r.group_name || '', required: r.is_required !== false, copied: !!r.copied, status: r.status || null, note: r.note || '' })) };
 }
-const qcOk = computed(() => qc.value.rows.every((r) => r.status === 'pass' || r.note.trim()));
+const QC_ST = [['pass', 'mdi-check', 'success'], ['fail', 'mdi-close', 'error'], ['na', 'mdi-minus', 'neutral']];
+const qcGroups = computed(() => { const out = []; for (const r of qc.value.rows) { let g = out.at(-1); if (!g || g.name !== r.group) out.push((g = { name: r.group, rows: [] })); g.rows.push(r); } return out; });
+const needWhy = (r) => r.status === 'fail' || (r.status === 'na' && r.required);
+const qcLeft = computed(() => qc.value.rows.filter((r) => !r.status && r.required).length);
+const qcNoWhy = computed(() => qc.value.rows.filter((r) => needWhy(r) && !r.note.trim()).length);
+const qcOk = computed(() => !qcLeft.value && !qcNoWhy.value);
+const qcWillFail = computed(() => qc.value.rows.some((r) => r.status === 'fail'));
+const qcPick = (r, st) => { r.status = r.status === st ? null : st; };
 async function doQc() {
   busy.value = true;
   try {
-    const r = await api.post(`/jobs/${props.id}/install-qc/finish`, { results: qc.value.rows.map((x) => ({ id: x.id, status: x.status, note: x.note.trim() || undefined })), note: qc.value.note || undefined });
+    const r = await api.post(`/jobs/${props.id}/install-qc/finish`, { results: qc.value.rows.map((x) => ({ id: x.id, status: x.status, note: x.note.trim() || null })), note: qc.value.note || undefined });
     qc.value.show = false; app.ok();
     // QC ไม่ผ่าน → งานกลับไปหาช่างในงาน ช่างผู้ตรวจอาจเปิดงานนี้ไม่ได้แล้ว
     if (r.customer === undefined && r.order === undefined) router.push('/jobs'); else j.value = r;
@@ -330,9 +338,10 @@ async function saveWarranty() {
             <div class="section-title">{{ $t('ij.qcTitle') }}</div>
             <div v-for="c in j.qc_checks" :key="c.id" class="qc-round">
               <div class="small muted">{{ $t('ij.qcRound', { n: c.round }) }} · {{ c.inspector?.full_name }} <span v-if="c.done_at">· {{ dateTime(c.done_at) }}</span></div>
+              <div v-if="c.result" class="small mb-1" :class="c.result === 'pass' ? 'text-success' : 'text-error'">{{ $t(c.result === 'pass' ? 'ij.qcPassed' : 'ij.qcFailed') }}</div>
               <div v-for="r in c.results" :key="r.id" class="d-flex ga-2 align-center">
-                <v-icon :icon="r.status === 'pass' ? 'mdi-check-circle' : r.status === 'fail' ? 'mdi-close-circle' : 'mdi-circle-outline'" :color="r.status === 'pass' ? 'success' : r.status === 'fail' ? 'error' : undefined" size="16" />
-                <span>{{ r.name }}</span><span v-if="r.note" class="small muted">· {{ r.note }}</span>
+                <v-icon :icon="r.status === 'pass' ? 'mdi-check-circle' : r.status === 'fail' ? 'mdi-close-circle' : r.status === 'na' ? 'mdi-minus-circle-outline' : 'mdi-circle-outline'" :color="r.status === 'pass' ? 'success' : r.status === 'fail' ? 'error' : undefined" size="16" />
+                <span>{{ locName(r, locale) }}</span><span v-if="r.status === 'na'" class="small muted">· {{ $t('ck.st.na') }}</span><span v-if="r.note" class="small muted">· {{ r.note }}</span>
               </div>
             </div>
           </div>
@@ -438,22 +447,40 @@ async function saveWarranty() {
     </v-dialog>
 
     <!-- QC -->
-    <v-dialog v-model="qc.show" max-width="560">
+    <v-dialog v-model="qc.show" max-width="720" persistent scrollable>
       <v-card>
-        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5">{{ $t('ij.qcTitle') }}</v-card-title>
-        <v-card-text class="px-5 d-flex flex-column ga-4">
-          <div v-for="r in qc.rows" :key="r.id">
-            <div class="d-flex align-center ga-2 flex-wrap">
-              <span class="font-weight-medium flex-grow-1">{{ r.name }}</span>
-              <v-btn-toggle v-model="r.status" mandatory density="comfortable" divided>
-                <v-btn value="pass" :data-testid="`ij-qc-pass-${r.id}`">{{ $t('ij.qcPass') }}</v-btn>
-                <v-btn value="fail" :data-testid="`ij-qc-fail-${r.id}`">{{ $t('ij.qcFail') }}</v-btn>
-              </v-btn-toggle>
+        <v-card-title class="text-subtitle-1 font-weight-bold pt-4 px-5 d-flex align-center ga-2 flex-wrap text-wrap">
+          <span>{{ $t('ij.qcTitle') }} · {{ j?.number }}</span><v-spacer />
+          <span class="small muted">{{ $t('ck.progress', { a: qc.rows.filter((r) => r.status).length, b: qc.rows.length }) }}</span>
+        </v-card-title>
+        <v-divider />
+        <v-card-text class="px-5 py-2">
+          <div v-for="g in qcGroups" :key="g.name">
+            <div v-if="g.name" class="qc-grp">{{ g.name }}</div>
+            <div v-for="r in g.rows" :key="r.id" class="qc-it">
+              <div class="min0">
+                <div class="font-weight-medium">{{ locName(r, locale) }}<span v-if="!r.required" class="qc-opt">{{ $t('ck.optional') }}</span></div>
+                <div v-if="r.copied" class="small muted">{{ $t('ck.copied') }}</div>
+              </div>
+              <div class="qc-seg" role="group" :aria-label="locName(r, locale)">
+                <button
+                  v-for="[s, icon, tone] in QC_ST" :key="s" type="button" :class="[`s-${tone}`, { on: r.status === s }]" :aria-pressed="String(r.status === s)"
+                  :data-testid="`ij-qc-${s}-${r.id}`" @click="qcPick(r, s)"
+                ><v-icon :icon="icon" size="16" class="mr-1" />{{ $t(`ck.st.${s}`) }}</button>
+              </div>
+              <v-text-field
+                v-if="r.status === 'fail' || r.status === 'na' || r.note" v-model="r.note" class="qc-note" density="compact" hide-details maxlength="255"
+                :placeholder="r.status === 'fail' ? $t('ck.failWhy') : (needWhy(r) ? $t('ck.naWhy') : $t('c.note'))" :error="needWhy(r) && !r.note.trim()"
+              />
             </div>
-            <v-textarea v-if="r.status === 'fail'" v-model="r.note" class="mt-2" rows="2" auto-grow maxlength="255" :label="$t('ij.qcFailNote')" />
           </div>
+          <v-text-field v-model="qc.note" :label="$t('ck.overallNote')" density="compact" hide-details maxlength="500" class="mt-4" />
         </v-card-text>
-        <v-card-actions class="px-5 pb-4">
+        <v-divider />
+        <v-card-actions class="px-5 py-3 ga-2 flex-wrap">
+          <span v-if="qcLeft" class="small text-warning">{{ $t('ck.qcAnswerAll', { n: qcLeft }) }}</span>
+          <span v-else-if="qcNoWhy" class="small text-warning">{{ $t('ij.qcNeedWhy', { n: qcNoWhy }) }}</span>
+          <span v-else class="small" :class="qcWillFail ? 'text-error' : 'text-success'">{{ qcWillFail ? $t('ij.qcFailed') : $t('ij.qcWillPass') }}</span>
           <v-spacer /><v-btn variant="text" @click="qc.show = false">{{ $t('c.cancel') }}</v-btn>
           <v-btn variant="flat" color="primary" :disabled="!qcOk" :loading="busy" data-testid="ij-qc-save" @click="doQc">{{ $t('ij.qcSave') }}</v-btn>
         </v-card-actions>
@@ -634,6 +661,21 @@ async function saveWarranty() {
 .step .dot { width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; border: 1px solid var(--c-border); flex: none; }
 .step.now .dot { background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)); border-color: transparent; }
 .step.done .dot { background: var(--c-success-soft); color: var(--c-success); border-color: transparent; }
+.qc-grp { margin-top: var(--sp-3); font-size: var(--fs-xs); font-weight: 700; color: var(--c-muted); }
+.qc-it { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border); }
+.qc-it:last-child { border-bottom: 0; }
+.qc-note { grid-column: 1 / -1; }
+.qc-opt { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--c-border); border-radius: var(--r-sm); font-size: 12px; font-weight: 400; color: var(--c-muted); }
+.qc-seg { display: inline-flex; border: 1px solid var(--c-border); border-radius: var(--r-sm); overflow: hidden; }
+.qc-seg button { padding: 0 10px; height: 36px; font: inherit; font-size: var(--fs-xs); color: var(--c-muted); background: var(--c-surface); border: 0; border-right: 1px solid var(--c-border); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; }
+.qc-seg button:last-child { border-right: 0; }
+.qc-seg button:hover { background: var(--c-hover); color: var(--c-text); }
+.qc-seg button:focus-visible { outline: 2px solid var(--c-primary); outline-offset: -2px; }
+.qc-seg button.on { font-weight: 700; }
+.qc-seg button.on.s-success { background: var(--c-success-soft); color: var(--c-success); }
+.qc-seg button.on.s-error { background: var(--c-error-soft); color: var(--c-error); }
+.qc-seg button.on.s-neutral { background: var(--c-hover); color: var(--c-text); }
+@media (max-width: 600px) { .qc-it { grid-template-columns: 1fr; } .qc-seg button { height: 40px; padding: 0 14px; } }
 .qc-round { padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border); }
 .qc-round:last-child { border-bottom: 0; }
 .lbl { font-size: var(--fs-sm); }

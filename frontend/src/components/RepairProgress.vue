@@ -24,7 +24,7 @@ const test = computed(() => (props.job.checks || []).filter((c) => c.kind === 't
     <div v-if="test" class="row">
       <v-icon icon="mdi-car-cog" size="20" class="muted" />
       <div class="min0">{{ $t('tw.testRound', { n: test.round }) }}: <b :class="test.result === 'pass' ? 'text-success' : 'text-error'">{{ $t(`ck.st.${test.result}`) }}</b>
-        <div v-for="r in test.results.filter((x) => x.status === 'fail')" :key="r.id" class="sub">{{ r.name }} — {{ r.note }}</div>
+        <div v-for="r in test.results.filter((x) => x.status === 'fail')" :key="r.id" class="sub">{{ r.name }} — {{ r.note }}<a v-if="r.photo_path" :href="r.photo_path" target="_blank" rel="noopener" class="ml-1" :aria-label="$t('tw.photo')"><v-icon icon="mdi-image-outline" size="16" /></a></div>
         <div class="sub muted">{{ test.inspector?.full_name }} · {{ dateTime(test.done_at) }}</div>
       </div>
     </div>

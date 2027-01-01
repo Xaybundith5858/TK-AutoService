@@ -335,7 +335,9 @@ function complete(id, data, user) {
   });
 }
 
-// ---------- QC (C102) ใช้ตาราง job_checks / job_check_results เดิม · 1 ข้อต่อบริการที่ต้อง QC ----------
+// ---------- QC (C102) ใช้ตาราง job_checks / job_check_results เดิม ----------
+// C110: ใบ QC = ข้อทั่วไป + ข้อของประเภทงานของบริการที่ต้อง QC (ไม่ซ้ำ) · บริการที่ยังไม่ผูกประเภท = 1 ข้อต่อบริการ (แบบเดิม)
+// รอบก่อนไม่ผ่าน → คัดลอกข้อที่ผ่าน/N/A (RQ-20 เหมือนงานซ่อม) ตรวจซ้ำเฉพาะข้อที่ไม่ผ่าน
 async function workedOn(job, user, t) {
   if (await InstallPartUse.count({ where: { job_id: job.id, user_id: user.id }, transaction: t })) return true;
   return (await AuditLog.count({ where: { entity: 'job_order', entity_id: job.id, user_id: user.id, action: { [Op.in]: ['start', 'complete', 'install_use', 'pause', 'resume'] } }, transaction: t })) > 0;
@@ -360,7 +362,19 @@ function startQc(id, user) {
     const round = ((await JobCheck.max('round', { where: { job_id: job.id, kind: 'qc' }, transaction: t })) || 0) + 1;
     const c = await JobCheck.create({ job_id: job.id, kind: 'qc', round, inspector_id: user.id }, { transaction: t });
     const svc = qcNeeded(await serviceItems(job, t));
-    await JobCheckResult.bulkCreate(svc.map((s, i) => ({ check_id: c.id, name: s.description, sort: i + 1 })), { transaction: t });
+    const checks = require('./checkService');
+    const sys = [...new Set(svc.map((s) => s.service?.repair_system_id).filter(Boolean))];
+    const items = sys.length ? await checks.qcItemsFor(sys, t) : [];
+    const prev = round > 1 ? await JobCheck.findOne({ where: { job_id: job.id, kind: 'qc', status: 'done' }, order: [['round', 'DESC']], transaction: t }) : null;
+    const carry = new Map();
+    if (prev?.result === 'fail') {
+      for (const r of await JobCheckResult.findAll({ where: { check_id: prev.id }, transaction: t })) if (['pass', 'na'].includes(r.status)) carry.set(r.item_id ? `i${r.item_id}` : `n${r.name}`, r);
+    }
+    const rows = [...items.map((it) => checks.snap(it)), ...svc.filter((s) => !s.service?.repair_system_id).map((s) => ({ item_id: null, name: s.description.slice(0, 150), is_required: true }))];
+    await JobCheckResult.bulkCreate(rows.map((r, i) => {
+      const p = carry.get(r.item_id ? `i${r.item_id}` : `n${r.name}`);
+      return { ...r, check_id: c.id, sort: (i + 1) * 10, status: p ? p.status : null, note: p ? p.note : null, copied: !!p };
+    }), { transaction: t });
     await common.audit(user, 'qc_start', 'job_order', job.id, { round }, t);
     return job.id;
   });
@@ -374,18 +388,20 @@ function finishQc(id, data, user) {
     await assertCanQc(job, user, t);
     const c = await JobCheck.findOne({ where: { job_id: job.id, kind: 'qc', status: 'draft' }, transaction: t, lock: t.LOCK.UPDATE });
     if (!c) throw conflict('QC_NOT_STARTED', 'Start QC first');
-    const rows = await JobCheckResult.findAll({ where: { check_id: c.id }, transaction: t });
-    const input = new Map((Array.isArray(data.results) ? data.results : []).map((r) => [Number(r?.id), r]));
-    let failed = 0;
+    const rows = await JobCheckResult.findAll({ where: { check_id: c.id }, order: [['sort', 'ASC']], transaction: t });
+    if (data.results != null && !Array.isArray(data.results)) throw bad('INVALID_VALUE', 'results must be an array', { field: 'results' });
+    const input = new Map((data.results || []).map((r) => [Number(r?.id), r]));
+    for (const id of input.keys()) if (!rows.some((r) => r.id === id)) throw bad('INVALID_LINE', 'A result is not in this QC', { field: 'results', id });
+    // C109 ส่งเฉพาะข้อที่ตอบ · ไม่ส่ง = คงค่าเดิม (ข้อที่คัดลอกจากรอบก่อน) · status ว่าง = ยังไม่ตอบ
     for (const r of rows) {
       const x = input.get(r.id);
-      const status = common.oneOf(x?.status, ['pass', 'fail'], 'status');
-      const note = x?.note == null ? '' : String(x.note).trim().slice(0, 255);
-      if (status === 'fail' && !note) throw bad('QC_FAIL_REASON', `Write what failed: ${r.name}`, { field: 'note', id: r.id });
-      if (status === 'fail') failed += 1;
-      await r.update({ status, note: note || null }, { transaction: t });
+      if (!x) continue;
+      const status = x.status == null || x.status === '' ? null : common.oneOf(x.status, ['pass', 'fail', 'na'], 'status');
+      const note = x.note == null ? null : String(x.note).trim().slice(0, 255) || null;
+      if (status !== r.status || note !== r.note) await r.update({ status, note, copied: false }, { transaction: t });
     }
-    const result = failed ? 'fail' : 'pass';
+    const result = require('./checkService').qcVerdict(rows, { fail: 'QC_FAIL_REASON' });
+    const failed = rows.filter((r) => r.status === 'fail').length;
     const now = new Date();
     await c.update({ status: 'done', result, done_at: now, inspector_id: user.id, note: data.note ? String(data.note).slice(0, 500) : null }, { transaction: t });
     if (result === 'pass') await setStatus(job, 'ready', { ready_at: now }, t);

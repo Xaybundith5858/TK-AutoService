@@ -154,6 +154,11 @@ function addNote(jobId, data, user, photos = []) {
       Object.assign(row, { estimate_line_id: line.id, hours: h.toFixed(2) });
       await JobWorkLog.update({ needs_hours: false }, { where: { job_id: job.id, estimate_line_id: line.id, user_id: user.id }, transaction: t }); // ใส่เองแทนเวลาที่ลืมกดหยุดแล้ว
     } else if (!text) throw bad('REQUIRED', 'text is required', { field: 'text' });
+    if (kind === 'finding') {
+      // C112 พบขั้นไหน: ยังไม่เริ่มซ่อม = ตอนรับรถ · มีใบ QC เปิดอยู่ = ตอน QC · นอกนั้น = ระหว่างซ่อม (server ใส่เอง)
+      const qcOpen = job.started_at ? await JobCheck.count({ where: { job_id: job.id, kind: 'qc', status: 'draft' }, transaction: t }) : 0;
+      row.stage = !job.started_at ? 'intake' : (qcOpen ? 'qc' : 'repair');
+    }
     if (kind === 'finding' && data.allow_same !== true) {
       const same = await sameFinding(job, row, picked.names, t);
       if (same) throw conflict('SAME_FINDING', 'This problem is already reported on this job', { note_id: same.id, text: same.text, by: same.user?.full_name || null, at: same.createdAt || same.created_at });

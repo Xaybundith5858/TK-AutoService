@@ -193,6 +193,7 @@ r.post('/jobs/:id/repair-status', need(...JOB_WORK), h(oc.setRepairStatus));
 // ใบประเมินงานซ่อม (R-2): แก้บรรทัด/บันทึกคำตอบลูกค้า = ผู้จัดการใบงาน · อนุญาตเริ่มซ่อมโดยมัดจำไม่ครบ = jobs.approve (RQ-1)
 r.post('/jobs/:id/estimate-lines', need('jobs.manage'), h(oc.addEstimateLine));
 r.put('/jobs/:id/estimate-lines/:lineId', need('jobs.manage'), h(oc.updateEstimateLine));
+r.post('/jobs/:id/estimate-lines/:lineId/manager-approve', need('jobs.approve'), h(oc.managerApproveEstimateLine)); // C113
 r.delete('/jobs/:id/estimate-lines/:lineId', need('jobs.manage'), h(oc.removeEstimateLine));
 r.post('/jobs/:id/estimate-approvals', need('jobs.manage'), upload, h(oc.approveEstimate));
 r.put('/jobs/:id/technician-shares', need('jobs.approve'), h(oc.setTechnicianShares));
