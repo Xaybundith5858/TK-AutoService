@@ -45,7 +45,7 @@ async function qc(id, bad) {
 }
 
 before(async () => {
-  m = await initDb({ reset: true });
+  m = await initDb({ reset: true, profile: 'full' });
   app = require('../src/app').createApp ? require('../src/app').createApp() : require('../src/app');
   for (const r of ['owner', 'manager', 'sales', 'warehouse', 'technician', 'technician2', 'accountant']) {
     const res = await request(app).post('/api/auth/login').send({ username: r === 'owner' ? env.ADMIN_USERNAME : r, password: r === 'owner' ? env.ADMIN_PASSWORD : process.env.TEST_PASSWORD });

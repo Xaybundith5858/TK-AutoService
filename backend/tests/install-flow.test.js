@@ -65,7 +65,7 @@ const start = (id, role = 'technician') => ok(role, 'post', `/jobs/${id}/start`)
 const done = (id, body = {}, role = 'technician') => ok(role, 'post', `/jobs/${id}/complete`, body);
 
 before(async () => {
-  m = await initDb({ reset: true });
+  m = await initDb({ reset: true, profile: 'full' });
   await m.FinancialAccount.update({ opening_balance: '1000000.00' }, { where: { currency: 'THB' } });
   app = require('../src/app');
   const who = { owner: [env.ADMIN_USERNAME, env.ADMIN_PASSWORD] };

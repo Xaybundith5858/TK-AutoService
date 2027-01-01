@@ -36,7 +36,7 @@ const answer = (c, fn) => c.results.map((r) => ({ id: r.id, ...fn(r) }));
 const finish = (c, results, role = 'manager') => call(role, 'post', `/job-checks/${c.id}/finish`, { results });
 
 before(async () => {
-  m = await initDb({ reset: true });
+  m = await initDb({ reset: true, profile: 'full' });
   await m.FinancialAccount.update({ opening_balance: '1000000.00' }, { where: { currency: 'THB' } });
   app = require('../src/app');
   for (const r of ['owner', 'manager', 'sales', 'warehouse', 'technician', 'technician2', 'accountant', 'auditor']) {

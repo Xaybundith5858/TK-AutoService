@@ -68,7 +68,7 @@ async function qc(id, status = 'pass', role = 'manager', note) {
 }
 
 before(async () => {
-  m = await initDb({ reset: true });
+  m = await initDb({ reset: true, profile: 'full' });
   await m.FinancialAccount.update({ opening_balance: '1000000.00' }, { where: { currency: 'THB' } });
   app = require('../src/app');
   const who = { owner: [env.ADMIN_USERNAME, env.ADMIN_PASSWORD] };

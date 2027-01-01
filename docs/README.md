@@ -42,7 +42,7 @@ cd tools\docs; npm install
 **ชุดเอกสาร** (ฐานทิ้งแยก ไม่แตะฐานจริงหรือฐานทดสอบของเจ้าของ): backend 4103 + หน้าจอ 5183
 
 ```powershell
-cd backend; $env:DB_NAME='tk_autoservice_docs_test'; node src/scripts/initDb.js --env=.env.test --reset
+cd backend; $env:DB_NAME='tk_autoservice_docs_test'; node src/scripts/initDb.js --env=.env.test --reset --profile=full
 ```
 
 ```powershell

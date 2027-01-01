@@ -44,7 +44,7 @@ const qtyOf = async (pid) => Number((await q('SELECT COALESCE(SUM(qty_remaining)
 const cashThb = (satang) => [{ method: 'cash', currency: 'THB', amount: (satang / 100).toFixed(2) }];
 
 before(async () => {
-  m = await initDb({ reset: true });
+  m = await initDb({ reset: true, profile: 'full' });
   for (const [currency, amount] of [['THB', '1000000.00'], ['LAK', '1000000000.00'], ['USD', '100000.00']]) {
     await m.FinancialAccount.update({ opening_balance: amount }, { where: { currency } });
   }

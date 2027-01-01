@@ -39,7 +39,7 @@ const freshCar = async () => (await ok('sales', 'post', '/vehicles', { customer_
 const cashThb = (satang) => [{ method: 'cash', currency: 'THB', amount: (satang / 100).toFixed(2) }];
 
 before(async () => {
-  m = await initDb({ reset: true });
+  m = await initDb({ reset: true, profile: 'full' });
   // กฎ F9: บัญชีเงินห้ามติดลบ → ร้านจริงต้องใส่ยอดยกมาก่อนใช้ เทสต์จึงตั้งยอดยกมาให้บัญชีตั้งต้นทุกบัญชี
   for (const [currency, amount] of [['THB', '1000000.00'], ['LAK', '1000000000.00'], ['USD', '100000.00']]) {
     await m.FinancialAccount.update({ opening_balance: amount }, { where: { currency } });
