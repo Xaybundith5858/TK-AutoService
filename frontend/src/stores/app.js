@@ -8,12 +8,16 @@ export const useApp = defineStore('app', {
     meta: null, // { settings, rates, currencies, methods }
     accounts: [], // บัญชีเงินที่เปิดใช้ (ไม่มียอด) สำหรับเลือกตอนรับ/จ่าย
     ready: false,
+    todo: 0, // งานซ่อมที่ถึงคิวผู้ใช้คนนี้ (C90) มากับแจ้งเตือน
+    leaving: '', // กำลังออกจากระบบ: 'ask' = กดออกเอง · 'expired' = หมดเวลาเข้าใช้ (ดู signOut ใน router.js)
     offline: false, // มี token แต่ server ไม่ตอบตอนเปิดหน้า → แสดงหน้า "ລະບົບຍັງບໍ່ພ້ອມ" แทนการเด้งไปหน้าเข้าสู่ระบบ
     snack: { show: false, text: '', color: 'success' },
-    confirmState: { show: false, title: '', text: '', danger: false, resolve: null },
+    confirmState: { show: false, title: '', text: '', danger: false, okText: '', cancelText: '', resolve: null },
   }),
   getters: {
     settings: (s) => s.meta?.settings || {},
+    /** สวิตช์ฟังก์ชัน (C64) ตั้งค่า › ฟังก์ชัน · ไม่มีค่า = ปิด */
+    feat: (s) => (k) => !!s.meta?.settings?.features?.[k],
     rates: (s) => s.meta?.rates || {},
     /** สกุลที่เปิดรับ [{ code, decimals, due_step, change_step, ... }] (THB อยู่แรก) */
     currencies: (s) => (s.meta?.currencies || [{ code: 'THB', decimals: 2, due_step: '0.01', change_step: '1.00', is_active: true }]).filter((c) => c.is_active),
@@ -56,7 +60,7 @@ export const useApp = defineStore('app', {
       this.user = r.user;
       await this.loadMeta();
     },
-    clear() { setToken(null); this.user = null; this.meta = null; },
+    clear() { setToken(null); this.user = null; this.meta = null; this.todo = 0; },
     ok(text) { this.snack = { show: true, text: text || i18n.global.t('c.saved'), color: 'success' }; },
     warn(text) { this.snack = { show: true, text, color: 'warning' }; },
     /** แสดงข้อผิดพลาดจาก ApiError: แปลตาม code ถ้ามี ไม่มีก็แสดงข้อความจาก server */
@@ -69,8 +73,10 @@ export const useApp = defineStore('app', {
       if (e?.code === 'INSUFFICIENT_STOCK' && e.details) text += ` — ${e.details.sku || ''} ${e.details.name || ''} (${e.details.available}/${e.details.need})`;
       return text;
     },
-    confirm(title, text = '', danger = false) {
-      return new Promise((resolve) => { this.confirmState = { show: true, title, text, danger, resolve }; });
+    /** ถามยืนยัน · opts.ok / opts.cancel = ข้อความปุ่ม (ไม่ใส่ = ຢືນຢັນ / ຍົກເລີກ) */
+    confirm(title, text = '', danger = false, opts = {}) {
+      if (this.leaving === 'expired') return Promise.resolve(true); // บันทึกไม่ได้แล้ว ไม่ต้องถาม
+      return new Promise((resolve) => { this.confirmState = { show: true, title, text, danger, okText: opts.ok || '', cancelText: opts.cancel || '', resolve }; });
     },
     answer(v) { this.confirmState.resolve?.(v); this.confirmState.show = false; },
   },

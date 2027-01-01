@@ -1,11 +1,16 @@
 <script setup>
 // กล่องงานซ่อม (ข้อ 11, เจ้าของอนุมัติ 2026-11-28): ตัวเลขจาก GET /dashboard/summary → repairs
 // ช่องเงินมีเฉพาะเมื่อ server ส่งมา (ยอดค้าง = sales.view, รายได้ = reports.sales, กำไร = cost.view)
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { thb, num } from '../utils/format';
-import { LANES } from '../utils/repair';
+import { LANES, NEEDS } from '../utils/repair';
 
 const props = defineProps({ repairs: { type: Object, required: true }, dim: Boolean, reportTo: { type: [Object, String], default: null } });
+// W-1: รออะไรอยู่ (ไม่ซ้ำกับแถว "เลยกำหนด"/ขั้น "รอรับ") + ข้อยกเว้นของผู้จัดการ (server ส่งเฉพาะ jobs.approve)
+const needs = computed(() => NEEDS.filter((x) => !['overdue', 'ready'].includes(x.key) && props.repairs.counts?.[x.key]));
+const EX = { pending_deposit: ['mdi-cash-clock', 'warning'], deposit_waived: ['mdi-account-key-outline', 'info'], qc_failed: ['mdi-shield-alert-outline', 'error'], overdue: ['mdi-alarm', 'error'] };
+const exAll = ref(false);
+const exceptions = computed(() => (exAll.value ? props.repairs.exceptions : (props.repairs.exceptions || []).slice(0, 4)));
 const repDelta = computed(() => {
   const r = props.repairs.revenue;
   return r && r.prev.revenue ? Math.round(((r.revenue - r.prev.revenue) / Math.abs(r.prev.revenue)) * 1000) / 10 : null;
@@ -24,8 +29,19 @@ const repDelta = computed(() => {
         <span class="rp-step-n num">{{ num(st.jobs) }}</span>
       </router-link>
     </div>
+    <div v-if="needs.length" class="rp-needs" data-testid="dash-needs">
+      <router-link v-for="x in needs" :key="x.key" :to="`/repairs?need=${x.key}`" class="rp-need"><v-icon :icon="x.icon" size="16" :class="`text-${x.tone}`" /> {{ $t(`rp.need.${x.key}`) }} <b class="num">{{ num(repairs.counts[x.key]) }}</b></router-link>
+    </div>
+    <div v-if="exceptions?.length" class="rp-ex" data-testid="dash-exceptions">
+      <div class="small fw muted">{{ $t('dsh.rp.exTitle') }} ({{ num(repairs.exceptions_count) }})</div>
+      <router-link v-for="x in exceptions" :key="`${x.type}-${x.job_id}`" :to="`/repairs/${x.job_id}`" class="list-row link-row">
+        <span class="ex-l"><v-icon :icon="EX[x.type][0]" size="16" :class="`text-${EX[x.type][1]}`" /> <b>{{ x.car || x.number }}</b> · {{ $t(`dsh.rp.ex.${x.type}`) }}<span v-if="x.reason" class="small muted"> — {{ x.reason }}<template v-if="x.by"> ({{ x.by }})</template></span></span>
+        <v-icon icon="mdi-chevron-right" size="18" class="muted" />
+      </router-link>
+      <v-btn v-if="repairs.exceptions.length > 4" variant="text" size="small" color="primary" @click="exAll = !exAll">{{ exAll ? $t('jn.less') : $t('jn.more', { n: repairs.exceptions.length - 4 }) }}</v-btn>
+    </div>
     <div class="rp-rows">
-      <router-link to="/repairs" class="list-row link-row">
+      <router-link to="/repairs?need=overdue" class="list-row link-row">
         <span><v-icon icon="mdi-alarm" size="16" :class="repairs.overdue ? 'text-error' : 'muted'" /> {{ $t('dsh.rp.overdue') }}</span>
         <span class="num" :class="{ 'text-error fw': repairs.overdue }">{{ $t('dsh.rp.cars', { n: repairs.overdue }) }}</span>
       </router-link>
@@ -58,6 +74,11 @@ const repDelta = computed(() => {
 .delta.up { color: var(--c-success); background: var(--c-success-soft); }
 .delta.down { color: var(--c-error); background: var(--c-error-soft); }
 .rp-block.dim { opacity: 0.6; }
+.rp-needs { display: flex; gap: var(--sp-2); overflow-x: auto; scrollbar-width: thin; padding: 2px 2px 4px; margin-bottom: var(--sp-2); }
+.rp-need { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; min-height: 34px; padding: 0 12px; border: 1px solid var(--c-border); border-radius: 999px; font-size: var(--fs-xs); color: inherit; text-decoration: none; white-space: nowrap; }
+.rp-need:hover { background: var(--c-hover); }
+.rp-ex { padding: var(--sp-2) 0; margin-bottom: var(--sp-1); }
+.ex-l { min-width: 0; overflow-wrap: anywhere; }
 .rp-sub { font-weight: 400; font-size: var(--fs-sm); }
 .rp-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-2); margin-bottom: var(--sp-3); }
 .rp-step { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--c-surface-2); color: inherit; text-decoration: none; min-width: 0; }
@@ -74,5 +95,6 @@ const repDelta = computed(() => {
 @media (max-width: 1024px), (pointer: coarse) {
   .sec-head :deep(.v-btn) { min-height: 40px; }
   .list-row { min-height: 44px; }
+  .rp-need { min-height: 40px; }
 }
 </style>

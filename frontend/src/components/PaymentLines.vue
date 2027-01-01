@@ -72,11 +72,12 @@ defineExpose({ received, unconfirmed });
       </template>
       <div v-else-if="diff > 0" class="muted small">{{ $t('pay.depositOver') }}</div>
       <template v-else-if="diff < 0">
-        <div><span class="muted">{{ $t('pay.remaining') }}</span><span class="num">฿{{ thb(-diff) }}</span></div>
+        <div class="remain"><span>{{ $t('pay.remaining') }}</span><span class="num">฿{{ thb(-diff) }}</span></div>
         <div class="muted small eq">
           <span v-for="c in currencies.filter((x) => x !== 'THB')" :key="c">= {{ cur(dueIn(c), c) }}</span>
         </div>
       </template>
+      <div v-else-if="due > 0" class="exact"><span><v-icon icon="mdi-check-circle" size="16" /> {{ $t('pay.exact') }}</span></div>
     </div>
   </div>
 </template>
@@ -89,7 +90,9 @@ defineExpose({ received, unconfirmed });
 .sum { margin-top: var(--sp-3); border-top: 1px solid var(--c-border); padding-top: var(--sp-3); display: grid; gap: var(--sp-1); }
 .sum > div { display: flex; justify-content: space-between; }
 .eq { justify-content: flex-end !important; gap: var(--sp-3); }
-.change { font-weight: 600; color: var(--c-success); }
+.change, .exact { font-weight: 600; color: var(--c-success); }
+.exact span { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.remain { font-weight: 600; color: var(--c-warning); }
 .warn { color: var(--c-warning); font-size: var(--fs-xs); }
 .small { font-size: var(--fs-xs); }
 @media (max-width: 600px) { .line { grid-template-columns: 1fr 1fr 36px; } .amt { grid-column: 1 / 3; grid-row: 2; } }

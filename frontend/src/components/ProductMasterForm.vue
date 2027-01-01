@@ -36,7 +36,7 @@ const valueOpts = ref({ units: [], specs: {} });
 
 const blankVariant = (from = {}) => ({
   id: null, sku: '', variant_name: '', model: from.model || '', unit: from.unit || '', specs: {}, price_retail: 0, price_wholesale: 0, price_dealer: 0, cost_price: 0,
-  min_stock: 0, warranty_months: from.warranty_months || 0, warranty_km: from.warranty_km || 0, warranty_terms: from.warranty_terms || '', is_stocked: from.is_stocked ?? true, is_active: true,
+  min_stock: 0, target_stock: null, warranty_months: from.warranty_months || 0, warranty_km: from.warranty_km || 0, warranty_terms: from.warranty_terms || '', is_stocked: from.is_stocked ?? true, is_active: true,
   part_numbers: [], barcodes: [], suppliers: [], fitments: [], images: [], stock_qty: 0,
 });
 const blank = () => ({ id: null, name: '', name_th: '', name_en: '', _tr: false, category_id: null, brand_id: null, description: '', is_active: true, images: [], variants: [blankVariant()] });
@@ -216,6 +216,7 @@ function toBody() {
         variant_name: r.variant_name, model: r.model, unit: r.unit,
         specs: Object.fromEntries(specFields.value.map((s) => [s.key, r.specs[s.key]]).filter(([, val]) => val !== undefined && val !== null && val !== '')),
         price_retail: r.price_retail || 0, price_wholesale: r.price_wholesale || 0, price_dealer: r.price_dealer || 0, min_stock: r.min_stock || 0,
+        target_stock: r.target_stock === '' || r.target_stock == null ? null : r.target_stock,
         warranty_months: r.warranty_months || 0, warranty_km: r.warranty_km || 0, warranty_terms: r.warranty_terms, is_stocked: r.is_stocked, is_active: r.is_active,
         part_numbers: r.part_numbers.map((p) => ({ type: p.type, manufacturer: (p.manufacturer || '').trim(), part_no: p.part_no.trim(), is_primary: p.is_primary })),
         barcodes: r.barcodes.map((b) => ({ code: b.code.trim(), type: b.type || guessType(b.code.trim()), source: b.source, is_primary: b.is_primary })),
@@ -494,7 +495,10 @@ const errCount = (s) => issues.value.filter((i) => i.s === s).length;
 
         <!-- F. ราคา + สต็อก -->
         <section data-section="f" class="sec">
-          <h3 class="sec-title"><span class="sec-key">F</span>{{ $t('pm.sF') }}<span v-if="f.variants.length > 1" class="muted sec-for"> · {{ vLabel(v, cur_) }}</span></h3>
+          <h3 class="sec-title"><span class="sec-key">F</span>{{ $t('pm.sF') }}<span v-if="f.variants.length > 1" class="muted sec-for"> · {{ vLabel(v, cur_) }}</span>
+            <v-spacer />
+            <v-btn v-if="app.can('sales.price_override')" variant="text" size="small" color="primary" prepend-icon="mdi-tag-multiple-outline" append-icon="mdi-open-in-new" href="/products/prices" target="_blank" data-testid="pm-price-grid">{{ $t('pm.priceGrid') }}</v-btn>
+          </h3>
           <v-row dense>
             <v-col cols="12" sm="4"><MoneyInput v-model="v.price_retail" satang :label="$t('level.retail')" suffix="THB" /></v-col>
             <v-col cols="12" sm="4"><MoneyInput v-model="v.price_wholesale" satang :label="$t('level.wholesale')" suffix="THB" /></v-col>
@@ -509,6 +513,7 @@ const errCount = (s) => issues.value.filter((i) => i.s === s).length;
               </v-col>
             </template>
             <v-col cols="12" sm="4"><MoneyInput v-model="v.min_stock" :label="$t('pm.reorderLevel')" :hint="$t('pm.reorderHint')" persistent-hint /></v-col>
+            <v-col cols="12" sm="4"><MoneyInput v-model="v.target_stock" :label="$t('sug.targetStock')" :hint="$t('sug.targetHint')" persistent-hint :disabled="!v.is_stocked" /></v-col>
             <v-col cols="12" sm="6"><v-switch v-model="v.is_stocked" :label="$t('pm.trackStock')" hide-details /></v-col>
             <v-col cols="12" sm="6"><v-switch v-model="v.is_active" :label="$t('pm.variantActive')" hide-details /></v-col>
           </v-row>

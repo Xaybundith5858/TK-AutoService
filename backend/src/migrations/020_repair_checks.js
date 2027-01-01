@@ -100,7 +100,8 @@ const QC_SUSPENSION = [
 module.exports = {
   name: '020_repair_checks',
   INSPECTION, QC_GENERAL, QC_SUSPENSION,
-  async up(sequelize, t) {
+  // opts.inspection = false → ไม่ใส่ใบตรวจรถฟรี 30 ข้อ (ร้านจริงไม่ใช้ · db:init profile shop)
+  async up(sequelize, t, opts = {}) {
     const qi = sequelize.getQueryInterface();
     for (const sql of Object.values(TABLES)) await sequelize.query(sql);
     const tables = (await qi.showAllTables()).map((x) => (typeof x === 'string' ? x : x.tableName));
@@ -117,7 +118,7 @@ module.exports = {
       }
     };
     const count = async (kind) => (await sequelize.query('SELECT COUNT(*) AS n FROM check_items WHERE kind = ?', { replacements: [kind], transaction: t }))[0][0].n;
-    if (!(await count('inspection'))) await seed('inspection', INSPECTION);
+    if (opts.inspection !== false && !(await count('inspection'))) await seed('inspection', INSPECTION);
     if (!(await count('qc'))) {
       await seed('qc', QC_GENERAL);
       const [[sys]] = await sequelize.query("SELECT id FROM repair_systems WHERE name = 'ຊ່ວງລ່າງ' LIMIT 1", { transaction: t });

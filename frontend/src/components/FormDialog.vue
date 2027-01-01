@@ -1,9 +1,11 @@
 <script setup>
 // ฟอร์มใน dialog จากรายการ field: { key, label, type, required, options, cols, hint, suffix, decimals }
-// type: text | textarea | int | money | select | switch | date | password
+// type: text | textarea | int | money | select | switch | date | password | phone (เบอร์ลาว กฎ C65)
 import { ref, watch, computed } from 'vue';
 import MoneyInput from './MoneyInput.vue';
 import DateField from './DateField.vue';
+import PhoneInput from './PhoneInput.vue';
+import { isLaoPhone } from '../utils/laoPhone';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -31,9 +33,10 @@ watch(() => props.modelValue, (open) => {
 
 const shownFields = computed(() => props.fields.filter((f) => !f.showIf || f.showIf(form.value)));
 const missing = (f) => f.required && (form.value[f.key] === null || form.value[f.key] === undefined || form.value[f.key] === '');
+const badPhone = (f) => f.type === 'phone' && !isLaoPhone(form.value[f.key]);
 function save() {
   tried.value = true;
-  if (shownFields.value.some(missing)) return;
+  if (shownFields.value.some(missing) || shownFields.value.some(badPhone)) return;
   emit('save', { ...form.value });
 }
 const errs = (f) => (tried.value && missing(f) ? [' '] : []);
@@ -57,7 +60,8 @@ const errs = (f) => (tried.value && missing(f) ? [' '] : []);
                   v-else-if="f.type === 'select'" v-model="form[f.key]" :label="f.label + (f.required ? ' *' : '')" :items="f.options"
                   item-title="title" item-value="value" :clearable="!f.required" :error-messages="errs(f)"
                 />
-                <v-switch v-else-if="f.type === 'switch'" v-model="form[f.key]" :label="f.label" />
+                <v-switch v-else-if="f.type === 'switch'" v-model="form[f.key]" :label="f.label" :hint="f.hint" :persistent-hint="!!f.hint" />
+                <PhoneInput v-else-if="f.type === 'phone'" v-model="form[f.key]" :label="f.label" :required="f.required" :tried="tried" />
                 <DateField v-else-if="f.type === 'date'" v-model="form[f.key]" :label="f.label + (f.required ? ' *' : '')" />
                 <v-text-field
                   v-else v-model="form[f.key]" :label="f.label + (f.required ? ' *' : '')"

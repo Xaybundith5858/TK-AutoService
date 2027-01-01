@@ -82,8 +82,8 @@ async function main() {
   await ok('accountant', 'post', '/rates', { currency: 'LAK', rate: '620' }).catch(() => {});
   S.wh = (await ok('owner', 'get', '/warehouses')).rows[0];
   S.wh2 = await ok('owner', 'post', '/warehouses', { code: `RA${Date.now() % 10000}`, name: 'RA second' });
-  S.cust = await ok('manager', 'post', '/customers', { name: 'RA Retail', phone: '020-555-0001', address: 'RA street' });
-  S.dealer = await ok('manager', 'post', '/customers', { name: 'RA Dealer', phone: '020-555-0002', price_level: 'dealer', credit_limit: 500000, credit_days: 30 });
+  S.cust = await ok('manager', 'post', '/customers', { name: 'RA Retail', phone: '020 5555 0001', address: 'RA street' });
+  S.dealer = await ok('manager', 'post', '/customers', { name: 'RA Dealer', phone: '020 5555 0002', price_level: 'dealer', credit_limit: 500000, credit_days: 30 });
   S.car = await ok('manager', 'post', '/vehicles', { customer_id: S.cust.id, brand: 'Ford', model: 'Ranger', plate: 'RA 1' });
   S.p = await ok('owner', 'post', '/products', { name: 'RA Part', price_retail: 100000, price_wholesale: 80000, price_dealer: 60000, cost_price: 40000 });
   S.race = await ok('owner', 'post', '/products', { name: 'RA Race', price_retail: 10000 });
@@ -170,7 +170,7 @@ async function main() {
   rec('RA-SEC01-06', 'SEC-01', 'Money', 'price_level injected in order body / item', 'total 100000 (ignored)', `${code(x)} total ${x.json?.total_thb}`, x.status === 200 && x.json.total_thb === 100000);
   x = await s('post', '/sales-orders', { customer_id: S.dealer.id, items: [{ item_type: 'product', product_id: S.p.id, qty: 1 }], payments: cash(600), deliver_now: true, client_ref: ref() });
   rec('RA-SEC01-07', 'SEC-01', 'Money', 'authorized: manager-approved dealer customer, sales bills', 'total 60000', `${code(x)} total ${x.json?.total_thb}`, x.status === 200 && x.json.total_thb === 60000);
-  x = await s('put', `/customers/${S.dealer.id}`, { name: 'RA Dealer', phone: '020-555-0002', price_level: 'dealer', credit_limit: 500000, credit_days: 30 });
+  x = await s('put', `/customers/${S.dealer.id}`, { name: 'RA Dealer', phone: '020 5555 0002', price_level: 'dealer', credit_limit: 500000, credit_days: 30 });
   rec('RA-SEC01-08', 'SEC-01', 'Money', 'sales re-saves dealer form unchanged (no false block)', '200', code(x), x.status === 200);
   x = await as('manager')('post', '/customers', { name: 'RA m1', price_level: 'wholesale' });
   rec('RA-SEC01-09', 'SEC-01', 'Money', 'manager creates wholesale customer', '200', code(x), x.status === 200);
@@ -316,7 +316,7 @@ async function main() {
 
   // =============== XSS (stored) ===============
   const xss = '<img src=x onerror=alert(1)><script>alert(2)</script>';
-  x = await as('manager')('post', '/customers', { name: xss, phone: '020-1' });
+  x = await as('manager')('post', '/customers', { name: xss, phone: '020 1111 0001' });
   rec('RA-XSS-01', 'base', 'XSS', 'stored HTML in customer name is returned as plain JSON text (rendered by Vue {{ }})', 'stored verbatim, content-type JSON', `${code(x)} ${x.headers.get('content-type')}`, x.status === 200 && /application\/json/.test(x.headers.get('content-type')));
 
   // =============== Financial manipulation ===============

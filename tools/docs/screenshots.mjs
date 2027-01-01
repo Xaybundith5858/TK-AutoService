@@ -21,8 +21,8 @@ import { assertDocsDb } from './guard.mjs';
 await assertDocsDb(`${WEB}/api`); // ภาพจากฐานทิ้ง *_docs_test เท่านั้น
 
 const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL || 'msedge' });
-async function session(user, { locale = 'lo', width = 1366, height = 800 } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+async function session(user, { locale = 'lo', width = 1366, height = 800, scale = 1 } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale });
   const page = await ctx.newPage();
   if (!user) { // signed-out session (login screen)
     await page.addInitScript((l) => { localStorage.removeItem('tk_token'); localStorage.setItem('tk_locale', l); localStorage.setItem('tk_theme', 'light'); }, locale);
@@ -79,10 +79,20 @@ async function snap(page, name, marks, opts = {}) {
     await page.setViewportSize({ width: vp.width, height: Math.min(Math.max(h, vp.height), 3200) });
     await page.waitForTimeout(400);
   }
-  await page.screenshot({ path: path.join(OUT, `${name}.jpg`), type: 'jpeg', quality: 82, clip: opts.clip });
+  const shot = await page.screenshot({ ...(opts.pair ? { type: 'png' } : { path: path.join(OUT, `${name}.jpg`), type: 'jpeg', quality: 82 }), clip: opts.clip });
   if (opts.full) await page.setViewportSize(vp);
   await page.evaluate(() => document.querySelectorAll('.__docmark').forEach((e) => e.remove()));
-  console.log('  ✓', name);
+  if (!opts.pair) console.log('  ✓', name);
+  return shot;
+}
+// จอมือถือ 2 ภาพวางคู่กันเป็นไฟล์เดียว (ภาพเดี่ยวแคบเกินไปเมื่อขยายเต็มความกว้างบทความ/PDF)
+async function pair(name, shots) {
+  const ctx = await browser.newContext({ viewport: { width: 1240, height: 1100 } });
+  const page = await ctx.newPage();
+  await page.setContent(`<body style="margin:0"><div id="p" style="display:inline-flex;gap:36px;padding:28px 32px;background:#e6e8ec">${shots.map((b) => `<img style="width:570px;border-radius:14px;border:1px solid #c5cad3;display:block" src="data:image/png;base64,${b.toString('base64')}">`).join('')}</div></body>`);
+  await page.waitForFunction(() => [...document.images].every((i) => i.complete));
+  await page.locator('#p').screenshot({ path: path.join(OUT, `${name}.jpg`), type: 'jpeg', quality: 82 });
+  await ctx.close(); console.log('  ✓', name);
 }
 const btn = (name) => (p) => p.getByRole('button', { name });
 const txt = (t) => (p) => p.getByText(t, { exact: false });
@@ -136,19 +146,19 @@ const SHOTS = [
   }],
   ['pos', 'sales', async (page) => {
     await go(page, '/sell');
-    await snap(page, 'pos', [{ at: 'input[aria-label]', n: 1 }, { at: '.cats, .cat-bar, [role=tablist]', n: 2 }]);
-    const tiles = page.locator('button[aria-label*="฿"]');
+    await snap(page, 'pos', [{ at: 'input[aria-label]', n: 1 }, { at: '.chips', n: 2 }]);
+    const tiles = page.locator('button.tile:not(.set):not(.svc):not(:disabled)');
     await tiles.nth(0).click(); await tiles.nth(2).click(); await tiles.nth(2).click();
-    await snap(page, 'pos-cart', [{ at: 'input[aria-label]', n: 1 }, { at: tiles.nth(0) ? (p) => p.locator('button[aria-label*="฿"]').nth(0) : 'body', n: 2 }, { at: '.cart, .cart-panel, aside', n: 3 }, { at: '[role=radiogroup]', n: 4 }]);
+    await snap(page, 'pos-cart', [{ at: 'input[aria-label]', n: 1 }, { at: 'button.tile', n: 2 }, { at: '.cart, .cart-panel, aside', n: 3 }, { at: '[role=radiogroup]', n: 4 }]);
   }],
   ['sell-order', 'sales', async (page) => { await stepForm(page, '/sell/order', 'sell-order'); }],
   ['orders', 'owner', async (page) => {
     await go(page, '/orders');
     await snap(page, 'orders', [{ at: 'input', n: 1 }, { at: 'tbody tr', n: 2 }]);
-    const pre = jobs.orders.find((o) => o.status === 'open' && !o.job_id) || jobs.orders[0];
+    const pre = jobs.orders.find((o) => o.bill_kind === 'preorder' && o.status === 'open');
     await go(page, `/orders/${pre.id}`);
     await snap(page, 'order-preorder');
-    const done = jobs.orders.find((o) => o.status === 'delivered');
+    const done = jobs.orders.find((o) => o.bill_kind === 'sale' && o.status === 'delivered');
     await go(page, `/orders/${done.id}`);
     await snap(page, 'order-detail', [{ at: '.page-header .actions', n: 1 }]);
   }],
@@ -191,8 +201,29 @@ const SHOTS = [
     const E = repairBy('ໄຟໜ້າປັດ'); if (E) { await go(page, `/repairs/${E.id}`); await snap(page, 'repair-diagnosis', [], { full: true }); }
   }],
   ['technician', 'technician', async (page) => {
-    const C = repairBy('ຜ້າເບກໝົດ'); if (C) { await go(page, `/repairs/${C.id}`); await snap(page, 'repair-technician'); }
+    const F = repairBy('ໂຊ້ກໜ້າຮົ່ວ'); await go(page, `/repairs/${F.id}`); await snap(page, 'repair-technician');
   }],
+  // หน้างานช่างบนมือถือ (C81–C84)
+  ['technician-phone', 'technician', async (page) => {
+    const P = { pair: true };
+    const F = repairBy('ໂຊ້ກໜ້າຮົ່ວ'); const G = repairBy('ພວງມາໄລສັ່ນ');
+    await go(page, '/');
+    const home = await snap(page, '', [{ at: '[data-testid=tech-todo] .v-btn', n: 1 }], P);
+    await go(page, `/repairs/${F.id}`);
+    const repair = await snap(page, '', [{ at: '[data-testid=tw-now] .two', n: 2 }, { at: '[data-testid=tw-tasks] .v-btn', n: 3, pos: 'tr' }, { at: '[data-testid=tw-finding]', n: 4, pos: 'tr' }], P);
+    await pair('tech-work', [home, repair]);
+    await page.getByTestId('tw-finding').click(); await settle(page);
+    await page.getByTestId('problem-picks').getByRole('button').first().click();
+    await page.getByTestId('urg-recommended').click();
+    const finding = await snap(page, '', [{ at: '[data-testid=problem-picks]', n: 1 }, { at: '[data-testid=finding-send]', n: 2 }], P);
+    await go(page, `/repairs/${G.id}`);
+    await page.getByTestId('tw-main').click(); await settle(page);
+    const cards = page.getByTestId('tw-test');
+    await cards.nth(0).locator('.pf').nth(1).click(); await cards.nth(0).locator('.pt').first().click();
+    await cards.nth(1).locator('.pf').first().click();
+    const test = await snap(page, '', [{ at: '[data-testid=tw-test] .two', n: 3 }, { at: '[data-testid=tw-test] .pt-grid', n: 4 }, { at: '[data-testid=tw-main]', n: 5 }], P);
+    await pair('tech-report-test', [finding, test]);
+  }, { width: 390, height: 844, scale: 2 }],
   ['finance', 'owner', async (page) => {
     await go(page, '/finance'); await snap(page, 'finance', [{ at: '[role=tablist]', n: 1 }, { at: '.page-header .actions', n: 2 }]);
     const tabs = page.getByRole('tab'); const n = await tabs.count();
@@ -204,13 +235,13 @@ const SHOTS = [
     }
   }],
   ['accountant-pack', 'owner', async (page) => { await go(page, '/accountant-pack'); await snap(page, 'accountant-pack'); }],
-  ['master', 'owner', async (page) => { await go(page, '/master'); await snap(page, 'master', [{ at: '.m-nav', n: 1 }, { at: '.page-header ~ * .toolbar, .toolbar', n: 2 }]); }],
+  ['master', 'owner', async (page) => { await go(page, '/master'); await snap(page, 'master', [{ at: '.m-nav', n: 1 }, { at: '.page-header ~ * .toolbar, .toolbar', n: 2 }]); await go(page, '/master?tab=repairProblems'); await snap(page, 'master-problems', [{ at: '.m-nav', n: 1 }]); }],
   ['master-mobile', 'owner', async (page) => { await go(page, '/master'); await snap(page, 'mobile-master', [{ at: '.m-pick', n: 1 }]); await go(page, '/orders'); await snap(page, 'mobile-orders'); }, { width: 390, height: 844 }],
   ['settings', 'owner', async (page) => {
     for (const t of ['rates', 'shop', 'repair', 'users', 'audit']) { await go(page, `/settings?tab=${t}`); await snap(page, `settings-${t}`); }
   }],
   ['receipt', 'owner', async (page) => {
-    const done = jobs.orders.find((o) => o.status === 'delivered');
+    const done = jobs.orders.find((o) => o.bill_kind === 'sale' && o.status === 'delivered');
     await go(page, `/receipt/${done.id}`); await snap(page, 'receipt');
   }],
   ['customer-display', 'sales', async (page) => { await go(page, '/customer-display'); await snap(page, 'customer-display'); }],

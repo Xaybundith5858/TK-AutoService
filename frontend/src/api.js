@@ -44,6 +44,8 @@ async function send(method, url, body, isForm) {
     const e = data?.error || {};
     throw new ApiError(res.status, e.code || 'SERVER_ERROR', e.message || res.statusText, e.details);
   }
+  // บันทึกเรื่องงานซ่อม/บิลแล้ว → เลขที่เมนูและกระดิ่งนับใหม่ทันที ไม่ต้องรอรอบ 30 วินาที
+  if (method !== 'GET' && /^\/(jobs|job-|repairs|part-requests|sales-orders)/.test(url)) window.dispatchEvent(new Event('tk:job-saved'));
   return data;
 }
 
@@ -62,7 +64,7 @@ export default {
   upload: (url, file, fields = {}) => {
     const fd = new FormData();
     for (const [k, v] of Object.entries(fields)) fd.append(k, v);
-    fd.append('file', file);
+    for (const f of [].concat(file)) fd.append('file', f); // ไฟล์เดียวหรือหลายไฟล์
     return request('POST', url, fd, true);
   },
 };

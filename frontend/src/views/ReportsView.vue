@@ -1,7 +1,10 @@
 <script setup>
 import { LOGO } from '../utils/brand';
-import { ref, computed, watch } from 'vue';
+import { ref, reactive, computed, watch, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useDisplay } from 'vuetify';
+import TabsBar from '../components/TabsBar.vue';
+import MoreRows from '../components/MoreRows.vue';
 import api from '../api';
 import { syncQuery } from '../utils/routeQuery';
 import { useApp } from '../stores/app';
@@ -36,6 +39,12 @@ const all = [
   { key: 'low', url: '/reports/low-stock', perm: app.can('stock.view') },
   { key: 'slow', url: '/reports/slow-moving', perm: app.can('stock.view') },
   { key: 'stockAge', url: '/reports/stock-aging', perm: app.can('stock.view') },
+  // จัดซื้อ P5: จำนวนเห็นตามสิทธิ์จัดซื้อ เงินเห็นเฉพาะผู้ดูต้นทุนได้ (server ไม่ส่งมา)
+  { key: 'poOutstanding', url: '/reports/po-outstanding', perm: app.can('purchase.view') },
+  { key: 'goodsReceipts', url: '/reports/goods-receipts', perm: app.can('purchase.view'), range: true },
+  { key: 'payables', url: '/reports/payables', perm: app.can('reports.finance') },
+  { key: 'supplierPayments', url: '/reports/supplier-payments', perm: app.can('reports.finance'), range: true },
+  { key: 'supplierCompare', url: '/reports/supplier-compare', perm: app.can('reports.finance') && showCost, range: true },
   { key: 'purchases', url: '/reports/purchases', perm: app.can('reports.finance') && showCost, range: true },
   { key: 'purchasePrices', url: '/reports/purchase-prices', perm: app.can('reports.finance') && showCost, range: true },
   // ลูกหนี้ = บิลส่งของแล้วยังจ่ายไม่ครบ · ร้านปิดขายติดหนี้ (D16) → ไม่มีลูกหนี้ใหม่ ซ่อนแท็บ (ยอดค้างเก่า ถ้ามี ดูที่ ການເງິນ › ລູກໜີ້ และ Dashboard เตือน)
@@ -43,14 +52,18 @@ const all = [
   { key: 'dailyClose', url: '/reports/daily-close', perm: app.can('finance.view') },
   { key: 'voids', url: '/reports/voids', perm: app.can('reports.finance'), range: true },
 ];
-const tabs = all.filter((x) => x.perm);
+// สวิตช์ฟังก์ชัน (C64): ปิด "รายงานทั้งหมด" = เหลือรายงานที่ใช้ทุกวัน · ค่าคอม = สวิตช์ commission
+const CORE = ['sales', 'profit', 'top', 'voids', 'repairs', 'stock', 'low', 'dailyClose'];
+const tabs = all.filter((x) => x.perm && (app.feat('all_reports') || CORE.includes(x.key)) && (x.key !== 'commission' || app.feat('commission')));
+const { xs } = useDisplay();
 const tab = ref(tabs[0]?.key);
 // 20 แท็บในแถวเลื่อนหาไม่เจอ → แบ่ง 4 กลุ่ม เลือกกลุ่มก่อน แล้วแท็บในกลุ่มอยู่แถวเดียว (ลิงก์ ?tab= เดิมยังใช้ได้: กลุ่มตามแท็บ)
 const GROUPS = [
   { key: 'sales', icon: 'mdi-cash-register', tabs: ['sales', 'profit', 'top', 'breakdown', 'billProfit', 'discounts', 'voids'] },
   { key: 'work', icon: 'mdi-car-wrench', tabs: ['repairs', 'jobParts', 'staff', 'commission'] },
   { key: 'stock', icon: 'mdi-warehouse', tabs: ['stock', 'low', 'slow', 'stockAge'] },
-  { key: 'money', icon: 'mdi-wallet-outline', tabs: ['purchases', 'purchasePrices', 'aging', 'dailyClose'] },
+  { key: 'purchase', icon: 'mdi-truck-delivery-outline', tabs: ['poOutstanding', 'goodsReceipts', 'payables', 'supplierPayments', 'purchases', 'supplierCompare', 'purchasePrices'] },
+  { key: 'money', icon: 'mdi-wallet-outline', tabs: ['aging', 'dailyClose'] },
 ];
 const groups = GROUPS.map((g) => ({ ...g, items: tabs.filter((x) => g.tabs.includes(x.key)) })).filter((g) => g.items.length);
 const groupOf = (k) => groups.find((g) => g.items.some((x) => x.key === k))?.key;
@@ -71,6 +84,8 @@ syncQuery({ tab: [tab, tabs.map((x) => x.key)], from, to }); // ลิงก์�
 const ageMode = ref('qty'); // อายุสต็อก: qty | value (มูลค่าเห็นเฉพาะผู้มีสิทธิ์ดูต้นทุน)
 const pq = ref(''); // ประวัติราคาซื้อ: ค้นสินค้า/supplier
 const pqApplied = ref('');
+const cmpMulti = ref(true); // เทียบราคา supplier: เฉพาะสินค้าที่ซื้อจาก ≥ 2 ราย
+const cmpQuotes = ref(true); // รวมใบเสนอราคาที่ยังไม่ได้ซื้อ (C57)
 let pqTimer;
 watch(pq, (v) => { clearTimeout(pqTimer); pqTimer = setTimeout(() => { pqApplied.value = (v || '').trim(); }, 350); });
 // ยอดขาย/กำไร ดูได้ 3 สกุล (กฎ E7) แปลงด้วยเรตที่บันทึกกับเอกสารแต่ละใบ ตัวเลขย้อนหลังไม่เปลี่ยนตามเรตวันนี้
@@ -101,15 +116,30 @@ async function load() {
     if (tab.value === 'breakdown') params.by = by.value;
     if (tab.value === 'aging') params.as_of = asOf.value;
     if (tab.value === 'dailyClose') params.date = dcDate.value;
-    if (tab.value === 'purchasePrices' && pqApplied.value) params.q = pqApplied.value;
+    if (['purchasePrices', 'supplierCompare', 'poOutstanding'].includes(tab.value) && pqApplied.value) params.q = pqApplied.value;
+    if (tab.value === 'supplierCompare' && !cmpMulti.value) params.multi = '0';
+    if (tab.value === 'supplierCompare' && !cmpQuotes.value) params.quotes = '0';
     const [r, r2] = await Promise.all([api.get(current.value.url, params), dual.value ? api.get(current.value.url, { ...params, currency: 'LAK' }) : null]);
     if (my === seq) { data.value = r; data2.value = r2; }
   } catch (e) { if (my === seq) error.value = app.errText(e); } finally { if (my === seq) loading.value = false; }
 }
-watch([tab, from, to, group, days, repCur, by, asOf, dcDate, pqApplied], load, { immediate: true });
+watch([tab, from, to, group, days, repCur, by, asOf, dcDate, pqApplied, cmpMulti, cmpQuotes], load, { immediate: true });
 
 const period = (p) => (p.length === 10 ? date(p) : p.length === 7 ? p.split('-').reverse().join('/') : p);
-const doPrint = () => window.print();
+// ตารางยาว: แสดงทีละ PAGE แถว · Excel / พิมพ์ ใช้ทุกแถว (fullRows)
+const PAGE = 50;
+const lims = reactive({});
+const fullRows = ref(false);
+const cap = (k) => lims[k] || PAGE;
+const lim = (k, arr) => (fullRows.value ? arr || [] : (arr || []).slice(0, cap(k)));
+const shownN = (k, arr) => Math.min(cap(k), (arr || []).length);
+watch([tab, data], () => { Object.keys(lims).forEach((k) => delete lims[k]); });
+async function withAllRows(fn) { fullRows.value = true; await nextTick(); try { fn(); } finally { fullRows.value = false; } }
+const doPrint = () => withAllRows(() => window.print());
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeprint', () => { fullRows.value = true; });
+  window.addEventListener('afterprint', () => { fullRows.value = false; });
+}
 
 // ----- กราฟ/การ์ด: ใช้แสดงผลเท่านั้น ตัวเลขเงินจริงมาจาก server (THB/USD = หน่วยย่อย, LAK = กีบเต็ม) -----
 const repC = () => data.value?.currency || 'THB';
@@ -283,15 +313,24 @@ async function saveCount() {
 }
 const signed = (l, c) => `${t(`src.${l.source}`)} ${l.direction === 'in' ? '+' : '−'}${cur(l.amount, c)}`;
 const tabName = (k) => t(`rep.${k}`);
+// โทรศัพท์: เมนูเดียวเลือกรายงานทุกตัว แบ่งหัวข้อตามกลุ่ม (เดิมกลุ่ม + แท็บเลื่อนด้วยลูกศร เห็นทีละ ~2)
+const pickItems = computed(() => groups.flatMap((g) => g.items.map((x) => ({ value: x.key, label: tabName(x.key), group: t(`rep.grp.${g.key}`) }))));
 // ----- รายการยกเลิก: ลิงก์ไปเอกสาร -----
 const VOID_LINK = { sales_order: '/orders/', purchase_order: '/purchases/', job_order: '/jobs/' };
 const voidType = (e) => (te(`au.e.${e}`) ? t(`au.e.${e}`) : e);
+// ----- จัดซื้อ P5 -----
+const payBarsRep = computed(() => (tab.value === 'payables' && data.value ? data.value.rows.filter((r) => r.payable_thb > 0).map((r) => ({
+  key: `${r.supplier_id}${r.currency}`, label: r.supplier_name, value: r.payable_thb, text: baht(r.payable_thb), sub: r.currency !== 'THB' ? cur(r.payable, r.currency) : '',
+})) : []));
+const KIND_TONE = { payable: 'text-warning', prepaid: '', refund_due: 'text-success' };
+const lateTxt = (r) => (r.days_late === null ? '' : r.days_late > 0 ? t('pd.daysLate', { n: r.days_late }) : r.days_late === 0 ? t('rep.dueToday') : t('rep.dueInDays', { n: -r.days_late }));
 // ----- ประวัติราคาซื้อ -----
 const changeTxt = (bp) => (bp === null || bp === undefined ? '' : `${bp > 0 ? '+' : ''}${(bp / 100).toFixed(1)}%`);
 
 // ----- Excel: อ่านจากตารางที่แสดงอยู่ ตัวเลขเป็นตัวเลขจริง -----
 const area = ref(null);
-function exportExcel() {
+function exportExcel() { return withAllRows(exportExcelNow); }
+function exportExcelNow() {
   if (!area.value) return;
   const { rows, bold } = rowsFromElement(area.value);
   const head = [[`${app.settings.shop_name || ''} — ${t(`rep.${tab.value}`)}`]];
@@ -311,15 +350,18 @@ function exportExcel() {
 <template>
   <div class="page">
     <PageHeader :title="$t('nav.reports')">
-      <v-btn v-if="app.can('reports.finance')" variant="tonal" color="primary" prepend-icon="mdi-folder-zip-outline" to="/accountant-pack">{{ $t('nav.accountantPack') }}</v-btn>
+      <v-btn v-if="app.can('reports.finance')" variant="outlined" prepend-icon="mdi-folder-zip-outline" to="/accountant-pack">{{ $t('nav.accountantPack') }}</v-btn>
       <v-btn variant="outlined" prepend-icon="mdi-microsoft-excel" :disabled="!data" @click="exportExcel">{{ $t('c.excel') }}</v-btn>
       <v-btn variant="outlined" prepend-icon="mdi-printer-outline" :disabled="!data" @click="doPrint">{{ $t('c.print') }}</v-btn>
     </PageHeader>
 
-    <v-btn-toggle v-if="groups.length > 1" v-model="repGroup" mandatory divided variant="outlined" density="comfortable" class="rep-groups no-print mb-3" :aria-label="$t('rep.groupsLabel')">
+    <TabsBar v-if="xs" v-model="tab" class="no-print" :label="$t('nav.reports')" :items="pickItems" :fit="1" />
+    <v-btn-toggle v-if="!xs && groups.length > 1" v-model="repGroup" mandatory divided variant="outlined" density="comfortable" class="rep-groups no-print mb-3" :aria-label="$t('rep.groupsLabel')">
       <v-btn v-for="g in groups" :key="g.key" :value="g.key" :prepend-icon="g.icon">{{ $t(`rep.grp.${g.key}`) }}<span class="grp-n">{{ g.items.length }}</span></v-btn>
     </v-btn-toggle>
-    <v-tabs v-model="tab" class="mb-4 no-print" show-arrows>
+    <!-- :key = กลุ่ม → แถบแท็บสร้างใหม่พร้อมรายการของกลุ่มนั้น · เดิมแถบเดิมยังถือแท็บกลุ่มก่อนอยู่ชั่วขณะ แล้วบังคับเลือกกลับ
+         → แท็บสลับไปมา (voids ↔ jobParts) ดึงรายงาน 17 ครั้ง ค้าง 2–3 วินาทีต่อการกดกลุ่ม -->
+    <v-tabs v-if="!xs" :key="repGroup" v-model="tab" class="mb-4 no-print" show-arrows>
       <v-tab v-for="x in groupTabs" :key="x.key" :value="x.key">{{ tabName(x.key) }}</v-tab>
     </v-tabs>
 
@@ -331,7 +373,9 @@ function exportExcel() {
       <v-select v-if="tab === 'breakdown'" v-model="by" :items="[['line', 'rep.byLine'], ['category', 'rep.byCategory'], ['brand', 'rep.byBrand'], ['customer', 'rep.byCustomer']].map(([value, k]) => ({ value, title: $t(k) }))" :label="$t('rep.by')" style="max-width: 190px" />
       <DateField v-if="tab === 'aging'" v-model="asOf" :label="$t('rep.asOf')" style="max-width: 170px" />
       <DateField v-if="tab === 'dailyClose'" v-model="dcDate" :label="$t('c.date')" style="max-width: 170px" />
-      <v-text-field v-if="tab === 'purchasePrices'" v-model="pq" prepend-inner-icon="mdi-magnify" clearable :label="$t('rep.searchProduct')" style="max-width: 300px" />
+      <v-switch v-if="tab === 'supplierCompare'" v-model="cmpMulti" color="primary" hide-details density="compact" :label="$t('rep.cmpMulti')" class="flex-grow-0" />
+      <v-switch v-if="tab === 'supplierCompare'" v-model="cmpQuotes" color="primary" hide-details density="compact" :label="$t('rep.cmpQuotes')" class="flex-grow-0" />
+      <v-text-field v-if="['purchasePrices', 'supplierCompare', 'poOutstanding'].includes(tab)" v-model="pq" prepend-inner-icon="mdi-magnify" clearable :label="$t('rep.searchProduct')" style="max-width: 300px; min-width: 220px" />
       <v-btn-toggle v-if="tab === 'stockAge' && showCost" v-model="ageMode" mandatory divided variant="outlined" density="comfortable" color="primary" class="cur-toggle" :aria-label="$t('rep.show')">
         <v-btn value="qty">{{ $t('rep.qtyMode') }}</v-btn><v-btn value="value">{{ $t('rep.valueMode') }}</v-btn>
       </v-btn-toggle>
@@ -343,6 +387,10 @@ function exportExcel() {
     </div>
 
     <v-progress-linear v-if="loading" indeterminate color="primary" class="mb-4" />
+    <div v-if="loading && !data" class="rep-skel no-print" role="status" :aria-label="$t('rep.loadingTab')">
+      <div class="kpis mb-4"><div v-for="i in 4" :key="i" class="card sk-kpi"><span class="sk sk-l" /><span class="sk sk-v" /><span class="sk sk-b" /></div></div>
+      <div class="card sk-table"><span v-for="i in 8" :key="i" class="sk-row" /></div>
+    </div>
     <v-alert v-if="error" type="error" variant="tonal">{{ error }} <v-btn size="small" variant="text" @click="load">{{ $t('c.retry') }}</v-btn></v-alert>
 
     <div v-if="data" ref="area" class="print-area">
@@ -374,13 +422,14 @@ function exportExcel() {
             <thead><tr><th>{{ $t('rep.period') }}</th><th class="num">{{ $t('rep.bills') }}</th><th class="num">{{ $t('rep.productRevenue') }}</th><th class="num">{{ $t('rep.serviceRevenue') }}</th><th class="num">{{ $t('rep.returns') }}</th><th class="num">{{ $t('rep.revenue') }}</th><template v-if="showCost"><th class="num">{{ $t('c.cost') }}</th><th class="num">{{ $t('rep.grossProfit') }}</th></template></tr></thead>
             <tbody>
               <tr v-if="!data.rows.length"><td :colspan="showCost ? 8 : 6" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
-              <tr v-for="r in data.rows" :key="r.period">
+              <tr v-for="r in lim('rows', data.rows)" :key="r.period">
                 <td>{{ period(r.period) }}</td><td class="num">{{ r.orders }}</td><td class="num">{{ m(r.product_revenue) }}<div v-if="dual" class="lak">{{ ml(row2(r.period).product_revenue) }}</div></td><td class="num">{{ m(r.service_revenue) }}<div v-if="dual" class="lak">{{ ml(row2(r.period).service_revenue) }}</div></td>
                 <td class="num muted"><template v-if="r.returns">{{ m(r.returns) }}<div v-if="dual" class="lak">{{ ml(row2(r.period).returns) }}</div></template></td><td class="num font-weight-medium">{{ m(r.revenue) }}<div v-if="dual" class="lak">{{ ml(row2(r.period).revenue) }}</div></td>
                 <template v-if="showCost"><td class="num muted">{{ m(r.cost) }}<div v-if="dual" class="lak">{{ ml(row2(r.period).cost) }}</div></td><td class="num">{{ m(r.gross_profit) }}<div v-if="dual" class="lak">{{ ml(row2(r.period).gross_profit) }}</div></td></template>
               </tr>
             </tbody>
           </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="(data.rows || []).length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
         </div>
       </template>
 
@@ -390,7 +439,7 @@ function exportExcel() {
         <div class="kpis kpis-4 mb-4">
           <KpiCard :label="$t('rep.revenue')" icon="mdi-cash-register" tone="navy" :value="m(data.revenue)" :sub="dual ? ml(data2?.revenue) : ''" :spark="plTrend?.col('revenue')"
             :progress="data.revenue > 0 ? { pct: productShare, text: $t('rep.prodSvcSplit', { a: productShare, b: Math.round((100 - productShare) * 10) / 10 }) } : null" />
-          <KpiCard :label="$t('rep.grossProfit')" icon="mdi-chart-line" tone="primary" :value="m(data.gross_profit)" :sub="dual ? ml(data2?.gross_profit) : ''" :spark="plTrend?.col('gross_profit')"
+          <KpiCard :label="$t('rep.grossProfit')" icon="mdi-chart-line" tone="navy" :value="m(data.gross_profit)" :sub="dual ? ml(data2?.gross_profit) : ''" :spark="plTrend?.col('gross_profit')"
             :value-class="data.gross_profit < 0 ? 'text-error' : ''" :progress="{ pct: ratio(data.gross_profit, data.revenue), text: $t('rep.marginIs', { p: ratio(data.gross_profit, data.revenue) }) }" />
           <KpiCard :label="$t('rep.expenses')" icon="mdi-receipt-text-minus-outline" tone="violet" :value="m(data.expenses)" :sub="dual ? ml(data2?.expenses) : ''" :spark="plTrend?.col('expenses')"
             :progress="{ pct: ratio(data.expenses, data.revenue), text: $t('rep.ofRevenue', { p: ratio(data.expenses, data.revenue) }) }" />
@@ -413,7 +462,7 @@ function exportExcel() {
           <TrendChart :labels="plTrend.labels" :fmt="m" :short="shortV" :aria-label="$t('rep.trend')"
             :bar="{ label: $t('rep.revenue'), color: 'var(--c-navy)', values: plTrend.col('revenue') }"
             :extra="[{ key: 'exp', label: $t('rep.expenses'), values: plTrend.col('expenses') }]"
-            :lines="[{ key: 'gp', label: $t('rep.grossProfit'), color: 'var(--c-primary)', values: plTrend.col('gross_profit') }, { key: 'np', label: $t('rep.netProfit'), color: 'var(--c-success)', values: plTrend.col('net_profit') }]" />
+            :lines="[{ key: 'gp', label: $t('rep.grossProfit'), color: 'var(--c-warning)', values: plTrend.col('gross_profit') }, { key: 'np', label: $t('rep.netProfit'), color: 'var(--c-success)', values: plTrend.col('net_profit') }]" />
         </div>
 
         <!-- 4) งบ (พิมพ์/Excel ใช้ส่วนนี้) + ค่าใช้จ่ายแยกประเภท -->
@@ -467,7 +516,7 @@ function exportExcel() {
           <thead><tr><th>#</th><th>SKU</th><th>{{ $t('c.item') }}</th><th class="num">{{ $t('rep.qtySold') }}</th><th class="num">{{ $t('rep.revenue') }}</th><th v-if="showCost" class="num">{{ $t('rep.grossProfit') }}</th></tr></thead>
           <tbody>
             <tr v-if="!data.rows.length"><td colspan="6" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
-            <tr v-for="(r, k) in data.rows" :key="r.product_id"><td class="muted">{{ k + 1 }}</td><td>{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium">{{ num(r.qty) }}</td><td class="num">{{ thb(r.revenue) }}</td><td v-if="showCost" class="num">{{ thb(r.profit) }}</td></tr>
+            <tr v-for="(r, k) in data.rows" :key="r.product_id"><td class="muted">{{ k + 1 }}</td><td class="sku">{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium">{{ num(r.qty) }}</td><td class="num">{{ thb(r.revenue) }}</td><td v-if="showCost" class="num">{{ thb(r.profit) }}</td></tr>
           </tbody>
         </v-table>
       </div>
@@ -500,7 +549,7 @@ function exportExcel() {
             </thead>
             <tbody>
               <tr v-if="!data.rows.length"><td :colspan="showCost ? 9 : 6" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
-              <tr v-for="r in data.rows" :key="r.key">
+              <tr v-for="r in lim('rows', data.rows)" :key="r.key">
                 <td :class="{ muted: r.key <= 0 }">{{ grpName(r) }}<div v-if="by === 'customer' && r.phone" class="small muted">{{ r.phone }}</div></td>
                 <td class="num">{{ r.orders }}</td><td class="num">{{ r.key === -1 ? '' : num(r.qty) }}</td>
                 <td class="num muted"><template v-if="r.returns">{{ m(r.returns) }}<div v-if="dual" class="lak">{{ ml(grp2(r).returns) }}</div></template></td>
@@ -526,6 +575,7 @@ function exportExcel() {
               </tr>
             </tfoot>
           </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="(data.rows || []).length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
         </div>
       </template>
 
@@ -546,7 +596,7 @@ function exportExcel() {
             </thead>
             <tbody>
               <tr v-if="!data.rows.length"><td :colspan="data.buckets.length + 4" class="text-center muted py-8">{{ $t('rep.noDebt') }}</td></tr>
-              <tr v-for="r in data.rows" :key="r.customer_id || 0">
+              <tr v-for="r in lim('rows', data.rows)" :key="r.customer_id || 0">
                 <td>
                   <router-link v-if="r.customer_id" :to="`/customers/${r.customer_id}`" class="link">{{ [r.code, r.name].filter(Boolean).join(' · ') }}</router-link>
                   <span v-else class="muted">{{ $t('c.walkIn') }}</span>
@@ -562,13 +612,14 @@ function exportExcel() {
               <tr class="foot"><td>{{ $t('c.total') }}</td><td /><td /><td v-for="b in data.buckets" :key="b" class="num">{{ data.total[b] ? thb(data.total[b]) : '' }}</td><td class="num">{{ thb(data.total.total) }}</td></tr>
             </tfoot>
           </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="(data.rows || []).length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
         </div>
         <div v-if="data.bills.length" class="card">
           <div class="card-pad section-title mb-0">{{ $t('rep.overdueBills') }}</div>
           <v-table>
             <thead><tr><th>{{ $t('c.docNo') }}</th><th>{{ $t('c.customer') }}</th><th>{{ $t('c.date') }}</th><th>{{ $t('sale.dueDate') }}</th><th class="num">{{ $t('rep.daysLate') }}</th><th class="num">{{ $t('c.balance') }}</th></tr></thead>
             <tbody>
-              <tr v-for="b in data.bills" :key="b.id">
+              <tr v-for="b in lim('bills', data.bills)" :key="b.id">
                 <td><router-link :to="`/orders/${b.id}`" class="link">{{ b.number }}</router-link></td>
                 <td>{{ custName(b.customer_id) }}</td><td>{{ date(b.order_date) }}</td><td>{{ date(b.due_date) }}</td>
                 <td class="num" :class="{ 'text-error': b.days_overdue > 60, 'text-warning': b.days_overdue > 0 && b.days_overdue <= 60 }">{{ b.days_overdue || '' }}</td>
@@ -576,6 +627,7 @@ function exportExcel() {
               </tr>
             </tbody>
           </v-table>
+          <MoreRows :shown="shownN('bills', data.bills)" :total="(data.bills || []).length" :step="PAGE" @more="lims['bills'] = cap('bills') + PAGE" @all="lims['bills'] = 1e9" />
         </div>
       </template>
 
@@ -620,7 +672,7 @@ function exportExcel() {
             </thead>
             <tbody>
               <tr v-if="!data.rows.length"><td colspan="5" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
-              <template v-for="r in data.rows" :key="r.user_id">
+              <template v-for="r in lim('rows', data.rows)" :key="r.user_id">
                 <tr>
                   <td class="font-weight-medium">{{ r.full_name }}</td><td class="num">{{ r.job_count }}</td><td class="num">{{ thb(r.base) }}</td>
                   <td class="num" :class="{ muted: !r.commission_bp }">{{ r.commission_bp ? pct(r.commission_bp) : $t('rep.rateNotSet') }}</td>
@@ -641,6 +693,7 @@ function exportExcel() {
               <tr class="foot"><td>{{ $t('c.total') }}</td><td /><td class="num">{{ thb(data.total.base) }}</td><td /><td class="num">{{ thb(data.total.commission) }}</td></tr>
             </tfoot>
           </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="(data.rows || []).length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
         </div>
       </template>
 
@@ -673,7 +726,7 @@ function exportExcel() {
             <thead><tr><th>{{ $t('c.docNo') }}</th><th>{{ $t('veh.plate') }}</th><th>{{ $t('c.customer') }}</th><th>{{ $t('c.status') }}</th><th class="num">{{ $t('rep.inShop') }}</th><th class="num">{{ $t('rep.approvedValue') }}</th></tr></thead>
             <tbody>
               <tr v-if="!data.open.length"><td colspan="6" class="text-center muted py-8">{{ $t('rep.noOpenJobs') }}</td></tr>
-              <tr v-for="x in data.open" :key="x.id">
+              <tr v-for="x in lim('open', data.open)" :key="x.id">
                 <td><router-link :to="`/repairs/${x.id}`" class="link">{{ x.number }}</router-link></td><td>{{ x.plate || '–' }}</td><td>{{ x.customer || '–' }}</td>
                 <td>{{ $t(`rp.st.${x.repair_status}`) }}</td>
                 <td class="num" :class="{ 'text-warning': x.days > 3 }">{{ $t('rep.days', { n: x.days }) }}</td>
@@ -681,13 +734,14 @@ function exportExcel() {
               </tr>
             </tbody>
           </v-table>
+          <MoreRows :shown="shownN('open', data.open)" :total="(data.open || []).length" :step="PAGE" @more="lims['open'] = cap('open') + PAGE" @all="lims['open'] = 1e9" />
         </div>
         <div v-if="data.returned?.rows.length" class="card mb-4">
           <div class="card-pad section-title mb-0">{{ $t('rep.returnedList') }}</div>
           <v-table>
             <thead><tr><th>{{ $t('c.date') }}</th><th>{{ $t('c.docNo') }}</th><th>{{ $t('veh.plate') }}</th><th>{{ $t('c.customer') }}</th><th>{{ $t('ret.reasonLabel') }}</th><th>{{ $t('ret.by') }}</th></tr></thead>
             <tbody>
-              <tr v-for="x in data.returned.rows" :key="x.id">
+              <tr v-for="x in lim('returned', data.returned.rows)" :key="x.id">
                 <td>{{ date(x.returned_at) }}</td>
                 <td><router-link :to="`/repairs/${x.id}`" class="link">{{ x.number }}</router-link></td>
                 <td>{{ x.plate || '–' }}</td><td>{{ x.customer || '–' }}</td>
@@ -696,6 +750,7 @@ function exportExcel() {
               </tr>
             </tbody>
           </v-table>
+          <MoreRows :shown="shownN('returned', data.returned.rows)" :total="(data.returned.rows || []).length" :step="PAGE" @more="lims['returned'] = cap('returned') + PAGE" @all="lims['returned'] = 1e9" />
         </div>
         <div class="card">
           <div class="card-pad section-title mb-0">{{ $t('rep.claims') }}</div>
@@ -703,7 +758,7 @@ function exportExcel() {
             <thead><tr><th>{{ $t('c.date') }}</th><th>{{ $t('c.docNo') }}</th><th>{{ $t('veh.plate') }}</th><th>{{ $t('rep.claimItem') }}</th><th>{{ $t('rep.fromJob') }}</th><th class="num">{{ $t('rep.afterWork') }}</th></tr></thead>
             <tbody>
               <tr v-if="!data.claims.length"><td colspan="6" class="text-center muted py-8">{{ $t('rep.noClaims') }}</td></tr>
-              <tr v-for="x in data.claims" :key="x.id">
+              <tr v-for="x in lim('claims', data.claims)" :key="x.id">
                 <td>{{ date(x.created_at) }}</td>
                 <td><router-link :to="`/repairs/${x.job_id}`" class="link">{{ x.number }}</router-link></td>
                 <td>{{ x.plate || '–' }}</td>
@@ -716,6 +771,7 @@ function exportExcel() {
               </tr>
             </tbody>
           </v-table>
+          <MoreRows :shown="shownN('claims', data.claims)" :total="(data.claims || []).length" :step="PAGE" @more="lims['claims'] = cap('claims') + PAGE" @all="lims['claims'] = 1e9" />
         </div>
       </template>
 
@@ -757,14 +813,15 @@ function exportExcel() {
             </thead>
             <tbody>
               <tr v-if="!data.rows.length"><td colspan="5" class="text-center muted py-8">{{ $t(tab === 'low' ? 'rep.noLow' : 'rep.noData') }}</td></tr>
-              <tr v-for="r in data.rows" :key="r.product_id">
-                <td>{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium" :class="{ 'text-error': r.stock_status === 'out', 'text-warning': r.stock_status === 'low' }">{{ num(r.qty) }}<span v-if="r.stock_status === 'out'" class="small"> · {{ $t('stock.out') }}</span></td>
+              <tr v-for="r in lim('rows', data.rows)" :key="r.product_id">
+                <td class="sku">{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium" :class="{ 'text-error': r.stock_status === 'out', 'text-warning': r.stock_status === 'low' }">{{ num(r.qty) }}<span v-if="r.stock_status === 'out'" class="small"> · {{ $t('stock.out') }}</span></td>
                 <td v-if="tab !== 'slow'" class="num muted">{{ r.min_stock }}</td>
                 <td v-if="tab === 'slow'">{{ r.last_sold_at ? dateTime(r.last_sold_at) : $t('rep.neverSold') }}</td>
                 <td v-if="showCost" class="num">{{ thb(r.value_thb) }}</td>
               </tr>
             </tbody>
           </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="(data.rows || []).length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
         </div>
       </template>
 
@@ -795,7 +852,7 @@ function exportExcel() {
             </thead>
             <tbody>
               <tr v-if="!data.rows.length"><td colspan="8" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
-              <tr v-for="r in data.rows" :key="r.id">
+              <tr v-for="r in lim('rows', data.rows)" :key="r.id">
                 <td><router-link :to="`/orders/${r.id}`" class="link">{{ r.number }}</router-link></td>
                 <td>{{ date(r.order_date) }}</td><td>{{ r.customer_name || $t('c.walkIn') }}</td><td>{{ r.salesperson || '–' }}</td>
                 <td class="num">{{ thb(r.revenue) }}</td><td class="num">{{ thb(r.cost) }}</td>
@@ -807,6 +864,7 @@ function exportExcel() {
               <tr class="foot"><td>{{ $t('c.total') }}</td><td /><td /><td /><td class="num">{{ thb(data.total.revenue) }}</td><td class="num">{{ thb(data.total.cost) }}</td><td class="num">{{ thb(data.total.profit) }}</td><td class="num">{{ pct(data.total.margin_bp) }}</td></tr>
             </tfoot>
           </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="(data.rows || []).length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
         </div>
       </template>
 
@@ -848,7 +906,7 @@ function exportExcel() {
             </thead>
             <tbody>
               <tr v-if="!data.rows.length"><td colspan="9" class="text-center muted py-8">{{ $t('rep.noDiscount') }}</td></tr>
-              <tr v-for="r in data.rows" :key="r.id">
+              <tr v-for="r in lim('rows', data.rows)" :key="r.id">
                 <td><router-link :to="`/orders/${r.id}`" class="link">{{ r.number }}</router-link></td>
                 <td>{{ date(r.order_date) }}</td><td>{{ r.customer_name || $t('c.walkIn') }}</td><td>{{ r.salesperson || '–' }}</td>
                 <td class="num">{{ thb(r.gross) }}</td><td class="num">{{ r.line_discount ? thb(r.line_discount) : '' }}</td><td class="num">{{ r.bill_discount ? thb(r.bill_discount) : '' }}</td>
@@ -856,6 +914,7 @@ function exportExcel() {
               </tr>
             </tbody>
           </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="(data.rows || []).length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
         </div>
       </template>
 
@@ -876,12 +935,13 @@ function exportExcel() {
             <thead><tr><th>SKU</th><th>{{ $t('c.item') }}</th><th class="num">{{ $t('c.qty') }}</th><th class="num">{{ $t('rep.jobs') }}</th><th class="num">{{ $t('rep.revenue') }}</th><th v-if="showCost" class="num">{{ $t('c.cost') }}</th><th v-if="showCost" class="num">{{ $t('rep.grossProfit') }}</th></tr></thead>
             <tbody>
               <tr v-if="!data.by_product.length"><td colspan="7" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
-              <tr v-for="r in data.by_product" :key="r.product_id">
-                <td>{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium">{{ num(r.qty) }}</td><td class="num">{{ num(r.jobs) }}</td>
+              <tr v-for="r in lim('by_product', data.by_product)" :key="r.product_id">
+                <td class="sku">{{ r.sku }}</td><td>{{ r.name }}</td><td class="num font-weight-medium">{{ num(r.qty) }}</td><td class="num">{{ num(r.jobs) }}</td>
                 <td class="num">{{ thb(r.revenue) }}</td><td v-if="showCost" class="num">{{ thb(r.cost) }}</td><td v-if="showCost" class="num">{{ thb(r.profit) }}</td>
               </tr>
             </tbody>
           </v-table>
+          <MoreRows :shown="shownN('by_product', data.by_product)" :total="(data.by_product || []).length" :step="PAGE" @more="lims['by_product'] = cap('by_product') + PAGE" @all="lims['by_product'] = 1e9" />
         </div>
         <div v-if="data.rows.length" class="card">
           <div class="card-pad section-title mb-0">{{ $t('rep.byJob') }}</div>
@@ -891,7 +951,7 @@ function exportExcel() {
               <tr v-for="(r, k) in data.rows" :key="k">
                 <td><router-link :to="`/jobs/${r.job_id}`" class="link">{{ r.job_no }}</router-link></td>
                 <td>{{ date(r.completed_at) }}</td><td>{{ r.customer_name || $t('c.walkIn') }}</td><td>{{ r.vehicle || '–' }}</td>
-                <td>{{ r.name }}<div class="small muted">{{ r.sku }}</div></td><td class="num">{{ num(r.qty) }}</td><td class="num">{{ thb(r.revenue) }}</td>
+                <td>{{ r.name }}<div class="small muted sku">{{ r.sku }}</div></td><td class="num">{{ num(r.qty) }}</td><td class="num">{{ thb(r.revenue) }}</td>
               </tr>
             </tbody>
           </v-table>
@@ -918,7 +978,7 @@ function exportExcel() {
             </thead>
             <tbody>
               <tr v-if="!data.rows.length"><td colspan="6" class="text-center muted py-8">{{ $t('rep.noVoids') }}</td></tr>
-              <tr v-for="r in data.rows" :key="r.id">
+              <tr v-for="r in lim('rows', data.rows)" :key="r.id">
                 <td>{{ dateTime(r.created_at) }}</td><td>{{ voidType(r.entity) }}</td>
                 <td><router-link v-if="VOID_LINK[r.entity] && r.entity_id" :to="`${VOID_LINK[r.entity]}${r.entity_id}`" class="link">{{ r.number || '–' }}</router-link><span v-else>{{ r.number || '–' }}</span></td>
                 <td class="num">{{ r.amount_thb !== null ? thb(r.amount_thb) : r.amount !== null ? cur(r.amount, r.currency) : '' }}</td>
@@ -926,6 +986,7 @@ function exportExcel() {
               </tr>
             </tbody>
           </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="(data.rows || []).length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
         </div>
       </template>
 
@@ -946,8 +1007,8 @@ function exportExcel() {
             </thead>
             <tbody>
               <tr v-if="!data.rows.length"><td :colspan="data.buckets.length + 5" class="text-center muted py-8">{{ $t('rep.noStock') }}</td></tr>
-              <tr v-for="r in data.rows" :key="r.product_id">
-                <td>{{ r.sku }}</td><td>{{ r.name }}</td><td class="small">{{ r.lot_codes.join(', ') }}</td>
+              <tr v-for="r in lim('rows', data.rows)" :key="r.product_id">
+                <td class="sku">{{ r.sku }}</td><td>{{ r.name }}</td><td class="small">{{ r.lot_codes.join(', ') }}</td>
                 <td class="num" :class="{ 'text-error': r.oldest_days > 365, 'text-warning': r.oldest_days > 180 && r.oldest_days <= 365 }">{{ $t('rep.days', { n: r.oldest_days }) }}</td>
                 <td v-for="b in data.buckets" :key="b" class="num">{{ ageCell(r, b) }}</td>
                 <td class="num font-weight-medium">{{ ageCell(r, 'all') }}</td>
@@ -957,6 +1018,7 @@ function exportExcel() {
               <tr class="foot"><td>{{ $t('c.total') }}</td><td /><td /><td /><td v-for="b in data.buckets" :key="b" class="num">{{ ageCell(data.total, b) }}</td><td class="num">{{ ageCell(data.total, 'all') }}</td></tr>
             </tfoot>
           </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="(data.rows || []).length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
         </div>
       </template>
 
@@ -980,8 +1042,8 @@ function exportExcel() {
             </thead>
             <tbody>
               <tr v-if="!data.rows.length"><td colspan="9" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
-              <tr v-for="r in data.rows" :key="r.id">
-                <td>{{ r.name }}<div class="small muted">{{ [r.sku, r.lot_code && `${$t('po.lotCode')} ${r.lot_code}`].filter(Boolean).join(' · ') }}</div></td>
+              <tr v-for="r in lim('rows', data.rows)" :key="r.id">
+                <td>{{ r.name }}<div class="small muted"><span class="sku">{{ r.sku }}</span><template v-if="r.lot_code">{{ r.sku ? ' · ' : '' }}{{ $t('po.lotCode') }} {{ r.lot_code }}</template></div></td>
                 <td>{{ date(r.receipt_date) }}</td>
                 <td><router-link :to="`/purchases/${r.po_id}`" class="link">{{ r.receipt_no }}</router-link><div class="small muted">{{ r.po_no }}</div></td>
                 <td>{{ r.supplier_name }}</td>
@@ -993,6 +1055,7 @@ function exportExcel() {
               </tr>
             </tbody>
           </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="(data.rows || []).length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
         </div>
       </template>
 
@@ -1013,7 +1076,7 @@ function exportExcel() {
               <tr>
                 <th>{{ $t('acc.tab') }}</th><th>{{ $t('c.currency') }}</th><th class="num">{{ $t('acc.opening') }}</th><th class="num">{{ $t('acc.in') }}</th>
                 <th class="num">{{ $t('acc.out') }}</th><th class="num">{{ $t('acc.closing') }}</th>
-                <th class="num">{{ $t('rep.counted') }}</th><th class="num">{{ $t('rep.countDiff') }}</th><th>{{ $t('rep.detail') }}</th>
+                <th class="num">{{ $t('rep.counted') }}</th><th class="num">{{ $t('rep.countDiff') }}</th><th class="dc-detail-h">{{ $t('rep.detail') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -1027,7 +1090,7 @@ function exportExcel() {
                 <td class="num font-weight-medium" :class="{ 'text-error': Number(r.closing) < 0 }">{{ r.not_started ? $t('rep.notStarted') : cur(r.closing, r.currency) }}</td>
                 <td class="num">
                   <span v-if="r.count">{{ cur(r.count.counted, r.currency) }}</span>
-                  <v-btn v-if="canCount && !r.not_started" class="no-print ml-1" size="x-small" variant="text" color="primary" :icon="r.count ? 'mdi-pencil-outline' : 'mdi-counter'" :aria-label="$t('rep.countBtn')" :title="$t('rep.countBtn')" @click="openCount(r)" />
+                  <v-btn v-if="canCount && !r.not_started" class="no-print ml-1" size="x-small" variant="text" :icon="r.count ? 'mdi-pencil-outline' : 'mdi-counter'" :aria-label="$t('rep.countBtn')" :title="$t('rep.countBtn')" @click="openCount(r)" />
                   <div v-if="r.count" class="small muted x-skip">{{ r.count.by }} · {{ dateTime(r.count.at) }}</div>
                 </td>
                 <td class="num">
@@ -1042,6 +1105,223 @@ function exportExcel() {
               </tr>
             </tbody>
           </v-table>
+        </div>
+      </template>
+
+      <!-- PO ค้างรับ (P5) -->
+      <template v-else-if="tab === 'poOutstanding'">
+        <div class="kpis mb-4">
+          <KpiCard :label="$t('rep.openPos')" icon="mdi-cart-outline" tone="navy" :value="num(data.total.pos)" :progress="{ pct: null, text: $t('rep.linesN', { n: data.total.lines, q: num(data.total.left_qty) }) }" />
+          <KpiCard :label="$t('rep.overduePos')" icon="mdi-calendar-alert" :tone="data.total.overdue_pos ? 'warning' : 'success'" :value="num(data.total.overdue_pos)"
+            :progress="{ pct: ratio(data.total.overdue_pos, data.total.pos), tone: 'warning', text: $t('rep.ofPos', { p: ratio(data.total.overdue_pos, data.total.pos) }) }" />
+          <KpiCard :label="$t('rep.unpricedLines')" icon="mdi-tag-off-outline" :tone="data.total.unpriced_lines ? 'warning' : 'success'" :value="num(data.total.unpriced_lines)" />
+          <KpiCard v-if="data.total.left_thb !== undefined" :label="$t('rep.leftValue')" icon="mdi-truck-fast-outline" tone="primary" :value="baht(data.total.left_thb)" :sub="$t('pd.approx')" />
+        </div>
+        <div class="small muted mb-3 no-print">{{ $t('rep.poOutHint') }}</div>
+        <div class="card">
+          <v-table>
+            <thead>
+              <tr>
+                <th>{{ $t('rep.poNo') }}</th><th>{{ $t('c.item') }}</th><th>{{ $t('po.expected') }}</th>
+                <th class="num">{{ $t('po.ordered') }}</th><th class="num">{{ $t('po.received') }}</th><th class="num">{{ $t('rep.leftQty') }}</th>
+                <template v-if="data.total.left_thb !== undefined"><th class="num">{{ $t('rep.leftValue') }}</th><th class="num">≈ THB</th></template>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="!data.rows.length"><td :colspan="data.total.left_thb !== undefined ? 8 : 6" class="text-center muted py-8">{{ $t('rep.noOpenPos') }}</td></tr>
+              <tr v-for="r in lim('rows', data.rows)" :key="r.id">
+                <td><router-link :to="`/purchases/${r.po_id}`" class="link num">{{ r.po_no }}</router-link><div class="small muted">{{ r.supplier_name }} · {{ date(r.order_date) }}</div></td>
+                <td>{{ r.name }}<div class="small muted"><span class="sku">{{ r.sku }}</span><span v-if="r.unpriced" class="text-warning"> · {{ $t('po.noPriceYet') }}</span></div></td>
+                <td><template v-if="r.expected_date">{{ date(r.expected_date) }}<div class="small" :class="r.overdue ? 'text-warning font-weight-bold' : 'muted'">{{ lateTxt(r) }}</div></template><span v-else class="muted">–</span></td>
+                <td class="num">{{ num(r.qty) }} <span class="small muted">{{ r.purchase_unit || '' }}</span></td>
+                <td class="num">{{ num(r.received_qty) }}<div v-if="r.closed_qty" class="small muted">{{ $t('po.closedLine', { n: r.closed_qty }) }}</div></td>
+                <td class="num font-weight-medium">{{ num(r.left_qty) }}</td>
+                <template v-if="data.total.left_thb !== undefined">
+                  <td class="num">{{ r.left_amount === null ? '–' : cur(r.left_amount, r.currency) }}</td>
+                  <td class="num">{{ r.left_thb === null ? '–' : thb(r.left_thb) }}</td>
+                </template>
+              </tr>
+            </tbody>
+          </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="(data.rows || []).length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
+        </div>
+      </template>
+
+      <!-- ใบรับสินค้า (P5) -->
+      <template v-else-if="tab === 'goodsReceipts'">
+        <div class="kpis mb-4">
+          <KpiCard :label="$t('rep.receiptsN')" icon="mdi-package-down" tone="navy" :value="num(data.total.receipts)" :progress="{ pct: null, text: $t('rep.qtyN', { n: num(data.total.qty) }) }" />
+          <KpiCard :label="$t('rep.withIssues')" icon="mdi-alert-outline" :tone="data.total.with_issues ? 'warning' : 'success'" :value="num(data.total.with_issues)"
+            :progress="{ pct: null, text: $t('po.issueLine', { d: data.total.damaged, r: data.total.rejected }) }" />
+          <KpiCard :label="$t('rep.withoutFile')" icon="mdi-paperclip-off" tone="navy" :value="num(data.total.without_file)" :progress="{ pct: ratio(data.total.without_file, data.total.receipts), text: $t('rep.ofReceipts', { p: ratio(data.total.without_file, data.total.receipts) }) }" />
+          <KpiCard v-if="data.total.goods_thb !== undefined" :label="$t('rep.receivedCost')" icon="mdi-cash-multiple" tone="primary" :value="baht(data.total.goods_thb + data.total.landed_thb)"
+            :sub="`${$t('po.landed')} ${baht(data.total.landed_thb)}`" />
+        </div>
+        <div class="card mb-4">
+          <v-table>
+            <thead>
+              <tr>
+                <th>{{ $t('c.date') }}</th><th>{{ $t('po.receipt') }}</th><th>{{ $t('po.supplier') }}</th><th>{{ $t('stock.warehouse') }}</th>
+                <th class="num">{{ $t('c.qty') }}</th><th class="num">{{ $t('po.damagedQty') }}</th><th class="num">{{ $t('po.rejectedQty') }}</th>
+                <template v-if="data.total.goods_thb !== undefined"><th class="num">{{ $t('po.goodsLak') }}</th><th class="num">{{ $t('po.landedShare') }}</th></template>
+                <th>{{ $t('rep.file') }}</th><th>{{ $t('c.by') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="!data.rows.length"><td colspan="11" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
+              <tr v-for="r in lim('rows', data.rows)" :key="r.id">
+                <td>{{ date(r.receipt_date) }}</td>
+                <td><router-link :to="`/purchases/${r.po_id}`" class="link num">{{ r.number }}</router-link><div class="small muted">{{ r.po_no }}</div></td>
+                <td class="gr-name">{{ r.supplier_name }}</td><td class="gr-name">{{ r.warehouse_name }}</td>
+                <td class="num">{{ num(r.qty) }}<div class="small muted">{{ $t('rep.linesShort', { n: r.line_count }) }}</div></td>
+                <td class="num" :class="{ 'text-warning font-weight-bold': r.damaged }">{{ r.damaged || '' }}</td>
+                <td class="num" :class="{ 'text-warning font-weight-bold': r.rejected }">{{ r.rejected || '' }}</td>
+                <template v-if="data.total.goods_thb !== undefined"><td class="num">{{ thb(r.goods_thb) }}</td><td class="num">{{ thb(r.landed_thb) }}</td></template>
+                <td><a v-if="r.attachment_url" :href="r.attachment_url" target="_blank" rel="noopener" class="link"><v-icon icon="mdi-paperclip" size="14" /> {{ $t('rep.open') }}</a></td>
+                <td class="small">{{ r.user_name }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="(data.rows || []).length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
+        </div>
+        <div v-if="data.issues.length" class="card">
+          <div class="card-pad section-title mb-0"><v-icon icon="mdi-alert-outline" size="18" class="text-warning" /> {{ $t('po.issues') }}</div>
+          <v-table>
+            <thead><tr><th>{{ $t('c.date') }}</th><th>{{ $t('po.receipt') }}</th><th>{{ $t('po.supplier') }}</th><th>{{ $t('c.item') }}</th><th class="num">{{ $t('po.damagedQty') }}</th><th class="num">{{ $t('po.rejectedQty') }}</th><th>{{ $t('c.note') }}</th></tr></thead>
+            <tbody>
+              <tr v-for="x in lim('issues', data.issues)" :key="x.id">
+                <td>{{ date(x.receipt_date) }}</td><td><router-link :to="`/purchases/${x.po_id}`" class="link num">{{ x.receipt_no }}</router-link></td><td>{{ x.supplier_name }}</td>
+                <td>{{ x.name }}<div class="small muted sku">{{ x.sku }}</div></td><td class="num">{{ x.damaged_qty || '' }}</td><td class="num">{{ x.rejected_qty || '' }}</td><td class="small">{{ x.note }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+          <MoreRows :shown="shownN('issues', data.issues)" :total="data.issues.length" :step="PAGE" @more="lims['issues'] = cap('issues') + PAGE" @all="lims['issues'] = 1e9" />
+        </div>
+      </template>
+
+      <!-- เจ้าหนี้ supplier (P5) -->
+      <template v-else-if="tab === 'payables'">
+        <div class="kpis mb-4">
+          <KpiCard :label="$t('po.payable')" icon="mdi-cash-clock" :tone="data.total.payable_thb ? 'warning' : 'success'" :value="baht(data.total.payable_thb)" :progress="{ pct: null, text: $t('rep.suppliersN', { n: data.total.suppliers }) }" />
+          <KpiCard :label="$t('po.advance')" icon="mdi-cash-fast" tone="navy" :value="baht(data.total.prepaid_thb)" :sub="$t('rep.prepaidHint')" />
+          <KpiCard :label="$t('po.refundDue')" icon="mdi-cash-refund" tone="success" :value="baht(data.total.refund_due_thb)" />
+        </div>
+        <div class="small muted mb-3 no-print">{{ $t('rep.payablesHint') }}</div>
+        <div v-if="payBarsRep.length" class="card card-pad mb-4 no-print">
+          <div class="section-title">{{ $t('rep.bySupplier') }}</div>
+          <HBars :rows="payBarsRep" rank tone="warning" />
+        </div>
+        <div class="card mb-4">
+          <v-table>
+            <thead>
+              <tr><th>{{ $t('po.supplier') }}</th><th>{{ $t('c.currency') }}</th><th class="num">{{ $t('rep.poCount') }}</th><th class="num">{{ $t('po.payable') }}</th><th class="num">{{ $t('po.advance') }}</th><th class="num">{{ $t('po.refundDue') }}</th><th class="num">≈ THB</th><th class="num">{{ $t('rep.oldestDays') }}</th></tr>
+            </thead>
+            <tbody>
+              <tr v-if="!data.rows.length"><td colspan="8" class="text-center muted py-8">{{ $t('rep.noPayables') }}</td></tr>
+              <tr v-for="r in lim('rows', data.rows)" :key="r.supplier_id + r.currency">
+                <td>{{ r.supplier_name }}<div class="small muted">{{ r.supplier_code }}</div></td><td>{{ r.currency }}</td><td class="num">{{ r.pos }}</td>
+                <td class="num font-weight-medium" :class="{ 'text-warning': Number(r.payable) > 0 }">{{ Number(r.payable) ? cur(r.payable, r.currency) : '' }}</td>
+                <td class="num">{{ Number(r.prepaid) ? cur(r.prepaid, r.currency) : '' }}</td>
+                <td class="num">{{ Number(r.refund_due) ? cur(r.refund_due, r.currency) : '' }}</td>
+                <td class="num">{{ r.payable_thb ? thb(r.payable_thb) : '' }}</td>
+                <td class="num">{{ r.oldest_days === null ? '' : $t('rep.daysN', { n: r.oldest_days }) }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="data.rows.length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
+        </div>
+        <div v-if="data.pos.length" class="card">
+          <div class="card-pad section-title mb-0">{{ $t('rep.payablePos') }}</div>
+          <v-table>
+            <thead><tr><th>{{ $t('rep.poNo') }}</th><th>{{ $t('po.supplier') }}</th><th class="num">{{ $t('po.receivedValue') }}</th><th class="num">{{ $t('c.paid') }}</th><th class="num">{{ $t('rep.balance') }}</th><th class="num">{{ $t('rep.sinceReceipt') }}</th></tr></thead>
+            <tbody>
+              <tr v-for="p in lim('pos', data.pos)" :key="p.po_id">
+                <td><router-link :to="`/purchases/${p.po_id}`" class="link num">{{ p.po_no }}</router-link><div class="small muted">{{ date(p.order_date) }} · {{ $t(`st.${p.status}`) }}</div></td>
+                <td>{{ p.supplier_name }}</td>
+                <td class="num">{{ cur(p.received_amount, p.currency) }}</td><td class="num">{{ cur(p.paid_amount, p.currency) }}</td>
+                <td class="num font-weight-medium" :class="KIND_TONE[p.kind]">{{ cur(Math.abs(Number(p.balance)).toFixed(2), p.currency) }}<div class="small">{{ $t(p.kind === 'payable' ? 'po.payable' : p.kind === 'prepaid' ? 'po.advance' : 'po.refundDue') }}</div></td>
+                <td class="num">{{ p.days_since_receipt === null ? '–' : $t('rep.daysN', { n: p.days_since_receipt }) }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+          <MoreRows :shown="shownN('pos', data.pos)" :total="data.pos.length" :step="PAGE" @more="lims['pos'] = cap('pos') + PAGE" @all="lims['pos'] = 1e9" />
+        </div>
+      </template>
+
+      <!-- จ่าย supplier (P5) -->
+      <template v-else-if="tab === 'supplierPayments'">
+        <div class="kpis mb-4">
+          <KpiCard :label="$t('rep.netPaid')" icon="mdi-cash-fast" tone="primary" :value="baht(data.total.net_thb)" :sub="$t('pd.approx')" :progress="{ pct: null, text: $t('rep.paymentsN', { n: data.total.count }) }" />
+          <KpiCard :label="$t('rep.refunds')" icon="mdi-cash-refund" tone="success" :value="baht(data.total.refunded_thb)" />
+          <KpiCard :label="$t('rep.voidedPays')" icon="mdi-cancel" tone="navy" :value="num(data.total.voided)" :sub="$t('rep.voidedHint')" />
+        </div>
+        <div v-if="data.by_currency.length" class="d-flex flex-wrap ga-2 mb-3">
+          <span v-for="c in data.by_currency" :key="c.currency" class="cur-chip">{{ c.currency }}: {{ $t('rep.paidRefNet', { p: cur(c.paid, c.currency), r: cur(c.refunded, c.currency), n: cur(c.net, c.currency) }) }}</span>
+        </div>
+        <div class="card">
+          <v-table>
+            <thead><tr><th>{{ $t('c.date') }}</th><th>{{ $t('rep.payNo') }}</th><th>{{ $t('po.supplier') }}</th><th>{{ $t('rep.poNo') }}</th><th>{{ $t('pay.method') }}</th><th class="num">{{ $t('c.amount') }}</th><th class="num">≈ THB</th><th>{{ $t('c.by') }}</th></tr></thead>
+            <tbody>
+              <tr v-if="!data.rows.length"><td colspan="8" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
+              <tr v-for="r in lim('rows', data.rows)" :key="r.id">
+                <td>{{ date(r.pay_date) }}</td>
+                <td class="num">{{ r.number }}<span v-if="r.type === 'refund'" class="refund-tag">{{ $t('po.refundTag') }}</span></td>
+                <td>{{ r.supplier_name }}</td>
+                <td><router-link v-if="r.po_id" :to="`/purchases/${r.po_id}`" class="link num">{{ r.po_no }}</router-link></td>
+                <td>{{ $t(`method.${r.method}`) }}</td>
+                <td class="num font-weight-medium">{{ r.type === 'refund' ? '− ' : '' }}{{ cur(r.amount, r.currency) }}</td>
+                <td class="num">{{ r.type === 'refund' ? '−' : '' }}{{ thb(r.amount_thb) }}</td>
+                <td class="small">{{ r.user_name }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="data.rows.length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
+        </div>
+      </template>
+
+      <!-- เทียบราคา supplier (P5) -->
+      <template v-else-if="tab === 'supplierCompare'">
+        <div class="kpis mb-4">
+          <KpiCard :label="$t('rep.cmpProducts')" icon="mdi-scale-balance" tone="navy" :value="num(data.total.compared)" :progress="{ pct: null, text: $t('rep.cmpShown', { n: data.total.products }) }" />
+          <KpiCard v-if="data.quotes" :label="$t('rep.cmpQuoteN')" icon="mdi-file-document-outline" tone="violet" :value="num(data.total.quotes || 0)" :sub="$t('rep.quoteNotBought')" />
+        </div>
+        <div class="small muted mb-3 no-print">{{ $t('rep.cmpHint') }}</div>
+        <div class="card">
+          <v-table>
+            <thead>
+              <tr><th>{{ $t('c.item') }}</th><th>{{ $t('po.supplier') }}</th><th class="num">{{ $t('rep.lastCost') }}</th><th class="num">{{ $t('rep.vsLowest') }}</th><th class="num">{{ $t('rep.minCost') }}</th><th class="num">{{ $t('rep.avgCost') }}</th><th class="num">{{ $t('rep.receiptsN') }}</th><th class="num">{{ $t('c.qty') }}</th><th>{{ $t('rep.lastDate') }}</th></tr>
+            </thead>
+            <tbody>
+              <tr v-if="!data.products.length"><td colspan="9" class="text-center muted py-8">{{ $t(cmpMulti ? 'rep.cmpEmpty' : 'rep.noData') }}</td></tr>
+              <template v-for="p in lim('products', data.products)" :key="p.product_id">
+                <tr v-for="(sp, k) in p.suppliers" :key="`${p.product_id}-${sp.supplier_id}`" :class="{ 'grp-first': k === 0 }">
+                  <td><template v-if="k === 0">{{ p.name }}<div class="small muted sku">{{ p.sku }}</div></template><span v-else class="small muted">{{ p.name }}</span></td>
+                  <td>{{ sp.supplier_name }}<span v-if="sp.lowest && p.suppliers.length > 1" class="low-tag"><v-icon icon="mdi-check" size="12" /> {{ $t('rep.lowest') }}</span></td>
+                  <td class="num font-weight-medium">{{ thb(sp.last_cost) }}</td>
+                  <td class="num"><span v-if="sp.diff_bp" class="chg up">+{{ (sp.diff_bp / 100).toFixed(1) }}%</span></td>
+                  <td class="num">{{ thb(sp.min_cost) }}</td><td class="num">{{ thb(sp.avg_cost) }}</td>
+                  <td class="num">{{ sp.receipts }}</td><td class="num">{{ num(sp.qty) }} <span class="small muted">{{ p.unit || '' }}</span></td>
+                  <td>{{ date(sp.last_date) }}</td>
+                </tr>
+                <!-- ใบเสนอราคาที่ยังไม่ได้ซื้อ (C57): เทียบกับราคาที่เคยซื้อต่ำสุด ไม่ได้ป้ายถูกสุด -->
+                <tr v-for="(q, j) in p.quotes" :key="`${p.product_id}-q${q.quote_id}`" class="quote-row" :class="{ 'grp-first': !p.suppliers.length && j === 0 }">
+                  <td><template v-if="!p.suppliers.length && j === 0">{{ p.name }}<div class="small muted sku">{{ p.sku }}</div></template><span v-else class="small muted">{{ p.name }}</span></td>
+                  <td>{{ q.supplier_name }}
+                    <router-link :to="`/rfqs/${q.rfq_id}`" class="quote-tag" :title="q.rfq_no"><v-icon icon="mdi-file-document-outline" size="12" /> {{ $t('rep.quoteTag') }}</router-link>
+                    <span v-if="q.expired" class="small text-warning d-block">{{ $t('rep.quoteExpired', { d: date(q.valid_until) }) }}</span>
+                  </td>
+                  <td class="num font-weight-medium">
+                    <template v-if="q.unit_cost != null">{{ thb(q.unit_cost) }}</template><span v-else class="small text-warning">{{ $t('pos.noRateShort') }}</span>
+                    <div v-if="q.currency !== 'THB'" class="small muted">{{ q.unit_net }} {{ q.currency }}</div>
+                  </td>
+                  <td class="num"><span v-if="q.diff_bp > 0" class="chg up">+{{ (q.diff_bp / 100).toFixed(1) }}%</span><span v-else-if="q.diff_bp < 0" class="chg down">{{ (q.diff_bp / 100).toFixed(1) }}%</span></td>
+                  <td colspan="4" class="small muted">{{ $t('rep.quoteNotBoughtShort') }}<template v-if="q.valid_until && !q.expired"> · {{ $t('rep.quoteValid', { d: date(q.valid_until) }) }}</template></td>
+                  <td>{{ date(q.quote_date) }}</td>
+                </tr>
+              </template>
+            </tbody>
+          </v-table>
+          <MoreRows :shown="shownN('products', data.products)" :total="data.products.length" :step="PAGE" @more="lims['products'] = cap('products') + PAGE" @all="lims['products'] = 1e9" />
         </div>
       </template>
 
@@ -1062,12 +1342,13 @@ function exportExcel() {
             <thead><tr><th>{{ $t('po.supplier') }}</th><th class="num">{{ $t('rep.poCount') }}</th><th class="num">{{ $t('po.total') }}</th><th class="num">{{ $t('po.receivedValue') }}</th><th class="num">{{ $t('c.paid') }}</th><th class="num">≈ THB</th></tr></thead>
             <tbody>
               <tr v-if="!data.rows.length"><td colspan="6" class="text-center muted py-8">{{ $t('rep.noData') }}</td></tr>
-              <tr v-for="r in data.rows" :key="r.supplier_id + r.currency">
+              <tr v-for="r in lim('rows', data.rows)" :key="r.supplier_id + r.currency">
                 <td>{{ r.name }}</td><td class="num">{{ r.orders }}</td><td class="num">{{ cur(r.total_amount, r.currency) }}</td><td class="num">{{ cur(r.received_amount, r.currency) }}</td>
                 <td class="num">{{ cur(r.paid_amount, r.currency) }}</td><td class="num font-weight-medium">{{ thb(r.total_thb) }}</td>
               </tr>
             </tbody>
           </v-table>
+          <MoreRows :shown="shownN('rows', data.rows)" :total="(data.rows || []).length" :step="PAGE" @more="lims['rows'] = cap('rows') + PAGE" @all="lims['rows'] = 1e9" />
         </div>
         <div v-if="data.landed_costs.length" class="card card-pad" style="max-width: 420px">
           <div class="section-title">{{ $t('po.landed') }}</div>
@@ -1101,10 +1382,21 @@ function exportExcel() {
 </template>
 
 <style scoped>
+/* ปิดยอดประจำวัน: ช่องรายละเอียดกว้างพอ (เดิม 103px → แถวสูง 411px บนมือถือ) */
+.dc-detail-h { min-width: 320px; }
+/* ลิงก์เลขเอกสารในตาราง บนมือถือสูง ≥ 40px (เดิม 24px) */
+@media (max-width: 700px) { td > a.link { display: inline-flex; align-items: center; min-height: 40px; } }
 /* กลุ่มรายงาน: แถวเดียวเสมอ จอแคบเลื่อนข้างในแถว (ไม่ขึ้นบรรทัดใหม่) */
 .rep-groups { display: flex; max-width: 100%; overflow-x: auto; height: auto !important; scrollbar-width: thin; }
 .rep-groups .v-btn { flex: 0 0 auto; min-height: 40px; }
 .grp-n { margin-inline-start: 6px; font-size: 12px; font-weight: 600; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.sk-kpi { padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); min-height: 132px; }
+.sk { display: block; border-radius: 6px; background: var(--c-hover); animation: skel 1.2s ease-in-out infinite; }
+.sk-l { width: 55%; height: 12px; } .sk-v { width: 70%; height: 24px; } .sk-b { width: 100%; height: 6px; margin-top: auto; }
+.sk-table { overflow: hidden; }
+.sk-row { display: block; height: 48px; border-bottom: 1px solid var(--c-border); background: linear-gradient(90deg, transparent 0 16px, var(--c-hover) 16px 45%, transparent 45%) center / 100% 12px no-repeat; animation: skel 1.2s ease-in-out infinite; }
+@keyframes skel { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .sk, .sk-row { animation: none; } }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-3); }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--sp-4); align-items: start; }
 .pl { max-width: 560px; }
@@ -1113,7 +1405,13 @@ function exportExcel() {
 .pl-side { min-width: 0; }
 .kpis-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 1100px) { .kpis-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .kpis-4 { grid-template-columns: 1fr; } }
+/* มือถือ: การ์ดตัวเลข 2 คอลัมน์ (เดิม 1 คอลัมน์ ยาว ~650px ก่อนถึงกราฟ) */
+@media (max-width: 560px) { .kpis-4, .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); } }
+/* มือถือ: ตารางรายงานเลื่อนข้าง คอลัมน์แรก (ช่วงเวลา/ชื่อ) ค้างไว้ ไม่หลุดว่ากำลังดูแถวไหน */
+@media (max-width: 600px) {
+  .v-table :deep(.v-table__wrapper > table > tbody > tr > td:first-child), .v-table :deep(.v-table__wrapper > table > thead > tr > th:first-child), .v-table :deep(.v-table__wrapper > table > tfoot > tr > td:first-child) { position: sticky; left: 0; z-index: 1; background: var(--c-surface); box-shadow: 1px 0 0 var(--c-border); }
+  .v-table td.sku + td { min-width: 160px; } /* ชื่อสินค้าถัดจากรหัส ไม่บีบเหลือคำละบรรทัด */
+}
 @media (max-width: 1100px) { .pl-grid { grid-template-columns: 1fr; } }
 @media print { .pl-grid { display: block; } }
 .pl .row { display: flex; justify-content: space-between; padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-border); }
@@ -1122,7 +1420,12 @@ function exportExcel() {
 .pl .row.total { font-weight: 700; font-size: var(--fs-md); border-bottom: 0; border-top: 2px solid var(--c-text); margin-top: var(--sp-2); }
 .print-title { display: none; margin-bottom: 12px; }
 .print-logo { width: 14mm; height: 14mm; object-fit: contain; }
-@media print { .print-title { display: block; } .dc-detail { min-width: 210px !important; } }
+@media print {
+  .print-title { display: block; } .dc-detail { min-width: 210px !important; }
+  /* A4: การ์ดสรุปเรียงแถวเดียว (เดิมขึ้น 3 + 1) · ชื่อ supplier/คลังในใบรับไม่บีบเหลือคำละบรรทัด */
+  .kpis, .kpis-4 { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+  .v-table td.gr-name { min-width: 90px !important; } /* ชนะ min-width: 0 !important ของตารางพิมพ์ใน tokens.css */
+}
 .cur-toggle { height: 40px; }
 .lak { font-size: 12px; color: var(--c-muted); font-weight: 400; }
 .kpi-sub { font-size: var(--fs-sm); color: var(--c-muted); margin-top: 2px; text-align: left; }
@@ -1134,6 +1437,12 @@ function exportExcel() {
 .chg { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; }
 .chg.up { background: var(--c-error-soft); color: var(--c-error); }
 .chg.down { background: var(--c-success-soft); color: var(--c-success); }
+.cur-chip { font-size: var(--fs-xs); padding: 4px 10px; border-radius: 999px; background: var(--c-surface-2); border: 1px solid var(--c-border); }
+.refund-tag { margin-left: var(--sp-2); padding: 0 6px; border-radius: 6px; font-size: 12px; background: var(--c-success-soft); color: var(--c-success); }
+.quote-tag { white-space: nowrap; display: inline-flex; align-items: center; gap: 2px; margin-left: var(--sp-2); padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--c-info); background: var(--c-info-soft, var(--c-surface-2)); text-decoration: none; }
+tr.quote-row td { background: var(--c-surface-2); }
+.low-tag { display: inline-flex; align-items: center; gap: 2px; margin-left: var(--sp-2); padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 600; background: var(--c-surface-2); border: 1px solid var(--c-border-strong); }
+tr.grp-first td { border-top: 2px solid var(--c-border-strong) !important; }
 .foot td { font-weight: 700; border-top: 2px solid var(--c-border); }
 .small { font-size: var(--fs-xs); }
 .acc-cell { min-width: 160px; white-space: nowrap; }

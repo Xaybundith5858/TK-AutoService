@@ -33,7 +33,7 @@ const col = (r) => `var(--c-${(Number(r.value) < 0 ? 'error' : r.tone || props.t
 </template>
 
 <style scoped>
-.hb { display: flex; flex-direction: column; gap: 10px; }
+.hb { display: flex; flex-direction: column; gap: 10px; container-type: inline-size; }
 .hb-top { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); }
 .hb-rank { width: 18px; flex: none; color: var(--c-faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .hb-label { min-width: 0; flex: 0 1 auto; }
@@ -42,4 +42,11 @@ const col = (r) => `var(--c-${(Number(r.value) < 0 ? 'error' : r.tone || props.t
 .hb-track { height: 8px; border-radius: 4px; background: var(--c-surface-2); margin-top: 4px; overflow: hidden; }
 .hb-fill { height: 100%; border-radius: 4px; opacity: 0.85; transition: width 0.4s ease; }
 .clamp1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* กล่องแคบ (มือถือ): บรรทัดรองลงบรรทัดใหม่ ชื่อได้ที่เต็ม (เดิมชื่อผู้ขายเหลือ "Import…") */
+@container (max-width: 420px) {
+  .hb-top { flex-wrap: wrap; row-gap: 0; }
+  .hb-label { flex: 1 1 0; white-space: normal; overflow-wrap: anywhere; } /* ชื่อสินค้าเต็ม (เดิม "AVIRAX AX066(YA061) 20x9…") */
+  .hb-sub { order: 3; flex: 1 1 100%; padding-left: 26px; }
+  .hb-top:not(:has(.hb-rank)) .hb-sub { padding-left: 0; }
+}
 </style>

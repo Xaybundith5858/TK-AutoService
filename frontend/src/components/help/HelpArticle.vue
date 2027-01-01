@@ -9,10 +9,12 @@ const props = defineProps({ article: { type: Object, required: true }, compact: 
 const emit = defineEmits(['open']);
 const { t, te, locale } = useI18n();
 
+// ป้ายที่มีช่องแทนค่า เช่น "ขั้นต่อไป: {s}" → "ขั้นต่อไป: …" (เหมือน tools/docs/manuals.mjs)
+const LABEL_ARGS = { n: '…', s: '…', mm: '80' };
 const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function rich(v) {
   return esc(L(v, locale.value))
-    .replace(/\[\[([\w.]+)\]\]/g, (_, k) => `<b class="ui">${esc(te(k) ? t(k) : k)}</b>`)
+    .replace(/\[\[([\w.]+)\]\]/g, (_, k) => `<b class="ui">${esc(te(k) ? t(k, LABEL_ARGS) : k)}</b>`)
     .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
     .replace(/`(.+?)`/g, '<code>$1</code>');
 }

@@ -2,13 +2,14 @@
 // docs/REPAIR_R2_DESIGN.md · กฎ R2–R5, R7, RQ-1…RQ-7 (BUSINESS_RULES หมวด J)
 const Decimal = require('decimal.js');
 const {
-  Op, tx, JobOrder, JobEstimateLine, JobApproval, DepositRule, Service, Product, SalesOrder, Warranty,
+  Op, tx, JobOrder, JobTechnician, JobEstimateLine, JobApproval, DepositRule, Service, Product, SalesOrder, Warranty,
 } = require('../models');
 const { bad, conflict, notFound, forbidden } = require('../utils/errors');
 const { can } = require('../config/permissions');
 const money = require('../utils/money');
 const common = require('./commonService');
 const sales = require('./salesService');
+const { notifyJob } = require('./notificationService');
 
 const CLOSED = ['delivered', 'cancelled'];
 const LINE_TYPES = ['labor', 'part', 'customer_part'];
@@ -91,7 +92,7 @@ async function buildLine(input, job, user, t) {
   // R-3 / RQ-13: เคลมประกัน — ค่าแรงและอะไหล่ราคา 0 (ร้านรับต้นทุนอะไหล่) ไม่ออกประกันใหม่ · ยังต้องให้ลูกค้าตอบ (C27)
   if (input.warranty_id != null && input.warranty_id !== '') {
     const w = await Warranty.findByPk(money.int(input.warranty_id, 'warranty_id', 1), { transaction: t });
-    if (!w || w.vehicle_id !== job.vehicle_id) throw bad('INVALID_WARRANTY', 'Warranty not found for this car', { field: 'warranty_id' });
+    if (!w || w.vehicle_id !== job.vehicle_id || (!job.vehicle_id && w.customer_id !== job.customer_id)) throw bad('INVALID_WARRANTY', 'Warranty not found for this car', { field: 'warranty_id' });
     if (w.end_date && w.end_date < money.today()) throw conflict('WARRANTY_EXPIRED', 'This warranty has ended', { field: 'warranty_id' });
     if (w.end_km != null && job.odometer_in != null && job.odometer_in > w.end_km) throw conflict('WARRANTY_EXPIRED', 'This warranty has ended (km)', { field: 'warranty_id' });
     Object.assign(row, { unit_price_thb: 0, discount_thb: 0, line_total_thb: 0, warranty_days: 0, warranty_km: 0, warranty_id: w.id });
@@ -113,17 +114,20 @@ const approvalCount = (jobId, t) => JobApproval.count({ where: { job_id: jobId }
 
 /** link.check_result_id (R-5 Q7): บรรทัดที่สร้างจากข้อในใบตรวจรถ — ข้อละครั้ง (ล็อกงานแล้วจึงตรวจซ้ำได้แน่นอน) */
 function addLine(jobId, data, user, link = {}) {
-  return tx(null, async (t) => {
-    const job = await lockRepair(jobId, t);
+  return tx(null, async (t) => { const job = await lockRepair(jobId, t); await addLineIn(job, data, user, link, t); return job.id; });
+}
+/** ใน transaction ที่ล็อกงานแล้ว → คืนเลขบรรทัด */
+async function addLineIn(job, data, user, link, t) {
     if (link.check_result_id && await JobEstimateLine.count({ where: { job_id: job.id, check_result_id: link.check_result_id }, transaction: t })) {
       throw conflict('ALREADY_IN_ESTIMATE', 'This finding is already in the estimate');
     }
     const row = await buildLine(data, job, user, t);
     const round = (await approvalCount(job.id, t)) + 1;
-    const line = await JobEstimateLine.create({ ...row, job_id: job.id, round, status: 'pending', user_id: user.id, check_result_id: link.check_result_id || null }, { transaction: t });
+    // C113 งานเพิ่ม (หลังลูกค้าตอบใบแรกแล้ว) + เปิดค่าตั้ง: ผู้จัดการเพิ่มเอง = ผ่านผู้จัดการแล้ว · คนอื่น = รอผู้จัดการ
+    const mgr = round > 1 && can(user.role, 'jobs.approve') && (await common.getSettings(t)).extra_work_manager_approval ? { manager_approved_by: user.id, manager_approved_at: new Date() } : {};
+    const line = await JobEstimateLine.create({ ...row, ...mgr, job_id: job.id, round, status: 'pending', user_id: user.id, check_result_id: link.check_result_id || null }, { transaction: t });
     await common.audit(user, 'estimate_add', 'job_order', job.id, { line: line.id, type: row.line_type, description: row.description, qty: row.qty, total_thb: row.line_total_thb, round }, t);
-    return job.id;
-  });
+    return line.id;
 }
 
 async function pendingLine(job, lineId, t) {
@@ -145,7 +149,9 @@ function updateLine(jobId, lineId, data, user) {
     };
     const row = await buildLine(merged, job, user, t);
     const before = { qty: line.qty, unit_price_thb: line.unit_price_thb, discount_thb: line.discount_thb, total_thb: line.line_total_thb };
-    await line.update(row, { transaction: t });
+    // C113 แก้บรรทัดที่ผู้จัดการอนุมัติแล้ว = ต้องอนุมัติใหม่ (เว้นผู้จัดการแก้เอง)
+    const reMgr = line.manager_approved_at ? (can(user.role, 'jobs.approve') ? { manager_approved_by: user.id, manager_approved_at: new Date() } : { manager_approved_by: null, manager_approved_at: null }) : {};
+    await line.update({ ...row, ...reMgr }, { transaction: t });
     await common.audit(user, 'estimate_update', 'job_order', job.id, { line: line.id, before, after: { qty: row.qty, unit_price_thb: row.unit_price_thb, discount_thb: row.discount_thb, total_thb: row.line_total_thb } }, t);
     return job.id;
   });
@@ -208,6 +214,10 @@ function approve(jobId, data, evidencePath, user) {
     if (approvedIds.some((x) => declinedIds.includes(x)) || answered.length !== pendingIds.length || !pendingIds.every((x) => answered.includes(x))) {
       throw bad('APPROVAL_INCOMPLETE', 'Answer every waiting line once (approve or decline)', { field: 'approved_ids', pending: pendingIds });
     }
+    if ((await common.getSettings(t)).extra_work_manager_approval) {
+      const waiting = pending.filter((l) => l.round > 1 && !l.manager_approved_at);
+      if (waiting.length) throw conflict('MANAGER_APPROVAL_REQUIRED', 'A manager must approve the extra work before the customer answers', { names: waiting.slice(0, 5).map((l) => l.description), ids: waiting.map((l) => l.id) });
+    }
     const channel = common.oneOf(data.channel, CHANNELS, 'channel');
     const approvedLines = pending.filter((l) => approvedIds.includes(l.id));
     const approved_thb = approvedLines.reduce((a, l) => a + l.line_total_thb, 0);
@@ -220,6 +230,7 @@ function approve(jobId, data, evidencePath, user) {
       if (!(await approvalCount(job.id, t))) throw conflict('WITHIN_LIMIT_FIRST', 'The first estimate must be approved by the customer');
       if (approved_thb > limit) throw conflict('OVER_LIMIT', `Extra repair ${approved_thb} is over the limit ${limit}; ask the customer`, { limit, approved_thb });
     }
+    const free = common.confirmZero(approvedLines.filter((l) => l.line_type === 'labor' && !l.warranty_id && !l.unit_price_thb).map((l) => l.description), data.confirm_zero);
     const note = data.note == null ? null : String(data.note).trim().slice(0, 255) || null;
     const approval = await JobApproval.create({
       job_id: job.id, channel, approved_ids: approvedIds, declined_ids: declinedIds, approved_thb, declined_thb,
@@ -227,6 +238,7 @@ function approve(jobId, data, evidencePath, user) {
     }, { transaction: t });
 
     // ค่าแรง + อะไหล่ร้านที่อนุมัติ → บิลเปิดของงาน (สร้างครั้งแรก) · อะไหล่ลูกค้าไม่เข้าบิล
+    const depBefore = job.deposit_waived_at && !job.started_at ? await depositInfo(job, t) : null;
     const billable = approvedLines.filter((l) => l.line_type !== 'customer_part');
     let order = null;
     if (billable.length) {
@@ -253,12 +265,26 @@ function approve(jobId, data, evidencePath, user) {
       await l.update({ status: ok ? 'approved' : 'declined', approval_id: approval.id, ...(ok && l.order_item_id ? { order_item_id: l.order_item_id } : {}) }, { transaction: t });
     }
     const dep = await depositInfo(job, t);
+    // การอนุญาตเริ่มโดยมัดจำไม่ครบใช้กับยอดตอนที่อนุญาตเท่านั้น — ก่อนเริ่มซ่อมถ้ามัดจำที่ต้องเก็บสูงขึ้น ผู้จัดการต้องอนุญาตใหม่
+    await resetWaiver(job, depBefore, dep, user, t);
     await common.audit(user, 'estimate_approval', 'job_order', job.id, {
       approval: approval.id, channel, approved_ids: approvedIds, declined_ids: declinedIds, approved_thb, declined_thb,
-      order: order?.number, deposit_required_thb: dep.required_thb, evidence: !!evidencePath,
+      order: order?.number, deposit_required_thb: dep.required_thb, evidence: !!evidencePath, ...free,
     }, t);
+    // แจ้งช่างว่าลูกค้าตอบแล้ว · มัดจำยังไม่ครบ = ฝ่ายขายเก็บ / ผู้จัดการตัดสิน (ไม่มียอดเงินในข้อความ)
+    await notifyJob(job, 'customer_answered', { user_ids: await techIds(job, t), data: { approved: approvedIds.length, declined: declinedIds.length } }, user, t);
+    if (!job.started_at && dep.short_thb > 0 && !job.deposit_waived_at) await notifyJob(job, 'deposit_needed', { roles: ['sales', 'manager'] }, user, t);
     return job.id;
   });
+}
+
+const techIds = async (job, t) => (await JobTechnician.findAll({ where: { job_id: job.id }, attributes: ['user_id'], raw: true, transaction: t })).map((x) => x.user_id);
+
+/** การอนุญาตเริ่มโดยมัดจำไม่ครบใช้กับยอดตอนที่อนุญาต: ก่อนเริ่มซ่อม ยอดที่ต้องเก็บสูงขึ้น = ผู้จัดการต้องอนุญาตใหม่ (C72) */
+async function resetWaiver(job, before, after, user, t) {
+  if (!before || !job.deposit_waived_at || job.started_at || after.required_thb <= before.required_thb || after.short_thb <= 0) return;
+  await common.audit(user, 'deposit_waiver_reset', 'job_order', job.id, { reason: job.deposit_waive_reason, waived_by: job.deposit_waived_by, required_before_thb: before.required_thb, required_thb: after.required_thb }, t);
+  await job.update({ deposit_waived_by: null, deposit_waived_at: null, deposit_waive_reason: null }, { transaction: t });
 }
 
 /** RQ-1: มัดจำไม่ครบ ผู้จัดการ (jobs.approve) อนุญาตให้เริ่มซ่อมได้ — ต้องมีเหตุผล บันทึกผู้อนุญาต เวลา และยอดตอนอนุญาต */
@@ -273,6 +299,7 @@ function waiveDeposit(jobId, data, user) {
     if (job.deposit_waived_at) throw conflict('DEPOSIT_WAIVED', 'Already allowed');
     await job.update({ deposit_waived_by: user.id, deposit_waived_at: new Date(), deposit_waive_reason: reason }, { transaction: t });
     await common.audit(user, 'deposit_waiver', 'job_order', job.id, { reason, required_thb: dep.required_thb, paid_thb: dep.paid_thb, short_thb: dep.short_thb }, t);
+    await notifyJob(job, 'deposit_waived', { roles: ['owner'], user_ids: await techIds(job, t), data: { text: reason } }, user, t);
     return job.id;
   });
 }
@@ -285,6 +312,8 @@ async function assertCanStart(job, t) {
   if (!(await JobEstimateLine.count({ where: { job_id: job.id, status: 'approved', is_diagnosis: false }, transaction: t }))) {
     throw conflict('NO_APPROVED_WORK', 'The customer approved no repair work');
   }
+  // C73: ต้องมีช่างรับผิดชอบก่อนเริ่มซ่อม (เบิกอะไหล่ ชั่วโมง ค่าคอม และ QC อ้างถึงช่างในงาน)
+  if (!(await techIds(job, t)).length) throw conflict('NO_TECHNICIAN', 'Assign a technician before starting the repair');
   const dep = await depositInfo(job, t);
   if (dep.short_thb > 0 && !job.deposit_waived_at) {
     throw conflict('DEPOSIT_REQUIRED', `Deposit ${dep.required_thb} required, received ${dep.paid_thb}`, { required_thb: dep.required_thb, paid_thb: dep.paid_thb, short_thb: dep.short_thb });
@@ -300,4 +329,16 @@ async function meta(job) {
   };
 }
 
-module.exports = { addLine, updateLine, removeLine, approve, waiveDeposit, depositInfo, assertCanStart, meta, buildLine };
+/** C113 ผู้จัดการอนุมัติงานเพิ่ม (ก่อนส่งให้ลูกค้า) · ไม่สร้างเงิน · กดซ้ำ = ไม่เปลี่ยน */
+function managerApprove(jobId, lineId, user) {
+  return tx(null, async (t) => {
+    const job = await lockRepair(jobId, t);
+    const line = await pendingLine(job, lineId, t);
+    if (line.manager_approved_at) return job.id;
+    await line.update({ manager_approved_by: user.id, manager_approved_at: new Date() }, { transaction: t });
+    await common.audit(user, 'estimate_manager_approve', 'job_order', job.id, { line: line.id, description: line.description, total_thb: line.line_total_thb }, t);
+    return job.id;
+  });
+}
+
+module.exports = { managerApprove, addLine, addLineIn, resetWaiver, updateLine, removeLine, approve, waiveDeposit, depositInfo, assertCanStart, meta, buildLine };

@@ -45,14 +45,16 @@ const usersRes = await get('owner', '/users'); const users = Array.isArray(users
 const uid = (u) => users.find((x) => x.username === u).id;
 
 // ---------- settings, rates, opening balances ----------
+// C64: ฐานใหม่ปิดฟังก์ชันเสริมทุกตัว — เปิดให้ครบเพื่อถ่ายภาพคู่มือ
+await put('owner', '/settings', { features: Object.fromEntries(['rfq', 'purchase_insights', 'all_reports', 'accountant_pack', 'commission', 'inspection', 'customer_display'].map((k) => [k, true])) });
 await put('owner', '/settings', { shop_name: 'TK Offroad (ຕົວຢ່າງ)', shop_phone: '020 0000 0000', shop_address: 'ນະຄອນຫຼວງວຽງຈັນ (ທີ່ຢູ່ຕົວຢ່າງ)' });
 await post('accountant', '/rates', { currency: 'LAK', rate: 620, note: 'ເລດຕົວຢ່າງ' }).catch(() => {});
 await post('accountant', '/rates', { currency: 'USD', rate: '32.80', note: 'ເລດຕົວຢ່າງ' }).catch(() => {});
 const accounts = (await get('owner', '/finance/accounts')).rows;
 const opening = { THB: '30000', LAK: '8000000', USD: '500' };
 for (const a of accounts) await put('owner', `/finance/accounts/${a.id}`, { opening_balance: a.currency === 'THB' ? (a.type === 'cash' ? '30000' : '150000') : opening[a.currency] });
-await put('owner', `/users/${uid('technician')}`, { commission_percent: '10' }).catch(() => {});
-await put('owner', `/users/${uid('technician2')}`, { commission_percent: '8' }).catch(() => {});
+await put('owner', `/users/${uid('technician')}`, { commission_bp: 1000 });
+await put('owner', `/users/${uid('technician2')}`, { commission_bp: 800 });
 
 // ---------- master data ----------
 const cats = (await get('owner', '/categories')).rows;
@@ -74,7 +76,7 @@ const tire = await master({ name: 'ຢາງ MudGrip A/T', category_id: cat('TYR
     { variant_name: '265/65R17', unit: 'ເສັ້ນ', price_retail: 420000, min_stock: 4, warranty_months: 24, specs: { size: '265/65R17' } },
     { variant_name: '265/70R16', unit: 'ເສັ້ນ', price_retail: 390000, min_stock: 4, warranty_months: 24, specs: { size: '265/70R16' } },
   ] });
-const led = await master({ name: 'ໄຟ LED Light Bar', category_id: cat('LGT'),
+const led = await master({ name: 'ໄຟ LED Light Bar', category_id: cat('LED'),
   variants: [
     { variant_name: '20 ນິ້ວ 120W', unit: 'ອັນ', price_retail: 280000, min_stock: 3, warranty_months: 6 },
     { variant_name: '32 ນິ້ວ 180W', unit: 'ອັນ', price_retail: 450000, min_stock: 2, warranty_months: 6 },
@@ -120,6 +122,10 @@ await post('accountant', `/purchase-orders/${po1.id}/pay`, { amount: String(Numb
 const po2 = await post('manager', '/purchase-orders', { supplier_id: supUs.id, items: [{ product_id: v(led).id, qty: 10, unit_price: '42' }, { product_id: v(cam).id, qty: 6, unit_price: '40' }] });
 await post('warehouse', `/purchase-orders/${po2.id}/receive`, { items: [{ po_item_id: po2.items[0].id, qty: 6 }] });
 await post('manager', '/purchase-orders', { supplier_id: supLa.id, items: [{ product_id: v(pads).id, qty: 10, unit_price: '300000' }] });
+
+// ใบขอราคา 2 supplier + ใบเสนอราคา 1 ใบ
+const rfq = await post('manager', '/rfqs', { supplier_ids: [supTh.id, supLa.id], items: [{ product_id: v(tire).id, qty: 8 }, { product_id: v(pads).id, qty: 10 }] });
+await post('manager', `/rfqs/${rfq.id}/quotes`, { supplier_id: supTh.id, currency: 'THB', items: [{ rfq_item_id: rfq.items[0].id, qty: 8, unit_price: '2550' }, { rfq_item_id: rfq.items[1].id, qty: 10, unit_price: '510' }] });
 
 // ---------- sales ----------
 const sale = (items, payments, extra = {}) => post('sales', '/sales-orders', { items, deliver_now: true, payments, ...extra });
@@ -168,10 +174,11 @@ await put('technician', `/job-checks/${ins.id}`, { odometer: rA.odometer_in, res
 
 // R-b: awaiting approval with estimate
 const rB = await newRepair(cars[3], custs[3], 'ຊ່ວງລ່າງມີສຽງ ລົດໂຍກ', sys('Suspension'));
-await post('technician', `/jobs/${rB.id}/repair-status`, { status: 'awaiting_approval' });
 await post('manager', `/jobs/${rB.id}/estimate-lines`, { line_type: 'labor', service_id: svcSusp.id });
 await post('manager', `/jobs/${rB.id}/estimate-lines`, { line_type: 'part', product_id: v(shock).id, qty: 2 });
 await post('manager', `/jobs/${rB.id}/estimate-lines`, { line_type: 'part', product_id: v(shock, 1).id, qty: 2 });
+// C79: ต้องมีรายการรอคำตอบก่อน จึงไปขั้นรอลูกค้าอนุมัติได้
+await post('technician', `/jobs/${rB.id}/repair-status`, { status: 'awaiting_approval' });
 
 // R-c: approved, deposit paid, repairing, part issued
 const rC = await newRepair(cars[0], custs[0], 'ຜ້າເບກໝົດ ໄຟເຕືອນເບກຂຶ້ນ', sys('Brakes'));
@@ -209,6 +216,27 @@ await post('sales', `/jobs/${rD.id}/handover`, { payments: cash('THB', (order.to
 // R-e: diagnosis fee offered, car returned without repair
 const rE = await newRepair(cars[5], custs[0], 'ໄຟໜ້າປັດກະພິບ ບາງຄັ້ງສະຕາດບໍ່ຕິດ', sys('Electrical'));
 if (svcDiag) await post('manager', `/jobs/${rE.id}/estimate-lines`, { line_type: 'labor', service_id: svcDiag.id, qty: 1 }).catch(() => {});
+
+// R-f: technician work screen — one task done with hours, one running, one to do, a part to take, a problem reported (C81–C83)
+const work = async (id, line, action) => post('technician', `/jobs/${id}/work`, { action, estimate_line_id: line.id });
+async function approvedRepair(car, cust, symptom, system, lines) {
+  const r = await newRepair(car, cust, symptom, system);
+  let x;
+  for (const l of lines) x = await post('manager', `/jobs/${r.id}/estimate-lines`, l);
+  await post('manager', `/jobs/${r.id}/estimate-approvals`, { channel: 'in_store', customer_confirmed: true, approved_ids: x.estimate_lines.map((l) => l.id) });
+  await post('manager', `/jobs/${r.id}/deposit-waiver`, { reason: 'ລູກຄ້າປະຈຳ' }).catch(() => {});
+  await post('technician', `/jobs/${r.id}/repair-status`, { status: 'repairing' });
+  return { id: r.id, labor: x.estimate_lines.filter((l) => l.line_type === 'labor'), parts: x.estimate_lines.filter((l) => l.line_type === 'part') };
+}
+const labor = (description, unit_price_thb) => ({ line_type: 'labor', description, qty: 1, unit_price_thb });
+const rG = await approvedRepair(cars[4], custs[4], 'ພວງມາໄລສັ່ນ ເວລາແລ່ນໄວ', sys('Suspension'), [labor('ປ່ຽນລູກໝາກປີກນົກ', 60000), labor('ຕັ້ງສູນລໍ້', 30000)]);
+for (const l of rG.labor) { await work(rG.id, l, 'start'); await work(rG.id, l, 'done'); }
+const rF = await approvedRepair(cars[2], custs[2], 'ໂຊ້ກໜ້າຮົ່ວ ລົດໂຍກ', sys('Suspension'), [labor('ຖອດລໍ້ ແລະ ກວດຊ່ວງລ່າງ', 20000), labor('ປ່ຽນໂຊ້ກໜ້າ', 80000), labor('ຕັ້ງສູນລໍ້', 30000), { line_type: 'part', product_id: v(shock).id, qty: 2 }]);
+await work(rF.id, rF.labor[0], 'start'); await work(rF.id, rF.labor[0], 'done');
+await post('technician', `/jobs/${rF.id}/notes`, { kind: 'hours', estimate_line_id: rF.labor[0].id, hours: '0.5' });
+const problems = (await get('technician', '/repair-problems?active=1&limit=500')).rows.filter((p) => p.kind === 'problem' && p.repair_system_id === sys('Suspension'));
+await post('technician', `/jobs/${rF.id}/notes`, { kind: 'finding', repair_system_id: sys('Suspension'), problem_ids: [problems[1].id], severity: 'normal', advice: 'monitor' });
+await work(rF.id, rF.labor[1], 'start');
 
 // ---------- stock + finance ----------
 const wh = (await get('owner', '/warehouses')).rows[0];

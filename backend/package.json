@@ -9,7 +9,7 @@
     "dev:test": "node --watch src/server.js --env=.env.test",
     "db:init": "node src/scripts/initDb.js",
     "db:init:test": "node src/scripts/initDb.js --env=.env.test --reset",
-    "test": "node --test --test-concurrency=1 tests/api.test.js",
+    "test": "node --test --test-concurrency=1 tests/api.test.js tests/cloud.test.js",
     "db:migrate": "node src/scripts/migrate.js",
     "db:migrate:test": "node src/scripts/migrate.js --env=.env.test",
     "db:backup": "node src/scripts/backup.js",

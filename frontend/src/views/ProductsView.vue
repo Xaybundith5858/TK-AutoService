@@ -10,12 +10,13 @@ import ProductImport from '../components/ProductImport.vue';
 import ProductSets from '../components/ProductSets.vue';
 import ProductMasterForm from '../components/ProductMasterForm.vue';
 import VehicleFilter from '../components/VehicleFilter.vue';
-import { fitParams, fitText } from '../utils/fitment';
+import { fitParams, fitText, vehicleText } from '../utils/fitment';
 
 const app = useApp();
 const { t, locale } = useI18n();
 const canWrite = app.can('products.manage');
 const showCost = app.can('cost.view');
+const canPrice = canWrite && app.can('sales.price_override'); // หน้าตั้งราคาขายหลายรายการ (C63)
 const table = ref(null);
 const categories = ref([]);
 const brands = ref([]);
@@ -23,6 +24,14 @@ const suppliers = ref([]);
 const categoryId = ref(null);
 const vehicle = ref(null); // ค้นตามรถ
 const params = computed(() => ({ category_id: categoryId.value, ...fitParams(vehicle.value) }));
+// ป้ายตัวกรองที่ใช้อยู่
+const active = computed(() => {
+  const cat = categories.value.find((c) => c.id === categoryId.value);
+  return [
+    categoryId.value && { key: 'cat', label: `${t('prod.category')}: ${cat ? locName(cat, locale.value) : categoryId.value}`, clear: () => { categoryId.value = null; } },
+    vehicle.value && { key: 'veh', label: vehicleText(vehicle.value), clear: () => { vehicle.value = null; } },
+  ].filter(Boolean);
+});
 const view = ref('products'); // products | sets
 const importOpen = ref(false);
 const setsRef = ref(null);
@@ -59,6 +68,8 @@ function onSaved() {
   <div class="page">
     <PageHeader :title="$t('nav.products')">
       <template v-if="canWrite">
+        <v-btn v-if="canPrice" variant="outlined" prepend-icon="mdi-tag-multiple-outline" :to="{ name: 'prices' }" data-testid="pg-open">{{ $t('pg.title') }}</v-btn>
+        <v-btn variant="outlined" prepend-icon="mdi-shield-check-outline" :to="{ name: 'warranty-grid' }" data-testid="wg-open">{{ $t('wg.title') }}</v-btn>
         <v-btn variant="outlined" prepend-icon="mdi-microsoft-excel" @click="importOpen = true">{{ $t('imp.title') }}</v-btn>
         <v-btn v-if="view === 'sets'" variant="flat" color="primary" prepend-icon="mdi-plus" @click="setsRef?.add()">{{ $t('set.add') }}</v-btn>
         <v-btn v-else variant="flat" color="primary" prepend-icon="mdi-plus" @click="open(null)">{{ $t('prod.add') }}</v-btn>
@@ -72,7 +83,7 @@ function onSaved() {
     <ProductSets v-if="view === 'sets'" ref="setsRef" :categories="categories" :brands="brands" />
     <ProductImport v-model="importOpen" :categories="categories" @done="onImported" />
 
-    <ListTable v-show="view === 'products'" ref="table" endpoint="/products" :headers="headers" :params="params" :clickable="canWrite" @row="open">
+    <ListTable v-show="view === 'products'" ref="table" endpoint="/products" :headers="headers" :params="params" :active="active" :mobile="{ end: 'price_retail', sub: ['sku', 'category'] }" :clickable="canWrite" @row="open">
       <template #filters>
         <v-select v-model="categoryId" :items="categories" :item-title="(c) => locName(c, locale)" item-value="id" clearable :label="$t('prod.category')" style="max-width: 240px" />
         <VehicleFilter v-model="vehicle" />
@@ -112,5 +123,6 @@ function onSaved() {
 .small { font-size: var(--fs-xs); }
 .thumb { width: 40px; height: 40px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--c-border); display: block; }
 .thumb.ph { display: grid; place-items: center; color: var(--c-muted); background: var(--c-bg); }
-.fit-line { display: flex; align-items: center; gap: 4px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fit-line { display: flex; align-items: flex-start; gap: 4px; max-width: 360px; overflow-wrap: anywhere; } /* รถที่ใส่ได้เห็นเต็ม (ไม่เกิน 2 คัน ที่เหลือเป็นจำนวน) */
+.fit-line .v-icon { margin-top: 2px; flex: none; }
 </style>

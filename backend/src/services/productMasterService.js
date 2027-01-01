@@ -236,7 +236,7 @@ async function saveSuppliers(variant, list, t) {
 }
 
 // ---------- สินค้าแม่ + รุ่นย่อย ----------
-const VARIANT_FIELDS = ['variant_name', 'unit', 'specs', 'price_retail', 'price_wholesale', 'price_dealer', 'cost_price', 'min_stock',
+const VARIANT_FIELDS = ['variant_name', 'unit', 'specs', 'price_retail', 'price_wholesale', 'price_dealer', 'cost_price', 'min_stock', 'target_stock',
   'warranty_months', 'warranty_km', 'warranty_terms', 'is_stocked', 'is_active', 'model'];
 const variantName = (master, v) => (v.variant_name ? `${master.name} ${v.variant_name}`.slice(0, 191) : master.name);
 
@@ -259,6 +259,7 @@ function prepVariant(v, i) {
   if (row.model !== undefined) row.model = clean(row.model, 100, `variants[${i}].model`);
   if (row.warranty_terms !== undefined) row.warranty_terms = clean(row.warranty_terms, 255, `variants[${i}].warranty_terms`);
   for (const k of ['price_retail', 'price_wholesale', 'price_dealer', 'cost_price', 'min_stock']) if (row[k] != null) row[k] = money.int(row[k], `variants[${i}].${k}`, 0);
+  if (row.target_stock !== undefined) row.target_stock = row.target_stock === null || row.target_stock === '' ? null : money.int(row.target_stock, `variants[${i}].target_stock`, 0, 1000000);
   if (row.warranty_months != null) row.warranty_months = money.int(row.warranty_months, 'warranty_months', 0, 600);
   if (row.warranty_km != null) row.warranty_km = money.int(row.warranty_km, 'warranty_km', 0, 10000000);
   if (row.specs !== undefined && (row.specs === null || typeof row.specs !== 'object' || Array.isArray(row.specs))) throw bad('INVALID_VALUE', 'specs must be an object', { field: `variants[${i}].specs` });

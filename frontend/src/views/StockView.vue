@@ -9,6 +9,7 @@ import PageHeader from '../components/PageHeader.vue';
 import ListTable from '../components/ListTable.vue';
 import MoneyInput from '../components/MoneyInput.vue';
 import ProductPicker from '../components/ProductPicker.vue';
+import PartRequestList from '../components/PartRequestList.vue';
 
 const app = useApp();
 const { t } = useI18n();
@@ -18,10 +19,21 @@ const tab = ref('balances');
 const warehouses = ref([]);
 const warehouseId = ref(null);
 const lowOnly = ref(false);
+// ปุ่มไปแท็บ "ແນະນຳສັ່ງຊື້" (จำนวนหักของจอง/ของกำลังมาแล้ว) — เฉพาะเมื่อเปิดสวิตช์ purchase_insights และดูใบสั่งซื้อได้
+const canReorder = app.feat('purchase_insights') && app.can('purchase.view');
 const moveType = ref(null);
 const moveProduct = ref(null); // OD-1: ดูการเคลื่อนไหวของสินค้าตัวเดียว (API กรอง product_id อยู่แล้ว)
 const balTable = ref(null);
-syncQuery({ tab: [tab, ['balances', 'movements', 'docs']], low: [lowOnly, 'bool'] });
+// คำขอเบิกงานซ่อม (W-3): แสดงเมื่อเปิดโหมดขอเบิก หรือยังมีคำขอค้าง (ปิดโหมดแล้วคำขอเดิมต้องไม่หาย)
+const canIssue = canManage || app.can('jobs.approve');
+const requests = ref([]);
+const showRequests = computed(() => canIssue && (app.settings?.parts_flow === 'request' || requests.value.length > 0 || tab.value === 'requests'));
+async function loadRequests() {
+  if (!canIssue) return;
+  try { requests.value = (await api.get('/part-requests')).map((r) => ({ ...r, name: r.product?.name, sku: r.product?.sku })); } catch (e) { app.fail(e); }
+}
+onMounted(loadRequests);
+syncQuery({ tab: [tab, ['balances', 'movements', 'docs', ...(canIssue ? ['requests'] : [])]], low: [lowOnly, 'bool'] });
 
 onMounted(async () => {
   try { warehouses.value = (await api.get('/warehouses', { active: 1 })).rows; } catch (e) { app.fail(e); }
@@ -34,6 +46,15 @@ const balHeaders = computed(() => [
   ...(showCost ? [{ key: 'value_thb', title: t('stock.value'), align: 'end' }] : []),
 ]);
 const moveParams = computed(() => ({ warehouse_id: warehouseId.value, type: moveType.value, product_id: moveProduct.value?.id }));
+// ป้ายตัวกรองที่ใช้อยู่ (สินค้าที่เลือกในแท็บเคลื่อนไหวมีป้ายของตัวเองอยู่แล้ว)
+const active = computed(() => {
+  const wh = warehouses.value.find((w) => w.id === warehouseId.value);
+  return [
+    warehouseId.value && { key: 'wh', label: `${t('stock.warehouse')}: ${wh?.name || warehouseId.value}`, clear: () => { warehouseId.value = null; } },
+    tab.value === 'balances' && lowOnly.value && { key: 'low', label: t('stock.lowOnly'), clear: () => { lowOnly.value = false; } },
+    tab.value === 'movements' && moveType.value && { key: 'type', label: `${t('c.type')}: ${t(`move.${moveType.value}`)}`, clear: () => { moveType.value = null; } },
+  ].filter(Boolean);
+});
 const moveHeaders = computed(() => [
   { key: 'created_at', title: t('c.date') }, { key: 'product', title: t('c.item'), sortable: false }, { key: 'type', title: t('c.type') },
   { key: 'qty', title: t('c.qty'), align: 'end' }, ...(showCost ? [{ key: 'unit_cost_thb', title: t('c.cost'), align: 'end' }] : []),
@@ -104,12 +125,20 @@ async function openAdjustment(row) {
       <v-tab value="balances">{{ $t('stock.balances') }}</v-tab>
       <v-tab value="movements">{{ $t('stock.movements') }}</v-tab>
       <v-tab value="docs">{{ $t('stock.docs') }}</v-tab>
+      <v-tab v-if="showRequests" value="requests" data-testid="tab-requests">{{ $t('pr.queue') }}<span v-if="requests.length" class="chip tone-warning ml-2">{{ requests.length }}</span></v-tab>
     </v-tabs>
 
-    <ListTable v-if="tab === 'balances'" ref="balTable" endpoint="/stock/balances" :headers="balHeaders" :params="balParams">
+    <section v-if="tab === 'requests'" class="card card-pad">
+      <div class="d-flex align-center mb-2"><span class="muted small">{{ $t('pr.queueHint') }}</span><v-spacer /><v-btn variant="text" icon="mdi-refresh" :aria-label="$t('dsh.refresh')" @click="loadRequests" /></div>
+      <div v-if="!requests.length" class="muted text-center pa-6">{{ $t('pr.queueEmpty') }}</div>
+      <PartRequestList v-else :rows="requests" :warehouses="warehouses" @changed="loadRequests" />
+    </section>
+
+    <ListTable v-else-if="tab === 'balances'" ref="balTable" endpoint="/stock/balances" :headers="balHeaders" :params="balParams" :active="active">
       <template #filters>
         <v-select v-if="warehouses.length > 1" v-model="warehouseId" :items="warehouses" item-title="name" item-value="id" clearable :label="$t('stock.warehouse')" style="max-width: 220px" />
         <v-checkbox v-model="lowOnly" :label="$t('stock.lowOnly')" />
+        <v-btn v-if="lowOnly && canReorder" variant="outlined" color="primary" prepend-icon="mdi-cart-arrow-down" :to="{ name: 'purchases', query: { tab: 'suggest' } }" data-testid="stock-reorder">{{ $t('stock.reorder') }}</v-btn>
       </template>
       <template #item.name="{ item }"><span class="font-weight-medium">{{ item.name }}</span><span v-if="!item.is_stocked" class="muted small"> · {{ $t('prod.onDemand') }}</span><div v-if="item.lot_codes" class="muted small">{{ $t('po.lotCode') }}: {{ item.lot_codes }}</div></template>
       <template #item.qty="{ item }">
@@ -121,7 +150,7 @@ async function openAdjustment(row) {
       <template #item.value_thb="{ item }"><span class="num">{{ thb(item.value_thb) }}</span></template>
     </ListTable>
 
-    <ListTable v-else-if="tab === 'movements'" endpoint="/stock/movements" :headers="moveHeaders" :params="moveParams" :searchable="false">
+    <ListTable v-else-if="tab === 'movements'" endpoint="/stock/movements" :headers="moveHeaders" :params="moveParams" :active="active" :searchable="false">
       <template #filters>
         <v-chip v-if="moveProduct" closable size="large" label class="mv-prod" :close-label="$t('c.clear')" @click:close="moveProduct = null"><v-icon start icon="mdi-tag-outline" />{{ moveProduct.sku }} · {{ moveProduct.name }}</v-chip>
         <ProductPicker v-else :label="$t('stock.filterProduct')" class="mv-pick" @pick="(p) => (moveProduct = p)" />
@@ -154,14 +183,14 @@ async function openAdjustment(row) {
             <v-col v-if="dlg.kind === 'transfer'" cols="12" sm="6"><v-select v-model="dlg.to_warehouse_id" :items="warehouses.filter((w) => w.id !== dlg.warehouse_id)" item-title="name" item-value="id" :label="$t('stock.toWarehouse')" /></v-col>
             <v-col cols="12"><ProductPicker @pick="addLine" /></v-col>
           </v-row>
-          <v-table class="mt-2">
+          <v-table class="mt-2 adj-lines">
             <thead><tr><th>{{ $t('c.item') }}</th><th class="num">{{ $t('stock.onHand') }}</th><th style="width: 200px" class="num">{{ dlg.kind === 'count' ? $t('stock.counted') : $t('c.qty') }}</th><th v-if="dlg.kind !== 'transfer'">{{ $t('c.reason') }}</th><th style="width: 44px" /></tr></thead>
             <tbody>
               <tr v-if="!dlg.lines.length"><td colspan="5" class="text-center muted py-6">{{ $t('sale.emptyItems') }}</td></tr>
               <tr v-for="(l, k) in dlg.lines" :key="l.product_id">
-                <td><div class="font-weight-medium">{{ l.name }}</div><div class="small muted">{{ l.sku }}</div></td>
-                <td class="num">{{ l.stock }}</td>
-                <td>
+                <td class="al-item"><div class="font-weight-medium">{{ l.name }}</div><div class="small muted">{{ l.sku }}</div></td>
+                <td class="num" :data-label="$t('stock.onHand')">{{ l.stock }}</td>
+                <td :data-label="dlg.kind === 'count' ? $t('stock.counted') : $t('c.qty')">
                   <div class="d-flex ga-2">
                     <v-btn-toggle v-if="dlg.kind === 'adjust'" v-model="l.sign" mandatory density="compact" variant="outlined" divided>
                       <v-btn :value="1" size="small" :aria-label="$t('stock.increase')">+</v-btn><v-btn :value="-1" size="small" :aria-label="$t('stock.decrease')">−</v-btn>
@@ -170,8 +199,8 @@ async function openAdjustment(row) {
                   </div>
                   <div v-if="dlg.kind === 'count' && l.qty !== null && l.qty !== l.stock" class="small" :class="l.qty > l.stock ? 'text-success' : 'text-error'">{{ l.qty > l.stock ? '+' : '' }}{{ l.qty - l.stock }}</div>
                 </td>
-                <td v-if="dlg.kind !== 'transfer'"><v-text-field v-model="l.reason" :aria-label="$t('c.reason')" /></td>
-                <td><v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="dlg.lines.splice(k, 1)" /></td>
+                <td v-if="dlg.kind !== 'transfer'" :data-label="$t('c.reason')"><v-text-field v-model="l.reason" :aria-label="$t('c.reason')" /></td>
+                <td class="al-rm"><v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('c.remove')" @click="dlg.lines.splice(k, 1)" /></td>
               </tr>
             </tbody>
           </v-table>
@@ -210,8 +239,21 @@ async function openAdjustment(row) {
 </template>
 
 <style scoped>
+.chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .mv-pick { max-width: 320px; min-width: 220px; }
 .mv-prod { max-width: 340px; }
 
 .small { font-size: var(--fs-xs); }
+/* โทรศัพท์: รายการในเอกสารปรับยอดเป็นบล็อกมีป้าย ไม่ต้องเลื่อนตารางข้าง (UX A6) */
+@media (max-width: 600px) {
+  .adj-lines :deep(table), .adj-lines :deep(tbody) { display: block; }
+  .adj-lines :deep(thead) { display: none; }
+  .adj-lines :deep(tbody tr) { display: grid; grid-template-columns: 1fr 40px; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) 0; border-bottom: 1px solid var(--c-border); }
+  .adj-lines :deep(.v-table__wrapper > table > tbody > tr > td) { display: block; height: auto !important; padding: 0 !important; border: 0 !important; grid-column: 1 / -1; text-align: left; }
+  .adj-lines :deep(.v-table__wrapper > table > tbody > tr > td.num) { display: flex; justify-content: space-between; align-items: baseline; }
+  .adj-lines :deep(.v-table__wrapper > table > tbody > tr > td.al-item) { grid-column: 1; }
+  .adj-lines :deep(.v-table__wrapper > table > tbody > tr > td.al-rm) { grid-column: 2; grid-row: 1; }
+  .adj-lines :deep(td[data-label])::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: var(--fs-xs); color: var(--c-muted); }
+  .adj-lines :deep(td[colspan]) { padding: var(--sp-5) 0 !important; text-align: center; }
+}
 </style>

@@ -61,7 +61,8 @@ test('A: return the car without repair — separate from cancel, reason + odomet
 test('C: diagnosis fee → approve → diagnosis result → add recommendation to the quote → close bill without repair', async ({ page, request }) => {
   const job = await newJob(request, 'diagnosis');
   await page.goto(`/repairs/${job.id}`);
-  await page.getByRole('button', { name: 'Add diagnosis fee' }).click();
+  await page.getByTestId('est-add-more').click(); // ค่ากวดวิเคราะอยู่ใน ▾ ของปุ่มเพิ่มรายการ
+  await page.getByTestId('est-add-diag').click();
   let dlg = dialog(page);
   await expect(dlg.getByText('Diagnosis fee (charged separately, not deducted from repair)')).toBeVisible();
   // คลิกก่อนพิมพ์: ถ้าพิมพ์ระหว่างหน้าต่างกำลังเปิด รายการตัวเลือกบางครั้งไม่ขึ้น (เคยพลาด 2 ใน 9 รอบ)

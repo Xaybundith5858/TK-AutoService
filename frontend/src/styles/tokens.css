@@ -139,13 +139,13 @@
   --c-violet: #6e56cf;
   --c-violet-soft: rgba(110, 86, 207, 0.1);
 
-  --c-success: #1c7a52;   /* ≥4.5:1 บนขาวและพื้นเขียวจาง (critique 2026-11-28) */
+  --c-success: #186b47;   /* ≥4.5:1 บนขาวและพื้นเขียวจาง (critique 2026-11-28) */
   --c-success-soft: rgba(28, 143, 96, 0.1);
   --c-warning: #9a5c00;   /* ≥4.5:1 บนขาวและพื้นส้มจาง */
   --c-warning-soft: rgba(214, 140, 20, 0.13);
   --c-error: #c2410c;
   --c-error-soft: rgba(194, 65, 12, 0.09);
-  --c-info: #2f6fb0;
+  --c-info: #2a65a2;
   --c-info-soft: rgba(47, 111, 176, 0.1);
 
   --shadow-overlay: 0 12px 32px rgba(16, 24, 40, 0.16);
@@ -172,6 +172,13 @@ small { font-size: 12px !important; }
 .v-row--dense > [class*='v-col'] { padding-top: 6px; padding-bottom: 6px; }
 .v-text-field__suffix { padding-inline-start: 6px !important; font-size: var(--fs-xs); color: var(--c-muted); }
 .muted { color: var(--c-muted); }
+/* รหัสสินค้า TK-XXX-000001: ไม่ตัดบรรทัดที่ขีด (มือถือแคบเคยแตกเป็น 2–3 บรรทัด) */
+.sku { white-space: nowrap; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } /* ซ่อนด้วยตา ยังอ่านด้วย screen reader */
+/* ป้ายช่องกรอกที่ไม่ได้โฟกัส: ใช้สี muted เต็ม (เดิม Vuetify ลดความทึบ → ธีมสว่าง 4.3:1 ไม่ผ่าน axe) · ตอนโฟกัส/ผิด ใช้สีของ Vuetify เดิม */
+.v-field:not(.v-field--focused):not(.v-field--error):not(.v-field--disabled) .v-field-label { color: var(--c-muted); opacity: 1; }
+.v-input:not(.v-input--error) .v-messages { color: var(--c-muted); opacity: 1; } /* คำแนะนำใต้ช่อง (hint) ≥4.5:1 ทั้ง 2 ธีม */
+.v-input.v-input--disabled .v-input__details { opacity: 1; } /* ช่องที่ล็อก (เช่น supplier ตอนแก้ PO) คำแนะนำยังอ่านได้ */
 .page { padding: var(--sp-6); }
 @media (max-width: 960px) { .page { padding: var(--sp-4); } }
 
@@ -234,6 +241,9 @@ small { font-size: 12px !important; }
 .dl dd { margin: 0; }
 
 /* พิมพ์เอกสาร: แสดงเฉพาะ .print-area */
+/* ลิงก์เลขเอกสาร (บิล, ใบงาน) ในข้อความ: บนมือถือสูง ≥ 40px กดง่าย — ใส่ class tap-link */
+@media (max-width: 700px) { .tap-link { display: inline-flex; align-items: center; min-height: 40px; } }
+
 @media print {
   html, body, .v-application, .v-main { background: #fff !important; color: #111 !important; }
   body * { visibility: hidden !important; }
@@ -242,7 +252,18 @@ small { font-size: 12px !important; }
   .print-area, .print-area * { visibility: visible !important; }
   .print-area { position: absolute; left: 0; top: 0; width: 100%; padding: 0 !important; border: 0 !important; }
   .no-print { display: none !important; }
-  @page { size: A4; margin: 14mm; }
+  /* ธีมมืด: ตอนสลับเป็นสื่อพิมพ์ transition ของ v-card เริ่มจากสีเข้มบนจอ → กระดาษมีขอบดำ/ตัดขวา ปิด transition ตอนพิมพ์ */
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+  /* color-scheme มืด = พื้นนอกเนื้อหา/แถบเลื่อนสีเข้ม · Vuetify ล็อก html (fixed + scroll) ตอนเปิด dialog = เนื้อหาเลื่อนขวาจนตกขอบ */
+  :root, html, body, .v-theme--dark { color-scheme: light !important; }
+  html.v-overlay-scroll-blocked { position: static !important; overflow: visible !important; inset: auto !important; }
+  /* กล่องขอบหน้าว่าง (บน/ล่าง) = browser ไม่พิมพ์หัว/ท้ายกระดาษของตัวเอง (วันที่-เวลา, ชื่อหน้า "TK … Auto Service", ลิงก์, เลขหน้า)
+     แม้ในหน้าต่างพิมพ์ติ๊ก "หัวกระดาษและท้ายกระดาษ" ไว้ (Chrome/Edge 131+ ซ่อนของ browser เมื่อหน้ากำหนดกล่องขอบเดียวกันเอง) · ขอบ 14mm เท่าเดิม */
+  @page {
+    size: A4; margin: 14mm;
+    @top-left { content: ''; } @top-center { content: ''; } @top-right { content: ''; }
+    @bottom-left { content: ''; } @bottom-center { content: ''; } @bottom-right { content: ''; }
+  }
   /* เอกสารใน dialog (ใบสั่งขาย, ใบเสนอราคา, ใบรับเงิน, PO): dialog ตรึงกลางจอ + ตัดส่วนเกิน ทำให้พิมพ์ได้แค่หัว
      → ซ่อนหน้าหลัก แล้วปลด dialog ให้ไหลตามหน้ากระดาษตั้งแต่บนสุด (หลายหน้าได้) */
   body:has(.v-overlay--active .print-area) .v-application { display: none !important; }
@@ -256,12 +277,12 @@ small { font-size: 12px !important; }
   .v-overlay--active .print-area { position: static !important; }
   /* กระดาษเป็นสีขาวเสมอ: ใช้สีโทนสว่างแม้หน้าจอเป็นธีมมืด (เดิมตัวอักษรในตารางรายงานจางจนอ่านไม่ออก) */
   .print-area {
-    --c-text: #111; --c-muted: #555; --c-faint: #777; --c-border: #d0d4da; --c-border-strong: #9aa1ab;
+    --c-text: #000; --c-muted: #262626; --c-faint: #4a4a4a; /* ขาวดำ: เทาอ่อนพิมพ์เลเซอร์แล้วจาง */ --c-border: #d0d4da; --c-border-strong: #9aa1ab;
     --c-surface: #fff; --c-surface-2: #f4f5f7; --c-hover: transparent;
     --c-success: #1c7a52; --c-error: #c03d20; --c-warning: #9a5c00; --c-primary-text: #b00e28; --c-info: #2f6fb0;
     --v-theme-surface: 255, 255, 255; --v-theme-background: 255, 255, 255; --v-theme-on-surface: 17, 17, 17; --v-theme-on-background: 17, 17, 17;
     --v-border-color: 0, 0, 0; --v-high-emphasis-opacity: 1; --v-medium-emphasis-opacity: 0.75;
-    color: #111 !important; background: #fff !important;
+    color: #000 !important; background: #fff !important;
   }
   /* ตารางรายงาน (เอกสาร .doc จัดเองใน PrintDoc): ไม่มีแถบเลื่อน ไม่ตัดขวา กรอบบาง ตัวเล็กลงให้พอดี A4 แถวไม่ขาดกลางหน้า */
   .print-area:not(.doc) :is(.v-table__wrapper, .table-wrap, .scroll-x) { overflow: visible !important; }
@@ -284,7 +305,7 @@ small { font-size: 12px !important; }
 .v-btn.v-btn--disabled .v-btn__overlay { opacity: 0 !important; }
 
 /* แจ้งเตือน: กลางบน ตัวใหญ่ อ่านง่าย */
-.tk-snack .v-snackbar__wrapper { margin-top: 72px; border-radius: var(--r-md) !important; }
+.tk-snack .v-snackbar__wrapper { margin-top: 8px; border-radius: var(--r-md) !important; }
 .tk-snack .v-snackbar__content { font-size: var(--fs-md); font-weight: 600; padding: 14px 16px; line-height: 1.5; }
 
 /* สวิตช์: ปิดต้องเห็นราง (เดิมรางสีเดียวกับพื้น มองไม่เห็น) · ปุ่มกลมสีขาวทั้งเปิด/ปิด */
@@ -340,6 +361,23 @@ a.lnk:hover { text-decoration: underline; }
   .v-overlay__content .v-list-item { min-height: 44px; }
   .v-overlay__content .v-card-actions { flex-wrap: wrap; row-gap: var(--sp-2); }
 }
+/* ===== มือถือ: เป้ากด ≥40px ในหน้าทุกหน้า (ปุ่มหัวหน้า, แท็บปุ่ม, checkbox, ชิปเลือก) — sweep มือถือ 2026-12-21 ===== */
+@media (max-width: 600px) {
+  .v-main .v-btn:not(.v-btn--icon) { min-height: 40px; }
+  .v-main .v-btn-group { height: 40px; }
+  .v-main .v-btn--icon.v-btn--size-small, .v-main .v-btn--icon.v-btn--size-x-small { width: 40px; height: 40px; }
+  .v-main .v-selection-control { min-height: 40px; }
+  .v-main .v-selection-control .v-selection-control__wrapper { width: 40px; height: 40px; }
+  .v-main .v-selection-control .v-selection-control__input { width: 40px; height: 40px; }
+  .v-main .v-chip--link { min-height: 40px; }
+}
+/* ===== มือถือ: แถวปุ่มหัวส่วน (.sec-head) — ปุ่ม ≥40px, ปุ่มหลัก (.sec-main) เต็มที่เหลือของแถว ===== */
+@media (max-width: 600px) {
+  .sec-head .v-btn:not(.v-btn--icon) { min-height: 40px; }
+  .sec-head .v-btn--icon { width: 40px !important; height: 40px !important; }
+  .sec-head .v-btn-group { height: 40px; }
+  .sec-head .sec-main { flex: 1 1 auto; }
+}
 /* ตัวเลือกที่ปิดใช้งาน (เช่น สวิตช์ THB สกุลหลัก): รางเทา ไม่ใช่แดงเข้ม (F14) */
 .v-switch.v-input--disabled .v-selection-control--dirty .v-switch__track { background-color: var(--c-border-strong) !important; }
 /* ===== มือถือ: ปุ่ม/ลิงก์/checkbox ในตาราง และปุ่มเปลี่ยนหน้า ≥40px (UX close-out T2) ===== */
@@ -354,3 +392,33 @@ a.lnk:hover { text-decoration: underline; }
 }
 /* ปุ่มลบรูปบนภาพย่อ (x-small) ≥40px บนมือถือ ลดโอกาสกดพลาด (T2) */
 @media (max-width: 600px) { .v-btn--icon.v-btn--size-x-small.del, .v-btn--icon.v-btn--size-x-small.rm { width: 40px !important; height: 40px !important; } }
+/* ไอคอนล้างค่า (×) ในช่องกรอก: พื้นที่กด 40px บนมือถือ — ขนาดไอคอนเท่าเดิม (UX A6) */
+@media (max-width: 600px) {
+  .v-field__clearable .v-icon { position: relative; }
+  .v-field__clearable .v-icon::after { content: ''; position: absolute; inset: -8px; }
+}
+/* แท็บใน dialog (เพิ่มสินค้า, ใบสั่งซื้อ) บนมือถือ 44px แทน 36px */
+@media (max-width: 600px) { .v-overlay__content .v-tabs.v-tabs--density-compact { --v-tabs-height: 44px; } }
+/* ลิงก์ในตาราง/แถวรายการ (เลขบิล, ชื่อลูกค้า) สูง ≥24px ทุกจอ — WCAG 2.5.8 (UX A6) */
+.v-table td a.link, .v-table td > a:not(.v-btn), .list-row a.link { display: inline-flex; align-items: center; min-height: 24px; }
+/* ===== ตารางรายการในหน้ารายละเอียด (v-stack): โทรศัพท์เป็นบล็อก ป้าย : ค่า ไม่ต้องเลื่อนข้าง (UX T) ===== */
+@media (max-width: 600px) {
+  .tbl-stack thead { display: none; }
+  .tbl-stack > .v-table__wrapper { overflow: visible; }
+  .tbl-stack > .v-table__wrapper > table, .tbl-stack > .v-table__wrapper > table > tbody { display: block; }
+  .tbl-stack > .v-table__wrapper > table > tbody > tr { display: block; padding: var(--sp-3) 0; border-bottom: 1px solid var(--c-border); }
+  .tbl-stack > .v-table__wrapper > table > tbody > tr:last-child { border-bottom: 0; }
+  .tbl-stack > .v-table__wrapper > table > tbody > tr > td { display: block; height: auto !important; padding: 2px var(--sp-4) !important; border: 0 !important; text-align: right; }
+  .tbl-stack > .v-table__wrapper > table > tbody > tr > td[data-label]::before { content: attr(data-label); float: left; margin-inline-end: var(--sp-3); max-width: 50%; text-align: left; color: var(--c-muted); font-size: var(--fs-xs); font-weight: 400; }
+  .tbl-stack > .v-table__wrapper > table > tbody > tr > td.st-title { display: inline-block; vertical-align: middle; text-align: left; font-weight: 600; max-width: calc(100% - 56px); padding-bottom: var(--sp-1) !important; }
+  .tbl-stack > .v-table__wrapper > table > tbody > tr > td.st-bare { display: inline-flex; vertical-align: middle; padding-inline-end: 0 !important; }
+  .tbl-stack > .v-table__wrapper > table > tbody > tr > td.st-span { display: block; text-align: left; }
+}
+
+/* หน้าต่างพิมพ์จากหน้าขาย (?print=receipt): เอกสารอย่างเดียว ไม่มีเมนู/แถบบน พื้นเรียบแทนฉากมืด */
+/* ยี่ห้อ/รุ่นรถ/VIN แสดงตัวพิมพ์ใหญ่ขณะพิมพ์ (กฎ C66) — ค่าที่บันทึกแปลงเป็นตัวใหญ่ทั้งหน้าจอและ backend */
+.upper input { text-transform: uppercase; }
+
+html.print-only .v-navigation-drawer, html.print-only .v-app-bar { display: none !important; }
+html.print-only .v-main { padding: 0 !important; }
+html.print-only .v-overlay__scrim { background: var(--c-bg) !important; opacity: 1 !important; }

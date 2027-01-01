@@ -3,12 +3,17 @@
 // รายงานบริหารแบบ BOTH: ยอดบาท (สกุลฐาน) + ยอดกีบตามเรตของเอกสารแต่ละใบ · เงินที่รับแสดงยอดจริงแยกสกุล ไม่บวกข้ามสกุล
 import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useDisplay } from 'vuetify';
 import api from '../api';
 import { useApp } from '../stores/app';
 import { thb, cur, lak, num, date, dateTime, today, monthStart, locName } from '../utils/format';
 import StatusChip from '../components/StatusChip.vue';
 import DateField from '../components/DateField.vue';
 import RepairSummaryCard from '../components/RepairSummaryCard.vue';
+
+// มือถือ: รายการในการ์ดแสดง 3 แถวแรก (หน้ายาวเกิน 5,000px) — ปุ่ม 'ເບິ່ງທັງໝົດ' ของการ์ดพาไปข้อมูลเต็ม
+const { xs } = useDisplay();
+const cap = (arr, n = 6) => (arr || []).slice(0, xs.value ? 3 : n);
 
 const app = useApp();
 const { t, locale } = useI18n();
@@ -40,18 +45,20 @@ function applyCustom() { preset.value = 'custom'; customOpen.value = false; grou
 const d = ref(null);
 const jobs = ref([]);
 const dep = ref(null); // มัดจำที่ถืออยู่ (/finance/deposits)
+const pre = ref(null); // บิลสั่งจองที่ยังไม่ส่ง รวมบิลที่ยังไม่มีมัดจำ (D55)
 const loading = ref(true);
 const error = ref('');
 const loadedAt = ref(null);
 async function load() {
   loading.value = true; error.value = '';
   try {
-    const [s, j, dp] = await Promise.all([
+    const [s, j, dp, po] = await Promise.all([
       api.get('/dashboard/summary', { from: from.value, to: to.value, group: group.value || undefined }),
       app.can('jobs.view', 'jobs.work') ? api.get('/jobs', { job_type: 'install', status: 'scheduled', sort: 'asc', limit: 5 }).then((r) => r.rows) : Promise.resolve([]),
       app.can('finance.view') ? api.get('/finance/deposits') : Promise.resolve(null),
+      app.can('finance.view') && app.can('sales.view') ? api.get('/sales-orders', { kind: 'preorder', status: 'open', limit: 500 }).then((r) => r.rows) : Promise.resolve(null),
     ]);
-    d.value = s; jobs.value = j; dep.value = dp; loadedAt.value = new Date();
+    d.value = s; jobs.value = j; dep.value = dp; pre.value = po; loadedAt.value = new Date();
   } catch (e) { error.value = app.errText(e); } finally { loading.value = false; }
 }
 onMounted(load);
@@ -81,9 +88,14 @@ const kpis = computed(() => {
     list.push({ k: 'receivable', icon: 'mdi-account-clock-outline', tone: 'warning', value: thb(x.receivables.total_thb), unit: 'THB', sub: x.receivables.overdue_thb ? t('dsh.overdue', { a: thb(x.receivables.overdue_thb) }) : t('dsh.bills', { n: x.receivables.orders }), warn: x.receivables.overdue_thb > 0, to: { path: '/finance', query: { tab: 'ar' } }, snapshot: true });
   }
   // บิลสั่งจอง: มัดจำที่ถืออยู่ + ยอดที่จะเก็บตอนลูกค้ามารับ (กฎ G)
-  if (dep.value && (!credit || dep.value.rows.length)) {
-    const rest = dep.value.rows.reduce((a, r) => a + r.total_thb - r.paid_thb, 0);
-    list.push({ k: 'preorder', icon: 'mdi-calendar-clock', tone: 'info', value: thb(dep.value.total_thb), unit: 'THB', sub: dep.value.rows.length ? t('dsh.preorderSub', { n: dep.value.rows.length, a: thb(rest) }) : t('dsh.noPreorder'), to: { path: '/finance', query: { tab: 'deposits' } }, snapshot: true });
+  // ตัวเลข = มัดจำที่รับไว้จริง · ข้อความ = บิลสั่งจองที่ยังไม่ส่งทั้งหมด รวมบิลที่ยังไม่มีมัดจำ (เดิมนับเฉพาะบิลที่มีมัดจำ → ขึ้น "ไม่มีบิลค้าง" ผิด)
+  const bills = pre.value ?? dep.value?.rows ?? [];
+  if (dep.value && (!credit || bills.length)) {
+    const rest = bills.reduce((a, r) => a + r.total_thb - (r.returned_thb || 0) - r.paid_thb, 0);
+    const noDep = bills.filter((r) => !r.paid_thb).length;
+    const sub = bills.length ? t('dsh.preorderSub', { n: bills.length, a: thb(rest) }) : t('dsh.noPreorder');
+    const to = dep.value.rows.length || !bills.length ? { path: '/finance', query: { tab: 'deposits' } } : { path: '/orders', query: { kind: 'preorder', status: 'open' } };
+    list.push({ k: 'preorder', icon: 'mdi-calendar-clock', tone: 'info', value: thb(dep.value.total_thb), unit: 'THB', sub, note: noDep ? t('dsh.noDepositN', { n: noDep }) : '', to, snapshot: true });
   }
   if (x.sales) {
     list.push({ k: 'orders', icon: 'mdi-receipt-text-outline', tone: 'violet', value: num(x.sales.orders), unit: t('dsh.billsUnit'), delta: delta(x.sales.orders, x.sales.prev.orders), to: { path: '/orders', query: rq.value } });
@@ -206,6 +218,7 @@ const actions = computed(() => {
 
 // ---------- กิจกรรมล่าสุด ----------
 const actTab = ref('orders');
+const ACT_TO = { orders: '/orders', payments: '/finance', returns: '/orders', stock: { path: '/stock', query: { tab: 'movements' } } };
 const actTabs = computed(() => ['orders', 'payments', 'returns', 'stock'].filter((k) => d.value?.recent?.[k]));
 const lineText = (ls) => ls.map((l) => `${cur(l.amount, l.currency)} ${t(`method.${l.method}`)}`).join(' + ');
 const mvSign = (q) => (q > 0 ? `+${q}` : String(q));
@@ -252,8 +265,8 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
         </div>
       </div>
       <div class="head-actions">
-        <div class="presets" role="tablist" :aria-label="$t('dsh.range')">
-          <button v-for="p in PRESETS" :key="p.k" type="button" role="tab" class="pill" :class="{ on: preset === p.k }" :aria-selected="preset === p.k" @click="usePreset(p)">{{ $t(`dsh.p_${p.k}`) }}</button>
+        <div class="presets" role="group" :aria-label="$t('dsh.range')">
+          <button v-for="p in PRESETS" :key="p.k" type="button" class="pill" :class="{ on: preset === p.k }" :aria-pressed="preset === p.k" @click="usePreset(p)">{{ $t(`dsh.p_${p.k}`) }}</button>
           <v-menu v-model="customOpen" :close-on-content-click="false" location="bottom end">
             <template #activator="{ props: mp }">
               <button v-bind="mp" type="button" class="pill" :class="{ on: preset === 'custom' }"><v-icon icon="mdi-calendar-range" size="16" /> {{ preset === 'custom' ? rangeText : $t('dsh.p_custom') }}</button>
@@ -290,7 +303,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 
       <!-- ===== KPI ===== -->
       <div v-if="kpis.length" class="kpis" :class="{ dim: loading }">
-        <router-link v-for="k in kpis" :key="k.k" :to="k.to" class="card kpi">
+        <router-link v-for="k in kpis" :key="k.k" :to="k.to" class="card kpi" :data-testid="`kpi-${k.k}`">
           <div class="kpi-top">
             <span class="kpi-name">{{ $t(`dsh.k_${k.k}`) }}</span>
             <span class="ic-tile" :class="`tone-${k.tone}`"><v-icon :icon="k.icon" /></span>
@@ -303,6 +316,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
             <span v-else-if="k.snapshot" class="delta">{{ $t('dsh.now') }}</span>
             <span class="clamp1" :class="{ 'text-warning': k.warn }">{{ k.sub || (k.delta === null && !k.snapshot ? $t('dsh.noPrev') : $t('dsh.vsPrev')) }}</span>
           </div>
+          <div v-if="k.note" class="kpi-note"><v-icon icon="mdi-alert-circle-outline" size="14" />{{ k.note }}</div>
         </router-link>
       </div>
 
@@ -399,8 +413,8 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
           <table v-if="d.top_products.length" class="mini">
             <thead><tr><th>{{ $t('c.product') }}</th><th class="text-right">{{ $t('c.qty') }}</th><th class="text-right">THB</th><th v-if="d.top_products[0].gross_profit !== undefined" class="text-right">{{ $t('dsh.gp') }}</th></tr></thead>
             <tbody>
-              <tr v-for="p in d.top_products" :key="p.product_id">
-                <td class="name-cell"><div class="pc"><span class="thumb"><v-icon icon="mdi-package-variant-closed" size="16" /></span><div class="min-w-0"><div class="clamp1 fw">{{ p.name }}</div><div class="small faint">{{ p.sku }}</div></div></div></td>
+              <tr v-for="p in cap(d.top_products, 99)" :key="p.product_id">
+                <td class="name-cell"><div class="pc"><span class="thumb"><v-icon icon="mdi-package-variant-closed" size="16" /></span><div class="min-w-0"><div class="clamp1 fw">{{ p.name }}</div><div class="small faint sku">{{ p.sku }}</div></div></div></td>
                 <td class="num text-right">{{ num(p.qty) }}</td>
                 <td class="num text-right">{{ thb(p.revenue) }}</td>
                 <td v-if="p.gross_profit !== undefined" class="num text-right text-success">{{ thb(p.gross_profit) }}</td>
@@ -429,8 +443,8 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
         <section v-if="d.low_stock" class="card pad">
           <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-alert-outline" size="18" class="muted" /> {{ $t('dsh.lowStock') }} <span v-if="d.low_stock.count" class="count warn">{{ d.low_stock.count }}</span></div><v-btn variant="text" size="small" color="primary" :to="{ path: '/stock', query: { low: 1 } }">{{ $t('c.viewAll') }}</v-btn></div>
           <div v-if="!d.low_stock.count" class="empty"><v-icon icon="mdi-check-circle-outline" size="28" color="success" /><div class="muted">{{ $t('dsh.stockOk') }}</div></div>
-          <div v-for="s in d.low_stock.rows" :key="s.product_id" class="list-row">
-            <div class="pc min-w-0"><span class="thumb"><v-icon icon="mdi-package-variant-closed" size="16" /></span><div class="min-w-0"><div class="clamp1 fw">{{ s.name }}</div><div class="small faint">{{ s.sku }} · {{ $t('dsh.min', { n: s.min_stock }) }}</div></div></div>
+          <div v-for="s in cap(d.low_stock.rows, 99)" :key="s.product_id" class="list-row">
+            <div class="pc min-w-0"><span class="thumb"><v-icon icon="mdi-package-variant-closed" size="16" /></span><div class="min-w-0"><div class="clamp1 fw">{{ s.name }}</div><div class="small faint clamp1">{{ s.sku }} · {{ $t('dsh.min', { n: s.min_stock }) }}</div></div></div>
             <span class="badge num" :class="s.stock_status === 'out' ? 'tone-error' : 'tone-warning'">{{ s.stock_status === 'out' ? $t('stock.out') : `${$t('stock.low')} · ${num(s.qty)} ${s.unit || ''}` }}</span>
           </div>
         </section>
@@ -461,7 +475,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
           </div>
           <div v-if="d.cash" class="mt-4">
             <div class="small muted mb-1">{{ $t('dsh.cash', { d: date(d.cash.date) }) }}</div>
-            <div class="tbl-scroll"><table class="mini">
+            <div class="tbl-scroll cash-tbl"><table class="mini">
               <thead><tr><th>{{ $t('c.currency') }}</th><th class="text-right">{{ $t('dsh.cashDrawer') }}</th><th class="text-right">{{ $t('dsh.bank') }}</th><th class="text-right">{{ $t('c.total') }}</th><th class="text-right">≈ THB</th></tr></thead>
               <tbody>
                 <tr v-for="c in d.cash.by_currency" :key="c.currency">
@@ -473,6 +487,16 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
                 </tr>
               </tbody>
             </table></div>
+            <!-- มือถือ: สกุลละแถว ยอดรวมเด่น · เงินสด/ธนาคาร/≈THB บรรทัดเล็ก (ตาราง 5 คอลัมน์ล้นจอ ซ่อนยอดรวม) -->
+            <div class="cur-list">
+              <div v-for="c in d.cash.by_currency" :key="c.currency" class="cur-row">
+                <span class="cur-tag">{{ c.currency }}</span>
+                <div class="flex-grow-1" style="min-width: 0">
+                  <div class="num font-weight-bold text-right" :class="{ 'text-error': Number(c.total) < 0 }">{{ cur(c.total, c.currency) }}</div>
+                  <div class="small muted text-right">{{ $t('dsh.cashDrawer') }} {{ cur(c.cash, c.currency).replace(` ${c.currency}`, '') }} · {{ $t('dsh.bank') }} {{ cur(c.bank, c.currency).replace(` ${c.currency}`, '') }}<template v-if="c.value_thb !== null"> · ≈ {{ thb(c.value_thb) }} THB</template></div>
+                </div>
+              </div>
+            </div>
             <div class="small muted mt-1">{{ $t('dsh.cashNote') }}</div>
           </div>
         </section>
@@ -488,7 +512,7 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
             <div v-if="actTab === k || (!actTabs.includes(actTab) && k === actTabs[0])">
               <div v-if="!d.recent[k].length" class="empty"><div class="muted">{{ $t('c.empty') }}</div></div>
               <template v-if="k === 'orders'">
-                <router-link v-for="o in d.recent.orders.slice(0, 6)" :key="o.id" :to="`/orders/${o.id}`" class="list-row link-row">
+                <router-link v-for="o in cap(d.recent.orders)" :key="o.id" :to="`/orders/${o.id}`" class="list-row link-row">
                   <div class="pc min-w-0"><span class="ic-tile tone-navy sm"><v-icon icon="mdi-receipt-text-outline" /></span><div class="min-w-0"><div><b>{{ o.number }}</b></div><div class="small muted clamp1">{{ o.customer_name || $t('c.walkIn') }} · {{ date(o.order_date) }}</div></div></div>
                   <div class="text-right"><div class="num fw">฿{{ thb(o.total_thb - o.returned_thb) }}</div>
                     <span v-if="o.status !== 'cancelled' && o.total_thb - o.returned_thb - o.paid_thb > 0" class="small text-warning">{{ $t('dsh.owes', { a: thb(o.total_thb - o.returned_thb - o.paid_thb) }) }}</span>
@@ -496,23 +520,24 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
                 </router-link>
               </template>
               <template v-if="k === 'payments'">
-                <router-link v-for="p in d.recent.payments.slice(0, 6)" :key="p.id" :to="`/orders/${p.order_id}`" class="list-row link-row" :class="{ void: p.status === 'void' }">
+                <router-link v-for="p in cap(d.recent.payments)" :key="p.id" :to="`/orders/${p.order_id}`" class="list-row link-row" :class="{ void: p.status === 'void' }">
                   <div class="pc min-w-0"><span class="ic-tile sm" :class="p.type === 'refund' ? 'tone-error' : 'tone-success'"><v-icon :icon="p.type === 'refund' ? 'mdi-cash-refund' : 'mdi-cash-check'" /></span><div class="min-w-0"><div><b>{{ p.number }}</b> <span class="muted small">{{ date(p.pay_date) }} · {{ p.order_number }}</span></div><div class="small muted clamp1">{{ lineText(p.lines) || $t(`dsh.pt_${p.type}`) }}</div></div></div>
                   <div class="text-right"><div class="num" :class="{ 'text-error': p.type === 'refund' }">{{ p.type === 'refund' ? '−' : '' }}฿{{ thb(p.total_thb) }}</div><div class="small muted">{{ $t(`dsh.pt_${p.type}`) }}</div></div>
                 </router-link>
               </template>
               <template v-if="k === 'returns'">
-                <router-link v-for="r in d.recent.returns.slice(0, 6)" :key="r.id" :to="`/orders/${r.order_id}`" class="list-row link-row">
+                <router-link v-for="r in cap(d.recent.returns)" :key="r.id" :to="`/orders/${r.order_id}`" class="list-row link-row">
                   <div class="min-w-0"><div><b>{{ r.number }}</b> <span class="muted small">{{ date(r.return_date) }} · {{ r.order_number }}</span></div></div>
                   <div class="text-right"><div class="num">฿{{ thb(r.total_thb) }}</div><div v-if="r.refund_thb" class="small muted">{{ $t('dsh.refunded', { a: thb(r.refund_thb) }) }}</div></div>
                 </router-link>
               </template>
               <template v-if="k === 'stock'">
-                <div v-for="m in d.recent.stock.slice(0, 6)" :key="m.id" class="list-row">
+                <div v-for="m in cap(d.recent.stock)" :key="m.id" class="list-row">
                   <div class="min-w-0"><div class="clamp1">{{ m.product_name }}</div><div class="small muted">{{ $t(`dsh.mv_${m.type}`) }}<template v-if="m.ref_no"> · {{ m.ref_no }}</template> · {{ dateTime(m.created_at) }}</div></div>
                   <div class="num" :class="m.qty > 0 ? 'text-success' : 'text-error'">{{ mvSign(m.qty) }} {{ m.unit }}</div>
                 </div>
               </template>
+              <v-btn v-if="xs && d.recent[k].length > 3" variant="text" size="small" color="primary" block class="mt-1" :to="ACT_TO[k]">{{ $t('c.viewAll') }}</v-btn>
             </div>
           </template>
         </section>
@@ -521,9 +546,9 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
       <section v-if="app.can('jobs.view', 'jobs.work')" class="card pad mt-4">
         <div class="sec-head"><div class="section-title mb-0"><v-icon icon="mdi-calendar-clock" size="18" class="muted" /> {{ $t('dash.upcomingJobs') }}</div><v-btn variant="text" size="small" color="primary" :to="{ path: '/jobs', query: { status: 'scheduled' } }">{{ $t('c.viewAll') }}</v-btn></div>
         <div v-if="!jobs.length" class="empty"><div class="muted">{{ $t('dash.noJobs') }}</div></div>
-        <router-link v-for="j in jobs" :key="j.id" :to="`/jobs/${j.id}`" class="list-row link-row">
+        <router-link v-for="j in cap(jobs, 99)" :key="j.id" :to="`/jobs/${j.id}`" class="list-row link-row">
           <div class="min-w-0"><div><b>{{ j.customer?.name || $t('c.walkIn') }}</b> <span class="muted small">· {{ j.number }}</span></div><div class="small muted">{{ [j.vehicle?.brand, j.vehicle?.model, j.vehicle?.plate].filter(Boolean).join(' ') }}</div></div>
-          <div class="text-right"><div class="small muted">{{ dateTime(j.scheduled_at) }}</div><StatusChip :status="j.status" /></div>
+          <div class="text-right"><div v-if="j.scheduled_at" class="small muted">{{ dateTime(j.scheduled_at) }}</div><StatusChip :status="j.status" /></div>
         </router-link>
       </section>
     </template>
@@ -615,6 +640,13 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 .fill { height: 100%; background: var(--c-steel); border-radius: 99px; }
 .fill.svc { background: var(--c-navy); }
 .tbl-scroll { overflow-x: auto; }
+.cur-list { display: none; }
+@media (max-width: 600px) {
+  .cash-tbl { display: none; }
+  .cur-list { display: block; }
+  .cur-row { display: flex; align-items: flex-start; gap: var(--sp-3); padding: 10px 0; border-bottom: 1px solid var(--c-border); }
+  .cur-row:last-child { border-bottom: 0; }
+}
 .mini td.num, .mini th.text-right { white-space: nowrap; }
 .mini { width: 100%; border-collapse: collapse; font-size: 13px; }
 .mini th { font-size: 12.5px; font-weight: 600; color: var(--c-muted); text-align: left; padding: 0 0 var(--sp-2); border-bottom: 1px solid var(--c-border); }
@@ -648,4 +680,14 @@ const rangeText = computed(() => (d.value ? (d.value.from === d.value.to ? date(
 @media (max-width: 1200px) { .row3 { grid-template-columns: 1fr 1fr; } .row3 > :first-child { grid-column: 1 / -1; } }
 @media (max-width: 1000px) { .row2, .row2.even { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .row3 { grid-template-columns: 1fr; } .fin-grid { grid-template-columns: 1fr; } .kpi-num { font-size: 19px; } .kpi { padding: var(--sp-3); } .donut-wrap { flex-direction: column; align-items: stretch; } .donut { margin: 0 auto; } }
+/* มือถือ: ชื่อการ์ดและบรรทัดรองตัดคำได้ ไม่ถูกตัดเป็น … (เช่น "21 ບິນ · ເກັບອີກ ฿… ຕອນມາຮັບ" เหลือ 61px) */
+@media (max-width: 700px) {
+  .kpi-top { align-items: flex-start; }
+  .kpi-name { white-space: normal; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .kpi-sub { flex-wrap: wrap; align-items: flex-start; row-gap: 4px; }
+  .kpi-sub .clamp1 { white-space: normal; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; flex: 1 1 100%; }
+  .kpi-note { align-items: flex-start; }
+  .list-row a.link { min-height: 40px; }
+}
+.kpi-note { display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 12.5px; color: rgb(var(--v-theme-warning)); }
 </style>

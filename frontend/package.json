@@ -18,6 +18,7 @@
     "vuetify": "^3.7.4"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
     "@playwright/test": "1.65.0",
     "@vitejs/plugin-vue": "^5.1.4",
     "vite": "^5.4.10",
